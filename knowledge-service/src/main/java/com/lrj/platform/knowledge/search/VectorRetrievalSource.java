@@ -9,7 +9,9 @@ import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.filter.Filter;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static dev.langchain4j.store.embedding.filter.MetadataFilterBuilder.metadataKey;
 
@@ -42,16 +44,19 @@ public class VectorRetrievalSource implements RetrievalSource {
     @Override
     public List<RetrievalHit> retrieve(RetrievalRequest request) {
         List<RetrievalHit> out = new ArrayList<>();
+        // 每次检索独享向量；保留各分区的过滤、召回顺序和重复变体的融合权重。
+        Map<String, Embedding> vectors = new HashMap<>();
         // 隔离查各自租户（shared=false）；公共库开启时再对保留公共分区查一次并入并标 shared=true
         // （各分区独立 collection + 独立 tenantId 过滤，隔离不破）。
-        searchTenant(request.tenantId(), request, out, false);
+        searchTenant(request.tenantId(), request, vectors, out, false);
         if (request.publicTenantId() != null && !request.publicTenantId().isBlank()) {
-            searchTenant(request.publicTenantId(), request, out, true);
+            searchTenant(request.publicTenantId(), request, vectors, out, true);
         }
         return out;
     }
 
-    private void searchTenant(String tenantId, RetrievalRequest request, List<RetrievalHit> out, boolean shared) {
+    private void searchTenant(String tenantId, RetrievalRequest request, Map<String, Embedding> vectors,
+                              List<RetrievalHit> out, boolean shared) {
         Filter filter = metadataKey("tenantId").isEqualTo(tenantId);
         if (request.category() != null && !request.category().isBlank()) {
             filter = Filter.and(filter, metadataKey("category").isEqualTo(request.category()));
@@ -60,7 +65,7 @@ public class VectorRetrievalSource implements RetrievalSource {
             if (variant == null || variant.isBlank()) {
                 continue;
             }
-            Embedding queryEmbedding = embeddingModel.embed(variant).content();
+            Embedding queryEmbedding = vectors.computeIfAbsent(variant, text -> embeddingModel.embed(text).content());
             EmbeddingSearchRequest searchRequest = EmbeddingSearchRequest.builder()
                     .queryEmbedding(queryEmbedding)
                     .maxResults(request.limit())
