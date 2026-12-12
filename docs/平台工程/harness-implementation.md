@@ -66,3 +66,50 @@
 | 运行恢复 | 在隔离环境验证真实 Kafka、持久去重、崩溃后恢复和外部结果查询，完善 Inbox、投递任务与明确可重试分类 | 证明消息重放没有重复业务结果，结果未知可追踪 |
 | 跨服务观测 | 沿已有 AgentScope DAG 关联 Java 业务 ID、预算、调用次数和 Trace，在门户展示脱敏步骤与重试原因 | 异步取消、退款恢复和多 Agent 重规划均可从轨迹核对到业务结果 |
 | 质量回归 | 审核真实失败样本，扩展其余历史用例，分开开展模型、编排、研发工具对照实验 | 固定模型、实际技能和数据摘要，报告评审覆盖率、人工一致性、P95 耗时与费用，再决定是否扩大路由 |
+
+## 第二批技术评审：Kafka 出站恢复
+
+第一批已能把异常交给死信处理，但进程可能在 HTTP 成功与写去重记录之间退出。即便消息 ID 不变，接收方也未必支持幂等。第二批采用单行投递登记，使用数据库唯一键决定首次发送权，提交后才开始外部调用。重复消费先核对载荷和状态。入站 Inbox 的过期租约允许自动接管，直接套用会让一个尚未结束的外部请求再次发出，因此出站状态不按超时自动重置。
+
+以 Kafka 原事件或死信作为重放载体，登记表仅存身份、指纹、状态和核对信息。好处是减少消息正文和回调地址的持久化副本，代价是恢复依赖 Kafka 保留期。未知结果须核对，不能仅凭时间流逝决定重发。新增能力通过开关启用，默认路径保持不变。验收以同一事件的外部调用次数、跨租户隔离、不同载荷冲突、确认失败后的记录及管理员操作为准。
+
+### 如何启用与核对
+
+1. 先通过现有 migrate-channel 应用 [V4 增量迁移](../../database-migrations/src/main/resources/db/migration/channel/V4__outbound_delivery.sql)。确认应用账号可读写新表，核对事件与死信保留期、死信投递权限、告警、停机切换窗口及下游查询方式。迁移可先于应用上线。
+2. 停止旧消费者，核对正在发送的请求、历史去重表和未确认事件。避免新旧实例交替处理同一分区。Compose 中 `CHANNEL_EVENTBUS_ENABLED=true` 开启消费，`CHANNEL_DELIVERY_ENABLED=true` 开启登记，均默认关闭。应用直接启动时 Kafka 对应 `PLATFORM_EVENTBUS_ENABLED`。使用历史 JDBC 去重的环境保留 `CHANNEL_DEDUP_STORE=jdbc`。切换前若仅有内存去重，须先核对历史偏移量。出站开关 `CHANNEL_OUTBOUND_ENABLED` 与这些配置独立，关闭时 ACCEPTED 仅表示受理。
+3. [两个 Kafka 消费者](../../channel-service/src/main/java/com/lrj/platform/channel/WorkflowTerminalKafkaListener.java)保留升级前的全局 eventId 去重检查，登记模式的新记录由[投递登记表](../../channel-service/src/main/java/com/lrj/platform/channel/OutboundDeliveryJournal.java)独立判重。旧表没有租户维度，旧记录仍依赖上游事件 ID 全局唯一。新登记键区分租户大小写，同一租户同一事件换载荷或改目标将转入核对。HTTP 主动发送路径不变。
+4. 通过受信任的内部身份访问[核对接口](../../channel-service/src/main/java/com/lrj/platform/channel/OutboundDeliveryController.java)。要求当前租户的 `channel.admin`，普通 channel 权限返回 403。默认 [Casdoor scope 白名单](../../edge-gateway/src/main/resources/application.yml)未传递该管理员权限，本次没有扩权。仅有默认 SSO 的环境需在启用前落实独立运维身份。
+
+`GET /channel/deliveries?status=UNKNOWN&limit=50` 返回本租户最早更新的记录，最多 100 条。用 messageId 与 traceId 查证接收方实际业务结果。检查 SENDING 时必须排除仍在执行的请求。提交结论用 `POST /channel/deliveries/{key}/review`，其中 key、attempt 取自查询结果，evidence 为可追溯的工单编号。
+
+```json
+{"attempt":1,"delivered":true,"evidence":"OPS-204"}
+```
+
+| 当前状态 | 允许操作 | 结果 |
+| --- | --- | --- |
+| SENDING | 确认已送达 | SENT。缺乏证据或确定未发送时保持冻结，停机查证，接口禁止直接重发 |
+| UNKNOWN | 确认已送达 | SENT，原事件重放时不再外发 |
+| UNKNOWN | 有未送达证据，提交 delivered=false | READY，仅允许原事件再次领取，核对接口自身不发送 |
+| READY | 受控重放同一 Kafka 原事件 | 新代次 SENDING，沿用原 messageId，不允许修改载荷 |
+| SENT / ACCEPTED | 重复消费相同事件 | 跳过外发。ACCEPTED 不表示第三方确认 |
+
+核对成功返回 204，跨租户、状态不符或代次过期返回 409，缺结论或工单号格式非法返回 400。表内只保留最近一次操作人摘要和证据编号，完整复核历史由工单持有。没有自动删除记录，保留期必须覆盖上游重放窗口。当前没有第三方统一查询协议，不能把 HTTP 成功等同于第三方业务已完成。
+
+**回滚**时暂停消费并冻结重放，逐项查证 SENDING、UNKNOWN、READY，核对已提交偏移量和待处理死信。旧版不读取新表，不能直接关开关再回放历史。确认不会重复外发后切回旧消费逻辑，保留 V4 表供核对，不回退已执行迁移。
+
+### 实测与证据边界
+
+- `mvn -B -pl channel-service -am test` 共 203 项，201 项通过，2 项条件跳过（隔离 Kafka 测试与知识库 MySQL 排序规则测试）。数据库迁移、生产切换、运行加固、Compose 和 MyBatis 边界检查通过。
+- [隔离验证脚本](../../deploy/test-channel-delivery.py)使用本地缓存的 MySQL 8.4.11、Kafka 3.7.1，绑定回环地址并清理本次容器。运行 `python3 deploy/test-channel-delivery.py`，4 项通过。覆盖两个独立连接并发领取、租户隔离、同键异参、权限、过期核对和未确认恢复。
+- [Kafka 恢复实验](../../channel-service/src/test/java/com/lrj/platform/channel/KafkaDeliveryRecoveryTest.java)中真实 HTTP 接收后在写回确认前注入中断，重建消费者与登记对象，三个消费者依次读到偏移量 0，接收端仅收到一次。第二次消费被拦截，核对送达后第三次可提交偏移量。测试直接调用监听器，未执行操作系统强杀、真实第三方请求或线上死信回流。
+
+## 第二批技术评审：观测与持续回归
+
+**门户诊断。** 原通用时间线展示整段 JSON，难以区分执行片段、恢复和计费缺口。[诊断组件](../../capability-showcase-frontend/src/components/capability/DagDiagnosticEvent.vue)按 AgentScope v1 的模型、操作、汇总事件展示实际字段，关联任务、Trace、执行片段和调用标识。仅展示允许的字段，未知协议不回显原文。直接使用服务端片段汇总，避免重放或跨进程接管重复累计。未知费用保持未知，已知 Token 数不代表完整预算。沿用中央预算结算，不新增收费逻辑。
+
+进入 Agent 任务流，填入 taskId，展开「关联标识」核对 Trace。缺少诊断事件时保持原通用时间线。前端 type-check、611 项测试、生产构建通过，构建仍提示部分分块超过 500 kB。在本机 Chrome 以模拟 SSE 数据验证 1280 和 390 像素视口下的任务输入、流式提交、关联标识展开、字段过滤与缺失费用提示。未使用线上会话或真实模型流量。
+
+**研发评测。** 仅比较总通过率可能掩盖一个用例改善、另一个退化。[新增配对比较与失败计划](coding-agent-playbook.md)校验数据摘要、版本、事件链、终态和案例顺序，输出逐项变化及耗时差。超时不冒充业务退化，缺失用量不补零。重跑使用新计划保留来源摘要，不能覆盖原始结果。43 项评测工具测试、两版数据集校验及审计、Java 代码图检查通过。测试使用受控候选替身，模型执行仍需单独授权。
+
+门户与评测工具可分别回退，均未改变服务端事件契约。后续仍需用获准的脱敏样本验证真实模型与人工评审一致性、跨服务取消和重规划的端到端结果，以及第三方渠道回执查询。现有试点只为三项历史任务加入评分端行为验收，其他任务按风险逐步补齐。
