@@ -1,7 +1,7 @@
 package com.lrj.platform.channel.dingtalk;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.channel.inbox.InboundInbox;
 import com.lrj.platform.channel.inbox.InboundInboxStore;
 import org.slf4j.Logger;
@@ -89,6 +89,6 @@ public class DingtalkInboundController {
 
     private static String text(JsonNode node, String field) {
         JsonNode v = node.get(field);
-        return v == null || v.isNull() ? null : v.asText();
+        return v == null || v.isNull() ? null : v.asString("");
     }
 }

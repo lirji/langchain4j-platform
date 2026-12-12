@@ -1,7 +1,8 @@
 package com.lrj.platform.interop.a2a;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.interop.InteropProperties;
 import com.lrj.platform.interop.a2a.MessageSendParams.PushNotificationConfig;
 import com.lrj.platform.protocol.agent.AgentTaskView;
@@ -79,12 +80,19 @@ public class A2aService {
 
     // —— message/send ——
 
-    private JsonRpcResponse handleMessageSend(JsonNode params, Object id) {
+    /** 流式和非流式入口共享消息结构与非空文本校验。 */
+    MessageSendParams requireMessage(JsonNode params) {
         MessageSendParams p = parse(params, MessageSendParams.class);
         A2aMessage msg = (p == null) ? null : p.message();
         if (msg == null || msg.textContent().isBlank()) {
             throw new IllegalArgumentException("message.parts must contain non-empty text");
         }
+        return p;
+    }
+
+    private JsonRpcResponse handleMessageSend(JsonNode params, Object id) {
+        MessageSendParams p = requireMessage(params);
+        A2aMessage msg = p.message();
         String skill = skillOf(msg);
         String text = msg.textContent();
 
@@ -285,6 +293,11 @@ public class A2aService {
         if (params == null || params.isNull()) {
             return null;
         }
-        return json.convertValue(params, type);
+        try {
+            return json.convertValue(params, type);
+        } catch (JacksonException | IllegalArgumentException ex) {
+            // 仅将入参转换错误映射到 INVALID_PARAMS，避免回显输入和 Java 类型信息。
+            throw new IllegalArgumentException("unexpected parameter structure", ex);
+        }
     }
 }

@@ -1,6 +1,6 @@
 package com.lrj.platform.channel;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.eventbus.ProcessedEventStore;
 import com.lrj.platform.protocol.channel.ChannelCallbackRequest;
 import com.lrj.platform.protocol.event.EventTopics;

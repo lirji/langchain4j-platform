@@ -1,7 +1,6 @@
 package com.lrj.platform.asynctask;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.eventbus.EventPublisher;
 import com.lrj.platform.protocol.event.AsyncTaskLifecycleMessage;
 import com.lrj.platform.protocol.event.EventTopics;
@@ -26,7 +25,10 @@ import static org.mockito.Mockito.when;
  */
 class AsyncTaskLifecycleRelayTest {
 
-    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+    // 用旧版生产者生成载荷，验证升级后仍可回放历史事件。
+    private final com.fasterxml.jackson.databind.ObjectMapper legacy =
+            new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper mapper = new ObjectMapper();
 
     private AsyncTaskLifecycleOutbox.Row row(int attempts) throws Exception {
         AsyncTaskLifecycleMessage m = new AsyncTaskLifecycleMessage(
@@ -34,7 +36,7 @@ class AsyncTaskLifecycleRelayTest {
                 "acme", "t1", "agent.run", "SUCCEEDED", java.util.Map.of("answer", "ok"), null,
                 "http://cb/hook", Instant.parse("2026-07-07T10:00:00Z"), "trace");
         return new AsyncTaskLifecycleOutbox.Row(
-                "asynctask:t1:SUCCEEDED", "acme", mapper.writeValueAsString(m), attempts, "owner-1");
+                "asynctask:t1:SUCCEEDED", "acme", legacy.writeValueAsString(m), attempts, "owner-1");
     }
 
     private AsyncTaskWebhookProperties props() {

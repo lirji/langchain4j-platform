@@ -1,6 +1,6 @@
 package com.lrj.platform.interop.a2a;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.interop.a2a.MessageSendParams.PushNotificationConfig;
 import org.junit.jupiter.api.Test;
 
@@ -46,7 +46,7 @@ class A2aPushNotificationStoreTest {
         store.put("acme", "t1", cfg);
 
         A2aTaskContextRecord record = store.record("acme", "t1").orElseThrow();
-        String serialized = new ObjectMapper().findAndRegisterModules().writeValueAsString(record);
+        String serialized = new ObjectMapper().writeValueAsString(record);
 
         assertThat(store.contextId("acme", "t1")).contains("conversation-7");
         assertThat(record.schemaVersion()).isEqualTo("a2a-task-context.v1");

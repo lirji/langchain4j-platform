@@ -1,7 +1,7 @@
 package com.lrj.platform.interop.a2a;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.interop.InteropProperties;
 import com.lrj.platform.security.InternalSecurityProperties;
 import com.lrj.platform.security.OutboundCallbackPolicy;

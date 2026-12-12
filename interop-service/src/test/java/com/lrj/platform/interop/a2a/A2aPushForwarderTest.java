@@ -1,6 +1,6 @@
 package com.lrj.platform.interop.a2a;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.interop.InteropProperties;
 import com.lrj.platform.interop.a2a.MessageSendParams.PushNotificationConfig;
 import com.lrj.platform.protocol.agent.AgentTaskView;

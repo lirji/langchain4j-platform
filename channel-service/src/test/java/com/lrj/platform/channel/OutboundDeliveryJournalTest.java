@@ -1,5 +1,10 @@
 package com.lrj.platform.channel;
 
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
+import java.security.MessageDigest;
+import com.lrj.platform.channel.mapper.OutboundDeliveryMapper;
+import com.lrj.platform.persistence.PlusMapperFactory;
 import com.lrj.platform.audit.AuditLogger;
 import com.lrj.platform.migrations.SchemaMigrationRunner;
 import com.lrj.platform.migrations.SchemaName;
@@ -53,6 +58,30 @@ class OutboundDeliveryJournalTest {
     private OutboundDeliveryJournal journal(ChannelMessageDispatcher dispatcher) {
         return new OutboundDeliveryJournal(ds, new ChannelCallbackService(mock(AuditLogger.class),
                 dispatcher, mock(ChannelEventPublisher.class)));
+    }
+
+    @Test
+    void replayOfLegacySentPayloadDoesNotConflictOrSendAgain() throws Exception {
+        var legacy = new com.fasterxml.jackson.databind.ObjectMapper()
+                .enable(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+        var payload = new ChannelCallbackRequest("workflow", "1", "ok", "webhook", "room/1",
+                "已完成🙂", Map.of("z", 1, "a", Map.of("x", "a/b", "v", true)));
+        var db = PlusMapperFactory.create(ds,
+                OutboundDeliveryMapper.class);
+        String owner = sha256(tenant);
+        String key = sha256(owner + "legacy");
+        var row = new OutboundDeliveryMapper.Entry(key,
+                sha256(legacy.writeValueAsString(payload)), ChannelCallbackService.messageId(payload, tenant, "legacy"),
+                null, "SENDING", 1, System.currentTimeMillis());
+        assertThat(db.insert(owner, row)).isOne();
+        assertThat(db.finish(owner, key, 1, "SENT", System.currentTimeMillis())).isOne();
+        journal((id, req) -> { throw new AssertionError("历史投递不应再次发送"); })
+                .deliver(payload, tenant, "legacy", "trace");
+    }
+
+    private static String sha256(String input) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(input.getBytes(StandardCharsets.UTF_8)));
     }
 
     @Test

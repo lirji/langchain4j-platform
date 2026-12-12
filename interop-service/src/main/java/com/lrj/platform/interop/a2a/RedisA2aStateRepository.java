@@ -1,7 +1,7 @@
 package com.lrj.platform.interop.a2a;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 
@@ -46,7 +46,7 @@ public class RedisA2aStateRepository implements A2aStateRepository {
         }
         try {
             return Optional.of(json.readValue(value, A2aTaskContextRecord.class));
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("invalid persisted A2A context record", exception);
         }
     }
@@ -59,7 +59,7 @@ public class RedisA2aStateRepository implements A2aStateRepository {
                     expectedRevision == null ? "" : expectedRevision.toString(),
                     json.writeValueAsString(record), Long.toString(ttlMillis));
             return Long.valueOf(1).equals(updated);
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("A2A context serialization failed", exception);
         }
     }

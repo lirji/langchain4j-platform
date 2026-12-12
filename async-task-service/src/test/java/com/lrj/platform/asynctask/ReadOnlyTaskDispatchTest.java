@@ -1,6 +1,6 @@
 package com.lrj.platform.asynctask;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.migrations.SchemaMigrationRunner;
 import com.lrj.platform.migrations.SchemaName;
 import com.lrj.platform.protocol.asynctask.AsyncTask;

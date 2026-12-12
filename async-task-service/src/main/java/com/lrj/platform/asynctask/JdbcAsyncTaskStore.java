@@ -5,9 +5,9 @@ import com.lrj.platform.asynctask.mapper.AsyncTaskStoreRow;
 import com.lrj.platform.persistence.PlusMapperFactory;
 import com.lrj.platform.persistence.Rows;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.asynctask.AsyncTask;
 import com.lrj.platform.protocol.event.AsyncTaskLifecycleMessage;
 import com.lrj.platform.protocol.asynctask.AsyncTaskStatus;
@@ -203,7 +203,7 @@ public class JdbcAsyncTaskStore extends AsyncTaskStore {
         try {
             lifecycleOutbox.enqueue(msg.eventId(), task.tenantId(),
                     mapper.writeValueAsString(msg), System.currentTimeMillis());
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("failed to serialize async-task lifecycle event for " + task.taskId(), e);
         }
     }

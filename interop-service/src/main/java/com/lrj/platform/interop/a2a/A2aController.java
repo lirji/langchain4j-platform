@@ -1,7 +1,6 @@
 package com.lrj.platform.interop.a2a;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,12 +23,10 @@ public class A2aController {
 
     private final A2aService service;
     private final A2aStreamService streamService;
-    private final ObjectMapper json;
 
-    public A2aController(A2aService service, A2aStreamService streamService, ObjectMapper json) {
+    public A2aController(A2aService service, A2aStreamService streamService) {
         this.service = service;
         this.streamService = streamService;
-        this.json = json;
     }
 
     /** A2A 发现惯例别名。edge-gateway 白名单放行（免鉴权），下游无租户上下文亦可返回（纯静态元数据）。 */
@@ -47,20 +44,16 @@ public class A2aController {
         Object id = idOf(body);
 
         JsonNode methodNode = body == null ? null : body.get("method");
-        if (methodNode == null || !methodNode.isTextual()) {
+        if (methodNode == null || !methodNode.isString()) {
             return JsonRpcResponse.error(id,
                     JsonRpcError.of(JsonRpcError.INVALID_REQUEST, "missing or non-string 'method'"));
         }
-        String method = methodNode.asText();
+        String method = methodNode.stringValue();
         JsonNode params = body.get("params");
 
         if ("message/stream".equals(method)) {
             try {
-                MessageSendParams p = json.convertValue(params, MessageSendParams.class);
-                if (p == null || p.message() == null || p.message().textContent().isBlank()) {
-                    return JsonRpcResponse.error(id,
-                            JsonRpcError.invalidParams("message.parts must contain non-empty text"));
-                }
+                MessageSendParams p = service.requireMessage(params);
                 return streamService.stream(p.message(), service.skillOf(p.message()), id);
             } catch (IllegalArgumentException e) {
                 return JsonRpcResponse.error(id, JsonRpcError.invalidParams(e.getMessage()));
@@ -76,8 +69,8 @@ public class A2aController {
         if (n == null || n.isNull()) {
             return null;
         }
-        if (n.isTextual()) {
-            return n.asText();
+        if (n.isString()) {
+            return n.stringValue();
         }
         if (n.isIntegralNumber()) {
             return n.asLong();
@@ -85,6 +78,6 @@ public class A2aController {
         if (n.isNumber()) {
             return n.asDouble();
         }
-        return n.asText();
+        return n.asString("");
     }
 }

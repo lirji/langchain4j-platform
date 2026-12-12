@@ -1,7 +1,6 @@
 package com.lrj.platform.channel;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.eventbus.InMemoryProcessedEventStore;
 import com.lrj.platform.protocol.channel.ChannelCallbackRequest;
 import com.lrj.platform.protocol.event.WorkflowTerminalMessage;
@@ -22,7 +21,10 @@ import static org.mockito.Mockito.verify;
  */
 class WorkflowTerminalKafkaListenerTest {
 
-    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+    // 用旧版生产者生成载荷，验证升级后仍可回放历史事件。
+    private final com.fasterxml.jackson.databind.ObjectMapper legacy =
+            new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper mapper = new ObjectMapper();
 
     private static WorkflowTerminalMessage message() {
         return new WorkflowTerminalMessage("workflow:inst-9", 1, "acme", "inst-9",
@@ -87,7 +89,7 @@ class WorkflowTerminalKafkaListenerTest {
         WorkflowTerminalKafkaListener listener =
                 new WorkflowTerminalKafkaListener(callbackService, new InMemoryProcessedEventStore(), mapper);
 
-        listener.onMessage(mapper.writeValueAsString(message()));
+        listener.onMessage(legacy.writeValueAsString(message()));
 
         verify(callbackService).deliverEvent(org.mockito.ArgumentMatchers.any(), eq("acme"), eq("workflow:inst-9"));
     }

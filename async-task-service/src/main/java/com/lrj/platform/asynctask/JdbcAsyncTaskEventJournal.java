@@ -5,7 +5,7 @@ import com.lrj.platform.asynctask.mapper.AsyncTaskEventJournalRow;
 import com.lrj.platform.persistence.PlusMapperFactory;
 import com.lrj.platform.persistence.Rows;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;

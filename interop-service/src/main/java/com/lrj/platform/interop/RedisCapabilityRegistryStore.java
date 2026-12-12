@@ -1,7 +1,7 @@
 package com.lrj.platform.interop;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.interop.AgentCapabilityRegistry;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
@@ -28,7 +28,7 @@ public class RedisCapabilityRegistryStore implements CapabilityRegistryStore {
         }
         try {
             return Optional.of(json.readValue(value, AgentCapabilityRegistry.class));
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("invalid persisted capability registry", exception);
         }
     }
@@ -37,7 +37,7 @@ public class RedisCapabilityRegistryStore implements CapabilityRegistryStore {
     public void save(AgentCapabilityRegistry registry) {
         try {
             redis.opsForValue().set(key, json.writeValueAsString(registry));
-        } catch (JsonProcessingException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalStateException("capability registry serialization failed", exception);
         }
     }

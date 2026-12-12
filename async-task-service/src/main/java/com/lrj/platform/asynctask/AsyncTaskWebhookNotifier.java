@@ -1,6 +1,6 @@
 package com.lrj.platform.asynctask;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.audit.AuditEventType;
 import com.lrj.platform.audit.AuditLogger;
 import com.lrj.platform.protocol.asynctask.AsyncTask;
@@ -51,7 +51,7 @@ public class AsyncTaskWebhookNotifier {
                                     AuditLogger audit,
                                     @Qualifier("asyncTaskExecutor") Executor executor) {
         this(restTemplate, properties, audit, executor,
-                new ObjectMapper().findAndRegisterModules(), null);
+                new ObjectMapper(), null);
     }
 
     @Autowired

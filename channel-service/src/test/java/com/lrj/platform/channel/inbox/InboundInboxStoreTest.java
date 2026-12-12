@@ -1,6 +1,12 @@
 package com.lrj.platform.channel.inbox;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
+import java.security.MessageDigest;
+import com.lrj.platform.channel.dingtalk.DingtalkInboundMessage;
+import com.lrj.platform.channel.feishu.FeishuInboundMessage;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.migrations.SchemaMigrationRunner;
 import com.lrj.platform.migrations.SchemaName;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,6 +25,33 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.*;
 
 class InboundInboxStoreTest {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void replayUsesOriginalPayloadAndDeduplicationKey(boolean jdbc) throws Exception {
+        var legacy = new com.fasterxml.jackson.databind.ObjectMapper();
+        var storage = store(jdbc);
+        var inbox = new InboundInbox(storage, new ObjectMapper(), Runnable::run, Clock.systemUTC(),
+                1, 2, 1000, 0, 2000);
+        var events = Map.of(
+                "feishu", new FeishuInboundMessage("id", "u", "room", "a/b🙂"),
+                "dingtalk", new DingtalkInboundMessage("id", "room", "u", null, "a/b🙂"));
+        for (var event : events.entrySet()) {
+            String tenant = "tenant-" + UUID.randomUUID();
+            String source = event.getKey();
+            String body = legacy.writeValueAsString(event.getValue());
+            String id = sha256(legacy.writeValueAsString(List.of(tenant, source, "id")));
+            storage.receive(new InboundInboxMessage(id, tenant, source, "id", sha256(body), body, null,
+                    InboundInboxMessage.PENDING, 0, null, 0, 0, 1, 1, 1, null));
+            inbox.receive(tenant, source, "id", event.getValue());
+            assertThat(storage.list(tenant, 10)).hasSize(1);
+        }
+    }
+
+    private static String sha256(String input) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(input.getBytes(StandardCharsets.UTF_8)));
+    }
+
     private InboundInboxStore store(boolean jdbc) {
         if (!jdbc) return new InMemoryInboundInboxStore(100);
         String integrationUrl = System.getenv("CHANNEL_INBOX_TEST_DB_URL");

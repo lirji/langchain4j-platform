@@ -1,6 +1,6 @@
 package com.lrj.platform.asynctask;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.security.AsyncTaskWorkerToken;
 import com.lrj.platform.security.InternalSecurityProperties;
 import com.lrj.platform.security.InternalToken;
@@ -59,7 +59,7 @@ class AsyncTaskWorkerAuthorizationEndpointTest {
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-        String taskId = objectMapper.readTree(created).get("taskId").asText();
+        String taskId = objectMapper.readTree(created).get("taskId").asString("");
 
         http.perform(post("/async/tasks/{taskId}/lease", taskId)
                         .header(security.getInternalHeader(), userToken)
@@ -128,7 +128,7 @@ class AsyncTaskWorkerAuthorizationEndpointTest {
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-        String otherTaskId = objectMapper.readTree(otherCreated).get("taskId").asText();
+        String otherTaskId = objectMapper.readTree(otherCreated).get("taskId").asString("");
         String wrongActorToken = signer.mint(
                 owner, "agentscope-orchestrator", "lease", otherTaskId);
         http.perform(post("/async/tasks/{taskId}/lease", otherTaskId)

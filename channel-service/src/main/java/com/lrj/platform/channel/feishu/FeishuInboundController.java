@@ -1,7 +1,7 @@
 package com.lrj.platform.channel.feishu;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.channel.inbox.InboundInbox;
 import com.lrj.platform.channel.inbox.InboundInboxStore;
 import org.slf4j.Logger;
@@ -58,7 +58,7 @@ public class FeishuInboundController {
                     log.warn("feishu event signature invalid");
                     return ResponseEntity.status(401).body(Map.of("error", "invalid signature"));
                 }
-                root = json.readTree(crypto.decrypt(root.get("encrypt").asText()));
+                root = json.readTree(crypto.decrypt(root.get("encrypt").asString("")));
             }
 
             if (!verificationTokenOk(root)) {
@@ -124,6 +124,6 @@ public class FeishuInboundController {
 
     private static String text(JsonNode node, String field) {
         JsonNode v = node.get(field);
-        return v == null || v.isNull() ? null : v.asText();
+        return v == null || v.isNull() ? null : v.asString("");
     }
 }

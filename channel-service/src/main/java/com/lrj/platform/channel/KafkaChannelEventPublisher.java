@@ -1,7 +1,7 @@
 package com.lrj.platform.channel;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.channel.ChannelEvent;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -34,7 +34,7 @@ public class KafkaChannelEventPublisher implements ChannelEventPublisher {
     public void publish(ChannelEvent event) {
         try {
             kafkaTemplate.send(properties.getEventsTopic(), event.eventId(), objectMapper.writeValueAsString(event));
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("failed to serialize channel event", ex);
         }
     }

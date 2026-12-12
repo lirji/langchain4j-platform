@@ -1,8 +1,8 @@
 package com.lrj.platform.asynctask;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.asynctask.mapper.DagCheckpointMapper;
 import com.lrj.platform.persistence.PlusMapperFactory;
 import com.lrj.platform.protocol.asynctask.DagCheckpoint;
@@ -84,11 +84,11 @@ public final class DagCheckpointStore {
     }
     private String encode(Map<String,Object> state) {
         try { return json.writeValueAsString(state); }
-        catch (JsonProcessingException e) { throw error(HttpStatus.BAD_REQUEST); }
+        catch (JacksonException e) { throw error(HttpStatus.BAD_REQUEST); }
     }
     private Map<String,Object> decode(String state) {
         try { return json.readValue(state, new TypeReference<Map<String,Object>>() { }); }
-        catch (JsonProcessingException e) { throw new IllegalStateException("invalid stored DAG checkpoint", e); }
+        catch (JacksonException e) { throw new IllegalStateException("invalid stored DAG checkpoint", e); }
     }
     private static ResponseStatusException error(HttpStatus status) { return new ResponseStatusException(status, "DAG checkpoint rejected"); }
 }

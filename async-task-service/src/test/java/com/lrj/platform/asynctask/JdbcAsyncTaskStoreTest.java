@@ -1,6 +1,7 @@
 package com.lrj.platform.asynctask;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lrj.platform.protocol.event.AsyncTaskLifecycleMessage;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.asynctask.AsyncTask;
 import com.lrj.platform.protocol.asynctask.AsyncTaskStatus;
 import org.junit.jupiter.api.Test;
@@ -44,11 +45,10 @@ class JdbcAsyncTaskStoreTest {
     }
 
     @Test
-    void transitionToTerminal_atomicallyWritesLifecycleOutboxRow() {
+    void transitionToTerminal_atomicallyWritesLifecycleOutboxRow() throws Exception {
         DataSource ds = h2("async_task_lifecycle_atomic");
         AsyncTaskLifecycleOutbox outbox = new AsyncTaskLifecycleOutbox(ds); // 与 store 同一数据源 → 同事务
-        ObjectMapper mapper = new ObjectMapper()
-                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule()); // 消息含 Instant
+        ObjectMapper mapper = new ObjectMapper();
         JdbcAsyncTaskStore store = new JdbcAsyncTaskStore(ds, mapper, Duration.ofHours(1),
                 new DataSourceTransactionManager(ds), provider(outbox));
         store.put(task("task-x", AsyncTaskStatus.RUNNING, null, null));
@@ -64,6 +64,15 @@ class JdbcAsyncTaskStoreTest {
         assertThat(jdbc.queryForObject(
                 "SELECT EVENT_ID FROM ASYNC_TASK_LIFECYCLE_OUTBOX", String.class))
                 .isEqualTo("asynctask:task-x:SUCCEEDED");
+
+        // 旧版中继仍需读懂新版生产者提交的事件和 ISO 时间。
+        var legacy = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        var row = outbox.claimDue(System.currentTimeMillis(), 1).getFirst();
+        var message = legacy.readValue(row.payloadJson(), AsyncTaskLifecycleMessage.class);
+        assertThat(message.eventId()).isEqualTo(row.eventId());
+        assertThat(message.result()).isEqualTo(Map.of("a", 1));
+        assertThat(legacy.readTree(row.payloadJson()).path("occurredAt").asText())
+                .isEqualTo(message.occurredAt().toString());
 
         // 已终态的 no-op 重写：不重复入队（EVENT_ID 幂等 + 终态转变判定）
         store.update("task-x", t -> t);

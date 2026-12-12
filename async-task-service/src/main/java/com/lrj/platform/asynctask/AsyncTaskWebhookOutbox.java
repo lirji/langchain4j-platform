@@ -5,7 +5,7 @@ import com.lrj.platform.asynctask.mapper.AsyncTaskWebhookOutboxRow;
 import com.lrj.platform.persistence.PlusMapperFactory;
 import com.lrj.platform.persistence.Rows;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.asynctask.AsyncTask;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

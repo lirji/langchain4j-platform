@@ -1,6 +1,6 @@
 package com.lrj.platform.interop;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.interop.a2a.A2aPushNotificationStore;
 import com.lrj.platform.interop.a2a.A2aPushTokenCipher;
 import com.lrj.platform.interop.a2a.A2aStateRepository;

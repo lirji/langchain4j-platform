@@ -1,8 +1,9 @@
 package com.lrj.platform.channel;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
 import com.lrj.platform.channel.mapper.OutboundDeliveryMapper;
 import com.lrj.platform.channel.mapper.OutboundDeliveryMapper.Entry;
 import com.lrj.platform.persistence.PlusMapperFactory;
@@ -23,7 +24,8 @@ import java.util.List;
 @Component
 @ConditionalOnProperty(name = "channel.delivery.enabled", havingValue = "true")
 final class OutboundDeliveryJournal {
-    private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+    private static final ObjectMapper JSON = JsonMapper.builder()
+            .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
     private final OutboundDeliveryMapper db;
     private final ChannelCallbackService callbacks;
 
@@ -44,7 +46,7 @@ final class OutboundDeliveryJournal {
         String fingerprint;
         try {
             fingerprint = hash(JSON.writeValueAsString(request));
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new DeliveryReviewRequired("CHANNEL_DELIVERY_REJECTED");
         }
         String trace = traceId != null && traceId.matches("[a-zA-Z0-9_.:-]{1,128}") ? traceId : null;

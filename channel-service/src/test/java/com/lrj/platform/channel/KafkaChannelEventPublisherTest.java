@@ -1,7 +1,6 @@
 package com.lrj.platform.channel;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.channel.ChannelEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -26,7 +25,7 @@ class KafkaChannelEventPublisherTest {
         KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
         ChannelProperties properties = new ChannelProperties();
         properties.setEventsTopic("channel.events");
-        ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        ObjectMapper objectMapper = new ObjectMapper();
         KafkaChannelEventPublisher publisher = new KafkaChannelEventPublisher(kafkaTemplate, objectMapper, properties);
 
         publisher.publish(new ChannelEvent(

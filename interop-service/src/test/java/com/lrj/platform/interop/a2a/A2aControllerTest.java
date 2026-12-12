@@ -1,6 +1,8 @@
 package com.lrj.platform.interop.a2a;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.interop.InteropProperties;
 import com.lrj.platform.protocol.agent.AgentTaskView;
 import com.lrj.platform.security.InternalSecurityProperties;
@@ -39,7 +41,28 @@ class A2aControllerTest {
                 (chatId, message, cancellation, onToken, onDone, onError) -> onDone.run(),
                 (taskId, cancellation, onUpdate, onDone, onError) -> onDone.run(),
                 gateway, stateStore, mapper, json, Runnable::run);
-        return new A2aController(service, streamService, json);
+        return new A2aController(service, streamService);
+    }
+
+    @Test
+    void webConverterPreservesRpcIdsAndRejectsInvalidParameters() throws Exception {
+        var mvc = MockMvcBuilders
+                .standaloneSetup(controller(new FakeGateway())).build();
+        var legacy = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String method : List.of("message/send", "message/stream")) {
+            for (Object id : List.of("007", 7)) {
+                String request = legacy.writeValueAsString(Map.of("id", id, "method", method,
+                        "jsonrpc", "2.0", "params", Map.of("message", "private-fixture")));
+                var response = mvc.perform(MockMvcRequestBuilders
+                                .post("/interop/a2a").contentType("application/json").content(request))
+                        .andReturn().getResponse();
+                assertThat(response.getStatus()).isEqualTo(200);
+                var body = legacy.readTree(response.getContentAsByteArray());
+                assertThat(body.get("id")).isEqualTo(legacy.valueToTree(id));
+                assertThat(body.at("/error/message").asText()).doesNotContain("private-fixture", "com.lrj", "jackson");
+                assertThat(body.at("/error/code").asInt()).isEqualTo(JsonRpcError.INVALID_PARAMS);
+            }
+        }
     }
 
     @Test

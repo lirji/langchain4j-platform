@@ -1,6 +1,6 @@
 package com.lrj.platform.channel;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.audit.AuditLogger;
 import com.lrj.platform.eventbus.JdbcProcessedEventStore;
 import com.lrj.platform.protocol.event.WorkflowTerminalMessage;
@@ -36,7 +36,7 @@ class KafkaDeliveryRecoveryTest {
     void uncommittedOffsetAfterSuccessfulWebhookDoesNotResend(String compression) throws Exception {
         assertThat(System.getenv("CHANNEL_DELIVERY_TEST_DB_URL")).isNotBlank();
         var ds = OutboundDeliveryJournalTest.database();
-        var json = new ObjectMapper().findAndRegisterModules();
+        var json = new ObjectMapper();
         String tenant = "t-" + compression;
         String topic = "recovery-" + UUID.randomUUID();
         String broker = System.getenv("CHANNEL_DELIVERY_TEST_BROKER");
@@ -45,7 +45,7 @@ class KafkaDeliveryRecoveryTest {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             try (exchange) {
-                seen.add(json.readTree(exchange.getRequestBody()).get("messageId").asText());
+                seen.add(json.readTree(exchange.getRequestBody()).get("messageId").asString(""));
                 exchange.sendResponseHeaders(204, -1);
             }
         });

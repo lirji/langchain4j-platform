@@ -1,7 +1,6 @@
 package com.lrj.platform.channel;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.eventbus.InMemoryProcessedEventStore;
 import com.lrj.platform.protocol.channel.ChannelCallbackRequest;
 import com.lrj.platform.protocol.event.AsyncTaskLifecycleMessage;
@@ -23,7 +22,10 @@ import static org.mockito.Mockito.verify;
  */
 class AsyncTaskLifecycleKafkaListenerTest {
 
-    private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+    // 用旧版生产者生成载荷，验证升级后仍可回放历史事件。
+    private final com.fasterxml.jackson.databind.ObjectMapper legacy =
+            new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper mapper = new ObjectMapper();
 
     private static AsyncTaskLifecycleMessage message() {
         return new AsyncTaskLifecycleMessage("asynctask:task-7:SUCCEEDED", 1, "acme", "task-7",
@@ -67,7 +69,7 @@ class AsyncTaskLifecycleKafkaListenerTest {
         AsyncTaskLifecycleKafkaListener listener =
                 new AsyncTaskLifecycleKafkaListener(callbackService, new InMemoryProcessedEventStore(), mapper);
 
-        listener.onMessage(mapper.writeValueAsString(message()));
+        listener.onMessage(legacy.writeValueAsString(message()));
 
         verify(callbackService).deliverEvent(org.mockito.ArgumentMatchers.any(), eq("acme"), eq("asynctask:task-7:SUCCEEDED"));
     }
