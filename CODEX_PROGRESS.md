@@ -19,3 +19,7 @@
 - 证据与恢复：`target/readme-project-showcase/` 保存校验、文件指纹与 Git 交付结果；Git 是否已完成以 `delivery.json` 及任务分支/main/`origin/main` 的包含关系核对，避免重复提交。无运行服务、无新建 worktree；预览和校验产物可清理，旧任务数据及其他工作树保留。
 - CI 边界：基线 `919ec70` 的 Coding Agent Kit CI 通过、供应链工作流失败；本任务不改代码/流水线，不将文档验证视为生产发布准入。新提交 CI 实际状态记录于交付结果。
 - 已核实两个展示仓库均为 GitHub 公开仓库；IAM SDK 尚未发布公共 Maven，首页已补固定版本依赖准备。无部署、模型调用或 AgentScope 仓库修改。规范采用根 AGENTS、`project-documentation`、`task-git-delivery`；旧任务恢复入口保持。
+
+## 独立任务 Harness 可靠性改造（2026-12-12）
+
+基线 0117493，分支 feat/harness-reliability。[执行计划与技术评审](docs/平台工程/harness-implementation.md)。开始评分器、独立评审、渠道重放与持续回归，保留前任务状态。
