@@ -1,0 +1,35 @@
+package com.lrj.platform.asynctask;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lrj.platform.protocol.asynctask.AsyncTask;
+import com.lrj.platform.protocol.asynctask.AsyncTaskStatus;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import java.time.Instant;
+import java.util.Map;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class HarnessAcceptanceTest {
+    private final DriverManagerDataSource db = new DriverManagerDataSource(
+            "jdbc:h2:mem:acceptance;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
+
+    private final AsyncTaskWebhookOutbox queue = new AsyncTaskWebhookOutbox(db, new ObjectMapper());
+
+    private void enqueue(String id) {
+        var now = Instant.ofEpochMilli(1000);
+        var task = new AsyncTask(id, "acme", "alice", "agent.run", AsyncTaskStatus.SUCCEEDED,
+                Map.of(), Map.of("ok", true), null, "http://fixture.invalid", now, now, now);
+        queue.enqueue(task, "http://fixture.invalid", 1000L);
+    }
+
+    @Test
+    void anotherWorkerMustWaitForExpiryAndRetryDeadline() {
+        enqueue("notice");
+        assertThat(queue.claimDue(1000, 1, "one", 2000)).hasSize(1);
+        assertThat(queue.claimDue(2999, 1, "two", 2000)).isEmpty();
+        assertThat(queue.claimDue(3000, 1, "two", 2000)).hasSize(1);
+        queue.markRetry("notice", 1, 3500, "timeout", 3100);
+        assertThat(queue.claimDue(3499, 1, "three", 2000)).isEmpty();
+        assertThat(queue.claimDue(3500, 1, "three", 2000)).hasSize(1);
+    }
+}

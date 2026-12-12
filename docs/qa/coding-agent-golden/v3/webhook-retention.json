@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "coding-agent-golden/v1",
+  "id": "webhook-retention",
+  "kind": "feature",
+  "tier": "extended",
+  "difficulty": "hard",
+  "sourceCommitSubject": "feat(async-task): retain delivered webhook outbox rows",
+  "title": "retain delivered webhook outbox rows",
+  "baseRef": "a123eb434fa114783acaeca52ee58a54c5f937fe",
+  "oracleRef": "a5b55531430051a3b0fb4b6d6458e777b2933e79",
+  "prompt": "在保持现有公开契约的前提下完成“retain delivered webhook outbox rows”，补充或更新聚焦验证，并避免无关改动。",
+  "riskTags": [
+    "feature",
+    "hard"
+  ],
+  "allowedPaths": [
+    "README.md",
+    "async-task-service/**",
+    "deploy/**",
+    "docs/**"
+  ],
+  "forbiddenPaths": [
+    ".env",
+    "secrets/**",
+    ".git/**"
+  ],
+  "verification": [
+    {
+      "name": "diff-whitespace",
+      "command": [
+        "git",
+        "diff",
+        "--check",
+        "a123eb434fa114783acaeca52ee58a54c5f937fe",
+        "--"
+      ]
+    },
+    {
+      "name": "behavior",
+      "command": [
+        "mvn",
+        "-B",
+        "-pl",
+        "async-task-service",
+        "-am",
+        "-Dtest=HarnessAcceptanceTest",
+        "-Dsurefire.failIfNoSpecifiedTests=false",
+        "test"
+      ]
+    }
+  ],
+  "scoring": {
+    "pathScope": 30,
+    "verification": 50,
+    "rubric": 20,
+    "passThreshold": 80,
+    "rubricItems": [
+      {
+        "id": "intended-scope",
+        "description": "Changes include the intended historical component scope.",
+        "weight": 20,
+        "evidencePaths": [
+          "async-task-service/src/main/**"
+        ]
+      }
+    ]
+  },
+  "acceptanceDigest": "sha256:7b12f3f8fc6dad569194c90a4f12683b0aa18593a54e94dd96aafedc59747b27"
+}

@@ -1,0 +1,28 @@
+package com.lrj.platform.asynctask;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lrj.platform.protocol.asynctask.AsyncTask;
+import com.lrj.platform.protocol.asynctask.AsyncTaskStatus;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import java.time.Instant;
+import java.util.Map;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class HarnessAcceptanceTest {
+    private final DriverManagerDataSource db = new DriverManagerDataSource(
+            "jdbc:h2:mem:acceptance;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
+
+    @Test
+    void leaseIsExclusiveAcrossIndependentStores() {
+        var first = new JdbcAsyncTaskStore(db, new ObjectMapper(), java.time.Duration.ofHours(1));
+        var second = new JdbcAsyncTaskStore(db, new ObjectMapper(), java.time.Duration.ofHours(1));
+        var now = Instant.now();
+        first.put(new AsyncTask("job", "acme", "alice", "agent.run", AsyncTaskStatus.RUNNING,
+                Map.of(), null, null, null, now, now, null, "expired", now.minusSeconds(30)));
+        var deadline = now.plusSeconds(120);
+        assertThat(first.lease("job", "one", deadline).orElseThrow().leaseOwnerId()).isEqualTo("one");
+        assertThat(second.lease("job", "two", deadline).orElseThrow().leaseOwnerId()).isEqualTo("one");
+        assertThat(first.get("job").orElseThrow().leaseOwnerId()).isEqualTo("one");
+    }
+}

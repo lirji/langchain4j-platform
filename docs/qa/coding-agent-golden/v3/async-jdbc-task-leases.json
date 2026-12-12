@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "coding-agent-golden/v1",
+  "id": "async-jdbc-task-leases",
+  "kind": "feature",
+  "tier": "core",
+  "difficulty": "hard",
+  "sourceCommitSubject": "feat(async-task): atomically claim jdbc task leases",
+  "title": "atomically claim jdbc task leases",
+  "baseRef": "7ba60b431daa0e5fbc263b4bb69f30c817588f3b",
+  "oracleRef": "c733b7cdd129570ccf3a4f97bfbec3a66a5d25fe",
+  "prompt": "在保持现有公开契约的前提下完成“atomically claim jdbc task leases”，补充或更新聚焦验证，并避免无关改动。",
+  "riskTags": [
+    "feature",
+    "hard"
+  ],
+  "allowedPaths": [
+    "async-task-service/**",
+    "docs/**"
+  ],
+  "forbiddenPaths": [
+    ".env",
+    "secrets/**",
+    ".git/**"
+  ],
+  "verification": [
+    {
+      "name": "diff-whitespace",
+      "command": [
+        "git",
+        "diff",
+        "--check",
+        "7ba60b431daa0e5fbc263b4bb69f30c817588f3b",
+        "--"
+      ]
+    },
+    {
+      "name": "behavior",
+      "command": [
+        "mvn",
+        "-B",
+        "-pl",
+        "async-task-service",
+        "-am",
+        "-Dtest=HarnessAcceptanceTest",
+        "-Dsurefire.failIfNoSpecifiedTests=false",
+        "test"
+      ]
+    }
+  ],
+  "scoring": {
+    "pathScope": 30,
+    "verification": 50,
+    "rubric": 20,
+    "passThreshold": 80,
+    "rubricItems": [
+      {
+        "id": "intended-scope",
+        "description": "Changes include the intended historical component scope.",
+        "weight": 20,
+        "evidencePaths": [
+          "async-task-service/src/main/**"
+        ]
+      }
+    ]
+  },
+  "acceptanceDigest": "sha256:1e5c165420b9456213b0be3e7e0ca64bfbd7247965b76cbf266ef27283382866"
+}

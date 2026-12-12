@@ -1,0 +1,37 @@
+package com.lrj.platform.asynctask;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lrj.platform.protocol.asynctask.AsyncTask;
+import com.lrj.platform.protocol.asynctask.AsyncTaskStatus;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import java.time.Instant;
+import java.util.Map;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class HarnessAcceptanceTest {
+    private final DriverManagerDataSource db = new DriverManagerDataSource(
+            "jdbc:h2:mem:acceptance;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
+
+    private final AsyncTaskWebhookOutbox queue = new AsyncTaskWebhookOutbox(db, new ObjectMapper());
+
+    private void enqueue(String id) {
+        var now = Instant.ofEpochMilli(1000);
+        var task = new AsyncTask(id, "acme", "alice", "agent.run", AsyncTaskStatus.SUCCEEDED,
+                Map.of(), Map.of("ok", true), null, "http://fixture.invalid", now, now, now);
+        queue.enqueue(task, "http://fixture.invalid", 1000L);
+    }
+
+    @Test
+    void cleanupRetainsBoundaryAndUndeliveredEvidence() {
+        for (String id : new String[]{"old", "boundary", "dead", "pending"}) enqueue(id);
+        queue.markDelivered("old", 1999);
+        queue.markDelivered("boundary", 2000);
+        queue.markDead("dead", 3, "timeout", 1500);
+        assertThat(queue.purgeDeliveredBefore(2000)).isEqualTo(1);
+        assertThat(queue.purgeDeliveredBefore(2000)).isZero();
+        assertThat(new org.springframework.jdbc.core.JdbcTemplate(db).queryForList(
+                "SELECT OUTBOX_ID FROM ASYNC_TASK_WEBHOOK_OUTBOX", String.class))
+                .containsExactlyInAnyOrder("boundary", "dead", "pending");
+    }
+}
