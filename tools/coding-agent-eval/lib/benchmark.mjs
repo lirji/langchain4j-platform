@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { cleanupWorktree, CommandError, prepareWorktree, repositoryRoot } from './git.mjs';
 import { findCase, stableStringify, ValidationError } from './manifest.mjs';
-import { scoreCase } from './scorer.mjs';
+import { scoreCase, SCORING_VERSION } from './scorer.mjs';
 import { runCodexCandidate } from './candidate.mjs';
 import { createVerificationRunner } from './sandbox.mjs';
 import { appendEvent, readEvents, sanitizeTelemetry, sha256, verifyEventChain } from './telemetry.mjs';
@@ -45,6 +45,7 @@ export async function createBenchmarkPlan(dataset, options) {
         createdAt,
         dataset: { id: dataset.manifest.datasetId, version: dataset.manifest.version, digest: dataset.manifest.digest },
         toolVersion: dataset.manifest.toolVersion,
+        scoringVersion: SCORING_VERSION,
         candidate: options.candidate,
         model: options.model ?? null,
         workflowVersion: options.workflowVersion ?? 'p1-p2-v1',
@@ -127,6 +128,7 @@ function classifyCaught(error) {
 
 export async function runBenchmark(dataset, runDirectory, options = {}) {
     const state = await loadBenchmarkRun(runDirectory, dataset);
+    if (state.plan.scoringVersion !== SCORING_VERSION) throw new ValidationError('create a new plan for current scoring rules');
     if (state.plan.candidate === 'codex' && options.allowModelExecution !== true) {
         throw new ValidationError('codex benchmark requires --allow-model-execution');
     }
@@ -161,7 +163,8 @@ export async function runBenchmark(dataset, runDirectory, options = {}) {
             details: { attempt: prior.attempts }
         });
         try {
-            metadata = await prepareWorktree(state.plan.sourceRepo, caseData, state.plan.candidate === 'oracle');
+            metadata = await prepareWorktree(state.plan.sourceRepo, caseData, state.plan.candidate === 'oracle',
+                state.plan.candidate === 'codex');
             if (state.plan.candidate === 'codex') {
                 candidateResult = await candidateRunner({
                     workspace: metadata.workspace,
@@ -267,6 +270,7 @@ export async function generateBenchmarkReport(dataset, runDirectory) {
         candidate: state.plan.candidate,
         model: state.plan.model,
         workflowVersion: state.plan.workflowVersion,
+        scoringVersion: state.plan.scoringVersion,
         isolation: state.plan.isolation,
         overallStatus: state.checkpoint.overallStatus,
         totalCases: entries.length,

@@ -18,8 +18,13 @@ export function runCommand(command, options = {}) {
             cwd: options.cwd,
             env: options.env ?? process.env,
             shell: false,
-            stdio: ['ignore', 'pipe', 'pipe']
+            stdio: [options.input ? 'pipe' : 'ignore', 'pipe', 'pipe']
         });
+        if (options.input) {
+            child.stdin.on('error', reject);
+            child.stdin.end(options.input);
+        }
+        child.stdout.setEncoding('utf8');
         let stdout = '';
         let stderr = '';
         const maxOutput = options.maxOutput ?? 200_000;
@@ -52,14 +57,34 @@ export async function refExists(repoRoot, ref) {
 
 export async function changedFiles(repoRoot, baseRef) {
     if (!await refExists(repoRoot, baseRef)) throw new CommandError(`missing git ref: ${baseRef}`, { exitCode: 3 });
-    const tracked = await runCommand(['git', 'diff', '--name-only', '-z', '--diff-filter=ACMRTUXB', baseRef, '--'], { cwd: repoRoot });
+    const tracked = await runCommand(['git', 'diff', '--name-only', '-z', '--no-renames', baseRef, '--'], { cwd: repoRoot });
     if (tracked.exitCode !== 0) throw new CommandError(`cannot calculate diff from ${baseRef}`, tracked);
     const untracked = await runCommand(['git', 'ls-files', '--others', '--exclude-standard', '-z'], { cwd: repoRoot });
     if (untracked.exitCode !== 0) throw new CommandError('cannot list untracked files', untracked);
+    if ([tracked, untracked].some(result => result.stdout.length >= 200_000)) {
+        throw new CommandError('file list exceeds safe scoring limit', { exitCode: 2 });
+    }
     return [...new Set(`${tracked.stdout}${untracked.stdout}`.split('\0').filter(Boolean))].sort();
 }
 
-export async function prepareWorktree(sourceRepo, caseData, useOracle = false) {
+// 仅复制起始提交与其完整文件树，不为候选保留源仓库引用、父提交或共享对象库。
+async function prepareSnapshot(repoRoot, workspace, ref) {
+    const run = async (cwd, args, options = {}) => {
+        const result = await runCommand(['git', ...args], { cwd, ...options });
+        if (result.exitCode !== 0) throw new CommandError('cannot prepare isolated base snapshot', result);
+        return result.stdout;
+    };
+    const commit = (await run(repoRoot, ['rev-parse', '--verify', ref + '^{commit}'])).trim();
+    const objects = await run(repoRoot, ['rev-list', '--objects', '--no-object-names', commit + '^{tree}'],
+        { maxOutput: Infinity });
+    await run(repoRoot, ['init', '--quiet', workspace]);
+    await run(repoRoot, ['pack-objects', '--quiet', path.join(workspace, '.git/objects/pack/pack')],
+        { input: commit + '\n' + objects });
+    await writeFile(path.join(workspace, '.git/shallow'), commit + '\n');
+    await run(workspace, ['checkout', '--detach', '--quiet', commit]);
+}
+
+export async function prepareWorktree(sourceRepo, caseData, useOracle = false, snapshot = false) {
     const repoRoot = await repositoryRoot(sourceRepo);
     const ref = useOracle ? caseData.oracleRef : caseData.baseRef;
     if (!await refExists(repoRoot, ref)) {
@@ -68,10 +93,16 @@ export async function prepareWorktree(sourceRepo, caseData, useOracle = false) {
     const container = await mkdtemp(path.join(os.tmpdir(), `coding-agent-${caseData.id}-`));
     const workspace = path.join(container, 'worktree');
     await mkdir(path.join(container, 'metadata'));
-    const result = await runCommand(['git', 'worktree', 'add', '--detach', workspace, ref], { cwd: repoRoot });
-    if (result.exitCode !== 0) {
+    try {
+        if (snapshot) {
+            await prepareSnapshot(repoRoot, workspace, ref);
+        } else {
+            const result = await runCommand(['git', 'worktree', 'add', '--detach', workspace, ref], { cwd: repoRoot });
+            if (result.exitCode !== 0) throw new CommandError('cannot prepare worktree', result);
+        }
+    } catch (error) {
         await rm(container, { recursive: true, force: true });
-        throw new CommandError(`cannot prepare worktree for ${caseData.id}`, result);
+        throw error;
     }
     const metadata = {
         createdBy: 'coding-agent-eval',
@@ -79,7 +110,7 @@ export async function prepareWorktree(sourceRepo, caseData, useOracle = false) {
         sourceRepo: repoRoot,
         workspace,
         ref,
-        mode: useOracle ? 'oracle' : 'base'
+        mode: snapshot ? 'snapshot' : useOracle ? 'oracle' : 'base'
     };
     await writeFile(path.join(container, 'metadata', 'worktree.json'), `${JSON.stringify(metadata, null, 2)}\n`, { flag: 'wx' });
     return metadata;
@@ -104,7 +135,7 @@ export async function cleanupWorktree(metadata) {
     if (markerData.createdBy !== 'coding-agent-eval' || markerData.workspace !== metadata.workspace) {
         throw new CommandError('worktree marker does not match cleanup target', { exitCode: 2 });
     }
-    if (workspace) {
+    if (workspace && markerData.mode !== 'snapshot') {
         const result = await runCommand(['git', 'worktree', 'remove', '--force', workspace], { cwd: metadata.sourceRepo });
         if (result.exitCode !== 0) throw new CommandError(`cannot remove worktree ${workspace}`, result);
     }

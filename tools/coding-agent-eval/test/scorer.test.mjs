@@ -104,3 +104,42 @@ test('records the verification runner isolation evidence', async () => {
     assert.equal(report.verdict, 'pass');
     assert.equal(report.checks[0].isolation, 'docker');
 });
+
+test('scope includes a forbidden deletion and both sides of a staged move', async () => {
+    for (const action of [['rm', 'src/main.txt'], ['mv', 'src/main.txt', 'src/new.txt']]) {
+        const { root, baseRef } = await createRepository();
+        await runCommand(['git', ...action], { cwd: root });
+        await mkdir(path.join(root, 'src'), { recursive: true });
+        await writeFile(path.join(root, 'src', 'allowed.txt'), 'change\n');
+        const report = await scoreCase(fixtureCase(baseRef, { forbiddenPaths: ['src/main.txt'] }), root);
+        assert.equal(report.verdict, 'fail');
+        assert.deepEqual(report.scope.forbiddenFiles, ['src/main.txt']);
+        if (action[0] === 'mv') assert.ok(report.changedFiles.includes('src/new.txt'));
+    }
+});
+
+test('a numerical pass without any rubric evidence fails', async () => {
+    const { root, baseRef } = await createRepository();
+    await writeFile(path.join(root, 'src', 'main.txt'), 'change\n');
+    const data = fixtureCase(baseRef);
+    data.scoring.rubricItems[0].evidencePaths = ['missing/**'];
+    const report = await scoreCase(data, root);
+    assert.equal(report.scores.total, 80);
+    assert.equal(report.verdict, 'fail');
+});
+
+test('candidate snapshot contains only the base revision and no future objects', async () => {
+    const { root, baseRef } = await createRepository();
+    await writeFile(path.join(root, 'src', 'main.txt'), 'oracle\n');
+    await runCommand(['git', 'commit', '-am', 'oracle'], { cwd: root });
+    const future = (await runCommand(['git', 'rev-parse', 'HEAD'], { cwd: root })).stdout.trim();
+    const metadata = await prepareWorktree(root, fixtureCase(baseRef), false, true);
+    try {
+        const cwd = metadata.workspace;
+        assert.deepEqual(await changedFiles(cwd, baseRef), []);
+        assert.equal((await runCommand(['git', 'rev-parse', 'HEAD'], { cwd })).stdout.trim(), baseRef);
+        assert.notEqual((await runCommand(['git', 'cat-file', '-e', future], { cwd })).exitCode, 0);
+    } finally {
+        await cleanupWorktree(metadata);
+    }
+});

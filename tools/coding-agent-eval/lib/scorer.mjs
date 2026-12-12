@@ -3,6 +3,8 @@ import path from 'node:path';
 import { changedFiles, repositoryRoot, runCommand } from './git.mjs';
 import { matchesPath, validateCommand, ValidationError } from './manifest.mjs';
 
+export const SCORING_VERSION = '2';
+
 function round(value) {
     return Math.round(value * 100) / 100;
 }
@@ -59,12 +61,13 @@ export async function scoreCase(caseData, workspace, options = {}) {
     });
     const rubricScore = rubric.filter((item) => item.passed).reduce((sum, item) => sum + item.weight, 0);
     const total = round(pathScore + verificationScore + rubricScore);
-    const hardGatePassed = scopePassed && checks.every((check) => check.passed);
+    const hardGatePassed = scopePassed && (caseData.scoring.rubric === 0 || rubricScore > 0) && checks.every((check) => check.passed);
     const verdict = hardGatePassed && total >= caseData.scoring.passThreshold ? 'pass' : 'fail';
 
     return {
         schemaVersion: 'coding-agent-score/v1',
         toolVersion: '1.0.0',
+        scoringVersion: SCORING_VERSION,
         caseId: caseData.id,
         baseRef: caseData.baseRef,
         oracleRef: caseData.oracleRef,
