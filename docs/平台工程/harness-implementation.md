@@ -265,3 +265,13 @@ AGENTSCOPE_TEST_PYTHON="$PWD/../agentscope-platform/.venv/bin/python" \
 HikariCP 6.3.3 的 DriverDataSource 保留属性原类型，整数无法被按字符串读取的驱动参数正常识别。[入库数据源](../../knowledge-service/src/main/java/com/lrj/platform/knowledge/ingest/job/IngestionJobConfig.java)改为传递十进制毫秒字符串，保留正数校验、原超时值和测试上限。旧连接池也支持该形式，框架回滚时可保留此修复。
 
 修复后的原始静默握手用例实测 1.38 秒，低于原 4 秒上限。计时取自本地 Surefire 单例记录，只证明本机本轮运行满足约束。
+
+### 向量客户端共享 gRPC 运行时
+
+此前为避免 Milvus 与 Qdrant 传递版本混用而统一锁定 gRPC 1.59.1，仍有 grpc-netty-shaded 的扫描发现。该组件内嵌的网络代码不会随外部 Netty BOM 一起升级。选择 Qdrant Java 1.17.0 POM 声明的 1.75.0，保留 Protobuf 3.25.8。经测试类路径核对，API、Core、Stub、Protobuf 和 Netty Shaded 等组件均解析到同一版本。
+
+[双客户端测试](../../knowledge-service/src/test/java/com/lrj/platform/knowledge/GrpcVectorClientCompatibilityTest.java)在同一回环 TCP 连接上，分别用 Milvus 2.5.9 和 Qdrant 1.17.0 的生成桩调用版本查询与集合列表，验证序列化、服务注册和返回值。服务端使用固定响应，不涉及真实向量库、TLS、数据建索引或服务端版本升级。若联调出现问题，整体撤回 gRPC BOM 变更，不单独降级 shaded 包，保留双客户端回归测试并重扫。
+
+### 第五批验证与发布边界
+
+最终设置 AGENTSCOPE_TEST_PYTHON 后串行运行 `mvn -B -fae test`，本地沿用临时 Maven Central settings。26 个模块构建成功，1,757 项中 1,729 项通过、28 项条件跳过，包含跨进程任务与实际 HTTP 联验。另用 `python3 deploy/test-channel-delivery.py` 验证隔离渠道。生产切换、运行加固、迁移、供应链配置、可观测性、MyBatis 边界与 AgentScope 契约检查通过。未调用付费模型，未进行生产部署。最终剩余风险以本次 main 提交的聚合 Trivy 产物为准。

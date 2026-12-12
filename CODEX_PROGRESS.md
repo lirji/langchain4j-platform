@@ -33,3 +33,5 @@
 第三批从 67e91f1 继续，分支 feat/harness-judge-calibration。[技术评审](docs/平台工程/harness-implementation.md)记录 v3.1 六项行为验收、两个 Python 进程与 Java H2 的恢复和取消验证、Tomcat 10.1.63 补丁及 OpenAI 校准。全仓 1,724 项通过、30 项条件跳过，提示调整后 eval 及上游 239 项通过。仅 OpenAI，合成样本两轮 9/10、10/10，20 次授权已用完，不自动重跑。后续优先复核新 SBOM、补齐 44 项行为验收并联验 HTTP 取消传播。生产仍 HOLD，远程交付和 CI 状态按 main 实际提交核对。
 
 第四批基线 1ccf35d，分支 feat/harness-dependency-http。[技术评审与复现](docs/平台工程/harness-implementation.md)记录七组依赖升级、HTTP 领取和取消、v3.2 的 9/50 项行为验收。26 个模块构建成功，1,724 项通过、31 项条件跳过，跨进程专项 10 项通过，Node 43 项通过。未使用付费模型，未改相邻仓库。后续依据本批 main 扫描产物安排框架和 gRPC 升级，继续补齐 41 项历史任务。生产 HOLD，未部署。
+
+第五批从 7d6f4b0 继续，分支 feat/harness-spring-baseline。[执行与技术评审](docs/平台工程/harness-implementation.md)记录 Spring 过渡版本、网关迁移、数据库握手超时修复、向量客户端 gRPC 与 v3.3 评分端验收。26 个模块成功，1,729 项通过、28 项条件跳过，另有隔离渠道 4 项和 Node 43 项通过。付费模型未调用。后续以 main 聚合扫描为准，优先评审 Boot 4 配套迁移和 pgvector 兼容版本，仍有 39 项历史验收待补。生产 HOLD。

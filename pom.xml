@@ -126,21 +126,20 @@
                 <scope>import</scope>
             </dependency>
             <!--
-              固定 gRPC 版本：langchain4j-milvus 传递依赖的 Milvus SDK 与 langchain4j-qdrant
-              各自要求不同的 gRPC 版本，混用会 NoClassDefFoundError。统一钉到 Milvus SDK 要求的
-              1.59.1（与冻结的单体一致），knowledge-service 同时装配 milvus + qdrant 才不崩。
+              Milvus 和 Qdrant 在同一进程中使用 gRPC，统一到 Qdrant 1.17.0 声明的版本。
+              GrpcVectorClientCompatibilityTest 通过同一通道验证两套生成桩的序列化和调用。
             -->
             <dependency>
                 <groupId>io.grpc</groupId>
                 <artifactId>grpc-bom</artifactId>
-                <version>1.59.1</version>
+                <version>1.75.0</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
             <!--
               qdrant client 1.17.0 的 gRPC 桩需要 protobuf ≥3.25（MapFieldReflectionAccessor），
-              但 grpc-bom 1.59.1 传递的是 3.24.0 → createCollection 报 NoClassDefFoundError。
-              显式钉到 3.25.8（向后兼容 grpc 1.59.1 与 milvus SDK）。
+              旧依赖树中的 3.24.0 会在 createCollection 时触发 NoClassDefFoundError。
+              显式钉到 3.25.8，避免两个 SDK 的传递依赖影响解析顺序。
             -->
             <dependency>
                 <groupId>com.google.protobuf</groupId>
