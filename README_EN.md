@@ -17,11 +17,19 @@
 
 ## Portal tour
 
-| [Portal](docs/assets/screenshots/overview.png) | [Chat](docs/assets/screenshots/chat.png) | [RAG](docs/assets/screenshots/rag.png) | [Tasks](docs/assets/screenshots/tasks.png) |
-| :---: | :---: | :---: | :---: |
-| ![Portal](docs/assets/screenshots/overview.png) | ![Chat](docs/assets/screenshots/chat.png) | ![RAG](docs/assets/screenshots/rag.png) | ![Tasks](docs/assets/screenshots/tasks.png) |
+| Portal overview | Knowledge search |
+| :---: | :---: |
+| [![Portal overview](docs/assets/screenshots/overview.png)](docs/assets/screenshots/overview.png) | [![Knowledge search](docs/assets/screenshots/rag.png)](docs/assets/screenshots/rag.png) |
 
-These [July 2026 mobile QA captures](docs/qa/mobile-adapt-accept-0718/QA_REPORT.md) show the portal in Chromium device emulation, with account headers cropped out. Select a column title to enlarge. The login mode has since changed.
+| Chat draft | DAG editor |
+| :---: | :---: |
+| [![Chat draft](docs/assets/screenshots/chat.png)](docs/assets/screenshots/chat.png) | [![DAG editor](docs/assets/screenshots/agent.png)](docs/assets/screenshots/agent.png) |
+
+| ChatBI schema | Task monitor |
+| :---: | :---: |
+| [![ChatBI schema](docs/assets/screenshots/analytics.png)](docs/assets/screenshots/analytics.png) | [![Task monitor](docs/assets/screenshots/tasks.png)](docs/assets/screenshots/tasks.png) |
+
+Captured in Chromium on 2026-12-13 using an isolated local stack. Select an image to enlarge. The search hit comes from an uploaded fictional policy using hash embeddings. Chat and DAG inputs are drafts. No model calls were made for these captures.
 
 ## Quick start
 
@@ -43,7 +51,7 @@ cp -n deploy/.env.example deploy/.env
 **2. Configure identity and models.** Read the [local setup guide](docs/参考/platform-guide.md#本地运行) and [environment template](deploy/.env.example). Keep credentials outside the repository.
 
 - **Identity** · Defaults are `EDGE_CASDOOR_ENABLED=true` and `EDGE_CASDOOR_MODE=only`. Configure an external [Casdoor](docs/平台工程/公网化-OIDC-改造方案.md) organization, application, callback and JWKS. Business endpoints require a valid bearer token.
-- **Models** · Default chat reads `DEEPSEEK_API_KEY` from the environment. In `deploy/.env`, point `BAILIAN_CREDENTIAL_CSV` to a local Bailian credentials file for embeddings, reranking and vision. Live requests may incur charges.
+- **Models** · Default chat reads `DEEPSEEK_API_KEY` from the environment. In `deploy/.env`, point `BAILIAN_CREDENTIAL_CSV` to a local Bailian credentials file for embeddings, reranking and vision. Run `export VOICE_ENABLED=false` before launch to skip voice. Live requests may incur charges.
 
 **3. Start and verify.** The [launcher](deploy/start-all.sh) includes MySQL, Redis, Qdrant and Elasticsearch. For shared infrastructure, follow the [dev-infra setup](deploy/dev-infra/README.md) before using `--dev-infra`.
 ```bash
@@ -64,7 +72,7 @@ Expect a healthy AgentScope response and **401** for anonymous chat. Use the por
 | [Long-term memory](docs/对话与检索/memory-guide.md) | Stream chat over SSE with conversation context. Users confirm profile entries before recall and can correct, pin, forget or disable them. |
 | [ChatBI](docs/对话与检索/nl2sql-guide.md) and [workflows](docs/Agent编排/workflow-guide.md) | Analyst inspects schemas, generates SQL and explains results. Process combines order, policy and workflow evidence. |
 | [MCP](docs/互操作渠道/mcp-guide.md) and [A2A](docs/互操作渠道/a2a-guide.md) | Tool interfaces, agent cards, streaming and push relays, plus DingTalk and Feishu event bridges. |
-| [Multimodal](docs/多模态语音/vision-guide.md) | Image captions and image retrieval. Vision defaults on and [voice](docs/多模态语音/voice-guide.md) defaults off. |
+| [Multimodal](docs/多模态语音/vision-guide.md) | Image captions and image retrieval. Vision defaults on. The environment template enables [voice](docs/多模态语音/voice-guide.md), which bare Compose disables by default. |
 
 ## Architecture
 ![Java and Python request paths](docs/assets/architecture.svg)

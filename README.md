@@ -17,11 +17,19 @@
 
 ## 门户实览
 
-| [门户](docs/assets/screenshots/overview.png) | [对话](docs/assets/screenshots/chat.png) | [检索](docs/assets/screenshots/rag.png) | [任务](docs/assets/screenshots/tasks.png) |
-| :---: | :---: | :---: | :---: |
-| ![Portal](docs/assets/screenshots/overview.png) | ![Chat](docs/assets/screenshots/chat.png) | ![RAG](docs/assets/screenshots/rag.png) | ![Tasks](docs/assets/screenshots/tasks.png) |
+| 能力门户 | 知识检索与来源 |
+| :---: | :---: |
+| [![能力门户](docs/assets/screenshots/overview.png)](docs/assets/screenshots/overview.png) | [![知识检索与来源](docs/assets/screenshots/rag.png)](docs/assets/screenshots/rag.png) |
 
-截图来自 [2026 年 7 月移动端验收](docs/qa/mobile-adapt-accept-0718/QA_REPORT.md)（Chromium 设备仿真），已裁去账号栏。点击列名查看大图。当前登录方式与当时的兼容模式不同。
+| 对话草稿 | 多智能体 DAG 编排 |
+| :---: | :---: |
+| [![对话草稿](docs/assets/screenshots/chat.png)](docs/assets/screenshots/chat.png) | [![多智能体 DAG 编排](docs/assets/screenshots/agent.png)](docs/assets/screenshots/agent.png) |
+
+| ChatBI 表结构 | 异步任务中心 |
+| :---: | :---: |
+| [![ChatBI 表结构](docs/assets/screenshots/analytics.png)](docs/assets/screenshots/analytics.png) | [![异步任务中心](docs/assets/screenshots/tasks.png)](docs/assets/screenshots/tasks.png) |
+
+2026 年 12 月 13 日使用 Chromium 在本地隔离环境实拍，点击图片可放大。检索结果来自实际上传的虚构退款政策，使用本地哈希向量。对话与 DAG 展示提交前的输入，未调用模型。
 
 ## 快速开始
 
@@ -43,7 +51,7 @@ cp -n deploy/.env.example deploy/.env
 **2. 配置登录与模型。** 先阅读[本地运行手册](docs/参考/platform-guide.md#本地运行)和[环境模板](deploy/.env.example)，凭据留在仓库外。
 
 - **身份** · 默认 `EDGE_CASDOOR_ENABLED=true`、`EDGE_CASDOOR_MODE=only`。准备外部 [Casdoor](docs/平台工程/公网化-OIDC-改造方案.md) 组织、应用、回调及 JWKS。业务请求需要有效的 Bearer Token。
-- **模型** · 默认聊天从环境读取 `DEEPSEEK_API_KEY`。在 `deploy/.env` 设置 `BAILIAN_CREDENTIAL_CSV` 指向本地百炼凭据文件，供向量化、重排与视觉使用。真实请求可能计费。
+- **模型** · 默认聊天从环境读取 `DEEPSEEK_API_KEY`。在 `deploy/.env` 设置 `BAILIAN_CREDENTIAL_CSV` 指向本地百炼凭据文件，供向量化、重排与视觉使用。不使用语音时，在启动前执行 `export VOICE_ENABLED=false`。真实请求可能计费。
 
 **3. 启动并检查。** [标准脚本](deploy/start-all.sh)包含 MySQL、Redis、Qdrant、Elasticsearch 等基础设施。已有共享环境请先按 [dev-infra 指南](deploy/dev-infra/README.md)初始化，再使用 `--dev-infra`。
 ```bash
@@ -64,7 +72,7 @@ AgentScope 健康检查应成功，网关未认证请求应返回 **401**。以�
 | [长期记忆](docs/对话与检索/memory-guide.md) | SSE 流式对话结合多轮上下文。用户确认后画像进入召回，可修正、固定、遗忘或停用。 |
 | [ChatBI](docs/对话与检索/nl2sql-guide.md) 与 [流程](docs/Agent编排/workflow-guide.md) | Analyst 探表、生成 SQL 并解释结果。Process 汇集订单、知识和流程证据。 |
 | [MCP](docs/互操作渠道/mcp-guide.md) 与 [A2A](docs/互操作渠道/a2a-guide.md) | MCP 工具接口、A2A Agent Card、流式消息及推送中继，支持钉钉与飞书事件桥接。 |
-| [多模态](docs/多模态语音/vision-guide.md) | 图像描述与图片检索。视觉默认开启，[语音](docs/多模态语音/voice-guide.md)默认关闭。 |
+| [多模态](docs/多模态语音/vision-guide.md) | 图像描述与图片检索。视觉默认开启。[语音](docs/多模态语音/voice-guide.md)在基础 Compose 中默认关闭，环境模板会开启。 |
 
 ## 系统架构
 ![Java and Python request paths](docs/assets/architecture.svg)
