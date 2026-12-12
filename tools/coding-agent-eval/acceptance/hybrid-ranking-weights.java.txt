@@ -1,0 +1,44 @@
+package com.lrj.platform.knowledge;
+
+import com.lrj.platform.knowledge.hybrid.KeywordSearchService;
+import com.lrj.platform.security.TenantContext;
+import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.store.embedding.EmbeddingStore;
+import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import java.util.List;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
+
+/** 通过 Spring 属性和真实查询入口检查权重，避免仅验证构造器能否接收参数。 */
+class HarnessAcceptanceTest {
+    @Test
+    void scalesKeywordScoreWithoutChangingRawMatch() {
+        var keyword = mock(KeywordSearchService.class);
+        when(keyword.search(eq("fixture"), anyInt(), eq("guide"))).thenReturn(List.of(
+                new KeywordSearchService.KeywordHit(0.8, TextSegment.from("fixture"))));
+        var runner = new ApplicationContextRunner().withUserConfiguration(KnowledgeQueryService.class)
+                .withBean(EmbeddingStore.class, () -> new InMemoryEmbeddingStore<TextSegment>())
+                .withBean(EmbeddingModel.class, KnowledgeEmbeddingConfig.HashEmbeddingModel::new)
+                .withBean(KeywordSearchService.class, () -> keyword);
+        TenantContext.set(new TenantContext.Tenant("fixture", "reader", Set.of("chat")));
+        try {
+            for (double weight : new double[]{1.0, 0.25}) {
+                runner.withPropertyValues("app.rag.ranking.keyword-weight=" + weight).run(ctx -> {
+                    var hits = ctx.getBean(KnowledgeQueryService.class).query("fixture", 2, 0.0, "guide").hits();
+                    assertThat(hits).singleElement().satisfies(hit -> {
+                        assertThat(hit.source()).isEqualTo("keyword");
+                        assertThat(hit.score()).isEqualTo(0.8 * weight);
+                    });
+                });
+            }
+        } finally {
+            TenantContext.clear();
+        }
+    }
+}

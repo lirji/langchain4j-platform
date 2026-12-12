@@ -45,3 +45,5 @@
 第六批复扫。f31bacb 的聚合依赖发现从 5 条降到 0 条。首次进入镜像矩阵后，Java 运行层的 Ubuntu glibc 和前端 Alpine 软件包仍有发现。分支 fix/harness-runtime-images 统一 17 个 Java 补丁层并更新前端 NGINX 运行层，补上配置一致性检查。具体证据和回滚见[第六批追加评审](docs/平台工程/harness-implementation.md)。以最新 main 的 18 项镜像复扫为准，未执行生产部署。
 
 第七批从 17c3c4d 继续，分支 feat/harness-eval-ci。上批聚合依赖及 18 个镜像复扫通过。[技术评审](docs/平台工程/harness-implementation.md)记录评测模块 Jackson 3 迁移、GoldenCase v3.4 和镜像任务单服务制品分发。评测及上游 244 项通过、5 项条件跳过，打包启动通过。三组历史修复与缺陷分别得 100 和 75 分，独立行为验收达 14/50。未调用付费模型。后续核对 main 制品分发和复扫，继续处理 36 项历史验收和共享 Jackson 2 依赖。未执行部署。
+
+第八批从 f4d6cc0 继续，分支 feat/harness-shared-json。第七批 main 四项工作流通过，镜像矩阵按归档字节计算减少 94.01% 下载量。0293d8d 迁移四处共享 JSON 处理，修正含表情符号请求的预留偏差。26 模块编译、测试、打包成功，1,739 项通过、29 项条件跳过，另验 Kafka 2 项、渠道恢复 5 项和三个打包服务。GoldenCase v3.5 独立验收达 17/50，新增三组修复版均得 100 分，缺陷版均得 75 分。[技术评审](docs/平台工程/harness-implementation.md)记录证据和回滚。下一步核对 main 扫描，继续迁移 8 个业务模块并补充余下 33 项验收。未调用付费模型，未部署。

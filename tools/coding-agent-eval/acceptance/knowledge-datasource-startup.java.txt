@@ -1,0 +1,26 @@
+package com.lrj.platform.knowledge;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.FilteredClassLoader;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import javax.sql.DataSource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 模拟部署包没有测试数据库的场景，关闭图谱后只使用内存后端。 */
+class HarnessAcceptanceTest {
+    @Test
+    void startsWithoutJdbcWhenGraphIsOff() {
+        new ApplicationContextRunner()
+                .withClassLoader(new FilteredClassLoader("org.h2"))
+                .withUserConfiguration(KnowledgeServiceApplication.class)
+                .withPropertyValues("spring.cloud.config.enabled=false", "app.rag.graph.enabled=false",
+                        "app.rag.registry.store=in-memory", "app.rag.vector-store.provider=in-memory",
+                        "app.rag.embedding.provider=hash", "platform.gateway.api-key=fixture",
+                        "platform.gateway.base-url=http://127.0.0.1:1/v1",
+                        "platform.security.jwt-secret=fixture-only-test-secret-more-than-32-characters")
+                .run(ctx -> assertThat(ctx).hasNotFailed().hasSingleBean(KnowledgeQueryService.class)
+                        .doesNotHaveBean(DataSource.class));
+    }
+}

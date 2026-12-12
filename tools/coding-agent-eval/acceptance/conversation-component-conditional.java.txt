@@ -1,0 +1,33 @@
+package com.lrj.platform.conversation;
+
+import com.lrj.platform.conversation.cascade.CascadeController;
+import com.lrj.platform.conversation.cascade.CascadeService;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.web.client.RestTemplate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+/** 依赖已存在时，两个独立开关仍应决定客户端选择与级联入口。 */
+class HarnessAcceptanceTest {
+    @Test
+    void ragAndCascadeDoNotEnableEachOther() {
+        for (boolean reverse : new boolean[]{false, true}) {
+            var context = new ApplicationContextRunner()
+                    .withBean("knowledgeRestTemplate", RestTemplate.class, () -> new RestTemplate())
+                    .withBean(CascadeService.class, () -> mock(CascadeService.class))
+                    .withUserConfiguration(CascadeController.class,
+                            reverse ? HttpKnowledgeClient.class : NoopKnowledgeClient.class,
+                            reverse ? NoopKnowledgeClient.class : HttpKnowledgeClient.class);
+            context.run(ctx -> assertThat(ctx).hasSingleBean(KnowledgeClient.class)
+                    .hasSingleBean(NoopKnowledgeClient.class).doesNotHaveBean(CascadeController.class));
+            context.withPropertyValues("app.conversation.rag.enabled=false", "app.chat.cascade.enabled=true")
+                    .run(ctx -> assertThat(ctx).hasSingleBean(KnowledgeClient.class)
+                            .hasSingleBean(NoopKnowledgeClient.class).hasSingleBean(CascadeController.class));
+            context.withPropertyValues("app.conversation.rag.enabled=true", "app.chat.cascade.enabled=false")
+                    .run(ctx -> assertThat(ctx).hasSingleBean(KnowledgeClient.class)
+                            .hasSingleBean(HttpKnowledgeClient.class).doesNotHaveBean(CascadeController.class));
+        }
+    }
+}
