@@ -32,7 +32,7 @@ public class OutboundTenantForwarder implements ClientHttpRequestInterceptor {
     @Override
     public ClientHttpResponse intercept(HttpRequest request, byte[] body,
                                         ClientHttpRequestExecution execution) throws IOException {
-        if (workerHeader != null && request.getHeaders().containsKey(workerHeader)) {
+        if (workerHeader != null && request.getHeaders().containsHeader(workerHeader)) {
             request.getHeaders().remove(header);
             return execution.execute(request, body);
         }

@@ -2,7 +2,7 @@ package com.lrj.platform.interop;
 
 import com.lrj.platform.protocol.interop.AgentCapabilityRegistry;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;

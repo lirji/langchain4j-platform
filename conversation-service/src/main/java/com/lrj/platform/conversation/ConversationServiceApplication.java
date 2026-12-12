@@ -2,7 +2,7 @@ package com.lrj.platform.conversation;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 
 /**
  * conversation-service 的 Spring Boot 启动入口（:8081）：承载 {@code /chat} 及其流式、意图路由、视觉、MCP、

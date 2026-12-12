@@ -1,7 +1,7 @@
 package com.lrj.platform.observability;
 
-import org.springframework.boot.actuate.health.Health;
-import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
 
 /**
  * Actuator HealthIndicator：对 LLM 网关（LiteLLM，{@code platform.gateway.base-url}）做 TCP 连通性探测。

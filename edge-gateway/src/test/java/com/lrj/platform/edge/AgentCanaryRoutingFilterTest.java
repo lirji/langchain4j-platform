@@ -128,8 +128,8 @@ class AgentCanaryRoutingFilterTest {
                 .isEqualTo(URI.create("http://legacy-agent:8085/agent/run"));
         assertThat((URI) dag.getAttribute(GATEWAY_REQUEST_URL_ATTR))
                 .isEqualTo(URI.create("http://legacy-agent:8085/agent/dag/run"));
-        assertThat(get.getResponse().getHeaders()).doesNotContainKey(AgentCanaryRoutingFilter.BACKEND_HEADER);
-        assertThat(dag.getResponse().getHeaders()).doesNotContainKey(AgentCanaryRoutingFilter.BACKEND_HEADER);
+        assertThat(get.getResponse().getHeaders().containsHeader(AgentCanaryRoutingFilter.BACKEND_HEADER)).isFalse();
+        assertThat(dag.getResponse().getHeaders().containsHeader(AgentCanaryRoutingFilter.BACKEND_HEADER)).isFalse();
         assertThat(meters.find(AgentCanaryRoutingFilter.METRIC_NAME).counters())
                 .allMatch(counter -> counter.count() == 0.0);
     }

@@ -11,7 +11,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import javax.sql.DataSource;
@@ -54,7 +54,7 @@ public class KnowledgeOperationsConfig {
             if (!("http".equals(uri.getScheme()) || "https".equals(uri.getScheme())) || uri.getHost() == null || uri.getUserInfo() != null)
                 throw new IllegalArgumentException("operations query URL must be an HTTP(S) service URL without embedded credentials");
             return new KnowledgeRetrievalProbe(null, builder.rootUri(queryUrl)
-                    .setConnectTimeout(Duration.ofSeconds(1)).setReadTimeout(Duration.ofSeconds(3)).build(), security.getInternalHeader());
+                    .connectTimeout(Duration.ofSeconds(1)).readTimeout(Duration.ofSeconds(3)).build(), security.getInternalHeader());
         }
         return new KnowledgeRetrievalProbe(runtime.getRole() == KnowledgeRuntimeProperties.Role.COMBINED ? local.getIfAvailable() : null,
                 null, security.getInternalHeader());

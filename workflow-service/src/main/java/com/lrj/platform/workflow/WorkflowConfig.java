@@ -14,7 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.beans.factory.annotation.Qualifier;
 import com.lrj.platform.observability.OutboundTraceForwarder;
 import com.lrj.platform.security.OutboundTenantForwarder;
@@ -92,8 +92,8 @@ public class WorkflowConfig {
         return builder
                 .rootUri(props.getTerminalNotification().getAsyncTaskBaseUrl())
                 .additionalInterceptors(workerTokenForwarder, tenantForwarder, traceForwarder)
-                .setConnectTimeout(props.getOutbox().getTimeout())
-                .setReadTimeout(props.getOutbox().getTimeout())
+                .connectTimeout(props.getOutbox().getTimeout())
+                .readTimeout(props.getOutbox().getTimeout())
                 .build();
     }
 
@@ -111,8 +111,8 @@ public class WorkflowConfig {
         return builder
                 .rootUri(ai.getConversationBaseUrl())
                 .additionalInterceptors(tenantForwarder, traceForwarder)
-                .setConnectTimeout(ai.getConnectTimeout())
-                .setReadTimeout(ai.getReadTimeout())
+                .connectTimeout(ai.getConnectTimeout())
+                .readTimeout(ai.getReadTimeout())
                 .build();
     }
 
@@ -126,8 +126,8 @@ public class WorkflowConfig {
         return builder
                 .rootUri(ai.getAgentScopeBaseUrl())
                 .additionalInterceptors(tenantForwarder, traceForwarder)
-                .setConnectTimeout(ai.getConnectTimeout())
-                .setReadTimeout(ai.getReadTimeout())
+                .connectTimeout(ai.getConnectTimeout())
+                .readTimeout(ai.getReadTimeout())
                 .build();
     }
 

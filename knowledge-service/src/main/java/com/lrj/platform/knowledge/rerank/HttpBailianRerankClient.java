@@ -1,7 +1,7 @@
 package com.lrj.platform.knowledge.rerank;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.client.RestClient;
 
@@ -40,8 +40,8 @@ final class HttpBailianRerankClient implements BailianRerankClient {
 
         Duration effectiveTimeout = timeout == null ? Duration.ofSeconds(30) : timeout;
         this.restClient = RestClient.create(restTemplateBuilder
-                .setConnectTimeout(effectiveTimeout)
-                .setReadTimeout(effectiveTimeout)
+                .connectTimeout(effectiveTimeout)
+                .readTimeout(effectiveTimeout)
                 .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
                 .build());
     }

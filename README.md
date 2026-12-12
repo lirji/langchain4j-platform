@@ -151,7 +151,7 @@ CI 配置包含构建、测试和供应链检查，可信发布流程提供 SBOM
 
 | 层次 | 技术 |
 | --- | --- |
-| Java 服务 | Java 21、Spring Boot **3.5.16**、Spring Cloud **2025.0.3**、LangChain4j **1.13.1**（MCP 模块 `1.13.1-beta23`） |
+| Java 服务 | Java 21、Spring Boot **4.0.10**、Spring Cloud **2025.1.5**、LangChain4j **1.16.3**（MCP 模块 `1.16.3-beta26`） |
 | Agent 编排 | Python 3.12、AgentScope **2.0.5**、FastAPI、Pydantic、HTTPX、uv |
 | Web 门户 | Vue 3、TypeScript、Vite、Pinia、Vue Router |
 | 数据与流程 | MyBatis-Plus **3.5.17** + Mapper XML、MySQL、PostgreSQL、Redis、Flowable、Flyway |
@@ -161,7 +161,7 @@ CI 配置包含构建、测试和供应链检查，可信发布流程提供 SBOM
 
 版本依据：[根 POM](pom.xml)、[前端依赖](capability-showcase-frontend/package.json)、[AgentScope 依赖声明](https://github.com/lirji/platform-agentscope/blob/main/pyproject.toml)。
 
-Spring Boot 3.5 与 Spring Cloud 2025.0 已结束开源维护。本次升级是兼容性过渡，生产发布仍受供应链门禁限制。版本依据、网关配置迁移和剩余风险见[技术评审](docs/平台工程/harness-implementation.md)。
+服务已迁移到 Spring Framework 7，保留 Jackson 2 兼容层。生产发布仍受供应链门禁限制。版本依据、兼容范围和回滚步骤见[技术评审](docs/平台工程/harness-implementation.md)。
 
 ```text
 langchain4j-platform/

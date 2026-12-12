@@ -3,9 +3,9 @@ package com.lrj.platform.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.web.client.RestTemplateAutoConfiguration;
+import org.springframework.boot.restclient.autoconfigure.RestTemplateAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
 
@@ -18,8 +18,8 @@ class RestTemplatePoolingTest {
     @Test
     void bootBuilderSelectsApacheConnectionPoolingAndKeepsConfiguredTimeouts() {
         RestTemplate template = new RestTemplateBuilder()
-                .setConnectTimeout(Duration.ofMillis(200))
-                .setReadTimeout(Duration.ofMillis(500))
+                .connectTimeout(Duration.ofMillis(200))
+                .readTimeout(Duration.ofMillis(500))
                 .build();
 
         assertThat(template.getRequestFactory())

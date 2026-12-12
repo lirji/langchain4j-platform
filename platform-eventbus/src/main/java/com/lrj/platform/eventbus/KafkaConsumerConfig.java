@@ -3,7 +3,7 @@ package com.lrj.platform.eventbus;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
+import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
@@ -28,7 +28,7 @@ class KafkaConsumerConfig {
     @Bean
     @ConditionalOnMissingBean
     ConsumerFactory<String, String> eventbusConsumerFactory(KafkaProperties kafkaProperties) {
-        Map<String, Object> props = new HashMap<>(kafkaProperties.buildConsumerProperties(null));
+        Map<String, Object> props = new HashMap<>(kafkaProperties.buildConsumerProperties());
         // 只读已提交消息：与事务性生产者配合时过滤未提交/已中止事务的消息；对非事务生产者无副作用（普通消息恒视为已提交）。
         props.putIfAbsent(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
         return new DefaultKafkaConsumerFactory<>(props, new StringDeserializer(), new StringDeserializer());

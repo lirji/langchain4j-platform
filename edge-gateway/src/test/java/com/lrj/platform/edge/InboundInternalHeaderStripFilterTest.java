@@ -40,7 +40,7 @@ class InboundInternalHeaderStripFilterTest {
 
         filter.filter(exchange, ex -> { captured.set(ex); return Mono.empty(); }).block();
 
-        assertThat(captured.get().getRequest().getHeaders().containsKey(props.getInternalHeader())).isFalse();
+        assertThat(captured.get().getRequest().getHeaders().containsHeader(props.getInternalHeader())).isFalse();
         assertThat(captured.get().getRequest().getHeaders().getFirst(props.getApiKeyHeader())).isEqualTo("k");
     }
 

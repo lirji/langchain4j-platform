@@ -6,7 +6,7 @@ import com.lrj.platform.observability.OutboundTraceForwarder;
 import com.lrj.platform.security.OutboundTenantForwarder;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestTemplate;
@@ -34,8 +34,8 @@ public class FeishuConfig {
         return builder
                 .rootUri(props.getConversationBaseUrl())
                 .additionalInterceptors(tenantForwarder, traceForwarder)
-                .setConnectTimeout(props.getConnectTimeout())
-                .setReadTimeout(props.getReadTimeout())
+                .connectTimeout(props.getConnectTimeout())
+                .readTimeout(props.getReadTimeout())
                 .build();
     }
 
@@ -48,8 +48,8 @@ public class FeishuConfig {
         return builder
                 .rootUri(props.getWorkflowBaseUrl())
                 .additionalInterceptors(tenantForwarder, traceForwarder)
-                .setConnectTimeout(props.getConnectTimeout())
-                .setReadTimeout(props.getReadTimeout())
+                .connectTimeout(props.getConnectTimeout())
+                .readTimeout(props.getReadTimeout())
                 .build();
     }
 
@@ -62,8 +62,8 @@ public class FeishuConfig {
     @Bean
     RestTemplate feishuReplyRestTemplate(RestTemplateBuilder builder, FeishuProperties props) {
         return builder
-                .setConnectTimeout(props.getConnectTimeout())
-                .setReadTimeout(props.getReadTimeout())
+                .connectTimeout(props.getConnectTimeout())
+                .readTimeout(props.getReadTimeout())
                 .build();
     }
 

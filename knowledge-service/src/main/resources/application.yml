@@ -7,12 +7,7 @@ spring:
   # 集中配置（可选）：Config Server 不可达时不阻断启动，各 ${ENV:default} 兜底继续生效。
   config:
     import: "optional:configserver:${CONFIG_SERVER_URI:http://localhost:8888}"
-  # es-hybrid-rerank：引入 elasticsearch-java 会触发 Spring Boot 自动建一个指向 localhost:9200 的 ES 客户端 +
-  # 健康指示器（即使 ES 关闭也会 ping → readiness DOWN）。本服务用自建 EsGateway，故排除这些自动配置。
-  autoconfigure:
-    exclude:
-      - org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchRestClientAutoConfiguration
-      - org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchClientAutoConfiguration
+  # Boot 4 未引入 spring-boot-elasticsearch，ES 客户端完全由 EsGateway 管理。
 
 platform:
   gateway:

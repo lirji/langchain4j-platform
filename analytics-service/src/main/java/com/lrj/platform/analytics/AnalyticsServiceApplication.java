@@ -2,7 +2,7 @@ package com.lrj.platform.analytics;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 
 /**
  * analytics-service 的 Spring Boot 启动入口（:8083），提供 {@code /chat/sql} NL2SQL 分析能力。

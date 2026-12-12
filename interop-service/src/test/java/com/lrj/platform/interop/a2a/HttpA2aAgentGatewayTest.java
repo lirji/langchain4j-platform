@@ -2,7 +2,7 @@ package com.lrj.platform.interop.a2a;
 
 import com.lrj.platform.protocol.agent.AgentTaskView;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;

@@ -24,10 +24,10 @@
             <groupId>com.lrj.platform</groupId>
             <artifactId>platform-protocol</artifactId>
         </dependency>
-        <!-- spring-kafka 用 optional：靠 @ConditionalOnClass 守，默认不强绑（optional 仍在本模块编译/测试 classpath 上） -->
+        <!-- spring-boot-starter-kafka 用 optional：靠 @ConditionalOnClass 守，默认不强绑（optional 仍在本模块编译/测试 classpath 上） -->
         <dependency>
-            <groupId>org.springframework.kafka</groupId>
-            <artifactId>spring-kafka</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-kafka</artifactId>
             <optional>true</optional>
         </dependency>
         <!-- KafkaEventPublisher 序列化用（optional：Noop 默认路径不触及） -->

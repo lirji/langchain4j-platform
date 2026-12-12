@@ -14,11 +14,18 @@
     <name>platform-protocol (shared lib)</name>
     <description>跨服务 DTO / 事件契约 / 客户端协议模型</description>
 
-    <!--
-      主代码仍是零依赖的纯 record。以下依赖只用于测试：校验跨语言 DTO 与
-      contracts/agentscope/ 下 vendored 的语言中立契约保持一致。
-    -->
     <dependencies>
+        <!-- 仅声明跨版本 JSON 字段语义，不向纯 Java 调用方传递序列化实现。 -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-annotations</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- 模拟实际Spring服务的ISO时间序列化, 验证含租约时间的跨语言DTO. -->
         <dependency>
             <groupId>com.fasterxml.jackson.datatype</groupId>

@@ -2,8 +2,8 @@ package com.lrj.platform.knowledge.store;
 
 import io.qdrant.client.QdrantClient;
 import io.qdrant.client.grpc.QdrantOuterClass.HealthCheckReply;
-import org.springframework.boot.actuate.health.Health;
-import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
 
 import java.time.Duration;
 

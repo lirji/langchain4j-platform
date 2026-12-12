@@ -3,7 +3,8 @@ package com.lrj.platform.asynctask;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalManagementPort;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -17,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 静态抓取凭据。这里断言把 actuator 挪到独立 management 端口后：该端口不经过父上下文注册的租户 filter
  * （可无凭据抓取，只在内网暴露），业务端口不再暴露 actuator，且业务接口的鉴权不受影响。
  */
+@AutoConfigureTestRestTemplate
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {

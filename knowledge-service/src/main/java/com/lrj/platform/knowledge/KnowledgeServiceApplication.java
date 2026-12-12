@@ -2,7 +2,7 @@ package com.lrj.platform.knowledge;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 
 /**
  * 排除 {@link DataSourceAutoConfiguration}：knowledge-service 默认无 SQL 源（向量/关键词/registry 均可内存实现）。

@@ -1,2 +1,5 @@
-org.springframework.boot.env.EnvironmentPostProcessor=\
+org.springframework.boot.EnvironmentPostProcessor=\
 com.lrj.platform.gateway.TracingDefaultsEnvironmentPostProcessor
+
+org.springframework.boot.autoconfigure.AutoConfigurationImportFilter=\
+com.lrj.platform.gateway.TracingAutoConfigurationFilter

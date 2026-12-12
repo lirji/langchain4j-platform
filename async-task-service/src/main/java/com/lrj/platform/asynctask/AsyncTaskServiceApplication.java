@@ -2,7 +2,7 @@ package com.lrj.platform.asynctask;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 
 /**
  * async-task-service 启动入口（:8086）——通用异步任务中心。排除 {@link DataSourceAutoConfiguration}，

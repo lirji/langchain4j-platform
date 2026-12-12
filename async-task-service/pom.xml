@@ -15,10 +15,15 @@
     <description>Async task bounded context: task status, SSE, cancellation, and webhook delivery.</description>
 
     <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-resttestclient</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency><groupId>com.lrj.platform</groupId><artifactId>platform-persistence</artifactId></dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -58,15 +63,15 @@
             <groupId>com.lrj.platform</groupId>
             <artifactId>platform-eventbus</artifactId>
         </dependency>
-        <!-- platform-eventbus 的 spring-kafka 为 optional（非传递），本服务要用 KafkaTemplate/KafkaTransactionManager 须显式引入 -->
+        <!-- platform-eventbus 的 spring-boot-starter-kafka 为 optional（非传递），本服务要用 KafkaTemplate/KafkaTransactionManager 须显式引入 -->
         <dependency>
-            <groupId>org.springframework.kafka</groupId>
-            <artifactId>spring-kafka</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-kafka</artifactId>
         </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-test</artifactId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

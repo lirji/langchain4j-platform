@@ -2,7 +2,7 @@ package com.lrj.platform.channel;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 
 /**
  * 排除 {@link DataSourceAutoConfiguration}：channel-service 默认无 SQL 源（去重默认走内存）。

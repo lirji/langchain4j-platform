@@ -5,7 +5,7 @@ import com.lrj.platform.security.InternalSecurityProperties;
 import com.lrj.platform.security.TenantContext;
 import org.slf4j.MDC;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

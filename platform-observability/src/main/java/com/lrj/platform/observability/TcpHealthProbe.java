@@ -1,6 +1,6 @@
 package com.lrj.platform.observability;
 
-import org.springframework.boot.actuate.health.Health;
+import org.springframework.boot.health.contributor.Health;
 
 import java.net.InetSocketAddress;
 import java.net.Socket;

@@ -11,6 +11,7 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.test.context.EmbeddedKafka;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
@@ -43,6 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "platform.eventbus.consumer.retry-backoff-ms=200",
                 "platform.eventbus.consumer.retries=5"
         })
+// 在 JVM 清理临时日志目录前先关闭嵌入式 broker，避免关闭阶段写检查点失败。
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @EmbeddedKafka(partitions = 1, topics = { EventTopics.WORKFLOW_TERMINAL })
 class EventbusExactlyOnceKafkaTest {
 

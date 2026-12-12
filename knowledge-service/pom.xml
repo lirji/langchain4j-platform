@@ -24,7 +24,7 @@
         <dependency><groupId>com.lrj.platform</groupId><artifactId>platform-persistence</artifactId></dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -69,7 +69,6 @@
         <dependency>
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-qdrant</artifactId>
-            <version>1.13.1-beta23</version>
         </dependency>
         <!-- 可选向量库后端（由 app.rag.vector-store.provider 开启，默认 in-memory 不加载） -->
         <dependency>
@@ -162,7 +161,7 @@
         <!-- SDK 的 @CheckAccess 声明式判权需 AOP；SDK 把 starter-aop 设为 optional，消费方按需引入。 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-aop</artifactId>
+            <artifactId>spring-boot-starter-aspectj</artifactId>
         </dependency>
 
         <dependency>

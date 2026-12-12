@@ -5,7 +5,7 @@ import com.lrj.platform.security.InternalToken;
 import com.lrj.platform.security.OutboundServiceTokenForwarder;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

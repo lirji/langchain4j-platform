@@ -3,7 +3,7 @@ package com.lrj.platform.tax;
 import com.lrj.platform.observability.OutboundTraceForwarder;
 import com.lrj.platform.security.OutboundTenantForwarder;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestTemplate;
@@ -23,8 +23,8 @@ public class TaxKnowledgeConfig {
         var knowledge = properties.getKnowledge();
         return builder.rootUri(knowledge.getBaseUrl())
                 .additionalInterceptors(tenantForwarder, traceForwarder)
-                .setConnectTimeout(knowledge.getConnectTimeout())
-                .setReadTimeout(knowledge.getReadTimeout())
+                .connectTimeout(knowledge.getConnectTimeout())
+                .readTimeout(knowledge.getReadTimeout())
                 .build();
     }
 

@@ -111,10 +111,10 @@ CLIENT span，名 `chat {model}`，含：
 | 配置属性 | 环境变量 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | `management.tracing.enabled` | `MANAGEMENT_TRACING_ENABLED` | `false`（`TracingDefaultsEnvironmentPostProcessor` 兜底） | **总开关**。设 `true` 才会有 `Tracer` bean、listener 才真正出 span |
-| `management.otlp.tracing.endpoint` | `MANAGEMENT_OTLP_TRACING_ENDPOINT` | 不设时 Boot 默认走本机 `http://localhost:4318/v1/traces` | OTLP **HTTP**（HTTP/protobuf）collector 端点，指向你的 collector |
+| `management.otlp.tracing.endpoint` | `MANAGEMENT_OTLP_TRACING_ENDPOINT` | 开启导出时显式指定 | OTLP **HTTP**（HTTP/protobuf）collector 端点，指向你的 collector |
 | `management.tracing.sampling.probability` | `MANAGEMENT_TRACING_SAMPLING_PROBABILITY` | `0.1`（Spring Boot 默认） | 采样比例 0.0–1.0；本地调试常设 `1.0` 全采 |
 
-> 以上是**源码/框架真实键**：`TracingDefaultsEnvironmentPostProcessor` 与 `OtelChatModelListener` 的 Javadoc 显式点名 `management.tracing.enabled` 与 `management.otlp.tracing.endpoint`；`sampling.probability` 是 Spring Boot micrometer-tracing 的标准键。**平台没有自定义任何 OTLP 环境变量**——不要照抄单体的 `app.observability.otel.*`。
+> Boot 4 中，平台通过 `TracingAutoConfigurationFilter` 保留 `management.tracing.enabled` 总开关，默认不装配 Tracer。原生的 `management.tracing.export.enabled` 只控制导出。`TracingDefaultsEnvironmentPostProcessor` 将原有 Compose 地址映射到 `management.opentelemetry.tracing.export.otlp.endpoint`，显式配置的新地址优先。
 
 ### 2.4 跑一遍（Jaeger 自带 OTLP HTTP 4318 + UI 16686）
 
@@ -363,7 +363,7 @@ management:
 | Actuator | 单进程一套端点（与业务同端口 `:8080`） | **每服务一套**，且搬到独立 management 端口（业务端口 +1000）；`health,info,prometheus` 为全服务基线（见 3.1） |
 | traceId | 单进程 `TraceIdFilter` 打 MDC | 同款 filter + **`OutboundTraceForwarder` 跨服务透传**；由第一个 servlet 下游服务铸造、沿 `X-Trace-Id` 传播；网关（WebFlux）不打 traceId |
 | LLM 聚合指标 | 自研 `MetricsChatModelListener` 发 `gen_ai_client_*` 四指标 | **不再有**这套 counter；每调用信号移到 OTel span，token→`/actuator/tokenbudget`，成本→`gen_ai.client.cost.usd` |
-| OTel 追踪配置 | 自研 `app.observability.otel.*`（enabled/endpoint/service-name/sampler…） | **Spring Boot 原生** `management.tracing.*` + `management.otlp.tracing.*`；默认关由 `TracingDefaultsEnvironmentPostProcessor` 兜底 |
+| OTel 追踪配置 | 自研 `app.observability.otel.*`（enabled/endpoint/service-name/sampler…） | Boot 4 原生 OTLP 地址和平台兼容开关；默认关由 `TracingDefaultsEnvironmentPostProcessor` 兜底 |
 | span API | 原生 OpenTelemetry SDK | `io.micrometer.tracing`（micrometer-tracing-bridge-otel），属性语义不变 |
 | 健康探测 | `llm`/`embedding` 双 TCP 探测各自 base-url | 单个 `gateway` TCP 探测 LiteLLM（provider 路由都在网关，一探即覆盖） |
 | Prometheus registry | 已在 classpath | 由 `platform-observability` 统一带入（`runtime`、非 `optional`），edge-gateway / config-server 自行声明；全服务 `/actuator/prometheus` 可抓 |
@@ -394,7 +394,7 @@ p50·p95·p99 / Token Usage / Error Rate / 24h Token Spend / Health / Request Co
 | env / 属性 | 默认 | 作用 |
 | --- | --- | --- |
 | `MANAGEMENT_TRACING_ENABLED` (`management.tracing.enabled`) | `false` | OTel GenAI 追踪总开关（`TracingDefaultsEnvironmentPostProcessor` 兜底关） |
-| `MANAGEMENT_OTLP_TRACING_ENDPOINT` (`management.otlp.tracing.endpoint`) | 不设 → 本机 `http://localhost:4318/v1/traces` | OTLP HTTP collector 端点 |
+| `MANAGEMENT_OTLP_TRACING_ENDPOINT` (`management.otlp.tracing.endpoint`) | 开启导出时显式指定 | OTLP HTTP collector 端点 |
 | `MANAGEMENT_TRACING_SAMPLING_PROBABILITY` (`management.tracing.sampling.probability`) | `0.1` | 采样比例 0.0–1.0（本地调试设 `1.0`） |
 | `TOKEN_BUDGET_STORE` | `redis` | token 用量计数存储（无 redis 设 `in-memory`）；`/actuator/tokenbudget` |
 | `COST_STORE` | `redis` | 成本快照存储；成本归因默认关，开启后生效；`/actuator/cost` |

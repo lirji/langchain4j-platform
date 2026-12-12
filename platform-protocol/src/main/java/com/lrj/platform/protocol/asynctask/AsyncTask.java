@@ -1,5 +1,8 @@
 package com.lrj.platform.protocol.asynctask;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
+
 import java.time.Instant;
 import java.util.Map;
 
@@ -22,7 +25,8 @@ public record AsyncTask(String taskId,
                         Instant finishedAt,
                         String leaseOwnerId,
                         Instant leaseExpiresAt,
-                        long leaseEpoch) {
+                        // 旧任务响应没有租约代次，沿用无租约构造器的 0，其他字段仍使用严格解析。
+                        @JsonSetter(nulls = Nulls.AS_EMPTY) long leaseEpoch) {
 
     public AsyncTask(String taskId,
                      String tenantId,

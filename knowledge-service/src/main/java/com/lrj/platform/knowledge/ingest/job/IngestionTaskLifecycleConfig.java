@@ -5,7 +5,7 @@ import com.lrj.platform.security.OutboundTenantForwarder;
 import com.lrj.platform.security.AsyncTaskWorkerTokenForwarder;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestTemplate;
@@ -43,8 +43,8 @@ public class IngestionTaskLifecycleConfig {
         return builder
                 .rootUri(baseUrl)
                 .additionalInterceptors(workerTokenForwarder, tenantForwarder, traceForwarder)
-                .setConnectTimeout(connectTimeout)
-                .setReadTimeout(readTimeout)
+                .connectTimeout(connectTimeout)
+                .readTimeout(readTimeout)
                 .build();
     }
 

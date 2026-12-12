@@ -29,7 +29,7 @@ public class InboundInternalHeaderStripFilter implements GlobalFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         String header = props.getInternalHeader();
-        if (!exchange.getRequest().getHeaders().containsKey(header)) {
+        if (!exchange.getRequest().getHeaders().containsHeader(header)) {
             return chain.filter(exchange);
         }
         ServerHttpRequest request = exchange.getRequest().mutate()

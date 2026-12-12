@@ -287,3 +287,37 @@ HikariCP 6.3.3 的 DriverDataSource 保留属性原类型，整数无法被按�
 Kafka 3.9.2 引入 at.yawk.lz4 的 1.10.1，旧坐标 org.lz4 的版本治理无法覆盖它。按复扫的修复要求在父 POM 管理新坐标 1.11.4，保持生产压缩配置不变。[渠道恢复测试](../../channel-service/src/test/java/com/lrj/platform/channel/KafkaDeliveryRecoveryTest.java)按 none 和 lz4 分开构造事件，隔离租户与主题，检查每种编码的三次重读只产生一次 HTTP 外发。回退依赖管理会恢复旧扫描发现，需重新评估风险。
 
 LZ4 更新后复测 platform-eventbus、async-task-service、workflow-service、channel-service 及上游，431 项通过、9 项条件跳过。另行启动隔离 MySQL 和 Kafka，5 项通过，两种压缩模式均验证成功。未改生产配置。
+
+## 第六批执行计划与技术评审
+
+### 背景与执行顺序
+
+基线 `9c2d69c` 的聚合依赖扫描报告 5 条发现。Spring WebMVC 和 WebFlux 共 4 条严重发现，其中 CVE-2026-47890 按两个组件各计一次。另有一条高危发现涉及 LangChain4j pgvector 元数据过滤。依赖命中不能直接推断线上可利用性，本批以替换受影响版本和验证真实调用路径为目标。
+
+1. 在只包含 Git 索引的空目录编译 26 个模块，按 [Boot 迁移指南](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide) 对齐 Web、Kafka、JDBC、健康检查与测试模块。
+2. 通过旧协议样本、网关请求、追踪开关、数据库迁移及消息重读测试检查兼容性。保留 Java 21、现有租户校验、消息主题和数据库迁移文件。
+3. 用本地缓存镜像验证真实 pgvector 读写和 Kafka 投递，完成全仓测试、打包、生成聚合 SBOM。核对远端扫描和镜像构建，生产发布单独审批。
+
+### 替换理由与取舍
+
+| 原方案及问题 | 本批选择与收益 | 边界 |
+| --- | --- | --- |
+| Boot 3.5.16 与 Framework 6.2.19 仍命中 [47884](https://spring.io/security/cve-2026-47884)、[47890](https://spring.io/security/cve-2026-47890)、[47892](https://spring.io/security/cve-2026-47892) | 按 [Cloud 兼容矩阵](https://spring.io/projects/spring-cloud/) 同步迁移 Boot 4.0.10、Cloud 2025.1.5、Framework 7.0.11。由 Boot 管理 Tomcat、Netty、Jackson 和 PostgreSQL 驱动，减少跨代混装 | 外部 ES 集群仍在 8.x，客户端维持 8.13.4，继续由 EsGateway 管理。MyBatis-Spring 升为 4.0.0，保留现有 Mapper XML |
+| pgvector 1.13.1-beta23 命中 CVE-2026-55405。单独升级适配器可能使 embedding 接口与核心库错配 | 统一 LangChain4j 1.16.3 与 1.16.3-beta26，启用 Boot 4 starter，Qdrant 回归同一 BOM。真实数据库验证带单引号的作者名、同向量不同元数据、跨租户和重连查询 | 不改变默认向量库，不重建业务索引。测试覆盖 VECTOR 模式，生产数据规模和混合检索性能仍需单独验证 |
+| Jackson 3 默认拒绝将缺失的基本类型读为零，旧任务响应缺少 leaseEpoch，Agent 查询、摄取和工作流通知受影响 | 仅在 AsyncTask 响应的 leaseEpoch 显式恢复零值，双版本测试拒绝负数。协议模块只增加可选注解依赖 | 保留旧业务代码注入的 Jackson 2 ObjectMapper，HTTP 默认使用 Jackson 3。后续按业务模块迁移旧 mapper，再移除已弃用的 spring-boot-jackson2 |
+| Boot 4 的追踪导出开关无法保证禁用链路传播，旧配置地址也已迁移 | 保留原有 Compose 总开关，在自动装配时过滤关闭状态的追踪配置，低优先级映射 OTLP 地址。显式配置的新地址优先 | 过滤依据为 Boot 的追踪包名，后续框架升级必须运行 TracingCompatibilityTest。测试不向外部采集器发数据 |
+| Boot 管理的测试库 H2 2.4.240 在 Flyway 迁移连接关闭后报 CHECK 约束失效 | 测试范围固定 H2 2.5.252。鉴权逻辑删除和 RBAC 迁移 14 项对照中，旧版本 11 项报错，新版本全部通过。保留原 SQL、连接生命周期和断言 | Flyway 提示其已验证的 H2 版本为 2.3.232。H2 只做测试，仍需真实数据库联验 |
+
+### 验收与回滚
+
+使用 `mvn -B test`、`mvn -B -Dmaven.test.skip=true package` 验证全仓。额外运行 [pgvector 脚本](../../deploy/test-pgvector.sh) 和 [渠道恢复脚本](../../deploy/test-channel-delivery.py)，分别执行 `bash deploy/test-pgvector.sh` 和 `python3 deploy/test-channel-delivery.py`。两者只用本机缓存的镜像和临时数据库。前者需要 pgvector/pgvector:pg16，后者需要 mysql:8.4.11 及脚本指定的 Kafka 镜像。常规 CI 不拉取这些测试镜像。
+
+如出现任务反序列化失败、网关路由变化、追踪意外开启或消息重复投递，暂停推广，整体回退本批依赖、适配代码和配置，使用同一基线重新打包。没有业务 DDL 或格式迁移需要逆转。回退到 9c2d69c 会重新引入已知风险，仍需保留供应链门禁。
+
+### 第六批实测记录
+
+- 本地 CycloneDX 聚合清单排除测试范围后含 472 个组件。WebMVC 与 WebFlux 均为 7.0.11，pgvector 适配器为 1.16.3-beta26，PostgreSQL 驱动为 42.7.14。版本对照覆盖前次 5 条发现，最终风险判定仍以远端扫描为准。
+- Boot 4 下 Kafka 4.1.2 客户端与临时 Kafka 3.7.1、MySQL 8.4.11 完成 5 项渠道恢复验证。另用 `mvn -pl platform-eventbus -am -Pkafka-it test` 验证重复投递与失败重投。初次测试结束时 JVM 清理临时目录和 broker 写检查点发生竞争，改为测试类结束即关闭上下文，复测 2 项通过且未再出现该错误。
+- 用 Java 21 启动打包的 Agent、知识、会话、分析、视觉、评测及边缘网关，回环随机端口的 `/actuator/health/liveness` 均返回 HTTP 200 和 UP。首次按默认配置启动时，知识、会话和分析服务连接本机 MySQL 的请求被拒。复测将知识注册表和会话画像切到 in-memory，关闭图谱、NL2SQL、配置中心和 Redis 健康检查。只验证本地启动与存活，不代表外部 IAM、业务库或模型已就绪。
+- 评测入口迁移到通用 URI 解析器后，显式校验 HTTP(S) 和主机名，测试本地文件、相对路径与 FTP 在发送前被拒。未使用付费模型，也未向模型提交业务内容。
+- 仅用跟踪文件在空目录编译并测试，26 模块成功，1,733 项通过，29 项按条件跳过，含 AgentScope 跨进程 DAG 恢复。默认跳过的 pgvector 联验另行运行 1 项通过。全仓打包成功。5 版 GoldenCase 清单验证与审计、43 项 Node 测试、Java 代码图、供应链配置、可观测性和 MyBatis 边界检查通过。

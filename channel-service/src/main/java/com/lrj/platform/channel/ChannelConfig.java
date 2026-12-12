@@ -1,7 +1,7 @@
 package com.lrj.platform.channel;
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestTemplate;
@@ -17,8 +17,8 @@ public class ChannelConfig {
     @Bean
     RestTemplate channelRestTemplate(RestTemplateBuilder builder, ChannelProperties properties) {
         return builder
-                .setConnectTimeout(properties.getConnectTimeout())
-                .setReadTimeout(properties.getReadTimeout())
+                .connectTimeout(properties.getConnectTimeout())
+                .readTimeout(properties.getReadTimeout())
                 .build();
     }
 }

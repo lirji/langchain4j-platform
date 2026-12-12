@@ -25,6 +25,18 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class EvalRunnerTest {
 
     @Test
+    void rejectsNonHttpAndRelativeTargetsBeforeSending() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        var runner = new EvalRunner(restTemplate, new EvalProperties());
+        for (String base : java.util.List.of("file:///tmp", "/local", "ftp://edge.local")) {
+            var result = runner.execute(base, new EvalCase("check", "/chat", "GET", Map.of(), "hello"));
+            assertThat(result.error()).isEqualTo("targetBaseUrl must be an absolute HTTP(S) URL");
+        }
+        server.verify();
+    }
+
+    @Test
     void executesPostCaseAndPassesWhenExpectedTextIsPresent() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();

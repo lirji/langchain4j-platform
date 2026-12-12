@@ -201,7 +201,13 @@ public class EvalRunner {
         }
         String base = targetBaseUrl.endsWith("/") ? targetBaseUrl.substring(0, targetBaseUrl.length() - 1) : targetBaseUrl;
         String path = endpoint.startsWith("/") ? endpoint : "/" + endpoint;
-        return UriComponentsBuilder.fromHttpUrl(base + path).build(true).toUri();
+        // Spring 7 的通用 URI 解析器也接受相对地址和其他协议，保留旧版 HTTP 入口约束。
+        URI uri = UriComponentsBuilder.fromUriString(base + path).build(true).toUri();
+        if (uri.getHost() == null || !("http".equalsIgnoreCase(uri.getScheme())
+                || "https".equalsIgnoreCase(uri.getScheme()))) {
+            throw new IllegalArgumentException("targetBaseUrl must be an absolute HTTP(S) URL");
+        }
+        return uri;
     }
 
     private HttpMethod resolveMethod(EvalCase evalCase) {
