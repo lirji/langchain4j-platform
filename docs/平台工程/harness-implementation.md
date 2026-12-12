@@ -321,3 +321,15 @@ LZ4 更新后复测 platform-eventbus、async-task-service、workflow-service、
 - 用 Java 21 启动打包的 Agent、知识、会话、分析、视觉、评测及边缘网关，回环随机端口的 `/actuator/health/liveness` 均返回 HTTP 200 和 UP。首次按默认配置启动时，知识、会话和分析服务连接本机 MySQL 的请求被拒。复测将知识注册表和会话画像切到 in-memory，关闭图谱、NL2SQL、配置中心和 Redis 健康检查。只验证本地启动与存活，不代表外部 IAM、业务库或模型已就绪。
 - 评测入口迁移到通用 URI 解析器后，显式校验 HTTP(S) 和主机名，测试本地文件、相对路径与 FTP 在发送前被拒。未使用付费模型，也未向模型提交业务内容。
 - 仅用跟踪文件在空目录编译并测试，26 模块成功，1,733 项通过，29 项按条件跳过，含 AgentScope 跨进程 DAG 恢复。默认跳过的 pgvector 联验另行运行 1 项通过。全仓打包成功。5 版 GoldenCase 清单验证与审计、43 项 Node 测试、Java 代码图、供应链配置、可观测性和 MyBatis 边界检查通过。
+
+### 第六批追加评审与执行计划 · 运行镜像
+
+[首次 main 复扫](https://github.com/lirji/langchain4j-platform/actions/runs/48985247157) 的聚合依赖 Trivy 报告从 5 条降至 0 条，统计口径仍为已有修复版本的 HIGH、CRITICAL。镜像矩阵随后暴露了 JAR 清单之外的系统包问题。以 auth-service 为例，Ubuntu 26.04 的 libc-bin、libc6、libc-gconv-modules-extra、locales 各命中 CVE-2026-136270，报告版本为 2.43-2ubuntu2.7，修复版本为 2.43-2ubuntu2.8。前端 nginx:1.27-alpine 运行层有 80 条包级发现，同一个漏洞可能涉及多个包。
+
+1. 17 个 Java 镜像统一使用 [Temurin 官方镜像](https://github.com/docker-library/official-images/blob/master/library/eclipse-temurin) 的 21-jre-resolute 系列，保留当前 Ubuntu 26.04 和 JRE 21。在复制 JAR 和切换运行用户前用签名仓库更新已安装的 4 个 glibc 包，减少等待上游重打包的时间。知识服务的 OCR 和 slim 两条路径继承同一基础层。
+2. 前端运行层换用 [NGINX 官方镜像](https://github.com/docker-library/official-images/blob/master/library/nginx) 的 1.30-alpine 系列，并应用该分支的 Alpine 软件包更新。保留现有构建参数、CSP 模板和入口。外部冻结单体的本地对照环境不在 18 个交付镜像内。
+3. 服务各自用模块目录作为 Docker 上下文，保持独立构建。用 `bash deploy/test-supply-chain-config.sh` 比较各 Java 镜像的补丁步骤，避免只更新部分服务。一次性副本中删除 order-service 的更新选项后，门禁准确指出该模块。继续按原阈值复扫所有镜像。
+
+构建新增系统仓库访问，镜像分支标签和包版本随时间更新，已有缓存不会自动获取下一次修复。发布前应从干净环境构建并核对实际镜像摘要和扫描证据。如包升级导致启动回归，可单独撤销镜像变更保留 Java 依赖修复。旧镜像仍有扫描发现，不得直接放行。
+
+前端运行层独立构建后，使用测试域名运行官方入口，确认 envsubst 渲染模板且 `nginx -t` 成功。供应链配置、可观测性与 MyBatis 边界检查均通过。Java 成品镜像和前端完整镜像以新提交的 CI 构建及扫描结果为准。

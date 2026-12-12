@@ -75,9 +75,22 @@ if [[ -z "$upload_globs" ]]; then
   echo "no jar upload glob found in $release_workflow" >&2
   exit 1
 fi
+# 各服务单独作为 Docker 构建上下文，校验补丁层一致，避免只修了其中一个角色。
+runtime_layer() {
+  sed -n '/^FROM eclipse-temurin:/,/^    .*rm -rf \/var\/lib\/apt\/lists/p' "$1" | sed '1s/ AS .*//'
+}
+reference_layer="$(runtime_layer agent-service/Dockerfile)"
+if [[ "$reference_layer" != *"--only-upgrade --no-install-recommends libc-bin libc6 libc-gconv-modules-extra locales"* ]]; then
+  echo "missing Java runtime glibc update" >&2
+  exit 1
+fi
 while IFS= read -r dockerfile; do
   module="$(dirname "$dockerfile")"
   [[ -f "$module/pom.xml" ]] || continue
+  if [[ "$(runtime_layer "$dockerfile")" != "$reference_layer" ]]; then
+    echo "Java runtime patch layer differs in $dockerfile" >&2
+    exit 1
+  fi
   copied_jar="$(rg -o --no-filename 'target/[^ ]+\.jar' "$dockerfile" | head -1 || true)"
   [[ -n "$copied_jar" ]] || continue
   classifier="$(sed -n '/<artifactId>spring-boot-maven-plugin<\/artifactId>/,/<\/plugin>/p' "$module/pom.xml" \
