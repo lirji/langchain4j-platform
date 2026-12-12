@@ -277,3 +277,13 @@ HikariCP 6.3.3 的 DriverDataSource 保留属性原类型，整数无法被按�
 最终设置 AGENTSCOPE_TEST_PYTHON 后串行运行 `mvn -B -fae test`，本地沿用临时 Maven Central settings。26 个模块构建成功，1,757 项中 1,729 项通过、28 项条件跳过，包含跨进程任务与实际 HTTP 联验。另用 `python3 deploy/test-channel-delivery.py` 验证隔离渠道。生产切换、运行加固、迁移、供应链配置、可观测性、MyBatis 边界与 AgentScope 契约检查通过。未调用付费模型，未进行生产部署。最终剩余风险以本次 main 提交的聚合 Trivy 产物为准。
 
 **空目录复验。** 首次提交 c99d12a 的本地增量测试通过，远程四个 Java 工作流在编译 platform-security 测试时失败。手写 HttpRequest 替身未实现 Spring 6.2 的 getAttributes，旧 class 文件掩盖了接口变化。[出站拦截器测试](../../platform-security/src/test/java/com/lrj/platform/security/OutboundHttpResilienceInterceptorTest.java)改用 Spring Test 自带的 MockClientHttpRequest，保留请求方法、地址和原断言。将暂存区跟踪文件导出至空目录，依次执行 test-compile、全仓 test 与 `-Dmaven.test.skip=true package`，26 个模块全部成功。测试为 1,729 项通过、28 项条件跳过，包含拦截器 4 项。以后处理类似框架升级时，空目录编译可排除增量缓存误判。
+
+### 复扫发现与 LZ4 修复
+
+[21735c7 扫描产物](https://github.com/lirji/langchain4j-platform/actions/runs/48981794892)从上一批的 28 条变为 6 条，但严重项从 3 条增至 4 条。按组件名与漏洞编号比较，原有两项 Spring Web 严重发现仍存在，Config Server 的严重项已消除。[CVE-2026-47890 官方公告](https://spring.io/security/cve-2026-47890)同时涉及 MVC 和 WebFlux 6.2.19，因而又出现两条严重发现。另有 pgvector 适配器与 LZ4 各一条高危。
+
+对照公告检查生产源码，未找到 Spring 的 FragmentsRendering 或响应式视图片段渲染用法。抽查 [会话流](../../conversation-service/src/main/java/com/lrj/platform/conversation/StreamingConversationController.java)、[任务流](../../async-task-service/src/main/java/com/lrj/platform/asynctask/AsyncTaskSseService.java) 和 [Agent 事件](../../agent-service/src/main/java/com/lrj/platform/agent/async/AgentTaskSseService.java)使用文本或数据对象。静态检查不能证明全部部署路径均不受影响，继续保留扫描和发布限制。
+
+Kafka 3.9.2 引入 at.yawk.lz4 的 1.10.1，旧坐标 org.lz4 的版本治理无法覆盖它。按复扫的修复要求在父 POM 管理新坐标 1.11.4，保持生产压缩配置不变。[渠道恢复测试](../../channel-service/src/test/java/com/lrj/platform/channel/KafkaDeliveryRecoveryTest.java)按 none 和 lz4 分开构造事件，隔离租户与主题，检查每种编码的三次重读只产生一次 HTTP 外发。回退依赖管理会恢复旧扫描发现，需重新评估风险。
+
+LZ4 更新后复测 platform-eventbus、async-task-service、workflow-service、channel-service 及上游，431 项通过、9 项条件跳过。另行启动隔离 MySQL 和 Kafka，5 项通过，两种压缩模式均验证成功。未改生产配置。

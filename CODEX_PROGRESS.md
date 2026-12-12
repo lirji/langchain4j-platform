@@ -37,3 +37,5 @@
 第五批从 7d6f4b0 继续，分支 feat/harness-spring-baseline。[执行与技术评审](docs/平台工程/harness-implementation.md)记录 Spring 过渡版本、网关迁移、数据库握手超时修复、向量客户端 gRPC 与 v3.3 评分端验收。26 个模块成功，1,729 项通过、28 项条件跳过，另有隔离渠道 4 项和 Node 43 项通过。付费模型未调用。后续以 main 聚合扫描为准，优先评审 Boot 4 配套迁移和 pgvector 兼容版本，仍有 39 项历史验收待补。生产 HOLD。
 
 第五批补充复验。c99d12a 首次 CI 发现手写 HttpRequest 测试替身与 Spring 6.2 不兼容，已切换至 MockClientHttpRequest。在仅含 Git 跟踪文件的空目录重新编译、运行全仓测试并打包，全部成功。远程 CI 核对以修复后的 main 提交为准。
+
+第五批复扫补充。21735c7 还剩 4 条 Spring 严重发现与 2 条高危。已将 Kafka 的 LZ4 升到 1.11.4，受影响模块 431 项通过、9 项条件跳过，隔离联验 5 项通过。查看后续 main 的扫描结果确认剩余风险。技术评审已记录新增 Spring 公告、静态核对范围和升级约束。生产继续 HOLD。

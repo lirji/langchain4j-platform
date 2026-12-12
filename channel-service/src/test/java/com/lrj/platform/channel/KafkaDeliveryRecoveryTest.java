@@ -11,7 +11,8 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.web.client.RestTemplate;
 
@@ -30,11 +31,13 @@ import static org.mockito.Mockito.mock;
 /** 仅由隔离脚本启用。真实 HTTP 成功后模拟消费者退出，原偏移量未提交。 */
 @EnabledIfEnvironmentVariable(named = "CHANNEL_DELIVERY_TEST_BROKER", matches = "127\\.0\\.0\\.1:[0-9]+")
 class KafkaDeliveryRecoveryTest {
-    @Test
-    void uncommittedOffsetAfterSuccessfulWebhookDoesNotResend() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"none", "lz4"})
+    void uncommittedOffsetAfterSuccessfulWebhookDoesNotResend(String compression) throws Exception {
         assertThat(System.getenv("CHANNEL_DELIVERY_TEST_DB_URL")).isNotBlank();
         var ds = OutboundDeliveryJournalTest.database();
         var json = new ObjectMapper().findAndRegisterModules();
+        String tenant = "t-" + compression;
         String topic = "recovery-" + UUID.randomUUID();
         String broker = System.getenv("CHANNEL_DELIVERY_TEST_BROKER");
         var partition = new TopicPartition(topic, 0);
@@ -48,12 +51,13 @@ class KafkaDeliveryRecoveryTest {
         });
         server.start();
         try {
-            var message = new WorkflowTerminalMessage("workflow:1", 1, "t", "1",
+            var message = new WorkflowTerminalMessage("workflow:" + compression, 1, tenant, "1",
                     "webhook:http://127.0.0.1:" + server.getAddress().getPort() + "/",
                     "ok", "COMPLETED", "done", Instant.now(), "trace-it");
-            try (var producer = new KafkaProducer<String, String>(Map.of("bootstrap.servers", broker),
+            try (var producer = new KafkaProducer<String, String>(Map.of("bootstrap.servers", broker,
+                    "compression.type", compression),
                     new StringSerializer(), new StringSerializer())) {
-                producer.send(new ProducerRecord<>(topic, 0, "t", json.writeValueAsString(message)))
+                producer.send(new ProducerRecord<>(topic, 0, tenant, json.writeValueAsString(message)))
                         .get(30, TimeUnit.SECONDS);
             }
             var properties = new ChannelProperties();
@@ -78,13 +82,13 @@ class KafkaDeliveryRecoveryTest {
                         assertThatThrownBy(() -> listener.onMessage(record.value())).hasMessage("crash after HTTP");
                     } else if (phase == 1) {
                         assertThatThrownBy(() -> listener.onMessage(record.value())).hasMessage("CHANNEL_DELIVERY_UNCONFIRMED");
-                        var row = journal.list("t", "SENDING", 1).getFirst();
+                        var row = journal.list(tenant, "SENDING", 1).getFirst();
                         assertThat(seen).containsExactly(row.messageId());
-                        assertThat(journal.review("t", row.deliveryKey(), 1, true, "ops", "IT-1")).isTrue();
+                        assertThat(journal.review(tenant, row.deliveryKey(), 1, true, "ops", "IT-1")).isTrue();
                     } else {
                         listener.onMessage(record.value());
                         consumer.commitSync();
-                        assertThat(journal.list("t", "SENT", 1).getFirst().traceId()).isEqualTo("trace-it");
+                        assertThat(journal.list(tenant, "SENT", 1).getFirst().traceId()).isEqualTo("trace-it");
                     }
                 }
             }

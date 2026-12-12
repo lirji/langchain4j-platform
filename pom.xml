@@ -89,6 +89,12 @@
                 <artifactId>guava</artifactId>
                 <version>33.7.2-jre</version>
             </dependency>
+            <!-- Kafka 3.9 使用迁移后的 LZ4 坐标，统一生产者与消费者的解压实现。 -->
+            <dependency>
+                <groupId>at.yawk.lz4</groupId>
+                <artifactId>lz4-java</artifactId>
+                <version>1.11.4</version>
+            </dependency>
             <!-- 文档解析和配置服务传递引入不同 BC 版本，统一提供者和 PKIX 工具。 -->
             <dependency>
                 <groupId>org.bouncycastle</groupId>
