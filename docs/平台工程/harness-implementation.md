@@ -129,3 +129,20 @@
 | 能力发现 6855ce09 | 用固定动作替换注册表返回值 | 100 | 75 |
 
 通过线 80 分。项目五项必检通过，其中 Node 测试 43 项。v2、v3.0、v3.1 各 50 项均完成校验和历史引用审计。仍有 44 项沿用原验证。新增测试约束了 Java 接口形态，等价实现如果改变内部接口，需要人工复核。复现旧计划时选择 [v3.0 原清单](../qa/coding-agent-golden/manifest-v3.0.json)，保持旧顺序和摘要，避免跨版本配对。
+
+### 重规划后跨进程恢复与取消
+
+原有内存快照测试能验证恢复算法，无法发现跨语言字段映射、进程退出和旧租约写入问题。[Java 联验](../../async-task-service/src/test/java/com/lrj/platform/asynctask/DagCheckpointTest.java)在隔离 H2 上使用真实迁移、调度和检查点存储。[Python 子进程](../../async-task-service/src/test/resources/dag_recovery_worker.py)使用 AgentScope 的规划、执行和恢复实现，模型、评审与合成器用固定替身。子进程清空环境并通过管道交换协议 JSON。
+
+1. 第一次规划完成后触发一次修订，第二个节点执行时直接退出进程。模拟租约到期，让新所有者领取任务，旧所有者读取返回 409。
+2. 新进程恢复两个执行轮次，只执行第二个节点和一次评审，不重复规划或修订，检查点版本递增，截止时间不变，快照不含测试令牌。
+3. 独立重跑，在新进程读完检查点、下一次写入前将任务转为取消。中央存储拒绝写入，返回 409，后续不能再领取。管道适配器收到拒绝后退出。
+
+在项目根目录用已安装 AgentScope 的隔离解释器执行，实测相邻仓库版本为 `7738cb7`，9 项通过。
+
+```bash
+AGENTSCOPE_TEST_PYTHON="$PWD/../agentscope-platform/.venv/bin/python" \
+  mvn -B -pl async-task-service -am test -Dtest=DagCheckpointTest -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+不设置变量会跳过两项跨进程联验。测试直接调用存储层并模拟租约到期，尚未覆盖实际 HTTP 鉴权、用户取消请求到在途模型中断的传播、MySQL 故障切换或门户 SSE。仅增加测试，回退不改变任务协议或数据。

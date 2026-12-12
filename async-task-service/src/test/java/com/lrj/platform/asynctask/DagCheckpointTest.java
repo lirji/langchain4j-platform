@@ -128,4 +128,68 @@ class DagCheckpointTest {
         assertThatThrownBy(() -> access(worker, task.leaseEpoch(), 0L, wrong)).hasMessageContaining("413");
         assertThat(access(worker, task.leaseEpoch(), null, null).revision()).isZero();
     }
+
+    /** 真正退出第一个 Python 进程，检查另一进程只重跑中断的节点。 */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "AGENTSCOPE_TEST_PYTHON", matches = ".+")
+    void resumesReplanAcrossProcesses() throws Exception {
+        runWorker(task, worker, "first", 73);
+        var before = access(worker, task.leaseEpoch(), null, null);
+        assertThat(before.revision()).isPositive();
+        jdbc.update("UPDATE ASYNC_TASK SET LEASE_EXPIRES_AT=1 WHERE TASK_ID='test'");
+        var next = dispatch.claim("agentscope-platform.two", 1).task();
+        var owner = principal("acme", "alice", next.leaseOwnerId());
+        assertThatThrownBy(() -> access(worker, task.leaseEpoch(), null, null)).hasMessageContaining("409");
+        runWorker(next, owner, "resume", 0);
+        var after = access(owner, next.leaseEpoch(), null, null);
+        assertThat(after.revision()).isGreaterThan(before.revision());
+        assertThat(after.state().get("deadline")).isEqualTo(before.state().get("deadline"));
+        assertThat(after.state().toString()).doesNotContain("fixture-only");
+    }
+
+    /** 接管进程读到检查点后用户取消，下一次写入必须失败且任务不能再领取。 */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "AGENTSCOPE_TEST_PYTHON", matches = ".+")
+    void cancellationFencesRecoveringProcess() throws Exception {
+        runWorker(task, worker, "first", 73);
+        jdbc.update("UPDATE ASYNC_TASK SET LEASE_EXPIRES_AT=1 WHERE TASK_ID='test'");
+        var next = dispatch.claim("agentscope-platform.two", 1).task();
+        runWorker(next, principal("acme", "alice", next.leaseOwnerId()), "cancel", 74);
+        assertThat(dispatch.claim("agentscope-platform.three", 1)).isNull();
+    }
+
+    private void runWorker(AsyncTask lease, AsyncTaskWorkerToken.Principal actor,
+                           String phase, int expectedExit) throws Exception {
+        var json = new ObjectMapper();
+        var builder = new ProcessBuilder(System.getenv("AGENTSCOPE_TEST_PYTHON"), "-I", "-B",
+                "src/test/resources/dag_recovery_worker.py", Long.toString(lease.leaseEpoch()), phase);
+        builder.environment().clear();
+        var process = builder.redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        // 超时终止子进程，让阻塞读取也能退出。
+        process.onExit().orTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                .exceptionally(error -> process.destroyForcibly());
+        try (var input = process.inputReader(); var output = process.outputWriter()) {
+            String line;
+            while ((line = input.readLine()) != null) {
+                var request = json.readValue(line, DagCheckpointRequest.class);
+                if ("cancel".equals(phase) && request.state() != null) {
+                    var cancelled = tasks.transition("test", "acme", null, AsyncTaskStatus.CANCELLED,
+                            null, "cancelled by user");
+                    assertThat(cancelled.changed()).isTrue();
+                    assertThatThrownBy(() -> checkpoints.access("test", actor, request)).hasMessageContaining("409");
+                    output.write("409");
+                    output.newLine();
+                    output.flush();
+                    continue;
+                }
+                var response = checkpoints.access("test", actor, request);
+                output.write(json.writeValueAsString(response));
+                output.newLine();
+                output.flush();
+            }
+            assertThat(process.waitFor()).isEqualTo(expectedExit);
+        } finally {
+            process.destroyForcibly();
+        }
+    }
 }
