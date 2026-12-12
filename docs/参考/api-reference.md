@@ -117,7 +117,7 @@ curl -s -X POST 'http://localhost:8080/auth/login' \
 
 ### POST `/chat/stream`
 
-- 用途：token 级 SSE 流式对话（与同步 `/chat` 同一套记忆键 `<tenantId>::<chatId>`、RAG 增强、注入护栏）。流式不挂语义缓存。
+- 用途：token 级 SSE 流式对话（与同步 `/chat` 同一套记忆键 `(tenantId, userId, chatId)`、RAG 增强、注入护栏）。流式不挂语义缓存。
 - 请求：`{ "message": "..." }`，可选 `category`；可选 query `chatId=u1`。
 - 响应：`text/event-stream`。逐 token 以默认 `data:` 事件下发；注入护栏 block 命中 → 发 `event: blocked` 后 `event: done` 收尾（不进 LLM）；grounding 校验不通过 → 追加 `event: grounding-warning`；正常结束 `event: done`；出错固定为 `{"error":"conversation stream failed","code":"CONVERSATION_STREAM_FAILED"}`。token 跨帧缓冲后再遮蔽邮箱、中国手机号和身份证号，避免拆 token 绕过脱敏。
 - 经网关：是。默认开启（底层流式受 `GATEWAY_STREAMING_ENABLED=true`，默认开）。限流分类 `stream`（20/min）。
@@ -130,7 +130,7 @@ curl -sN -X POST 'http://localhost:8080/chat/stream?chatId=u1' \
 
 ### POST `/chat/auto`
 
-- 用途：混合意图路由——订单查询先走确定性快路径（识别 `订单/order`、提取订单号、携带当前内部 JWT 调 `order-service`）；其它问题由 LLM 分类后分派。订单事实不经 LLM 猜测，仍由 order-service 在 SQL 层按 `tenant_id` 隔离。与 `/chat` 共享普通对话的多轮记忆（键 `<tenantId>::<chatId>`）；确定性订单答复不写入 LLM 对话记忆。
+- 用途：混合意图路由——订单查询先走确定性快路径（识别 `订单/order`、提取订单号、携带当前内部 JWT 调 `order-service`）；其它问题由 LLM 分类后分派。订单事实不经 LLM 猜测，仍由 order-service 在 SQL 层按 `tenant_id` 隔离。与 `/chat` 共享普通对话的多轮记忆（键 `(tenantId, userId, chatId)`）；确定性订单答复不写入 LLM 对话记忆。
 - 请求：`{ "message": "..." }`；可选 query `chatId=u1`。
 - 订单号缺失 → 提示补充；当前租户无此订单 → `reply` 为未找到；下游不可用 → 返回明确的暂时不可用提示。订单快路径可用 `CONVERSATION_ROUTER_ORDER_ENABLED=false` 单独关闭。
 - 响应：`{ reply, route, reason, classifyMs, answerMs, chatId, tenantId, userId }`。
@@ -177,7 +177,7 @@ curl -s -X POST 'http://localhost:8080/chat/vision' \
 
 ### DELETE `/chat/cache`
 
-- 用途：失效当前租户的 L1 语义缓存——知识库更新后调用，避免 `/chat` 返回缓存里的旧答案。租户取自内部 JWT，只能清自己的桶。
+- 用途为清理内部 JWT 对应租户的旧答案桶。`/chat` 不读写该缓存。
 - 请求：可选 query `question`。不带 → 清空整租户桶，响应 `{ tenantId, scope: "tenant", cleared }`；带 → 只失效该原始问题，响应 `{ tenantId, scope: "question", removed }`。
 - 经网关：是。默认开启（语义缓存关闭时为 no-op，清 0 条）。
 

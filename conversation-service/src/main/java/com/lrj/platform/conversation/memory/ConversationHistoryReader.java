@@ -8,5 +8,5 @@ import java.util.List;
 @FunctionalInterface
 public interface ConversationHistoryReader {
 
-    List<ConversationHistoryMessage> snapshot(String tenantId, String chatId);
+    List<ConversationHistoryMessage> snapshot(String tenantId, String userId, String chatId);
 }

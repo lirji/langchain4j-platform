@@ -24,14 +24,14 @@
 
 | | 多轮记忆（默认开） | 长期画像（默认开） |
 | --- | --- | --- |
-| 键 | `<tenantId>::<chatId>`（一次会话） | `(tenant, user)`（跨该用户所有会话） |
+| 键 | `(tenantId, userId, chatId)`（一次会话） | `(tenant, user)`（跨该用户所有会话） |
 | 内容 | 最近 N 轮原始消息（或摘要） | 抽炼后的 durable 用户事实 |
 | 生命周期 | 会话结束 / 滑出即忘 | 长期保留（带容量上限淘汰） |
 | 注入 | 由 `@AiService` 自动进 prompt 历史 | chat 前召回、每轮新鲜拼进系统提示 `context` |
 | 开关 | `CONVERSATION_MEMORY_*`（默认 in-memory + messages 档） | `CONVERSATION_MEMORY_PROFILE_*`（默认开，`in-memory` 档） |
 | 端点 | 内嵌在 `/chat`、`/chat/memory` 等所有走记忆的对话端点 | `/chat/memory`、`GET/DELETE /memory/profile` |
 
-> `/chat/memory` 端点**同时用到两条轴**：它用同一个 `<tenantId>::<chatId>` 键拿到多轮窗口记忆，
+> `/chat/memory` 端点**同时用到两条轴**：它用同一个 `(tenantId, userId, chatId)` 键拿到多轮窗口记忆，
 > 又在对话前召回并注入该用户的长期画像、对话后异步更新画像。
 
 ---
@@ -43,8 +43,8 @@
 langchain4j 的 `@AiService`（`conversation/Assistant.java`）会自动发现唯一的 `ChatMemoryProvider`
 bean（`memory/ChatMemoryConfig`）并注入，使 `Assistant.chat(@MemoryId chatId, …)` 具备**按会话隔离**的多轮记忆。
 
-- **记忆键 = `<tenantId>::<chatId>`**：`ConversationController` 用租户前缀拼 `chatId`，同租户不同会话互不串，
-  跨租户天然隔离（key 前缀不同）。请求里传 `?chatId=xxx` 指定会话，不传默认 `default`。
+- **记忆键**由服务端租户、用户和请求中的 `chatId`（默认 `default`）决定。三个字段分别用无填充 Base64URL 编码，以点连接并加 `v2.` 前缀。
+  同步、流式、自动路由、画像对话和影子历史使用同一规则。旧窗口缺少所有者，升级后从空窗口开始，不回读旧键。长期画像保留。
 - **用户原始消息进记忆**：RAG 检索到的来源、长期画像前缀等都经系统提示 `context` **每轮新鲜注入**，
   **不落进历史**——避免多轮下 source/前缀在记忆里累积膨胀。
 
@@ -285,7 +285,7 @@ curl -s -X DELETE 'http://localhost:8080/memory/profile' -H 'X-Api-Key: dev-key-
 ## 关联文档
 
 - 两层网关 / 租户身份传播 → `架构文档.md`
-- 对话侧 RAG 增强、L1 语义缓存、`/chat` 全貌 → `rag-guide.md`
+- 对话侧 RAG 增强、旧缓存清理、`/chat` 全貌 → `rag-guide.md`
 - 运行配置 / 起栈 / Redis 等基础设施 → `operations.md`
 - 接口速查 → `api-reference.md`
 

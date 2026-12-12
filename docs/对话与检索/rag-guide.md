@@ -4,7 +4,7 @@
 
 本指南面向要把知识库检索（RAG）接进平台的开发者，覆盖 `knowledge-service` 的文档上传、
 向量库 / embedding provider 选型、四路混排（vector + keyword + Elasticsearch BM25 全文 + 可选 GraphRAG，RRF 融合）、GraphRAG 图谱查询，
-以及 `conversation-service` 侧的 `/chat` RAG 增强与 L1 语义缓存。
+以及 `conversation-service` 侧的 `/chat` RAG 增强与旧语义缓存清理。
 
 所有能力都遵循平台一贯的「接口 + `@ConditionalOnProperty` 多实现」写法。**单测零外部依赖**（纯 POJO）。
 注意两套「默认」：`knowledge-service` 的 **application.yml 默认 `qdrant` + `hash` embedding + ES 全文混排 +
@@ -493,30 +493,9 @@ curl -s -X POST 'http://localhost:8080/chat?chatId=u1' \
 
 ## 9. L1 语义缓存（`SemanticCache`）
 
-`conversation-service` 的应用侧语义缓存，位于 `/chat` 的 **RAG + LLM 之前**（pre-RAG）：把用户**原始问题**向量化，
-在**当前租户桶**里做相似度检索，余弦相似度 ≥ 阈值即直接返回缓存回复，短路后续 embedding/检索/LLM；
-未命中则跑正常流程并回填缓存。默认关闭，对现有 `/chat` 行为零影响。
+同步 `/chat` 每轮使用当前用户的历史、类目和检索权限。相似的问题可能需要不同回答，因此即使组件开启，也不查询或回填租户答案桶。流式对话同样不使用该桶。
 
-```bash
-CONVERSATION_SEMANTIC_CACHE_ENABLED=true
-CONVERSATION_SEMANTIC_CACHE_THRESHOLD=0.95
-CONVERSATION_SEMANTIC_CACHE_MAX_ENTRIES=1000              # 每租户桶上限
-CONVERSATION_SEMANTIC_CACHE_STORE=redis                  # 默认 redis；单机无 redis 时设 in-memory
-CONVERSATION_SEMANTIC_CACHE_EMBEDDING_PROVIDER=hash      # 默认 hash（确定性），或 openai（经 LiteLLM）
-CONVERSATION_SEMANTIC_CACHE_EMBEDDING_MODEL=embedding-default
-CONVERSATION_SEMANTIC_CACHE_REDIS_TTL=0s                 # redis 档，0 表示不过期
-```
-
-要点：
-
-- **租户隔离**：缓存严格按 `TenantContext` 的 `tenantId` 分桶，跨租户不共享。
-- **pre-RAG**：缓存键是用户原始问题（未经 RAG 增强），命中即整体短路，省下检索与 LLM 调用。
-- **失效**：`SemanticCache` 提供 `invalidateTenant(tenantId)`（整桶清空，如该租户知识库整体更新）与
-  `invalidate(tenantId, question)`（定向失效单个问题）。
-- **embedding 一致性**：语义缓存的 embedder 与 knowledge-service 的 embedding provider 相互独立，
-  各自配置、互不影响。
-
----
+`DELETE /chat/cache` 仍可清理当前租户旧桶，带 `question` 时定向清理。组件关闭时清理 0 条。Redis TTL 作用于整个桶，默认不过期。知识库的失效通知继续兼容旧桶，不能作为权限检查。
 
 ## 10. 默认开关速查
 
@@ -548,7 +527,7 @@ CONVERSATION_SEMANTIC_CACHE_REDIS_TTL=0s                 # redis 档，0 表示�
 | auth-platform server | `AUTHZ_SERVER_URL` | `http://localhost:8200` | `http://host.docker.internal:8200` |
 | auth-platform 服务凭据 | `AUTHZ_SERVER_TOKEN` | 空（server 未开鉴权时留空） | 同（空） |
 | conversation RAG 增强 | `CONVERSATION_RAG_ENABLED` | `true` | 同 |
-| L1 语义缓存 | `CONVERSATION_SEMANTIC_CACHE_ENABLED` | `true` | 同 |
+| 旧语义缓存组件（不影响对话生成） | `CONVERSATION_SEMANTIC_CACHE_ENABLED` | `true` | 同 |
 
 ## 从 Obsidian vault 导入
 

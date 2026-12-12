@@ -1,5 +1,6 @@
 package com.lrj.platform.conversation;
 
+import com.lrj.platform.conversation.memory.ConversationMemoryKey;
 import com.lrj.platform.conversation.grounding.NoopGroundingChecker;
 import com.lrj.platform.conversation.guardrail.ConversationGuardrail;
 import com.lrj.platform.conversation.history.NoopHistoryAwareQueryCompressor;
@@ -42,7 +43,7 @@ class StreamingConversationControllerTest {
         // RETURNS_SELF 让 onPartialResponse/onCompleteResponse/onError 链式返回同一 mock；start() 为 no-op
         TokenStream stream = mock(TokenStream.class, Answers.RETURNS_SELF);
         when(augmenter.contextWithHits("hi", null)).thenReturn(new RagPromptAugmenter.RagContext("ctx", List.of()));
-        when(assistant.chat("acme::c1", "中文", "简洁", "cite", "", "hi", "ctx")).thenReturn(stream);
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "", "hi", "ctx")).thenReturn(stream);
 
         StreamingConversationController controller =
                 new StreamingConversationController(assistant, augmenter,
@@ -53,8 +54,8 @@ class StreamingConversationControllerTest {
         SseEmitter emitter = controller.chatStream("c1", Map.of("message", "hi"));
 
         assertThat(emitter).isNotNull();
-        // 记忆键按 <tenantId>::<chatId>，用户原始消息 + RAG context 分离注入
-        verify(assistant).chat("acme::c1", "中文", "简洁", "cite", "", "hi", "ctx");
+        // 记忆键按 租户、用户和会话号，用户原始消息 + RAG context 分离注入
+        verify(assistant).chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "", "hi", "ctx");
         verify(stream).start();
     }
 
@@ -64,7 +65,7 @@ class StreamingConversationControllerTest {
         RagPromptAugmenter augmenter = mock(RagPromptAugmenter.class);
         TokenStream stream = mock(TokenStream.class, Answers.RETURNS_SELF);
         when(augmenter.contextWithHits("hi", "policy")).thenReturn(new RagPromptAugmenter.RagContext("ctx", List.of()));
-        when(assistant.chat("acme::c1", "中文", "简洁", "cite", "", "hi", "ctx")).thenReturn(stream);
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "", "hi", "ctx")).thenReturn(stream);
 
         StreamingConversationController controller =
                 new StreamingConversationController(assistant, augmenter,
@@ -150,7 +151,7 @@ class StreamingConversationControllerTest {
         var grounding = mock(com.lrj.platform.conversation.grounding.GroundingChecker.class);
         TokenStream stream = mock(TokenStream.class, Answers.RETURNS_SELF);
         when(augmenter.contextWithHits("hi", null)).thenReturn(new RagPromptAugmenter.RagContext("ctx", List.of()));
-        when(assistant.chat("acme::c1", "中文", "简洁", "cite", "", "hi", "ctx")).thenReturn(stream);
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "", "hi", "ctx")).thenReturn(stream);
         when(grounding.verify(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyList()))
                 .thenThrow(new IllegalStateException("private grounding error"));
         var recording = new RecordingEmitter();
@@ -186,7 +187,7 @@ class StreamingConversationControllerTest {
         RagPromptAugmenter augmenter = mock(RagPromptAugmenter.class);
         TokenStream stream = mock(TokenStream.class, Answers.RETURNS_SELF);
         when(augmenter.contextWithHits("hi", null)).thenReturn(new RagPromptAugmenter.RagContext("ctx", List.of()));
-        when(assistant.chat("acme::c1", "中文", "简洁", "cite", "", "hi", "ctx")).thenAnswer(call -> {
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "", "hi", "ctx")).thenAnswer(call -> {
             order.add("primary"); return stream;
         });
         var shadow = mock(com.lrj.platform.conversation.shadow.ConversationStreamShadowObserver.class);
@@ -198,7 +199,7 @@ class StreamingConversationControllerTest {
         var controller = new StreamingConversationController(assistant, augmenter,
                 new ConversationGuardrail(false, "block", false), new NoopHistoryAwareQueryCompressor(),
                 (answer, hits) -> { order.add("grounding"); return new NoopGroundingChecker().verify(answer, hits); },
-                STYLE, (tenant, chat) -> { order.add("snapshot"); return List.of(); }, shadow) {
+                STYLE, (tenant, user, chat) -> { order.add("snapshot"); return List.of(); }, shadow) {
             @Override protected SseEmitter createEmitter() { return recording; }
         };
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));

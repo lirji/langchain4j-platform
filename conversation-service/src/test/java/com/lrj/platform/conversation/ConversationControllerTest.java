@@ -1,5 +1,6 @@
 package com.lrj.platform.conversation;
 
+import com.lrj.platform.conversation.memory.ConversationMemoryKey;
 import com.lrj.platform.conversation.cache.HashSemanticCacheEmbedder;
 import com.lrj.platform.conversation.cache.InMemorySemanticCacheStore;
 import com.lrj.platform.conversation.cache.SemanticCache;
@@ -28,7 +29,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * ConversationControllerTest：验证 {@link ConversationController#chat} 的租户元数据回填、RAG 上下文注入与
- * per-request 类目透传、语义缓存命中短路 RAG/LLM、缓存失效（按租户/按问题），以及注入拦截与 PII 脱敏场景。
+ * per-request 类目透传、个性化回答隔离、缓存失效（按租户/按问题），以及注入拦截与 PII 脱敏场景。
  */
 class ConversationControllerTest {
 
@@ -54,7 +55,7 @@ class ConversationControllerTest {
         Assistant assistant = mock(Assistant.class);
         RagPromptAugmenter augmenter = mock(RagPromptAugmenter.class);
         when(augmenter.contextWithHits("hello", null)).thenReturn(new RagPromptAugmenter.RagContext("context", List.of()));
-        when(assistant.chat("acme::c1", "中文", "简洁", "cite", "", "hello", "context")).thenReturn("reply");
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "", "hello", "context")).thenReturn("reply");
         ConversationController controller = new ConversationController(assistant, augmenter, disabledCache(), disabledGuardrail(),
                 new NoopHistoryAwareQueryCompressor(), new NoopGroundingChecker(), STYLE);
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
@@ -65,8 +66,8 @@ class ConversationControllerTest {
                 .containsEntry("chatId", "c1")
                 .containsEntry("tenantId", "acme")
                 .containsEntry("userId", "alice");
-        // 记忆键按 <tenantId>::<chatId> 组合；用户原始消息进记忆，RAG 来源经 context 注入
-        verify(assistant).chat("acme::c1", "中文", "简洁", "cite", "", "hello", "context");
+        // 记忆键按 租户、用户和会话号 组合；用户原始消息进记忆，RAG 来源经 context 注入
+        verify(assistant).chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "", "hello", "context");
     }
 
     @Test
@@ -75,7 +76,7 @@ class ConversationControllerTest {
         RagPromptAugmenter augmenter = mock(RagPromptAugmenter.class);
         when(augmenter.contextWithHits("hello", "policy"))
                 .thenReturn(new RagPromptAugmenter.RagContext("ctx", List.of()));
-        when(assistant.chat("acme::c1", "中文", "简洁", "cite", "", "hello", "ctx")).thenReturn("reply");
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "", "hello", "ctx")).thenReturn("reply");
         ConversationController controller = new ConversationController(assistant, augmenter, disabledCache(), disabledGuardrail(),
                 new NoopHistoryAwareQueryCompressor(), new NoopGroundingChecker(), STYLE);
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
@@ -88,50 +89,49 @@ class ConversationControllerTest {
     }
 
     @Test
-    void chatShortCircuitsRagAndLlmOnSemanticCacheHit() {
+    void chatNeverReplaysTenantAnswersAcrossUsersOrTurns() {
         Assistant assistant = mock(Assistant.class);
         RagPromptAugmenter augmenter = mock(RagPromptAugmenter.class);
-        ConversationShadowObserver shadowObserver = mock(ConversationShadowObserver.class);
-        when(augmenter.contextWithHits("hello", null)).thenReturn(new RagPromptAugmenter.RagContext("context", List.of()));
-        when(assistant.chat("acme::c1", "中文", "简洁", "cite", "", "hello", "context")).thenReturn("first-reply");
-        SemanticCache cache = new SemanticCache(new HashSemanticCacheEmbedder(),
+        when(augmenter.contextWithHits("hello", null))
+                .thenReturn(new RagPromptAugmenter.RagContext("context", List.of()));
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "default"),
+                "中文", "简洁", "cite", "", "hello", "context")).thenReturn("first");
+        when(assistant.chat(ConversationMemoryKey.of("acme", "bob", "default"),
+                "中文", "简洁", "cite", "", "hello", "context")).thenReturn("second", "updated");
+        var cache = new SemanticCache(new HashSemanticCacheEmbedder(),
                 new InMemorySemanticCacheStore(1000), true, 0.95);
-        ConversationController controller = new ConversationController(
-                assistant, augmenter, cache, disabledGuardrail(),
-                new NoopHistoryAwareQueryCompressor(), new NoopGroundingChecker(), STYLE, shadowObserver);
+        var controller = new ConversationController(assistant, augmenter, cache, disabledGuardrail(),
+                new NoopHistoryAwareQueryCompressor(), new NoopGroundingChecker(), STYLE);
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
-
-        Map<String, Object> first = controller.chat("c1", Map.of("message", "hello"));
-        Map<String, Object> second = controller.chat("c1", Map.of("message", "hello"));
-
-        assertThat(first).containsEntry("reply", "first-reply");
-        assertThat(second).containsEntry("reply", "first-reply");
-        // 第二次命中缓存：RAG 增强与 LLM 各自只被调用了一次（第一次未命中时）。
-        verify(augmenter, org.mockito.Mockito.times(1)).contextWithHits("hello", null);
-        verify(assistant, org.mockito.Mockito.times(1)).chat("acme::c1", "中文", "简洁", "cite", "", "hello", "context");
-        verify(shadowObserver, org.mockito.Mockito.times(1))
-                .observe(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("first-reply"));
+        var body = Map.of("message", "hello");
+        assertThat(controller.chat("default", body)).containsEntry("reply", "first");
+        TenantContext.set(new TenantContext.Tenant("acme", "bob", Set.of("chat")));
+        assertThat(controller.chat("default", body)).containsEntry("reply", "second");
+        assertThat(controller.chat("default", body)).containsEntry("reply", "updated");
+        verify(augmenter, org.mockito.Mockito.times(3)).contextWithHits("hello", null);
+        assertThat(cache.invalidateTenant("acme")).isZero();
     }
 
     @Test
-    void invalidateCache_clearsTenantBucketSoNextChatRecomputes() {
+    void chatIgnoresLegacyAnswerBeforeAndAfterInvalidation() {
         Assistant assistant = mock(Assistant.class);
         RagPromptAugmenter augmenter = mock(RagPromptAugmenter.class);
         when(augmenter.contextWithHits("hello", null)).thenReturn(new RagPromptAugmenter.RagContext("ctx", List.of()));
-        when(assistant.chat("acme::c1", "中文", "简洁", "cite", "", "hello", "ctx")).thenReturn("r1", "r2");
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "", "hello", "ctx")).thenReturn("r1", "r2");
         SemanticCache cache = new SemanticCache(new HashSemanticCacheEmbedder(),
                 new InMemorySemanticCacheStore(1000), true, 0.95);
         ConversationController controller = new ConversationController(assistant, augmenter, cache, disabledGuardrail(),
                 new NoopHistoryAwareQueryCompressor(), new NoopGroundingChecker(), STYLE);
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
 
-        controller.chat("c1", Map.of("message", "hello")); // 缓存 r1
+        cache.getOrCompute("hello", () -> "legacy");
+        assertThat(controller.chat("c1", Map.of("message", "hello"))).containsEntry("reply", "r1");
 
         Map<String, Object> res = controller.invalidateCache(null);
         assertThat(res).containsEntry("tenantId", "acme").containsEntry("scope", "tenant");
         assertThat((int) res.get("cleared")).isGreaterThanOrEqualTo(1);
 
-        // 缓存已清 → 下次同问重新计算，拿到 r2 而非缓存的 r1
+        // 清理后再次提问仍执行当轮生成
         Map<String, Object> after = controller.chat("c1", Map.of("message", "hello"));
         assertThat(after).containsEntry("reply", "r2");
     }
@@ -141,14 +141,14 @@ class ConversationControllerTest {
         Assistant assistant = mock(Assistant.class);
         RagPromptAugmenter augmenter = mock(RagPromptAugmenter.class);
         when(augmenter.contextWithHits("hello", null)).thenReturn(new RagPromptAugmenter.RagContext("ctx", List.of()));
-        when(assistant.chat("acme::c1", "中文", "简洁", "cite", "", "hello", "ctx")).thenReturn("r1");
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "", "hello", "ctx")).thenReturn("r1");
         SemanticCache cache = new SemanticCache(new HashSemanticCacheEmbedder(),
                 new InMemorySemanticCacheStore(1000), true, 0.95);
         ConversationController controller = new ConversationController(assistant, augmenter, cache, disabledGuardrail(),
                 new NoopHistoryAwareQueryCompressor(), new NoopGroundingChecker(), STYLE);
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
 
-        controller.chat("c1", Map.of("message", "hello"));
+        cache.getOrCompute("hello", () -> "legacy");
 
         assertThat(controller.invalidateCache("hello"))
                 .containsEntry("scope", "question").containsEntry("removed", true);
@@ -193,7 +193,7 @@ class ConversationControllerTest {
         Assistant assistant = mock(Assistant.class);
         RagPromptAugmenter augmenter = mock(RagPromptAugmenter.class);
         when(augmenter.contextWithHits("hi", null)).thenReturn(new RagPromptAugmenter.RagContext("", List.of()));
-        when(assistant.chat("acme::c1", "中文", "简洁", "cite", "", "hi", "")).thenReturn("邮箱 a@b.com 手机 13812345678");
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "", "hi", "")).thenReturn("邮箱 a@b.com 手机 13812345678");
         ConversationController controller = new ConversationController(assistant, augmenter, disabledCache(),
                 new ConversationGuardrail(false, "block", true), new NoopHistoryAwareQueryCompressor(),
                 new NoopGroundingChecker(), STYLE);
@@ -213,12 +213,12 @@ class ConversationControllerTest {
         RagPromptAugmenter augmenter = mock(RagPromptAugmenter.class);
         when(augmenter.contextWithHits("hello", null))
                 .thenReturn(new RagPromptAugmenter.RagContext("knowledge", List.of()));
-        when(assistant.chat("acme::c1", "中文", "简洁", "cite", "",
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "",
                 "hello", "knowledge")).thenReturn("primary");
         AtomicReference<ConversationGenerationRequest> candidateRequest = new AtomicReference<>();
         AtomicReference<String> observedPrimary = new AtomicReference<>();
         ConversationHistoryReader historyReader = mock(ConversationHistoryReader.class);
-        when(historyReader.snapshot("acme", "c1")).thenReturn(List.of(
+        when(historyReader.snapshot("acme", "alice", "c1")).thenReturn(List.of(
                 new ConversationHistoryMessage("user", "previous question"),
                 new ConversationHistoryMessage("assistant", "previous answer")));
         ConversationController controller = new ConversationController(
@@ -248,8 +248,8 @@ class ConversationControllerTest {
                 new ConversationHistoryMessage("user", "previous question"),
                 new ConversationHistoryMessage("assistant", "previous answer"));
         var ordered = inOrder(historyReader, assistant);
-        ordered.verify(historyReader).snapshot("acme", "c1");
-        ordered.verify(assistant).chat("acme::c1", "中文", "简洁", "cite", "",
+        ordered.verify(historyReader).snapshot("acme", "alice", "c1");
+        ordered.verify(assistant).chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "",
                 "hello", "knowledge");
     }
 }

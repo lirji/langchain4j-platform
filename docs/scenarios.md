@@ -58,7 +58,7 @@
 - **对话增强**：`POST /chat` 默认直连 LLM；开 `CONVERSATION_RAG_ENABLED=true` 后先查 `/rag/query`、把检索结果注入 prompt 再作答，回复带 `[doc=文件名#N]` 引用。
 - **公共/共享库**：`RAG_PUBLIC_ENABLED=true` 后各租户查询并入 `__public__` 公共分区，写共享库需 `public-ingest` scope；前端据 `GET /rag/config` 决定是否展示共享库视图。
 - **（默认关）文档/部门级授权**：在租户硬隔离之上可再叠一层**文档级 ReBAC**（接外部 `auth-platform`：Casdoor 身份 + SpiceDB 授权），由 `RAG_AUTHZ_MODE=disabled(默认)/shadow/enforce` 门控——`enforce` 下检索按当前用户 `view` 权过滤命中、新建文档绑定上传人部门（`home_dept`），`disabled` 时逐字等同接入前。详见 ⑥ 与 `rbac-and-public-kb.md`。
-- **前置提速**：可选 L1 语义缓存（问题级、按租户分桶、在 RAG 之前，命中即短路 RAG+LLM）与多轮记忆（会话隔离滑窗）。
+- **多轮记忆**按租户、用户和会话隔离，重复问题也使用当前上下文。
 
 **状态**：**核心可跑**——单测零依赖；Docker/Helm 默认是「Qdrant + 百炼
 `text-embedding-v4` + `qwen3-rerank` + ES(smartcn) + RRF」完整 RAG 栈。application.yml
@@ -256,7 +256,7 @@ live discovery（`INTEROP_DISCOVERY_ENABLED`）**默认开**，从下游动态�
 | ① 真 embedding | `RAG_EMBEDDING_PROVIDER` | `hash`（Docker/Helm 覆盖 `openai`） | 部署默认百炼 `text-embedding-v4` 1024 维；Ollama 仍可选 |
 | ① ES 全文混排 | `RAG_ES_ENABLED` / `RAG_FUSION_STRATEGY` | `true` / 空→rrf | ES BM25 并入四路混排、多源 RRF 融合 |
 | ① 公共/共享知识库 | `RAG_PUBLIC_ENABLED` | `true` | 查询并入 `__public__` 分区；写需 `public-ingest` scope |
-| ① L1 语义缓存 | `CONVERSATION_SEMANTIC_CACHE_ENABLED` | `true` | 命中即短路 RAG+LLM |
+| ① 旧答案桶清理 | `CONVERSATION_SEMANTIC_CACHE_ENABLED` | `true` | 不影响对话生成 |
 | ② NL2SQL 整装配 | `NL2SQL_ENABLED`（`app.nl2sql.enabled`） | `true` | 默认注册 `/chat/sql`；端到端需只读 DB + tool-calling 模型（置 `false` 则端点不注册） |
 | ② 工作流审批 | 端点常开 | — | 需可登录且已迁移的 MySQL（运行时 schema update 关闭） |
 | ② 工作流终态通知 | `WORKFLOW_TERMINAL_NOTIFICATION_MODE` | 本地 | 可切 `async-task`（中心 outbox） |

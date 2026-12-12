@@ -133,7 +133,7 @@ app:
         mode: ${CONVERSATION_GUARDRAIL_INJECTION_MODE:block}   # block(拒答) | sanitize(剥离控制token) | audit(仅记日志放行)
       pii:
         enabled: ${CONVERSATION_GUARDRAIL_PII_ENABLED:true}    # 输出里的 email/手机号/身份证就地脱敏
-    # L1 语义缓存（应用侧 / 问题级 / 租户桶 / pre-RAG）。默认开；置 false 关闭时对现有 /chat 行为零影响。
+    # 保留旧租户答案桶的清理能力。/chat 不读写该缓存。
     semantic-cache:
       enabled: ${CONVERSATION_SEMANTIC_CACHE_ENABLED:true}
       threshold: ${CONVERSATION_SEMANTIC_CACHE_THRESHOLD:0.95}

@@ -18,9 +18,19 @@ import static org.mockito.Mockito.when;
 class StoreBackedConversationHistoryReaderTest {
 
     @Test
+    void snapshotNeverFallsBackToAnotherOwnerOrLegacyHistory() {
+        var store = new dev.langchain4j.store.memory.chat.InMemoryChatMemoryStore();
+        store.updateMessages("acme::default", List.of(UserMessage.from("legacy")));
+        store.updateMessages(ConversationMemoryKey.of("acme", "alice", "default"), List.of(UserMessage.from("private")));
+        var reader = new StoreBackedConversationHistoryReader(store, 10, 100, 50);
+        assertThat(reader.snapshot("acme", "bob", "default")).isEmpty();
+        assertThat(reader.snapshot("acme", "alice", "default")).hasSize(1);
+    }
+
+    @Test
     void returnsNewestBoundedMessagesInChronologicalOrder() {
         ChatMemoryStore store = mock(ChatMemoryStore.class);
-        when(store.getMessages("acme::c1")).thenReturn(List.of(
+        when(store.getMessages(ConversationMemoryKey.of("acme", "alice", "c1"))).thenReturn(List.of(
                 UserMessage.from("u1"),
                 AiMessage.from("a1"),
                 UserMessage.from("u2"),
@@ -28,7 +38,7 @@ class StoreBackedConversationHistoryReaderTest {
         StoreBackedConversationHistoryReader reader =
                 new StoreBackedConversationHistoryReader(store, 3, 100, 100);
 
-        assertThat(reader.snapshot("acme", "c1")).containsExactly(
+        assertThat(reader.snapshot("acme", "alice", "c1")).containsExactly(
                 new ConversationHistoryMessage("assistant", "a1"),
                 new ConversationHistoryMessage("user", "u2"),
                 new ConversationHistoryMessage("assistant", "a2"));
@@ -37,7 +47,7 @@ class StoreBackedConversationHistoryReaderTest {
     @Test
     void independentlyBoundsTotalAndPerMessageCharacters() {
         ChatMemoryStore store = mock(ChatMemoryStore.class);
-        when(store.getMessages("acme::c1")).thenReturn(List.of(
+        when(store.getMessages(ConversationMemoryKey.of("acme", "alice", "c1"))).thenReturn(List.of(
                 SystemMessage.from("old-system"),
                 UserMessage.from("older"),
                 AiMessage.from("abcdef")));
@@ -47,24 +57,24 @@ class StoreBackedConversationHistoryReaderTest {
         StoreBackedConversationHistoryReader totalBound =
                 new StoreBackedConversationHistoryReader(store, 10, 4, 100);
 
-        assertThat(perMessageBound.snapshot("acme", "c1")).extracting(
+        assertThat(perMessageBound.snapshot("acme", "alice", "c1")).extracting(
                 ConversationHistoryMessage::content).containsExactly("old", "old", "abc");
-        assertThat(totalBound.snapshot("acme", "c1")).containsExactly(
+        assertThat(totalBound.snapshot("acme", "alice", "c1")).containsExactly(
                 new ConversationHistoryMessage("assistant", "abcd"));
     }
 
     @Test
     void tenantAndChatIdAreComposedInsideReader() {
         ChatMemoryStore store = mock(ChatMemoryStore.class);
-        when(store.getMessages("tenant-a::same")).thenReturn(List.of(UserMessage.from("a")));
-        when(store.getMessages("tenant-b::same")).thenReturn(List.of(UserMessage.from("b")));
+        when(store.getMessages(ConversationMemoryKey.of("tenant-a", "alice", "same"))).thenReturn(List.of(UserMessage.from("a")));
+        when(store.getMessages(ConversationMemoryKey.of("tenant-b", "alice", "same"))).thenReturn(List.of(UserMessage.from("b")));
         StoreBackedConversationHistoryReader reader =
                 new StoreBackedConversationHistoryReader(store, 10, 100, 100);
 
-        assertThat(reader.snapshot("tenant-a", "same")).containsExactly(
+        assertThat(reader.snapshot("tenant-a", "alice", "same")).containsExactly(
                 new ConversationHistoryMessage("user", "a"));
 
-        verify(store).getMessages("tenant-a::same");
+        verify(store).getMessages(ConversationMemoryKey.of("tenant-a", "alice", "same"));
     }
 
     @Test
@@ -73,7 +83,7 @@ class StoreBackedConversationHistoryReaderTest {
         StoreBackedConversationHistoryReader reader =
                 new StoreBackedConversationHistoryReader(store, 0, 100, 100);
 
-        assertThat(reader.snapshot("acme", "c1")).isEmpty();
+        assertThat(reader.snapshot("acme", "alice", "c1")).isEmpty();
         org.mockito.Mockito.verifyNoInteractions(store);
     }
 
@@ -84,11 +94,11 @@ class StoreBackedConversationHistoryReaderTest {
                 .mapToObj(index -> UserMessage.from("x".repeat(5000)))
                 .map(dev.langchain4j.data.message.ChatMessage.class::cast)
                 .toList();
-        when(store.getMessages("acme::c1")).thenReturn(messages);
+        when(store.getMessages(ConversationMemoryKey.of("acme", "alice", "c1"))).thenReturn(messages);
         StoreBackedConversationHistoryReader reader =
                 new StoreBackedConversationHistoryReader(store, 100, 1_000_000, 100_000);
 
-        List<ConversationHistoryMessage> result = reader.snapshot("acme", "c1");
+        List<ConversationHistoryMessage> result = reader.snapshot("acme", "alice", "c1");
 
         assertThat(result).hasSize(StoreBackedConversationHistoryReader.CONTRACT_MAX_MESSAGES);
         assertThat(result).allSatisfy(message ->

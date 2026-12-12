@@ -1,5 +1,6 @@
 package com.lrj.platform.conversation.memory.profile;
 
+import com.lrj.platform.conversation.memory.ConversationMemoryKey;
 import com.lrj.platform.conversation.Assistant;
 import com.lrj.platform.conversation.prompt.ResolvedAssistantStyle;
 
@@ -24,7 +25,7 @@ public class UserProfileChatService {
     }
 
     public String chat(String tenant, String user, String chatId, String message) {
-        String memoryKey = tenant + "::" + chatId;
+        String memoryKey = ConversationMemoryKey.of(tenant, user, chatId);
         long generation = profileService.beginObservation(tenant, user);
         String profile = profileService.recall(tenant, user);
         String context = profile.isBlank() ? "" : PROFILE_HEADER + profile;

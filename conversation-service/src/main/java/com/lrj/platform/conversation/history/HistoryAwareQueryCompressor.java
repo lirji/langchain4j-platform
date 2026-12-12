@@ -11,7 +11,7 @@ package com.lrj.platform.conversation.history;
 public interface HistoryAwareQueryCompressor {
 
     /**
-     * @param memoryKey 记忆键（{@code <tenantId>::<chatId>}），用于读取该会话历史
+     * @param memoryKey 记忆键（{@code ConversationMemoryKey.of(tenantId, userId, chatId)}），用于读取该会话历史
      * @param followUp  本轮用户消息（可能含指代）
      * @return 自包含的检索 query；无历史 / 未开启 / 出错时返回 {@code followUp} 原文
      */

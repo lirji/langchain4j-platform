@@ -1,5 +1,6 @@
 package com.lrj.platform.conversation;
 
+import com.lrj.platform.conversation.memory.ConversationMemoryKey;
 import com.lrj.platform.conversation.cache.SemanticCache;
 import com.lrj.platform.conversation.grounding.GroundingChecker;
 import com.lrj.platform.conversation.grounding.GroundingResult;
@@ -68,7 +69,7 @@ public class ConversationController {
                                   ResolvedAssistantStyle style,
                                   ConversationShadowObserver shadowObserver) {
         this(assistant, ragPromptAugmenter, semanticCache, guardrail, historyCompressor,
-                groundingChecker, style, (tenantId, chatId) -> java.util.List.of(), shadowObserver);
+                groundingChecker, style, (tenantId, userId, chatId) -> java.util.List.of(), shadowObserver);
     }
 
     ConversationController(Assistant assistant,
@@ -79,7 +80,7 @@ public class ConversationController {
                            GroundingChecker groundingChecker,
                            ResolvedAssistantStyle style) {
         this(assistant, ragPromptAugmenter, semanticCache, guardrail, historyCompressor,
-                groundingChecker, style, (tenantId, currentChatId) -> java.util.List.of(),
+                groundingChecker, style, (tenantId, userId, currentChatId) -> java.util.List.of(),
                 (request, primaryReply) -> {
                     // tests and direct construction default to no shadow
                 });
@@ -105,41 +106,35 @@ public class ConversationController {
         // per-request 类目（可空）：body 带 category 时把 RAG 检索限定到该 metadata.category 的文档
         // （对齐单体 /chat/category）；不带则回退配置默认 app.conversation.rag.category。
         String category = body.get("category");
-        // 记忆按 <tenantId>::<chatId> 隔离：同租户不同会话互不串，跨租户天然隔离（key 前缀不同）。
-        String memoryKey = tenant.tenantId() + "::" + chatId;
+        String memoryKey = ConversationMemoryKey.of(tenant.tenantId(), tenant.userId(), chatId);
         // History-aware：用会话历史把追问压缩为自包含检索 query（默认关时直通返回 effective）。
         // 仅用于检索；assistant.chat 仍传 effective，用户原始消息才进多轮记忆。
         String retrievalQuery = historyCompressor.compress(memoryKey, effective);
-        // L1 语义缓存在 RAG+LLM 之前：命中直接返回缓存回复（不落记忆），未命中走原流程并回填。默认关闭时等价于直接调用。
-        // 检索（含结构化来源）与 grounding、LLM 都在 lambda 内 —— 缓存命中时全部短路。
-        // RAG 来源经 context 注入系统提示，用户原始消息才进记忆；grounding warn 模式追加可信度提示后缀；
-        // 输出 PII 脱敏在回填缓存之前，保证缓存里存的也是（含 grounding 后缀的）脱敏答案。
-        String reply = semanticCache.getOrCompute(effective, () -> {
-            RagPromptAugmenter.RagContext rag = ragPromptAugmenter.contextWithHits(retrievalQuery, category);
-            var history = historyReader.snapshot(tenant.tenantId(), chatId);
-            String answer = assistant.chat(memoryKey, style.getLanguage(), style.getTone(),
-                    style.getCitationPolicy(), style.getExtra(), effective, rag.context());
-            // 候选在所有主模型调用结束后才执行, 不能抢占本请求的grounding预算.
-            GroundingResult grounded = groundingChecker.verify(answer, rag.hits());
-            try {
-                shadowObserver.observe(
-                        new ConversationGenerationRequest(
-                                "1",
-                                effective,
-                                rag.context(),
-                                new ConversationGenerationRequest.Style(
-                                        style.getLanguage(),
-                                        style.getTone(),
-                                        style.getCitationPolicy(),
-                                        style.getExtra()),
-                                history),
-                        answer);
-            } catch (RuntimeException ignored) {
-                // 影子观察失败不改变已完成的主结果; 日志不带候选输入或凭据.
-                log.warn("conversation shadow observation failed");
-            }
-            return guardrail.redactOutput(grounded.answer());
-        });
+        // 对话始终依赖用户历史和当前授权。即使旧缓存开关仍开启，也不读写租户级答案。
+        RagPromptAugmenter.RagContext rag = ragPromptAugmenter.contextWithHits(retrievalQuery, category);
+        var history = historyReader.snapshot(tenant.tenantId(), tenant.userId(), chatId);
+        String answer = assistant.chat(memoryKey, style.getLanguage(), style.getTone(),
+                style.getCitationPolicy(), style.getExtra(), effective, rag.context());
+        // 候选在所有主模型调用结束后才执行, 不能抢占本请求的grounding预算.
+        GroundingResult grounded = groundingChecker.verify(answer, rag.hits());
+        try {
+            shadowObserver.observe(
+                    new ConversationGenerationRequest(
+                            "1",
+                            effective,
+                            rag.context(),
+                            new ConversationGenerationRequest.Style(
+                                    style.getLanguage(),
+                                    style.getTone(),
+                                    style.getCitationPolicy(),
+                                    style.getExtra()),
+                            history),
+                    answer);
+        } catch (RuntimeException ignored) {
+            // 影子观察失败不改变已完成的主结果; 日志不带候选输入或凭据.
+            log.warn("conversation shadow observation failed");
+        }
+        String reply = guardrail.redactOutput(grounded.answer());
         return Map.of(
                 "reply", reply,
                 "chatId", chatId,
@@ -148,7 +143,7 @@ public class ConversationController {
     }
 
     /**
-     * 失效当前租户的 L1 语义缓存——知识库更新后调用，避免 {@code /chat} 返回缓存里的旧答案。
+     * 保留旧租户答案桶的清理接口，兼容既有运维工具和知识库失效请求。
      * 租户取自内部 JWT（{@link TenantContext}），只能清自己的桶，无法影响别的租户。
      *
      * <p>不带 {@code question}：清空整租户桶（知识库整体更新用）。

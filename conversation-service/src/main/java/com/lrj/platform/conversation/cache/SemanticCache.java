@@ -10,14 +10,8 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * L1 语义缓存（应用侧 / 问题级 / 租户桶 / pre-RAG）编排器。
- *
- * <p>放在 {@code /chat} 的 RAG+LLM 之前：用 embedding 把用户原始问题向量化，在当前租户桶里做相似度检索，
- * 命中（余弦 ≥ 阈值）则直接返回缓存回复、短路后续 embedding/检索/组装/LLM；未命中则跑正常流程并回填缓存。
- *
- * <p>默认关闭（{@code app.conversation.semantic-cache.enabled=false} / {@code CONVERSATION_SEMANTIC_CACHE_ENABLED}）。
- * 关闭时 {@link #getOrCompute} 直接执行原流程，对现有行为零影响。租户隔离由 {@link SemanticCacheStore} 按
- * {@link TenantContext} 的 tenantId 分桶保证。
+ * 旧语义缓存按租户和问题匹配，缺少用户、会话和知识权限维度。
+ * 默认启用以兼容旧桶清理，个性化对话不能调用 {@link #getOrCompute} 复用答案。
  */
 @Component
 public class SemanticCache {

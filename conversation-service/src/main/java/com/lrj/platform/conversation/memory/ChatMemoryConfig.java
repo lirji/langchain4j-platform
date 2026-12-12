@@ -81,7 +81,7 @@ public class ChatMemoryConfig {
     @ConditionalOnProperty(name = "app.conversation.shadow.enabled", havingValue = "false",
             matchIfMissing = true)
     ConversationHistoryReader noOpConversationHistoryReader() {
-        return (tenantId, chatId) -> java.util.List.of();
+        return (tenantId, userId, chatId) -> java.util.List.of();
     }
 
     static ChatMemoryProvider messagesProvider(ChatMemoryStore store, int maxMessages) {

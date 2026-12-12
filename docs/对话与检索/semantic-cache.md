@@ -1,4 +1,13 @@
-# L1 语义响应缓存（Semantic Response Cache）
+# 语义缓存与旧答案清理
+
+当前 `/chat` 每轮重新生成，不按租户复用相似问题的答案。重复提问可能对应不同用户、对话历史、类目或文档权限。启用 `CONVERSATION_SEMANTIC_CACHE_ENABLED` 也不会改变这一行为。
+
+- `DELETE /chat/cache` 继续清理当前租户旧桶，传 `question` 可定向清理。组件关闭时清理 0 条。
+- Redis 的 `CONVERSATION_SEMANTIC_CACHE_REDIS_TTL` 对整个桶生效，默认 `0s` 不过期。清理答案不会迁移或删除会话历史。
+- 复测组件用 `bash tools/performance/redis-baseline.sh`。对话升级和回滚见[技术评审](../平台工程/harness-implementation.md)。
+
+<details>
+<summary>历史版本的设计和实验记录（不适用于当前接口）</summary>
 
 `conversation-service`（`:8081`）的**应用侧、问题级、租户桶、pre-RAG** 缓存，位于 `/chat` 的
 **RAG + LLM 之前**。用向量相似度把「意思等价但字面不同」的重复提问归并，命中即返回历史答案、
@@ -236,3 +245,5 @@ knowledge 与 conversation 都已就绪且 conversation 已开缓存才有意义
 相关文档：[`rag-guide.md`](rag-guide.md)（RAG 增强 + 语义缓存联动）、[`operations.md`](../参考/operations.md)（运行配置）、
 [`api-reference.md`](../参考/api-reference.md)（接口速查）。
 ```
+
+</details>

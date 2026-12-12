@@ -215,7 +215,7 @@ curl -s -X POST "$BASE_URL/chat?chatId=demo" \
 ```
 > - `chatId`(query,默认 `default`):多轮会话隔离键;`message`(body)是用户输入。
 > - 响应回显 `tenantId` / `userId` —— 直观验证「租户身份从网关的内部 JWT 一路透传到下游」。
-> - 服务端叠加:**RAG 增强**(`CONVERSATION_RAG_ENABLED=true` 时先检索知识库再作答)+ **L1 语义缓存**(命中直接返回),二者均默认开启;把这两个开关置 `false` 即回到纯直连 LLM。
+> - `CONVERSATION_RAG_ENABLED=true` 时先检索知识库再作答。同步对话不读写租户级答案缓存。
 > - 需要 `chat` scope(`dev-key-acme-ingest` 有)。
 
 ### 8. ReAct 智能体 `/agent/run`

@@ -369,17 +369,17 @@ confirmation 或 downstream key。issuer/audience/kid/header/TTL 由 Compose/Hel
 |---|---|---|
 | `GATEWAY_STREAMING_ENABLED` | `true` | 流式 `StreamingChatModel` bean 开关（驱动 `/chat/stream`） |
 
-### L1 语义缓存（默认开，pre-RAG、租户桶、问题级）
+### L1 语义缓存（保留旧桶清理）
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `CONVERSATION_SEMANTIC_CACHE_ENABLED` | `true` | 开关（默认开）；关时对 `/chat` 零影响 |
+| `CONVERSATION_SEMANTIC_CACHE_ENABLED` | `true` | 控制旧缓存组件，关闭后失效接口返回清理 0 条。开关均不影响 `/chat` |
 | `CONVERSATION_SEMANTIC_CACHE_THRESHOLD` | `0.95` | 命中相似度阈值 |
 | `CONVERSATION_SEMANTIC_CACHE_MAX_ENTRIES` | `1000` | 每租户最大条数 |
 | `CONVERSATION_SEMANTIC_CACHE_STORE` | `redis` | `redis`（默认，需可达 redis）或 `in-memory` |
 | `CONVERSATION_SEMANTIC_CACHE_EMBEDDING_PROVIDER` | `hash` | 缓存向量 provider（`hash` 等） |
 | `CONVERSATION_SEMANTIC_CACHE_EMBEDDING_MODEL` | `embedding-default` | 缓存 embedding 模型名 |
-| `CONVERSATION_SEMANTIC_CACHE_REDIS_TTL` | `0s` | redis 档条目 TTL（0 = 不过期） |
+| `CONVERSATION_SEMANTIC_CACHE_REDIS_TTL` | `0s` | Redis 租户桶 TTL，0 表示不过期 |
 
 ### Model Cascade（便宜模型先答 → 低置信升级强模型，默认开）
 

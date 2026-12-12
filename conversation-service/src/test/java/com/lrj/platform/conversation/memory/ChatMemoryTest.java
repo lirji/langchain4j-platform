@@ -24,7 +24,7 @@ class ChatMemoryTest {
         ConversationHistoryReader reader =
                 new ChatMemoryConfig().noOpConversationHistoryReader();
 
-        assertThat(reader.snapshot("acme", "c1")).isEmpty();
+        assertThat(reader.snapshot("acme", "alice", "c1")).isEmpty();
     }
 
     /** messages 窗口：只保留最近 N 条，旧的直接丢。 */

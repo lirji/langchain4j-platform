@@ -37,11 +37,11 @@ public class StoreBackedConversationHistoryReader implements ConversationHistory
     }
 
     @Override
-    public List<ConversationHistoryMessage> snapshot(String tenantId, String chatId) {
+    public List<ConversationHistoryMessage> snapshot(String tenantId, String userId, String chatId) {
         if (maxMessages == 0 || maxChars == 0 || maxMessageChars == 0) {
             return List.of();
         }
-        String memoryId = Objects.requireNonNull(tenantId) + "::" + Objects.requireNonNull(chatId);
+        String memoryId = ConversationMemoryKey.of(tenantId, userId, chatId);
         List<ChatMessage> messages = store.getMessages(memoryId);
         if (messages == null || messages.isEmpty()) {
             return List.of();

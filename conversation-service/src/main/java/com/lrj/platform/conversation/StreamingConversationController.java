@@ -1,5 +1,6 @@
 package com.lrj.platform.conversation;
 
+import com.lrj.platform.conversation.memory.ConversationMemoryKey;
 import com.lrj.platform.conversation.grounding.GroundingChecker;
 import com.lrj.platform.conversation.grounding.GroundingResult;
 import com.lrj.platform.conversation.guardrail.ConversationGuardrail;
@@ -30,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * {@code POST /chat/stream}：token 级 SSE 流式对话（对齐单体 {@code ChatController#chatStream}）。
  * 逐 token 以默认 {@code data:} 事件下发，结束发 {@code event: done}，出错发 {@code event: error} 并关闭。
  *
- * <p>记忆键与同步 {@code /chat} 一致（{@code <tenantId>::<chatId>}），RAG 来源经 {@code contextFor} 注入；
+ * <p>记忆键与同步 {@code /chat} 一致（{@code ConversationMemoryKey.of(tenantId, userId, chatId)}），RAG 来源经 {@code contextFor} 注入；
  * 流式不挂语义缓存。单独一个 controller，避免改动 {@link ConversationController} 的构造签名与既有测试。
  */
 @RestController
@@ -56,7 +57,7 @@ public class StreamingConversationController {
                                            GroundingChecker groundingChecker,
                                            ResolvedAssistantStyle style) {
         this(streamingAssistant, ragPromptAugmenter, guardrail, historyCompressor, groundingChecker,
-                style, (tenant, chat) -> java.util.List.of(), ConversationStreamShadowObserver.disabled());
+                style, (tenant, user, chat) -> java.util.List.of(), ConversationStreamShadowObserver.disabled());
     }
 
     @Autowired
@@ -95,7 +96,7 @@ public class StreamingConversationController {
         String effective = decision.message();
         // per-request 类目（可空）：与 /chat 对称，非空时把检索限定到该 metadata.category 的文档。
         String category = body.get("category");
-        String memoryKey = tenant.tenantId() + "::" + chatId;
+        String memoryKey = ConversationMemoryKey.of(tenant.tenantId(), tenant.userId(), chatId);
         // History-aware：追问经会话历史压缩为自包含检索 query（默认关时直通）；仅用于检索。
         String retrievalQuery = historyCompressor.compress(memoryKey, effective);
         RagPromptAugmenter.RagContext rag = ragPromptAugmenter.contextWithHits(retrievalQuery, category);
@@ -116,7 +117,7 @@ public class StreamingConversationController {
                 var request = new ConversationGenerationRequest("1", effective, rag.context(),
                         new ConversationGenerationRequest.Style(style.getLanguage(), style.getTone(),
                                 style.getCitationPolicy(), style.getExtra()),
-                        historyReader.snapshot(tenant.tenantId(), chatId));
+                        historyReader.snapshot(tenant.tenantId(), tenant.userId(), chatId));
                 control.prepareShadow(() -> shadow.open(request));
             }
         } catch (RuntimeException ignored) {

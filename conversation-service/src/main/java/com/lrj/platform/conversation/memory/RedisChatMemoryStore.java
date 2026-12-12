@@ -14,7 +14,7 @@ import java.util.List;
  * Redis 版 {@link ChatMemoryStore}（对齐单体 {@code RedisChatMemoryStore}）：按 {@code chat:mem:<memoryId>}
  * 存 langchain4j 序列化的消息 JSON + TTL。多副本共享同一份会话记忆、重启不丢。
  *
- * <p>{@code memoryId} 已由 {@code ConversationController} 用 {@code <tenantId>::<chatId>} 组合，
+ * <p>{@code memoryId} 已由 {@code ConversationController} 用 {@code ConversationMemoryKey.of(tenantId, userId, chatId)} 组合，
  * 故租户隔离在 key 层天然成立。默认不启用（{@code app.conversation.memory.store=in-memory}），
  * 仅当切到 {@code redis} 时由 {@link ChatMemoryConfig} 装配，保证零依赖 dev/test。
  */

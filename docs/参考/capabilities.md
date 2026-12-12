@@ -26,7 +26,7 @@
 | 集中配置 | Spring Cloud Config Server，native（默认）/git 后端，`optional:` 接入不阻断启动 | `config-server`（:8888） | native 后端默认可用；git 需 `SPRING_PROFILES_ACTIVE=git` |
 | 事件总线 | EventPublisher SPI，Noop 默认 / Kafka 变体，幂等生产 + 消费去重（effective exactly-once） | `platform-eventbus` | `platform.eventbus.enabled=false`（默认 Noop） |
 | 对话 | `/chat` 入口，默认带 RAG 上下文增强 | `/chat`（conversation :8081） | RAG 增强 `CONVERSATION_RAG_ENABLED=true`（默认开） |
-| 语义缓存 L1 | 问题级 / 租户桶 / pre-RAG 语义缓存，命中即短路 RAG+LLM；含失效端点 | `/chat` 旁路、`DELETE /chat/cache` | `CONVERSATION_SEMANTIC_CACHE_ENABLED=true`（默认开） |
+| 语义缓存 L1 | 保留旧租户桶清理，个性化对话不读写 | `DELETE /chat/cache` | `CONVERSATION_SEMANTIC_CACHE_ENABLED=true` |
 | 模型级联 | 便宜模型先答、低置信才升级强模型 | `/chat/cascade`（conversation） | `CHAT_CASCADE_ENABLED=true`（默认开） |
 | 意图路由 | 混合 Router：订单意图确定性查询 order-service，其它问题由 LLM 分类后分派 | `/chat/auto`（conversation） | `CONVERSATION_ROUTER_ENABLED=true`、`CONVERSATION_ROUTER_ORDER_ENABLED=true`（默认开） |
 | 视觉对话 | 看图对话，图片+问题委托 vision-service | `/chat/vision`（conversation multipart） | `CONVERSATION_VISION_ENABLED=true`（默认开） |
@@ -214,11 +214,11 @@
 `conversation-service`：
 
 - **`POST /chat`**：默认即先调 `knowledge-service` 的 `/rag/query` 做 RAG 上下文增强（`CONVERSATION_RAG_ENABLED=true` 默认开），把检索结果注入 prompt 再交给 LLM（`CONVERSATION_RAG_TOP_K`、`CONVERSATION_RAG_CATEGORY`、`CONVERSATION_RAG_MIN_SCORE` 等可调）；置 `false` 退回纯 LLM 直答。
-- **L1 语义缓存**（默认开，`CONVERSATION_SEMANTIC_CACHE_ENABLED`，置 `false` 关闭）：应用侧、问题级、按租户分桶、在 RAG 之前。命中即短路 RAG+LLM 直接返回。相似度阈值 `CONVERSATION_SEMANTIC_CACHE_THRESHOLD`（默认 0.95），embedding provider `hash`（默认）/`openai`，store `in-memory`（默认）/`redis`（TTL `CONVERSATION_SEMANTIC_CACHE_REDIS_TTL`，默认 0=不过期）。
-- **`DELETE /chat/cache`** 语义缓存失效：清当前租户的缓存桶（带 `question` 参数则定向失效某问题）。租户取自内部 JWT，只能清自己的桶；语义缓存关闭时 no-op。知识库更新后调它可避免 `/chat` 返回缓存旧答案（也可由 knowledge-service 自动触发，见 §2）。
+- **L1 语义缓存**保留兼容组件。即使开启，`/chat` 也不会复用租户级答案。
+- **`DELETE /chat/cache`** 清除当前租户旧桶，可用 `question` 定向清理。关闭组件时返回清理 0 条。
 - **`POST /chat/cascade`** 模型级联（默认开，`CHAT_CASCADE_ENABLED`，端点仅在开启时装配，置 `false` 关闭）：便宜模型先答，低置信才升级强模型。`CHAT_CASCADE_CHEAP_MODEL` / `CHAT_CASCADE_STRONG_MODEL` 为 LiteLLM 里的逻辑模型名（留空退化为网关默认模型），置信门 `CHAT_CASCADE_CONFIDENCE_THRESHOLD`（默认 0.6），可选 `CHAT_CASCADE_SELF_RATING`。返回体含 `served=cheap|strong`。cascade 变体 ChatModel 由 `platform-gateway-client` 产出。
 - **`POST /conversation/workflow/reply`**、**`POST /conversation/workflow/ticket`**：给 workflow-service 用的回复生成 + 结构化工单抽取端点，让 workflow 经 HTTP 调用而不直连本地 ChatModel。
-- **`POST /chat/auto`** 意图路由（默认开，`CONVERSATION_ROUTER_ENABLED`）：订单问题走确定性 TOOL 快路径，提取订单号并带当前租户身份查询 order-service；其它问题由 temp=0 判官模型分类后分派。返回体含 `route`（路由类型）、`reason`、`classifyMs`/`answerMs`。记忆键（`<tenantId>::<chatId>`）与 `/chat` 一致；普通 LLM 对话共享多轮记忆，订单快路径不写入 LLM 记忆。订单快路径可由 `CONVERSATION_ROUTER_ORDER_ENABLED` 单独关闭，路由总开关关闭时返回明确禁用提示。
+- **`POST /chat/auto`** 意图路由（默认开，`CONVERSATION_ROUTER_ENABLED`）：订单问题走确定性 TOOL 快路径，提取订单号并带当前租户身份查询 order-service；其它问题由 temp=0 判官模型分类后分派。返回体含 `route`（路由类型）、`reason`、`classifyMs`/`answerMs`。记忆键（`(tenantId, userId, chatId)`）与 `/chat` 一致；普通 LLM 对话共享多轮记忆，订单快路径不写入 LLM 记忆。订单快路径可由 `CONVERSATION_ROUTER_ORDER_ENABLED` 单独关闭，路由总开关关闭时返回明确禁用提示。
 - **`POST /chat/vision`** 看图对话（multipart，默认开，`CONVERSATION_VISION_ENABLED`）：图片 base64 后连同 `message`（作为 vision 指令）转发给 vision-service（`CONVERSATION_VISION_BASE_URL`，默认 `http://localhost:8090`），返回 `reply`/`model`/`chars`。未启用或缺图返回明确提示。
 - **`POST /chat/mcp`** MCP 工具对话（默认关，`CONVERSATION_MCP_ENABLED=true` 开启）：工具来自外部 MCP server（`CONVERSATION_MCP_TRANSPORT=stdio`（默认）|`http`），由 `McpAssistant` 挂载工具后应答。未启用时返回禁用提示。
 - **`POST /extract?type=ticket`** 结构化抽取（端点常开）：自由文本 → 结构化 POJO（langchain4j structured output），用抽取器注册表按 `type` 分派，未知类型返回 400。新增目标类型只需注册一个 `type → 抽取函数`。
@@ -240,7 +240,7 @@
 - **Embedding provider**：application.yml 默认 `hash`；Docker/Helm 默认 `openai` 直连百炼
   `text-embedding-v4`。仍支持复用 LiteLLM 的 OpenAI 兼容端点或显式切回 Ollama。
 - **GraphRAG**（默认开，`RAG_GRAPH_ENABLED`）：`POST /rag/graph/query`（实体邻居查询）、`GET /rag/graph/entities`。确定性三元组抽取，受控格式 `subject|relation|object`（换行或分号分隔）；`RAG_GRAPH_INCLUDE_IN_QUERY` 决定是否融合进 `/rag/query`；关系白名单 `RAG_GRAPH_RELATION_WHITELIST`、别名 `RAG_GRAPH_ALIASES`、最大跳数 `RAG_GRAPH_MAX_HOPS`。图谱存储 `RAG_GRAPH_STORE=in-memory`（默认）| `jdbc`（MySQL）。
-- **语义缓存失效联动**（默认开，`RAG_CACHE_INVALIDATION_ENABLED`）：文档 `upload`/`delete` 成功后，尽力而为地调 conversation 的 `DELETE /chat/cache` 失效同租户语义缓存（松耦合、带内部 JWT 传播租户、失败只记日志不阻断 ingest），配合 §1 的失效端点实现「文档更新 → 缓存即新鲜」。关闭时为 Noop 实现，零影响。
+- **语义缓存失效联动**（`RAG_CACHE_INVALIDATION_ENABLED`）保留对旧桶的尽力清理，失败不阻塞入库。
 - **检索重排（rerank）**（默认开）：application.yml 默认 `llm`；Docker/Helm 默认
   `RAG_RERANK_TYPE=bailian` + `qwen3-rerank`，一次批量重排候选并在上游失败时 fail-open 保留融合顺序。
   仍支持 `llm` 与 `jina`。

@@ -17,6 +17,15 @@ class InMemoryUserProfileStoreTest {
     }
 
     @Test
+    void delimiterInsideIdCannotMergeProfileOwners() {
+        var store = new InMemoryUserProfileStore(10);
+        store.add("a::b", "c", item("仅属于第一位用户"));
+        assertThat(store.list("a", "b::c")).isEmpty();
+        assertThat(store.clear("a", "b::c")).isZero();
+        assertThat(store.list("a::b", "c")).hasSize(1);
+    }
+
+    @Test
     void add_and_list_perTenantUser() {
         InMemoryUserProfileStore store = new InMemoryUserProfileStore(50);
         store.add("acme", "alice", item("偏好邮件联系"));

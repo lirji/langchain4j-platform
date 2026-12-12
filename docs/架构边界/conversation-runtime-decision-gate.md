@@ -42,7 +42,7 @@ JWT 请求头传播。
 5. candidate reply 不进入 primary 返回、grounding、PII、cache、memory 或 profile。
 6. candidate 失败、超时或线程池饱和全部吞掉，只记录低基数指标。
 
-语义缓存命中和输入护栏阻断时不会触发 candidate。当前 shadow 只覆盖非流式 `/chat`；这也是
+输入护栏阻断时不会触发 candidate。当前 shadow 只覆盖非流式 `/chat`；这也是
 尚不能创建/切换独立 runtime 的明确缺口。
 
 配置：

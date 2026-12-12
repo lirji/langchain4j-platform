@@ -12,15 +12,14 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class InMemoryUserProfileStore implements UserProfileStore {
 
-    private final Map<String, List<MemoryItem>> byKey = new ConcurrentHashMap<>();
+    private final Map<Owner, List<MemoryItem>> byKey = new ConcurrentHashMap<>();
     private final int maxItems;
 
     public InMemoryUserProfileStore(int maxItems) {
         this.maxItems = Math.max(1, maxItems);
     }
 
-    private static String key(String tenant, String user) {
-        return tenant + "::" + user;
+    private record Owner(String tenant, String user) {
     }
 
     static String norm(String s) {
@@ -32,7 +31,7 @@ public class InMemoryUserProfileStore implements UserProfileStore {
         if (item == null || item.text() == null || item.text().isBlank()) {
             return;
         }
-        String k = key(tenant, user);
+        Owner k = new Owner(tenant, user);
         List<MemoryItem> list = byKey.computeIfAbsent(k, x -> new ArrayList<>());
         synchronized (list) {
             String normNew = norm(item.text());
@@ -52,7 +51,7 @@ public class InMemoryUserProfileStore implements UserProfileStore {
 
     @Override
     public List<MemoryItem> list(String tenant, String user) {
-        List<MemoryItem> list = byKey.get(key(tenant, user));
+        List<MemoryItem> list = byKey.get(new Owner(tenant, user));
         if (list == null) {
             return List.of();
         }
@@ -63,7 +62,7 @@ public class InMemoryUserProfileStore implements UserProfileStore {
 
     @Override
     public int clear(String tenant, String user) {
-        List<MemoryItem> removed = byKey.remove(key(tenant, user));
+        List<MemoryItem> removed = byKey.remove(new Owner(tenant, user));
         return removed == null ? 0 : removed.size();
     }
 }
