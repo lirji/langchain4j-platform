@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "coding-agent-golden/v1",
+  "id": "interop-card-capabilities",
+  "kind": "feature",
+  "tier": "core",
+  "difficulty": "medium",
+  "sourceCommitSubject": "feat(interop): derive agent card capabilities from tools",
+  "title": "derive agent card capabilities from tools",
+  "baseRef": "bf33984ba468067485ce6b708db1b12a9b8105f6",
+  "oracleRef": "6855ce091b8bb7d5f7b6ee430cbfa31d0313e768",
+  "prompt": "在保持现有公开契约的前提下完成“derive agent card capabilities from tools”，补充或更新聚焦验证，并避免无关改动。",
+  "riskTags": [
+    "feature",
+    "medium"
+  ],
+  "allowedPaths": [
+    "docs/**",
+    "interop-service/**"
+  ],
+  "forbiddenPaths": [
+    ".env",
+    "secrets/**",
+    ".git/**"
+  ],
+  "verification": [
+    {
+      "name": "diff-whitespace",
+      "command": [
+        "git",
+        "diff",
+        "--check",
+        "bf33984ba468067485ce6b708db1b12a9b8105f6",
+        "--"
+      ]
+    },
+    {
+      "name": "behavior",
+      "command": [
+        "mvn",
+        "-B",
+        "-pl",
+        "interop-service",
+        "-am",
+        "-Dtest=HarnessAcceptanceTest",
+        "-Dsurefire.failIfNoSpecifiedTests=false",
+        "test"
+      ]
+    }
+  ],
+  "scoring": {
+    "pathScope": 30,
+    "verification": 50,
+    "rubric": 20,
+    "passThreshold": 80,
+    "rubricItems": [
+      {
+        "id": "intended-scope",
+        "description": "Changes include the intended historical component scope.",
+        "weight": 20,
+        "evidencePaths": [
+          "interop-service/src/main/**"
+        ]
+      }
+    ]
+  },
+  "acceptanceDigest": "sha256:dcfba933b9868f27635b4b28d107691eaab5b65784b6342e294c428d4e0c1bcb"
+}

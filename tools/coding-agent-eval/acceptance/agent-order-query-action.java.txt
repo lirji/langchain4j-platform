@@ -1,0 +1,21 @@
+package com.lrj.platform.agent;
+
+import com.lrj.platform.agent.actions.OrderQueryAction;
+import com.lrj.platform.agent.client.OrderClient;
+import com.lrj.platform.protocol.order.OrderView;
+import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class HarnessAcceptanceTest {
+    @Test
+    void validatesBeforeLookupAndKeepsOrderIdentity() {
+        var action = new OrderQueryAction(no -> {
+            assertThat(no).isEqualTo("007");
+            return new OrderClient.Outcome(new OrderView(no, null, "8.30", "待发货", null), null);
+        });
+        assertThat(action.run("  ")).contains("订单号为空");
+        assertThat(action.run(" 007 ")).contains("007", "8.30", "待发货").doesNotContain("null");
+        var unavailable = new OrderQueryAction(no -> new OrderClient.Outcome(null, "维护中"));
+        assertThat(unavailable.run("008")).contains("维护中").doesNotContain("未找到");
+    }
+}

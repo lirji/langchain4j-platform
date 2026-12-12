@@ -1,0 +1,31 @@
+package com.lrj.platform.conversation;
+
+import com.lrj.platform.conversation.cache.*;
+import com.lrj.platform.security.TenantContext;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+class HarnessAcceptanceTest {
+    @Test
+    void invalidationIsLocalToCurrentTenant() {
+        var cache = new SemanticCache(new HashSemanticCacheEmbedder(), new InMemorySemanticCacheStore(100), true, 0.95);
+        var api = new ConversationController(mock(Assistant.class), mock(RagPromptAugmenter.class), cache);
+        try {
+            for (String tenant : Set.of("north", "south")) {
+                TenantContext.set(new TenantContext.Tenant(tenant, "u", Set.of("chat")));
+                cache.getOrCompute("hours", () -> tenant);
+            }
+            TenantContext.set(new TenantContext.Tenant("north", "u", Set.of("chat")));
+            assertThat(api.invalidateCache("hours")).containsEntry("removed", true);
+            assertThat(cache.getOrCompute("hours", () -> "new")).isEqualTo("new");
+            assertThat(api.invalidateCache(null)).containsEntry("cleared", 1);
+            assertThat(cache.getOrCompute("hours", () -> "latest")).isEqualTo("latest");
+            TenantContext.set(new TenantContext.Tenant("south", "u", Set.of("chat")));
+            assertThat(cache.getOrCompute("hours", () -> "lost")).isEqualTo("south");
+        } finally {
+            TenantContext.clear();
+        }
+    }
+}

@@ -1,0 +1,22 @@
+package com.lrj.platform.interop;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class HarnessAcceptanceTest {
+    @Test
+    void cardTracksRegistryAndPreservesDiscovery() {
+        var registry = new InteropToolRegistry() {
+            @Override
+            public List<String> capabilityNames() {
+                return List.of("custom.hours");
+            }
+        };
+        var api = new InteropController(registry, new InteropToolDispatcher(null));
+        assertThat(api.agentCard().capabilities()).contains("custom.hours", "mcp.tools.list")
+                .doesNotContain("platform.agent.run");
+        assertThat(api.a2aAgentCard()).isEqualTo(api.agentCard());
+        assertThat(api.tool("missing").getStatusCode().value()).isEqualTo(404);
+    }
+}
