@@ -1,0 +1,28 @@
+package com.lrj.platform.knowledge.graph;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 重建存储实例后按字面前缀删除，验证下划线和租户边界。 */
+class HarnessAcceptanceTest {
+    @Test
+    void deletionIsLiteralScopedAndDurable() {
+        var db = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID()
+                + ";MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1", "sa", "");
+        new JdbcGraphStore(db).add(List.of(
+                new Triple("移除", "属于", "甲", "a_1#0", "tenant", "org"),
+                new Triple("保留", "属于", "乙", "ax1#0", "tenant", "org"),
+                new Triple("其他租户", "属于", "丙", "a_1#0", "other", "org")));
+        var reopened = new JdbcGraphStore(db);
+        assertThat(reopened.removeBySourcePrefix("tenant", "a_1#")).isEqualTo(1);
+        assertThat(reopened.removeBySourcePrefix("tenant", "a_1#")).isZero();
+        var after = new JdbcGraphStore(db);
+        assertThat(after.entities("tenant", "org")).containsExactlyInAnyOrder("保留", "乙");
+        assertThat(after.entities("other", "org")).containsExactlyInAnyOrder("其他租户", "丙");
+    }
+}

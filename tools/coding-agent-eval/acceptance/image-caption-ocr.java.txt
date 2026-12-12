@@ -1,0 +1,20 @@
+package com.lrj.platform.knowledge.lifecycle;
+
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.*;
+
+/** 验证图片载荷与三路文本的边界，不能在没有外部图片服务时丢掉 OCR。 */
+class HarnessAcceptanceTest {
+    @Test
+    void preservesOcrAndSkipsBlankSections() {
+        assertThat(MultimodalIngestionText.decodeBase64Image("data:image/png;base64,AP8B"))
+                .containsExactly(0, -1, 1);
+        assertThat(MultimodalIngestionText.build(" 说明 ", " 票面 ", " A17 "))
+                .isEqualTo("Text:\n说明\n\nImage caption:\n票面\n\nImage OCR:\nA17");
+        assertThat(MultimodalIngestionText.build(" ", null, " 仅文字 "))
+                .isEqualTo("Image OCR:\n仅文字");
+        assertThatIllegalArgumentException().isThrownBy(() -> MultimodalIngestionText.build(null, " ", ""));
+        assertThatIllegalArgumentException().isThrownBy(() -> MultimodalIngestionText.decodeBase64Image("%%%"));
+    }
+}

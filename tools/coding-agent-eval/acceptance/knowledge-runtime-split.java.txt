@@ -1,0 +1,32 @@
+package com.lrj.platform.knowledge;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+
+import static com.lrj.platform.knowledge.KnowledgeRuntimeProperties.Role.*;
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 从过滤器入口验证查询、摄取、后台执行角色是否真正隔离。 */
+class HarnessAcceptanceTest {
+    @Test
+    void separatesQueryAndIngestionWithoutBlockingProbes() throws Exception {
+        for (var role : KnowledgeRuntimeProperties.Role.values()) {
+            var filter = new KnowledgeRoleRequestFilter(role);
+            check(filter, "GET", "/actuator/health/liveness", true);
+            check(filter, "POST", "/rag/query", role == QUERY || role == COMBINED);
+            check(filter, "POST", "/rag/documents", role == COMBINED);
+            check(filter, "GET", "/rag/ingestions/id", role == INGEST_API || role == COMBINED);
+            check(filter, "POST", "/rag/ingestions", role == INGEST_API || role == COMBINED);
+        }
+    }
+
+    private void check(KnowledgeRoleRequestFilter filter, String method, String path, boolean allowed) throws Exception {
+        var response = new MockHttpServletResponse();
+        var chain = new MockFilterChain();
+        filter.doFilter(new MockHttpServletRequest(method, path), response, chain);
+        assertThat(chain.getRequest() != null).as("%s %s", method, path).isEqualTo(allowed);
+        assertThat(response.getStatus()).isEqualTo(allowed ? 200 : 404);
+    }
+}

@@ -1,10 +1,10 @@
 {
   "schemaVersion": "coding-agent-golden/v1",
   "datasetId": "langchain4j-platform-history",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "toolVersion": "1.0.0",
   "minimumCases": 50,
-  "digest": "sha256:ab32e7de9a928ddf2c20e722370f4867c08158435872873b0eed5580804f57d1",
+  "digest": "sha256:222ea9ea4ea43fc88dc401605bf97d6b1825977a27b64a48e54a1cad3777ab8c",
   "cases": [
     "v3/rag-rerank-min-score.json",
     "v3/tenant-order-service.json",
@@ -29,10 +29,12 @@
     "v3/async-task-recovery.json",
     "v3/interop-a2a-mcp-tools.json",
     "v3/channel-feishu-webhook.json",
+    "v3/graphrag-jdbc-store.json",
+    "v3/image-caption-ocr.json",
+    "v3/knowledge-runtime-split.json",
     "cases/edge-public-config-cors.json",
     "cases/knowledge-visibility-contract.json",
     "cases/jwt-rs256-flaky-test.json",
-    "cases/knowledge-runtime-split.json",
     "cases/agentscope-cutover.json",
     "cases/ai-adapter-shadows.json",
     "cases/multimodal-recovery.json",
@@ -53,8 +55,6 @@
     "cases/obsidian-vault-import.json",
     "cases/workflow-async-notification.json",
     "cases/agent-async-cancellation.json",
-    "cases/image-caption-ocr.json",
-    "cases/graphrag-jdbc-store.json",
     "cases/edge-tenant-auth-routing.json"
   ]
 }
