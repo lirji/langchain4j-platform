@@ -1,0 +1,34 @@
+package com.lrj.platform.interop;
+
+import com.lrj.platform.protocol.interop.McpToolCallReply;
+import com.lrj.platform.protocol.interop.McpToolCallRequest;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
+
+/** 发现列表中的异步 DAG 工具必须走对应客户端，并传递回调地址。 */
+class HarnessAcceptanceTest {
+    @Test
+    void advertisedDagToolRoutesToAsyncPlanner() {
+        String tool = "platform.agent.dag.plan_run_async";
+        String url = "http://127.0.0.1:1/callback";
+        var agent = mock(AgentInteropClient.class);
+        var controller = new InteropController(new InteropToolRegistry(), new InteropToolDispatcher(agent));
+        assertThat(controller.agentCard().capabilities()).contains(tool);
+        assertThat(controller.tools()).anyMatch(item -> tool.equals(item.name()));
+        assertThat(controller.call(new McpToolCallRequest(tool, Map.of())).getStatusCode().value()).isEqualTo(400);
+        assertThat(controller.call(new McpToolCallRequest("fixture.unknown", Map.of()))
+                .getStatusCode().value()).isEqualTo(404);
+        verifyNoInteractions(agent);
+        var task = Map.of("taskId", "task-9");
+        when(agent.planDagAndRunAsync("fixture", url)).thenReturn(task);
+        var response = controller.call(new McpToolCallRequest(tool, Map.of("goal", "fixture", "webhookUrl", url)));
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getBody()).isEqualTo(new McpToolCallReply(tool, true, task, null));
+        verify(agent).planDagAndRunAsync("fixture", url);
+        verifyNoMoreInteractions(agent);
+    }
+}

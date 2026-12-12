@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -162,4 +162,31 @@ test('v3 behavior check requires a successful, executed test in a disposable cop
     }
     assert.deepEqual(await changedFiles(root, baseRef), ['src/main.txt']);
     await assert.rejects(scoreCase({ ...task, acceptanceDigest: 'invalid' }, root), /digest mismatch/);
+});
+
+test('historical interop reactor stays in the scoring copy and never overwrites candidate files', async () => {
+    const { verifyBehavior } = await import('../lib/acceptance.mjs');
+    const { loadDataset } = await import('../lib/manifest.mjs');
+    const dataset = await loadDataset('docs/qa/coding-agent-golden/manifest-v3.json');
+    const { data } = dataset.cases.find(item => item.data.id === 'interop-a2a-mcp-tools');
+    const command = data.verification[1].command;
+    const root = await mkdtemp(path.join(os.tmpdir(), 'interop-history-'));
+    const file = 'harness-interop.xml';
+    try {
+        await writeFile(path.join(root, 'pom.xml'), 'original');
+        await verifyBehavior(data, command, { root }, async (args, context) => {
+            assert.equal(args[args.indexOf('-f') + 1], file);
+            assert.equal(await readFile(path.join(context.root, 'pom.xml'), 'utf8'), 'original');
+            const xml = await readFile(path.join(context.root, file), 'utf8');
+            assert.deepEqual([...xml.matchAll(/<module>([^<]+)<\/module>/g)].map(m => m[1]),
+                ['platform-protocol', 'platform-security', 'platform-observability', 'interop-service']);
+            return { exitCode: 0, stdout: '' };
+        });
+        await assert.rejects(readFile(path.join(root, file)), { code: 'ENOENT' });
+        await writeFile(path.join(root, file), 'candidate');
+        await assert.rejects(verifyBehavior(data, command, { root }, assert.fail), { code: 'EEXIST' });
+        assert.equal(await readFile(path.join(root, file), 'utf8'), 'candidate');
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
 });

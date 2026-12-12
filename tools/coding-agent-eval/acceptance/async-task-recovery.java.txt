@@ -1,0 +1,56 @@
+package com.lrj.platform.asynctask;
+
+import com.lrj.platform.audit.AuditLogger;
+import com.lrj.platform.protocol.asynctask.AsyncTask;
+import com.lrj.platform.protocol.asynctask.AsyncTaskStatus;
+import com.lrj.platform.security.TenantContext;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+/** 两次扫描只能终结一次超时的智能体任务，不能误关工作流或新任务。 */
+class HarnessAcceptanceTest {
+    @Test
+    void reapIsScopedAndReplayable() {
+        var store = new AsyncTaskStore(Duration.ofDays(1));
+        var journal = new InMemoryAsyncTaskEventJournal();
+        var properties = new AsyncTaskOrphanProperties();
+        properties.setPendingTimeout(Duration.ofMinutes(5));
+        var reaper = new AsyncTaskOrphanReaper(store, journal, properties,
+                mock(ApplicationEventPublisher.class), mock(AuditLogger.class));
+        Instant now = Instant.now();
+        var scheduler = new TenantContext.Tenant("scheduler", "fixture", Set.of());
+        TenantContext.set(scheduler);
+        try {
+            store.put(task("old", "agent.run", now.minusSeconds(900)));
+            store.put(task("fresh", "agent.run", now));
+            store.put(task("workflow", "workflow.instance", now.minusSeconds(900)));
+            reaper.reap();
+            reaper.reap();
+            assertThat(TenantContext.current()).isEqualTo(scheduler);
+            assertThat(store.get("old").orElseThrow().status()).isEqualTo(AsyncTaskStatus.FAILED);
+            assertThat(journal.eventsAfter("old", 0)).singleElement().satisfies(event -> {
+                assertThat(event.event()).isEqualTo("FAILED");
+                assertThat(journal.eventsAfter("old", event.sequence())).isEmpty();
+            });
+            for (String id : Set.of("fresh", "workflow")) {
+                assertThat(store.get(id).orElseThrow().status()).isEqualTo(AsyncTaskStatus.PENDING);
+                assertThat(journal.eventsAfter(id, 0)).isEmpty();
+            }
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    private static AsyncTask task(String id, String kind, Instant created) {
+        return new AsyncTask(id, "tenant", "reader", kind, AsyncTaskStatus.PENDING, Map.of(),
+                null, null, null, created, created, null);
+    }
+}

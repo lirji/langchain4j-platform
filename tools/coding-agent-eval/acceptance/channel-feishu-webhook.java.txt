@@ -1,0 +1,35 @@
+package com.lrj.platform.channel;
+
+import com.lrj.platform.protocol.channel.ChannelMessageRequest;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
+
+/** 用本地模拟请求验证飞书目标选择、文本信封与失败结果。 */
+class HarnessAcceptanceTest {
+    @Test
+    void usesWebhookOverrideAndReportsRemoteFailure() {
+        var properties = new ChannelProperties();
+        properties.setOutboundEnabled(true);
+        var http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        String endpoint = "http://127.0.0.1:1/fixture";
+        server.expect(requestTo(endpoint)).andExpect(content().json("""
+                {"msg_type":"text","content":{"text":"任务完成🙂"}}
+                """, true)).andRespond(withSuccess());
+        server.expect(requestTo(endpoint)).andRespond(withServerError());
+        var dispatcher = new HttpChannelMessageDispatcher(http, properties);
+        var message = new ChannelMessageRequest("feishu", "room", "任务完成🙂", Map.of("webhookUrl", endpoint));
+        assertThat(dispatcher.dispatch("first", message).status()).isEqualTo("SENT");
+        assertThat(dispatcher.dispatch("second", message).status()).isEqualTo("FAILED");
+        assertThat(dispatcher.dispatch("third", new ChannelMessageRequest(
+                "feishu", "room", "fixture", Map.of())).status()).isEqualTo("FAILED");
+        server.verify();
+    }
+}

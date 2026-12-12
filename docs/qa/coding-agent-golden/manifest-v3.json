@@ -1,10 +1,10 @@
 {
   "schemaVersion": "coding-agent-golden/v1",
   "datasetId": "langchain4j-platform-history",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "toolVersion": "1.0.0",
   "minimumCases": 50,
-  "digest": "sha256:57332fbfaab4b6699eea038609f59168e043039ae38b16e78900ced39b7273a8",
+  "digest": "sha256:ab32e7de9a928ddf2c20e722370f4867c08158435872873b0eed5580804f57d1",
   "cases": [
     "v3/rag-rerank-min-score.json",
     "v3/tenant-order-service.json",
@@ -26,10 +26,12 @@
     "v3/agent-json-mode.json",
     "v3/knowledge-image-text-provider.json",
     "v3/channel-workflow-callback.json",
+    "v3/async-task-recovery.json",
+    "v3/interop-a2a-mcp-tools.json",
+    "v3/channel-feishu-webhook.json",
     "cases/edge-public-config-cors.json",
     "cases/knowledge-visibility-contract.json",
     "cases/jwt-rs256-flaky-test.json",
-    "cases/async-task-recovery.json",
     "cases/knowledge-runtime-split.json",
     "cases/agentscope-cutover.json",
     "cases/ai-adapter-shadows.json",
@@ -49,12 +51,10 @@
     "cases/frontend-touch-layer.json",
     "cases/frontend-breakpoint-foundation.json",
     "cases/obsidian-vault-import.json",
-    "cases/channel-feishu-webhook.json",
     "cases/workflow-async-notification.json",
     "cases/agent-async-cancellation.json",
     "cases/image-caption-ocr.json",
     "cases/graphrag-jdbc-store.json",
-    "cases/edge-tenant-auth-routing.json",
-    "cases/interop-a2a-mcp-tools.json"
+    "cases/edge-tenant-auth-routing.json"
   ]
 }

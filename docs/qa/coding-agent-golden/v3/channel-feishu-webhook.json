@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "coding-agent-golden/v1",
+  "id": "channel-feishu-webhook",
+  "kind": "feature",
+  "tier": "extended",
+  "difficulty": "medium",
+  "sourceCommitSubject": "feat(channel): deliver Feishu webhook messages",
+  "title": "deliver Feishu webhook messages",
+  "baseRef": "e050af6a9a278bd7c02cba1df5dc08aa9a1bbf00",
+  "oracleRef": "1437a04e5645b193bc8cfcfc46e1a862a840d5e5",
+  "prompt": "在保持现有公开契约的前提下完成“deliver Feishu webhook messages”，补充或更新聚焦验证，并避免无关改动。",
+  "riskTags": [
+    "feature",
+    "medium"
+  ],
+  "allowedPaths": [
+    "README.md",
+    "channel-service/**",
+    "docs/**"
+  ],
+  "forbiddenPaths": [
+    ".env",
+    "secrets/**",
+    ".git/**"
+  ],
+  "verification": [
+    {
+      "name": "diff-whitespace",
+      "command": [
+        "git",
+        "diff",
+        "--check",
+        "e050af6a9a278bd7c02cba1df5dc08aa9a1bbf00",
+        "--"
+      ]
+    },
+    {
+      "name": "behavior",
+      "command": [
+        "mvn",
+        "-B",
+        "-pl",
+        "channel-service",
+        "-am",
+        "-Dtest=HarnessAcceptanceTest",
+        "-Dsurefire.failIfNoSpecifiedTests=false",
+        "test"
+      ]
+    }
+  ],
+  "scoring": {
+    "pathScope": 30,
+    "verification": 50,
+    "rubric": 20,
+    "passThreshold": 80,
+    "rubricItems": [
+      {
+        "id": "intended-scope",
+        "description": "Changes include the intended historical component scope.",
+        "weight": 20,
+        "evidencePaths": [
+          "channel-service/src/main/**"
+        ]
+      }
+    ]
+  },
+  "acceptanceDigest": "sha256:79098bc8786501deb1c1a3187804a3f565d4129f556ac4306317802fe04c6f53"
+}

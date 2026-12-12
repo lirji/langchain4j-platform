@@ -84,7 +84,7 @@ node tools/coding-agent-eval/cli.mjs report \
 
 `prepare` 和 Codex 基准使用只含起始版本的 Git 快照。该快照隔离 Git 历史，宿主文件、网络和模型执行仍需独立限制。评分规则版本 2 检查删除、移动两端和证据得分。旧计划只能查看历史报告，重跑须新建计划。不得混合两版得分。
 
-可选 `--manifest docs/qa/coding-agent-golden/manifest-v3.json` 在 v2 的 50 项任务基础上优先排列二十个行为验收用例（旧版清单为 manifest-v3.0.json、manifest-v3.1.json、manifest-v3.2.json、manifest-v3.3.json、manifest-v3.4.json 和 manifest-v3.5.json）。为 plan、run 和 report 指定同一清单，plan 用 `--case-limit 20` 可限定试点。评分器在候选退出后复制工作区，排除 Git、构建产物和前端依赖，拒绝符号链接，按摘要加入独立 JUnit 测试。仅有 Maven 退出码 0 不足以通过，须有 HarnessAcceptanceTest 已执行且无跳过的 Surefire 摘要。详见[技术评审与校准边界](harness-implementation.md)。
+可选 `--manifest docs/qa/coding-agent-golden/manifest-v3.json` 在 v2 的 50 项任务基础上优先排列二十三个行为验收用例（旧版清单为 manifest-v3.0.json、manifest-v3.1.json、manifest-v3.2.json、manifest-v3.3.json、manifest-v3.4.json、manifest-v3.5.json 和 manifest-v3.6.json）。为 plan、run 和 report 指定同一清单，plan 用 `--case-limit 23` 可限定试点。评分器在候选退出后复制工作区，排除 Git、构建产物和前端依赖，拒绝符号链接，按摘要加入独立 JUnit 测试。仅有 Maven 退出码 0 不足以通过，须有 HarnessAcceptanceTest 已执行且无跳过的 Surefire 摘要。历史互操作用例在评分副本用独立聚合文件加载当时已有的四个模块，保留原父 POM。详见[技术评审与校准边界](harness-implementation.md)。
 
 `prepare --oracle` 可创建参考 commit worktree，用于评分器校准。它不代表候选结果，也不得进入模型结果统计。
 

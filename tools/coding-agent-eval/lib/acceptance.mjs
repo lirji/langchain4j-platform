@@ -27,6 +27,26 @@ export async function verifyBehavior(data, command, context, runner) {
             if ((await lstat(file)).isSymbolicLink()) throw new ValidationError('symlink in acceptance workspace');
             return true;
         } });
+        // 43c9f68 的父 POM 提前声明了尚不存在的 eval-service 和 edge-gateway。
+        // 仅为该历史用例在副本生成独立聚合入口。各模块仍从原始父 POM 继承依赖和插件。
+        if (data.id === 'interop-a2a-mcp-tools' && module === 'interop-service'
+                && data.baseRef === 'd2e6006ab55eda38982d2546f4e1de308015ffff'
+                && command.includes('-f') && command[command.indexOf('-f') + 1] === 'harness-interop.xml') {
+            await writeFile(path.join(root, 'harness-interop.xml'), `<project>
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.lrj.platform</groupId>
+    <artifactId>harness-interop</artifactId>
+    <version>1</version>
+    <packaging>pom</packaging>
+    <modules>
+        <module>platform-protocol</module>
+        <module>platform-security</module>
+        <module>platform-observability</module>
+        <module>interop-service</module>
+    </modules>
+</project>
+`, { flag: 'wx' });
+        }
         const pkg = source.match(/^package ([a-z.]+);/)[1].split('.');
         const dir = path.join(root, module, 'src/test/java', ...pkg);
         await mkdir(dir, { recursive: true });
