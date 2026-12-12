@@ -1,6 +1,6 @@
 package com.lrj.platform.agent.actions;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.mcp.client.McpClient;
@@ -45,6 +45,16 @@ class McpToolActionTest {
         new McpToolAction(mcp, new ObjectMapper()).run("{\"tool\":\"list_dir\"}");
 
         assertThat(mcp.lastRequest.arguments()).isEqualTo("{}");
+    }
+
+    @Test
+    void rejectsNonStringToolNamesBeforeDispatch() {
+        FakeMcpClient mcp = new FakeMcpClient();
+        var action = new McpToolAction(mcp, new ObjectMapper());
+        for (String value : List.of("null", "42", "false", "{}", "[]")) {
+            assertThat(action.run("{\"tool\":" + value + "}")).contains("缺少");
+            assertThat(mcp.lastRequest).isNull();
+        }
     }
 
     @Test

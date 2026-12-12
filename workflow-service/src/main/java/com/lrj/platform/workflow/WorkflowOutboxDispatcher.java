@@ -1,6 +1,6 @@
 package com.lrj.platform.workflow;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.audit.AuditEventType;
 import com.lrj.platform.audit.AuditLogger;
 import com.lrj.platform.security.OutboundCallbackPolicy;

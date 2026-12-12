@@ -1,6 +1,6 @@
 package com.lrj.platform.conversation.shadow;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.conversation.ConversationGenerationRequest;
 import com.lrj.platform.security.InternalToken;
 import com.lrj.platform.security.TenantContext;

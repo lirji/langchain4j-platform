@@ -1,6 +1,6 @@
 package com.lrj.platform.voice;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.observability.OutboundTraceForwarder;
 import com.lrj.platform.security.OutboundTenantForwarder;
 import com.lrj.platform.security.PublicPayloadRedactor;

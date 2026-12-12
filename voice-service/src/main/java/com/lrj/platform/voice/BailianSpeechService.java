@@ -1,10 +1,12 @@
 package com.lrj.platform.voice;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -68,7 +70,7 @@ public class BailianSpeechService implements SpeechService {
 
         JsonNode root = postJson(payload, "ASR");
         String text = root.path("output").path("choices").path(0)
-                .path("message").path("content").path(0).path("text").asText("");
+                .path("message").path("content").path(0).path("text").asString("");
         if (text.isBlank()) {
             throw new IllegalStateException("Bailian ASR response has no transcript");
         }
@@ -90,7 +92,7 @@ public class BailianSpeechService implements SpeechService {
         payload.put("input", input);
 
         JsonNode audio = postJson(payload, "TTS").path("output").path("audio");
-        String data = audio.path("data").asText("");
+        String data = audio.path("data").asString("");
         byte[] bytes;
         if (!data.isBlank()) {
             try {
@@ -99,7 +101,7 @@ public class BailianSpeechService implements SpeechService {
                 throw new IllegalStateException("Bailian TTS returned invalid base64 audio", e);
             }
         } else {
-            String url = audio.path("url").asText("");
+            String url = audio.path("url").asString("");
             if (url.isBlank()) {
                 throw new IllegalStateException("Bailian TTS response has neither audio data nor URL");
             }
@@ -128,9 +130,8 @@ public class BailianSpeechService implements SpeechService {
                         + response.statusCode() + " " + bounded(response.body()));
             }
             return mapper.readTree(response.body());
-        } catch (RuntimeException e) {
-            throw e;
-        } catch (Exception e) {
+        } catch (JacksonException | IOException | InterruptedException e) {
+            // Jackson 3 将解析失败改为运行时异常，仍按原有请求失败语义上报。
             throw new RuntimeException("Bailian " + operation + " request failed: " + e.getMessage(), e);
         }
     }

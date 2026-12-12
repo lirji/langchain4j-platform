@@ -1,7 +1,7 @@
 package com.lrj.platform.voice;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -61,7 +61,7 @@ public class OpenAiSpeechService implements SpeechService {
                 throw new IllegalStateException("ASR failed: HTTP " + resp.statusCode() + " " + resp.body());
             }
             JsonNode node = mapper.readTree(resp.body());
-            return node.path("text").asText("");
+            return node.path("text").asString("");
         } catch (Exception e) {
             throw new RuntimeException("ASR request failed: " + e.getMessage(), e);
         }

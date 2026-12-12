@@ -1,7 +1,7 @@
 package com.lrj.platform.conversation.shadow;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.conversation.ConversationGenerationRequest;
 import com.lrj.platform.security.InternalToken;
 import com.lrj.platform.security.TenantContext;
@@ -177,9 +177,9 @@ public final class HttpConversationStreamShadowObserver implements ConversationS
                 if (terminal || !event.isObject() || event.size() != 3
                         || !event.path("sequence").isIntegralNumber() || !event.path("sequence").canConvertToInt()
                         || event.path("sequence").intValue() != sequence++
-                        || !event.path("type").isTextual() || !event.path("data").isTextual())
+                        || !event.path("type").isString() || !event.path("data").isString())
                     throw new IOException("invalid stream envelope");
-                String type = event.path("type").textValue(), text = event.path("data").textValue();
+                String type = event.path("type").stringValue(), text = event.path("data").stringValue();
                 if (STREAM_TYPE_TOKEN.equals(type)) {
                     if (text.isEmpty() || answer.length() + text.length() > MAX_REPLY_CHARS) throw new IOException("invalid token");
                     answer.append(text);

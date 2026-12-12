@@ -57,7 +57,7 @@ public class ConversationShadowConfig {
     ConversationStreamShadowObserver conversationStreamShadowObserver(
             @Qualifier("conversationStreamShadowExecutor") java.util.concurrent.ExecutorService executor,
             @Qualifier("conversationStreamShadowTimer") java.util.concurrent.ScheduledExecutorService timer,
-            com.fasterxml.jackson.databind.ObjectMapper mapper, com.lrj.platform.security.InternalToken tokens,
+            tools.jackson.databind.ObjectMapper mapper, com.lrj.platform.security.InternalToken tokens,
             com.lrj.platform.security.InternalSecurityProperties security,
             ObjectProvider<MeterRegistry> registry,
             @Value("${app.conversation.shadow.base-url}") String baseUrl,

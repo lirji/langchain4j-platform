@@ -1,6 +1,6 @@
 package com.lrj.platform.agent.process;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.agent.AgentDecision;
 import com.lrj.platform.agent.AgentProperties;
 import com.lrj.platform.agent.DeepAgentService;

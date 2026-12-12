@@ -1,7 +1,7 @@
 package com.lrj.platform.agent.dag;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.agent.AgentRunMapper;
 import com.lrj.platform.agent.DeepAgentService;
 import com.lrj.platform.agent.critique.CritiqueAggregation;
@@ -230,7 +230,7 @@ public class AgentDagService {
     private String previousPlanJson(List<AgentDagTask> tasks) {
         try {
             return mapper.writeValueAsString(new AgentDagRunRequest("", tasks));
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             log.warn("failed to serialize previous DAG plan, using toString: {}", ex.toString());
             return tasks.toString();
         }

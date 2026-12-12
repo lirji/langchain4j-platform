@@ -1,6 +1,6 @@
 package com.lrj.platform.workflow;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.audit.AuditLogger;
 import com.lrj.platform.security.InternalSecurityProperties;
 import com.lrj.platform.security.OutboundCallbackPolicy;
@@ -63,9 +63,12 @@ class WorkflowOutboxDispatcherTest {
             dispatcher(outbox, replies, target).dispatch();
 
             verify(outbox).markDelivered(eq("wf-1"), eq("owner-1"), anyLong());
-            assertThat(body.get()).contains("\"instanceId\":\"wf-1\"")
-                    .contains("\"tenantId\":\"acme\"")
-                    .contains("\"reply\":\"approved\"");
+            // 模拟升级期间仍在运行的旧版接收端，签名继续以原始请求体计算。
+            var callback = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body.get());
+            assertThat(callback.path("reply").asText()).isEqualTo("approved");
+            assertThat(callback.path("instanceId").asText()).isEqualTo("wf-1");
+            assertThat(callback.path("tenantId").asText()).isEqualTo("acme");
+            assertThat(callback.path("status").asText()).isEqualTo(WorkflowService.STATUS_COMPLETED);
             assertThat(headers.get("x-webhook-event")).isEqualTo("workflow.completed");
             String delivery = headers.get("x-webhook-delivery");
             assertThat(delivery).isEqualTo("workflow:wf-1");

@@ -79,7 +79,7 @@ class ConversationShadowConfigTest {
             var registry = new org.springframework.beans.factory.support.StaticListableBeanFactory()
                     .getBeanProvider(io.micrometer.core.instrument.MeterRegistry.class);
             assertThatThrownBy(() -> new ConversationShadowConfig().conversationStreamShadowObserver(
-                    executor, timer, new com.fasterxml.jackson.databind.ObjectMapper(), tokens,
+                    executor, timer, new tools.jackson.databind.ObjectMapper(), tokens,
                     new com.lrj.platform.security.InternalSecurityProperties(), registry,
                     "http://127.0.0.1:8085", java.time.Duration.ofSeconds(5)))
                     .isInstanceOf(IllegalStateException.class);

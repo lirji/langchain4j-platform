@@ -1,6 +1,6 @@
 package com.lrj.platform.conversation.cache;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 真实 Redis 上验证 {@link RedisSemanticCacheStore} 的容量上限（Lua 语义无法用 mock 证明）。
- * 显式启用：{@code DEV_INFRA_SMOKE=true LC4J_REDIS_PASSWORD=...}，只写随机测试租户并在结束时删除。
+ * 显式启用：{@code DEV_INFRA_SMOKE=true LC4J_REDIS_PASSWORD=...}，隔离测试可用 {@code -Dtest.redis.port} 指定本机端口。只写随机测试租户并在结束时删除。
  */
 @EnabledIfEnvironmentVariable(named = "DEV_INFRA_SMOKE", matches = "true")
 class RedisSemanticCacheStoreIntegrationTest {
@@ -28,7 +28,7 @@ class RedisSemanticCacheStoreIntegrationTest {
 
     @BeforeEach
     void connect() {
-        var config = new RedisStandaloneConfiguration("127.0.0.1", 46379);
+        var config = new RedisStandaloneConfiguration("127.0.0.1", Integer.getInteger("test.redis.port", 46379));
         config.setUsername("lc4j");
         config.setPassword(System.getenv("LC4J_REDIS_PASSWORD"));
         factory = new LettuceConnectionFactory(config);
@@ -72,7 +72,7 @@ class RedisSemanticCacheStoreIntegrationTest {
     @Test
     void legacyBucketWithoutOrderIsTrimmedOnFirstWrite() throws Exception {
         // 升级前的桶：只有 Hash、没有顺序 ZSET，且已超出上限。
-        ObjectMapper mapper = new ObjectMapper();
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         for (int i = 0; i < 5; i++) {
             redis.opsForHash().put(hashKey(), "legacy-" + i, mapper.writeValueAsString(entry("legacy" + i, 1f, 0f)));
         }

@@ -1,7 +1,7 @@
 package com.lrj.platform.voice;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -13,6 +13,30 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class BailianSpeechServiceTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    @Test
+    void malformedResponseRetainsProviderAndOperation() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                exchange.sendResponseHeaders(200, 1);
+                exchange.getResponseBody().write('{');
+            }
+        });
+        server.start();
+        try {
+            var props = new VoiceProperties();
+            props.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            props.setApiKey("fixture");
+            var service = new BailianSpeechService(props, MAPPER);
+            assertThatThrownBy(() -> service.postJson(Map.of(), "ASR"))
+                    .hasMessageStartingWith("Bailian ASR request failed")
+                    .hasCauseInstanceOf(tools.jackson.core.JacksonException.class);
+        } finally {
+            server.stop(0);
+        }
+    }
 
     private static final class RecordingService extends BailianSpeechService {
         Map<String, Object> lastPayload;

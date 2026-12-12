@@ -1,7 +1,7 @@
 package com.lrj.platform.agent.actions;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.agent.AgentAction;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -54,10 +54,10 @@ public class McpToolAction implements AgentAction {
         try {
             JsonNode node = mapper.readTree(input.trim());
             JsonNode toolNode = node.get("tool");
-            if (toolNode == null || toolNode.asText().isBlank()) {
+            if (toolNode == null || !toolNode.isString() || toolNode.stringValue().isBlank()) {
                 return "JSON 缺少 \"tool\" 字段；格式 {\"tool\":\"工具名\",\"args\":{...}}。";
             }
-            tool = toolNode.asText().trim();
+            tool = toolNode.stringValue().trim();
             JsonNode argsNode = node.get("args");
             argsJson = argsNode == null || argsNode.isNull() ? "{}" : argsNode.toString();
         } catch (Exception ex) {
