@@ -19,3 +19,50 @@
 渠道优先复用现有重试和死信设施。单靠稳定 ID 不能保证外部恰好一次。需要持久化 Inbox 和投递状态时，先确定事件保留期、接收方查询协议及幂等支持，再通过 database-migrations 扩展。回退消费者前暂停消费，核对已送达、未确认和死信记录，避免跨版本重复投递。
 
 评分工具与业务服务独立提交，出现兼容问题时按提交回退。历史报告保留原版本，缺失验证证据时暂停使用相关通过率。真实模型运行、沙箱冒烟与生产发布沿用仓库授权边界。
+
+## 第一批交付评审与验证
+
+### 研发评测
+
+[候选快照](../../tools/coding-agent-eval/lib/git.mjs)只打包起始提交和文件树。原有方案创建更快，但同一对象库中的后续提交可以被查询。新方案增加磁盘复制开销，保留 baseRef 与 Git diff 语义。文件列表达到截断上限时停止判分。快照只限制候选仓库可见的历史，不阻止进程访问其他宿主路径。模型执行与验证命令的权限仍须分别限制。
+
+[评分规则](../../tools/coding-agent-eval/lib/scorer.mjs)版本 2 与数据集版本独立。历史 v2 清单保留为默认入口，单份汇总拒绝混用评分版本。路径证据只能证明涉及相应文件。[可选 v3 清单](../qa/coding-agent-golden/manifest-v3.json)在前三项引入[评分端测试](../../tools/coding-agent-eval/acceptance/)，其他 47 项沿用旧用例。测试摘要进入数据集摘要，候选退出后才在单独副本中装入测试，工作区不留测试文件。CI 核对两个数据集及其历史引用，常规 CI 不自动执行真实模型回放。
+
+在隔离临时工作树对三个历史参考版本执行 Maven，再分别向每个副本引入单一错误，使用同一评分器重跑。三个参考版本均得 100 分，三个错误版本均因 JUnit 断言失败得 75 分并拒绝通过。以下结果用于校准测试，没有计入模型通过率。
+
+| 案例 / 参考提交 | 注入错误 | 独立验收与局限 |
+| --- | --- | --- |
+| 检索阈值 daa6980 | 包含边界改为严格大于 | 验证重排阈值边界及零阈值兼容，未测真实模型排序质量 |
+| 租户订单 84ae928 | 将订单租户参数固定为 alpha | 两个租户交替验证订单及客户关联的 JDBC 参数。依赖历史 SQL 写法，等价改写需要复核，不能替代 MySQL 集成测试 |
+| 终态事件 ab47ab3 | 每次发布生成随机 ID | 模拟相同行再次领取，要求事件 ID 稳定。未覆盖真实 Broker 故障或数据库事务 |
+
+[执行方式](coding-agent-playbook.md)使用独立清单选择试点。该版本仍依赖历史内部接口与 Surefire 日志。缺少输出证据时不会放行，构建脚本不可信时单靠日志不能证明测试未受篡改。后续应增加受控构建和黑盒验收。
+
+### 模型评审
+
+[独立 Judge](../../eval-service/src/main/java/com/lrj/platform/eval/LlmEvalJudge.java)通过既有网关选择别名。用严格单字段 JSON 替换任意文本取首个数字，避免把解释中的满分值当成实际得分。代价是仅返回裸数字的模型会判为格式错误。超时、不可用、非法结果与强制评审关闭分别报告，任务失败仍进入通过率分母。任一轮故障进入代表结果，防止两侧同时故障或后续轮次故障被相对门禁掩盖。
+
+[OpenAI 离线试点](eval-guide.md)仅在显式叠加配置后生效。用占位凭据展开 Compose，核对原始密钥只注入 LiteLLM、评审服务使用独立别名和虚拟密钥、挂载指向生成配置。未验证实际账户授权、供应商响应、费用或人工一致性，不据此宣称模型效果提升。
+
+### 渠道投递
+
+[事件回推](../../channel-service/src/main/java/com/lrj/platform/channel/ChannelCallbackService.java)按租户、事件、渠道和目标生成稳定 UUID。HTTP 入口沿用随机 ID。两条 Kafka 监听路径均在回执检查后写去重记录。SENT 表示适配器报告成功，ACCEPTED 兼容原有关闭出站或挂起语义。后者仍会标记事件处理完成，没有新增延迟发送队列。
+
+[失败恢复策略](../../channel-service/src/main/java/com/lrj/platform/channel/ChannelDeliveryRecoveryConfig.java)将拒绝、返回 FAILED、发送结果未知和确认写入异常直接交给已有死信恢复器。HTTP 适配器可能把网络超时转换成 FAILED，无法证明接收方未执行，所以此处放弃自动重发，代价是可恢复的瞬时故障也需要核对。其他异常沿用原有重试策略。启用前须确认死信主题、投递权限、告警和核对责任人。核对时先查下游消息标识和送达记录，结果不明时暂停重放。
+
+[故障测试](../../channel-service/src/test/java/com/lrj/platform/channel/ChannelEventDeliveryTest.java)中原有实现两项失败，修复后两项通过。新增 HTTP 500 场景通过真实 RestTemplate 适配器、模拟 HTTP 服务和 Spring Kafka 错误处理器，验证首次失败调用恢复器且没有写成功标记。未连接真实 Kafka 或第三方渠道。现有去重存储仍按上游全局 eventId 工作，进程崩溃窗口仍存在。Webhook 和语音载荷携带消息 ID，飞书等接收方的幂等行为需要单独核验。
+
+### 复验入口与发布边界
+
+- 运行仓库指南中的五项必检，42 项 Node 测试、Java 代码图测试、工具及历史数据校验通过。另对 v3 运行 validate 和 audit，两版各 50 项。
+- `mvn -B -pl channel-service,eval-service -am test` 共 357 项，352 项通过，Redis 预算和数据库迁移相关 5 项跳过。无失败或错误。
+- 基础 Compose evaluation 配置、`bash deploy/test-production-cutover-config.sh`、`bash deploy/test-runtime-hardening-config.sh` 和 `python3 deploy/test-mybatis-boundary.py` 通过。
+- [基线供应链检查](https://github.com/lirji/langchain4j-platform/actions/runs/48969676286)失败于依赖 SBOM 扫描。本批未变更依赖、镜像、扫描阈值或发布策略，生产发布继续暂停。
+
+## 后续批次与准入
+
+| 批次 | 下一步 | 进入下一阶段的条件 |
+| --- | --- | --- |
+| 运行恢复 | 在隔离环境验证真实 Kafka、持久去重、崩溃后恢复和外部结果查询，完善 Inbox、投递任务与明确可重试分类 | 证明消息重放没有重复业务结果，结果未知可追踪 |
+| 跨服务观测 | 沿已有 AgentScope DAG 关联 Java 业务 ID、预算、调用次数和 Trace，在门户展示脱敏步骤与重试原因 | 异步取消、退款恢复和多 Agent 重规划均可从轨迹核对到业务结果 |
+| 质量回归 | 审核真实失败样本，扩展其余历史用例，分开开展模型、编排、研发工具对照实验 | 固定模型、实际技能和数据摘要，报告评审覆盖率、人工一致性、P95 耗时与费用，再决定是否扩大路由 |

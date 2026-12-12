@@ -23,3 +23,5 @@
 ## 独立任务 Harness 可靠性改造（2026-12-12）
 
 基线 0117493，分支 feat/harness-reliability。[执行计划与技术评审](docs/平台工程/harness-implementation.md)。开始评分器、独立评审、渠道重放与持续回归，保留前任务状态。
+
+第一批完成评分修复与快照、OpenAI 可选评审、Kafka 回执与恢复、v3 三个校准案例。验证与后续批次见同一份[技术评审](docs/平台工程/harness-implementation.md)。两版数据集校验、42 项工具测试、Java 352 项通过和 5 项跳过。已核对基线供应链扫描失败，生产发布 HOLD。未执行外部模型、沙箱冒烟或部署。
