@@ -62,6 +62,7 @@
 - [AI 框架选型与 LangChain4j 评估（2026-10-20）](平台工程/AI框架选型与LangChain4j评估-20261020.md)：LangChain4j 版本与适用性、默认 AgentScope 编排现状、十组框架对比及后续评估建议。
 - [Coding Agent 工程工作手册](平台工程/coding-agent-playbook.md)：6 个仓库级 Skill、4 个只读研发 Agent、需求到 PR 的交接合同、风险审批、GoldenCase 回放与评分、团队指标和 Case 扩展方法。
 - [Coding Agent 的 Harness Engineering 实践与演进建议](平台工程/coding-agent-harness.md) 梳理现有能力、历史评测局限、终态事件试点和六个建设方向。
+- [平台 Harness 架构审查与 OpenAI 接入建议](平台工程/platform-harness-review.md) 记录评分缺陷复现、渠道投递风险、独立评审和对照实验方案。
 - [Coding Agent 评测沙箱](平台工程/coding-agent-sandbox.md)：Codex worktree 与 Docker 评分的双层边界、断网/只读/非 root/资源限制、镜像准备与故障分类。
 - [Java Code Graph](平台工程/java-codegraph.md)：JDK 21 离线源码图谱、符号/文件影响查询、证据强度与已知限制。
 - [AI Coding 团队培训提纲](平台工程/ai-coding-training-outline.md)：60～90 分钟课程、演示脚本、对抗练习与分阶段推广方式。
