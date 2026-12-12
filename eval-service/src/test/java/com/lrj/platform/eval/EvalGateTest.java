@@ -93,4 +93,11 @@ class EvalGateTest {
 
         assertThat(result.passed()).isTrue();
     }
+
+    @Test
+    void matchingOutagesCannotPassRelativeGate() {
+        var failed = new com.lrj.platform.protocol.eval.EvalCaseResult("c", false, 200, "JUDGE_TIMEOUT", "", 1);
+        var target = new EvalTargetSummary("candidate", "http://local", 1, 1, 0, 0, List.of(failed));
+        assertThat(EvalGate.evaluate(target, target, 1, TOL).passed()).isFalse();
+    }
 }

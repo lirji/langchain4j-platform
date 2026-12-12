@@ -105,7 +105,8 @@ public class EvalDualRunner {
             EvalCaseResult first = null;
             for (int i = 0; i < runs; i++) {
                 EvalCaseResult result = evalRunner.execute(baseUrl, evalCase);
-                if (first == null) {
+                // 重复运行中任何一次评审故障都必须传递给门禁。
+                if (first == null || JudgeFailure.incomplete(result)) {
                     first = result;
                 }
                 totalTrials++;

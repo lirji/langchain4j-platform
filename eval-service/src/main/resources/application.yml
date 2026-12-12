@@ -24,7 +24,9 @@ app:
     gate-average-score-tolerance: ${EVAL_GATE_AVERAGE_SCORE_TOLERANCE:0.05}
     gate-min-agreement: ${EVAL_GATE_MIN_AGREEMENT:0.6}
     gate-runs: ${EVAL_GATE_RUNS:1}
+    judge-required: ${EVAL_JUDGE_REQUIRED:false}
     judge:
+      model: ${EVAL_JUDGE_MODEL:}
       enabled: ${EVAL_JUDGE_ENABLED:true}
     embedding:
       enabled: ${EVAL_EMBEDDING_ENABLED:true}

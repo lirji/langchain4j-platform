@@ -133,10 +133,19 @@ public class EvalRunner {
      */
     private EvalCaseResult evaluateJudge(EvalCase evalCase, int status, String responseBody, Instant startedAt) {
         String judgeExpected = evalCase.judgeExpected();
-        if (judgeExpected == null || judgeExpected.isBlank() || !judge.enabled()) {
+        if (judgeExpected == null || judgeExpected.isBlank()) {
             return null;
         }
-        double score = judge.score(judgeExpected, responseBody);
+        if (!judge.enabled()) {
+            return properties.isJudgeRequired()
+                    ? failure(evalCase.id(), status, "JUDGE_DISABLED", responseBody, startedAt) : null;
+        }
+        double score;
+        try {
+            score = judge.score(judgeExpected, responseBody);
+        } catch (JudgeFailure failure) {
+            return failure(evalCase.id(), status, failure.getMessage(), responseBody, startedAt);
+        }
         double minScore = evalCase.judgeMinScore() == null
                 ? properties.getJudgeMinScore()
                 : evalCase.judgeMinScore();

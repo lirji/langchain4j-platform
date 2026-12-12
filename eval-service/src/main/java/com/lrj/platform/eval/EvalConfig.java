@@ -39,7 +39,7 @@ public class EvalConfig {
                 .build();
     }
 
-    // ---- LLM judge：默认关闭，开启后走 platform-gateway-client 确定性 ChatModel ----
+    // 应用 YAML 默认开启。独立装配缺少配置时保留禁用实现。
 
     @Bean
     @ConditionalOnProperty(name = "app.eval.judge.enabled", havingValue = "false", matchIfMissing = true)
@@ -50,9 +50,10 @@ public class EvalConfig {
 
     @Bean
     @ConditionalOnProperty(name = "app.eval.judge.enabled", havingValue = "true")
-    EvalJudge llmEvalJudge(GatewayChatModelFactory factory) {
+    EvalJudge llmEvalJudge(GatewayChatModelFactory factory,
+                           @Value("${app.eval.judge.model:}") String model) {
         log.info("Eval LLM judge: enabled (deterministic gateway ChatModel)");
-        return new LlmEvalJudge(factory);
+        return new LlmEvalJudge(factory, model);
     }
 
     // ---- Embedding 相似度：默认关闭，开启后走网关 OpenAI 兼容 embedding ----

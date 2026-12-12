@@ -16,6 +16,7 @@ public class EvalProperties {
     private int responseSnippetLimit = 512;
     private String baselineDirectory = "";
     private String reportDirectory = "";
+    private boolean judgeRequired;
     private double judgeMinScore = 0.7D;
     private double embeddingMinScore = 0.75D;
     private String snapshotDirectory = "";
@@ -70,6 +71,15 @@ public class EvalProperties {
 
     public void setReportDirectory(String reportDirectory) {
         this.reportDirectory = reportDirectory;
+    }
+
+    /** 强制执行带有评审标准的断言，避免关闭评审后静默通过。 */
+    public boolean isJudgeRequired() {
+        return judgeRequired;
+    }
+
+    public void setJudgeRequired(boolean judgeRequired) {
+        this.judgeRequired = judgeRequired;
     }
 
     public double getJudgeMinScore() {

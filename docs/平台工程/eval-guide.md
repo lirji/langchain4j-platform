@@ -34,7 +34,7 @@ Agent 推理/编排 shadow 由 AgentScope Python runner 和统一 JSON Schema �
 | --- | --- | --- |
 | 端点 | `/eval/run`、`/eval/suites/{name}/run`、`/eval/dual-run`、`/eval/gate` | `/eval/retrieval` |
 | 测什么 | 答对没（**端到端生成质量**，混检索 + LLM 两层） | 相关文档召回没（**纯检索质量**） |
-| 经 LLM | 可选（`judgeExpected` + `EVAL_JUDGE_ENABLED`）；默认只跑确定性断言 | **否**（只跑 retriever，不经 LLM） |
+| 经 LLM | 可选（`judgeExpected` + `EVAL_JUDGE_ENABLED`）；未指定 judgeExpected 时跳过模型评审 | **否**（只跑 retriever，不经 LLM） |
 | ground truth | `expectedContains` / `expectedJsonPaths` / `oracleContains` / `semanticExpected` … | 人工标注的 `relevantDocIds` |
 | 调 chunking 后 | 分数漂了，但不知是召回还是生成变了 | **直接看 Recall 漂动**，归因干净 |
 | 结果粒度 | case 二元 pass/fail → 汇总 passRate（0..1） | 每 case 四个 0..1 指标 → 宏平均汇总 |
@@ -399,3 +399,17 @@ Recall@k = ───────────────────────
 | `/eval/gate` | POST | 200 / **422** | CI 门禁：有回归返 422（body 带 `regressions`）|
 
 > 检索评测所需的**入库切分**开关（`app.rag.chunking.*` / 向量库 / embedding provider）属 `knowledge-service`，见 [RAG 接入指南](../对话与检索/rag-guide.md)。LLM-Judge / embedding 断言开启后走 `platform-gateway-client` → LiteLLM，模型路由见 [架构文档](../参考/架构文档.md)。
+
+### 独立评审与 OpenAI 离线试点
+
+`EVAL_JUDGE_MODEL` 留空时沿用默认聊天模型，指定时使用对应 LiteLLM 别名。仅含非空 judgeExpected 的用例调用评审。模型需返回单字段 JSON，例如 `{"score":85}`，分值为 0–100 的整数。评审输出格式错误、超时和不可用分别报告 JUDGE_INVALID_RESPONSE、JUDGE_TIMEOUT、JUDGE_UNAVAILABLE，双跑中任一侧出现这些错误即阻止通过。`EVAL_JUDGE_REQUIRED=true` 时关闭评审会得到 JUDGE_DISABLED，默认 false 保留关闭时跳过的行为。
+
+仅在隔离评测栈使用下列叠加配置。先由凭据管理器提供 OPENAI_API_KEY 和有权访问 judge-openai 的 EVAL_GATEWAY_KEY 虚拟密钥，设置 OPENAI_JUDGE_MODEL 为账户可用且支持温度 0 的 openai/模型标识。禁止发送未经授权的业务数据。下列命令只生成配置和做静态检查，不启动服务。
+
+```bash
+export JUDGE_GATEWAY_CONFIG="$(mktemp)"
+python3 deploy/litellm/render-judge.py > "$JUDGE_GATEWAY_CONFIG"
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.openai-judge.yml --profile evaluation config --quiet
+```
+
+配置文件须在评测栈运行期间可由容器读取。启动前核对网关虚拟密钥授权、预算和缓存。相同输入可能命中缓存，重复采样须另行关闭或核对缓存。结束后按基础 Compose 配置重建评测栈中的网关和评测服务，确认路由恢复再移除临时配置。严禁将包含凭据的展开配置存档。

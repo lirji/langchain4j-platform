@@ -39,6 +39,11 @@ public final class EvalGate {
                                           EvalGateTolerances tolerances) {
         List<String> regressions = new ArrayList<>();
 
+        for (EvalTargetSummary target : List.of(candidate, oracle)) {
+            target.results().stream().filter(JudgeFailure::incomplete)
+                    .forEach(result -> regressions.add(target.name() + "/" + result.id() + ": " + result.error()));
+        }
+
         double passRateFloor = oracle.passRate() - tolerances.passRateTolerance();
         if (candidate.passRate() + EPS < passRateFloor) {
             regressions.add(String.format(

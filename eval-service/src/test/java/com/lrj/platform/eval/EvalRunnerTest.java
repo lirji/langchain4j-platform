@@ -454,4 +454,17 @@ class EvalRunnerTest {
             return similarity;
         }
     }
+
+    @Test
+    void requiredJudgeCannotBeSkippedEvenAtZeroThreshold() {
+        RestTemplate http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        server.expect(requestTo("http://edge.local/chat")).andRespond(withSuccess("ok", MediaType.TEXT_PLAIN));
+        EvalProperties settings = new EvalProperties();
+        settings.setJudgeRequired(true);
+        var result = new EvalRunner(http, settings).execute("http://edge.local", judgeCase("check", 0D));
+        assertThat(result.passed()).isFalse();
+        assertThat(result.error()).isEqualTo("JUDGE_DISABLED");
+        server.verify();
+    }
 }

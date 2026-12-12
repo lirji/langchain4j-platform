@@ -1,0 +1,14 @@
+# 仅叠加到隔离评测栈。原始密钥只传给 LiteLLM，业务模型别名保持不变。
+services:
+  litellm:
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?OpenAI judge requires a gateway secret}
+      OPENAI_JUDGE_MODEL: ${OPENAI_JUDGE_MODEL:?Set openai/model-id for the judge}
+    volumes:
+      - ${JUDGE_GATEWAY_CONFIG:?Generate the evaluation gateway config first}:/app/config.yaml:ro
+  eval-service:
+    environment:
+      EVAL_JUDGE_MODEL: judge-openai
+      EVAL_JUDGE_REQUIRED: "true"
+      EVAL_JUDGE_ENABLED: "true"
+      GATEWAY_API_KEY: ${EVAL_GATEWAY_KEY:?Use an evaluation virtual key}

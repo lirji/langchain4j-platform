@@ -3,8 +3,8 @@ package com.lrj.platform.eval;
 /**
  * LLM-judge 断言的可插拔边界。
  *
- * <p>沿用平台「接口 + 默认关闭实现 + 由属性开启的变体」惯例：默认 {@link DisabledEvalJudge}
- * 关闭（{@link #enabled()} 返回 {@code false}），只有在 {@code app.eval.judge.enabled=true}
+ * <p>应用 YAML 默认启用，缺少配置时使用 {@link DisabledEvalJudge}
+ * （{@link #enabled()} 返回 {@code false}），只有在 {@code app.eval.judge.enabled=true}
  * 时才装配走 platform-gateway-client 确定性 {@code ChatModel} 的 {@code LlmEvalJudge}。
  * 单测通过 mock 本接口覆盖通过/不通过/未配置跳过三条路径，不需要真实网关。
  */

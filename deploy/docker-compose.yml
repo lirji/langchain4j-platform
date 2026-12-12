@@ -843,6 +843,9 @@ services:
       APP_TOKEN_BUDGET_RESERVATIONS_ENABLED: ${TOKEN_BUDGET_RESERVATIONS_ENABLED:-false}
       APP_TOKEN_BUDGET_STORE: ${TOKEN_BUDGET_STORE:-redis}
       APP_TOKEN_BUDGET_TIMEZONE: ${TOKEN_BUDGET_TIMEZONE:-Asia/Shanghai}
+      EVAL_JUDGE_MODEL: ${EVAL_JUDGE_MODEL:-}
+      EVAL_JUDGE_ENABLED: ${EVAL_JUDGE_ENABLED:-true}
+      EVAL_JUDGE_REQUIRED: ${EVAL_JUDGE_REQUIRED:-false}
       EVAL_TARGET_BASE_URL: http://edge-gateway:8080
       # Eval 沿调用者租户签发短时内部 service token 回流 edge；Casdoor-only 不再依赖 legacy API key。
       INTERNAL_JWT_SECRET: ${INTERNAL_JWT_SECRET:-dev-only-internal-secret-change-me-please-32b}
