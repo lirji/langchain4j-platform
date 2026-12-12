@@ -224,7 +224,7 @@ AGENTSCOPE_TEST_PYTHON="$PWD/../agentscope-platform/.venv/bin/python" \
 
 ### 让评测器本身接受行为验证
 
-旧案例编译通过仍可能判错分数或读取错误数组元素。[v3.3 清单](../qa/coding-agent-golden/manifest-v3.json)增加两项离线 HTTP 响应验收。只使用 MockRestServiceServer，候选无需外网或模型密钥。
+旧案例编译通过仍可能判错分数或读取错误数组元素。[v3.3 清单](../qa/coding-agent-golden/manifest-v3.3.json)增加两项离线 HTTP 响应验收。只使用 MockRestServiceServer，候选无需外网或模型密钥。
 
 | 历史任务 | 验收 | 可复现的缺陷 |
 | --- | --- | --- |
@@ -333,3 +333,13 @@ LZ4 更新后复测 platform-eventbus、async-task-service、workflow-service、
 构建新增系统仓库访问，镜像分支标签和包版本随时间更新，已有缓存不会自动获取下一次修复。发布前应从干净环境构建并核对实际镜像摘要和扫描证据。如包升级导致启动回归，可单独撤销镜像变更保留 Java 依赖修复。旧镜像仍有扫描发现，不得直接放行。
 
 前端运行层独立构建后，使用测试域名运行官方入口，确认 envsubst 渲染模板且 `nginx -t` 成功。供应链配置、可观测性与 MyBatis 边界检查均通过。Java 成品镜像和前端完整镜像以新提交的 CI 构建及扫描结果为准。
+
+## 第七批执行计划与技术评审
+
+[第六批最终 CI](https://github.com/lirji/langchain4j-platform/actions/runs/48986393275) 已核对 1 份聚合依赖报告和 18 份镜像报告。沿用有修复版本的 HIGH、CRITICAL 口径，19 份报告均无发现。该结果只覆盖 17c3c4d 当时的扫描与构建环境。
+
+### 第一步 · 迁移评测服务的 JSON 边界
+
+旧版评测服务的 HTTP 层使用 Boot 4 默认的 Jackson 3，文件层和 Judge 使用 Jackson 2。维护两套异常处理和日期配置容易让同一用例在接口和文件里表现不同。现在 eval-service 使用 Jackson 3，套件、快照、报告与影子报告读写使用注入的 mapper，Judge 单独使用不可变配置，继续拒绝重复字段、尾随 JSON、非整数和越界分值。Jackson 3 的解析异常不再由 IOException 捕获，文件边界显式映射为原有错误类别，外部文件损坏时禁止回退到内置基线。
+
+在只有 Jackson 3 自动装配的测试上下文中验证错误路径，并核对报告可回读和 ISO 时间格式。执行 `mvn -B -pl eval-service -am test` 后 244 项通过，5 项条件跳过。测试使用本地替身，没有对外发送评审请求。共享脱敏组件仍依赖 Jackson 2，保留平台兼容层。若历史报告或接口校验出现回归，可单独回退本次 eval-service 改动，不需要转换存量文件。

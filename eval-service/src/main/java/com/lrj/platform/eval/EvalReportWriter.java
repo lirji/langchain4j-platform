@@ -1,8 +1,9 @@
 package com.lrj.platform.eval;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.eval.EvalRunReply;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -39,7 +40,7 @@ public class EvalReportWriter {
             }
             objectMapper.writerWithDefaultPrettyPrinter().writeValue(file.toFile(), report);
             return Optional.of(file.toString());
-        } catch (IOException ex) {
+        } catch (IOException | JacksonException ex) {
             throw new IllegalStateException("failed to write eval report", ex);
         }
     }

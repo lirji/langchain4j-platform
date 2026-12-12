@@ -1,9 +1,10 @@
 package com.lrj.platform.eval;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.eval.EvalSuiteDefinition;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -53,7 +54,7 @@ public class EvalSuiteLoader {
         }
         try (InputStream input = Files.newInputStream(file)) {
             return objectMapper.readValue(input, EvalSuiteDefinition.class);
-        } catch (IOException ex) {
+        } catch (IOException | JacksonException ex) {
             throw new IllegalArgumentException("failed to load eval suite: " + suiteName, ex);
         }
     }
@@ -65,7 +66,7 @@ public class EvalSuiteLoader {
         }
         try (InputStream input = resource.getInputStream()) {
             return objectMapper.readValue(input, EvalSuiteDefinition.class);
-        } catch (IOException ex) {
+        } catch (IOException | JacksonException ex) {
             throw new IllegalArgumentException("failed to load eval suite: " + suiteName, ex);
         }
     }

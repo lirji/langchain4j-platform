@@ -2,10 +2,10 @@ package com.lrj.platform.eval;
 
 import com.lrj.platform.gateway.GatewayChatModelFactory;
 import dev.langchain4j.model.chat.ChatModel;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
@@ -19,9 +19,10 @@ import java.util.concurrent.TimeoutException;
  */
 public class LlmEvalJudge implements EvalJudge {
 
-    private static final ObjectMapper JSON = new ObjectMapper()
+    private static final JsonMapper JSON = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
-            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .build();
     private final ChatModel chatModel;
 
     public LlmEvalJudge(GatewayChatModelFactory factory) {
@@ -73,7 +74,7 @@ public class LlmEvalJudge implements EvalJudge {
                     && score.intValue() >= 0 && score.intValue() <= 100) {
                 return score.intValue() / 100.0D;
             }
-        } catch (JsonProcessingException ignored) {
+        } catch (JacksonException ignored) {
             // 非法格式统一归类，不从解释文本猜测分数。
         }
         throw new JudgeFailure("JUDGE_INVALID_RESPONSE");

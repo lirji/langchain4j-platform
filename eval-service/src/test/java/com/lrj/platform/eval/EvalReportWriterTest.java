@@ -1,10 +1,10 @@
 package com.lrj.platform.eval;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.eval.EvalCaseResult;
 import com.lrj.platform.protocol.eval.EvalRunReply;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.ObjectMapper;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,7 +26,7 @@ class EvalReportWriterTest {
     void writesReportWhenDirectoryIsConfigured() throws Exception {
         EvalProperties properties = new EvalProperties();
         properties.setReportDirectory(tempDir.toString());
-        ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+        ObjectMapper objectMapper = new ObjectMapper();
         EvalReportWriter writer = new EvalReportWriter(objectMapper, properties);
         EvalRunReply report = new EvalRunReply(
                 1,
@@ -44,12 +44,15 @@ class EvalReportWriterTest {
         var path = writer.write(report);
 
         assertThat(path).isPresent();
-        assertThat(Files.readString(Path.of(path.get()))).contains("\"runId\" : \"run-1\"");
+        String json = Files.readString(Path.of(path.get()));
+        assertThat(objectMapper.readValue(json, EvalRunReply.class)).isEqualTo(report);
+        // 报告仍须供按 ISO 时间读取的旧版工具消费。
+        assertThat(objectMapper.readTree(json).path("startedAt").stringValue()).isEqualTo("2026-07-06T00:00:00Z");
     }
 
     @Test
     void skipsWriteWhenDirectoryIsBlank() {
-        EvalReportWriter writer = new EvalReportWriter(new ObjectMapper().findAndRegisterModules(), new EvalProperties());
+        EvalReportWriter writer = new EvalReportWriter(new ObjectMapper(), new EvalProperties());
 
         var path = writer.write(new EvalRunReply(0, 0, 0.0, List.of(), Instant.now()));
 

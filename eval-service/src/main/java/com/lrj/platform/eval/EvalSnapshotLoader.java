@@ -1,9 +1,10 @@
 package com.lrj.platform.eval;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.eval.EvalOracleSnapshot;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -54,7 +55,7 @@ public class EvalSnapshotLoader {
         }
         try (InputStream input = Files.newInputStream(file)) {
             return objectMapper.readValue(input, EvalOracleSnapshot.class);
-        } catch (IOException ex) {
+        } catch (IOException | JacksonException ex) {
             throw new IllegalArgumentException("failed to load oracle snapshot: " + snapshotName, ex);
         }
     }
@@ -66,7 +67,7 @@ public class EvalSnapshotLoader {
         }
         try (InputStream input = resource.getInputStream()) {
             return objectMapper.readValue(input, EvalOracleSnapshot.class);
-        } catch (IOException ex) {
+        } catch (IOException | JacksonException ex) {
             throw new IllegalArgumentException("failed to load oracle snapshot: " + snapshotName, ex);
         }
     }

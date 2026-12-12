@@ -1,6 +1,5 @@
 package com.lrj.platform.eval;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lrj.platform.eval.retrieval.RetrievalEvaluator;
 import com.lrj.platform.protocol.eval.EvalCase;
 import com.lrj.platform.protocol.eval.EvalCaseResult;
@@ -12,6 +11,7 @@ import com.lrj.platform.protocol.eval.EvalSuiteDefinition;
 import com.lrj.platform.protocol.eval.EvalSuiteRunRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.Map;
@@ -133,7 +133,7 @@ class EvalControllerTest {
     }
 
     private static EvalController controller(EvalRunner runner, EvalSuiteLoader loader, EvalProperties properties) {
-        EvalSnapshotLoader snapshotLoader = new EvalSnapshotLoader(new ObjectMapper().findAndRegisterModules(), properties);
+        EvalSnapshotLoader snapshotLoader = new EvalSnapshotLoader(new ObjectMapper(), properties);
         EvalDualRunner dualRunner = new EvalDualRunner(runner, loader, snapshotLoader, properties);
         RetrievalEvaluator retrievalEvaluator = new RetrievalEvaluator(
                 (base, question, topK, category) -> java.util.List.of());
@@ -141,7 +141,7 @@ class EvalControllerTest {
     }
 
     private static EvalReportWriter disabledReportWriter() {
-        return new EvalReportWriter(new ObjectMapper().findAndRegisterModules(), new EvalProperties());
+        return new EvalReportWriter(new ObjectMapper(), new EvalProperties());
     }
 
     private static class PassingEvalRunner extends EvalRunner {

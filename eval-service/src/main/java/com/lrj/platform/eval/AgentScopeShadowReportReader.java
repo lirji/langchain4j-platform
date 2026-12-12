@@ -1,9 +1,9 @@
 package com.lrj.platform.eval;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -62,7 +62,7 @@ public class AgentScopeShadowReportReader {
                     passed,
                     regressions,
                     samples.size());
-        } catch (IOException exception) {
+        } catch (JacksonException exception) {
             throw new IllegalArgumentException("invalid AgentScope shadow report JSON", exception);
         }
     }
@@ -77,10 +77,10 @@ public class AgentScopeShadowReportReader {
 
     private static String requiredText(JsonNode parent, String field) {
         JsonNode value = parent.path(field);
-        if (!value.isTextual() || value.asText().isBlank()) {
+        if (!value.isString() || value.stringValue().isBlank()) {
             throw new IllegalArgumentException("shadow report field is required: " + field);
         }
-        return value.asText();
+        return value.stringValue();
     }
 
     private static int requiredPositiveInt(JsonNode parent, String field) {
@@ -105,10 +105,10 @@ public class AgentScopeShadowReportReader {
         }
         List<String> result = new ArrayList<>();
         value.forEach(item -> {
-            if (!item.isTextual()) {
+            if (!item.isString()) {
                 throw new IllegalArgumentException("shadow report regression must be text");
             }
-            result.add(item.asText());
+            result.add(item.stringValue());
         });
         return List.copyOf(result);
     }

@@ -1,6 +1,5 @@
 package com.lrj.platform.eval;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.eval.EvalCase;
 import com.lrj.platform.protocol.eval.EvalCaseResult;
 import com.lrj.platform.protocol.eval.EvalDualRunReply;
@@ -9,6 +8,7 @@ import com.lrj.platform.protocol.eval.EvalSuiteDefinition;
 import com.lrj.platform.protocol.eval.EvalTargetSummary;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.Map;
@@ -101,7 +101,7 @@ class EvalDualRunnerTest {
     @Test
     void snapshotModeLoadsFrozenOracleAndComparesCandidate() {
         // 用真实 classpath 快照 eval/snapshots/platform-smoke.json（oracle passRate=1, snippet 含 eval-service）。
-        EvalSnapshotLoader snapshotLoader = new EvalSnapshotLoader(new ObjectMapper().findAndRegisterModules(), PROPERTIES);
+        EvalSnapshotLoader snapshotLoader = new EvalSnapshotLoader(new ObjectMapper(), PROPERTIES);
         EvalDualRunner runner = new EvalDualRunner(
                 new FixedRunner(true, "{\"service\":\"eval-service\",\"mode\":\"external-regression-client\"}"),
                 new PlatformSmokeSuiteLoader(), snapshotLoader, PROPERTIES);
