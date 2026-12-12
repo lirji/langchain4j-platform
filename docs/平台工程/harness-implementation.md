@@ -199,3 +199,21 @@ AGENTSCOPE_TEST_PYTHON="$PWD/../agentscope-platform/.venv/bin/python" \
   mvn -B -pl async-task-service -am test -Dtest=DagCheckpointTest,DagHttpRecoveryTest \
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
+
+### 按依赖族治理聚合 SBOM
+
+第三批[扫描产物](https://github.com/lirji/langchain4j-platform/actions/runs/48977351873)已确认 Tomcat 相关 24 条全部消除，未新增发现，剩余严重 10 条、高危 63 条。下表按旧报告的包和安装版本统计，代表本次升级覆盖的范围。一个漏洞若对应两个安装版本，会分别计数。实际消除数量以新提交的聚合扫描为准。
+
+| 依赖 | 原版本 → 目标版本 | 基线发现 | 替换理由与代价 |
+| --- | --- | ---: | --- |
+| Bouncy Castle | bcprov 1.78、1.81 → 1.85.2 | 8 | 通过官方 BOM 管理提供者和证书组件，避免不同入口各自选版。该 BOM 对 PKIX 和 util 指定 1.85。 |
+| OpenNLP | 2.5.4 → 2.5.9 | 3 | 在 2.5 系列内修正传递版本，回归文档解析与检索。 |
+| Netty | 4.1.114.Final → 4.1.139.Final | 20 | 统一 HTTP、HTTP/2、DNS 和 handler 版本，保留 4.1 兼容线。独立打包的 grpc-netty-shaded 另行验证。 |
+| Jackson | 2.17.2 → 2.18.11 | 8 | 用完整 BOM 同步 core、databind 和各数据格式模块，跨小版本需检查日期及协议序列化。 |
+| PostgreSQL JDBC | 42.7.4 → 42.7.12 | 3 | 保留驱动系列，不改数据库服务端。未连接线上库。 |
+| jsoup | 1.21.2 → 1.23.2 | 1 | 更新 HTML 解析传递依赖，需关注正文提取差异。 |
+| Snappy Java | 1.1.10.5 → 1.1.10.9 | 2 | 更新消息压缩实现，不改 Kafka 协议。不同部署架构的本地库仍需镜像测试。 |
+
+[父 POM](../../pom.xml)统一约束已存在的依赖，子模块不新增直接依赖。没有更换 Spring Boot、Spring Cloud、持久化或模型框架。保留扫描失败门槛与生产 HOLD。后续将 Boot 与 Cloud 的兼容升级、Milvus 与 Qdrant 共用的 gRPC 升级分别评审。若出现兼容问题，按依赖族撤回对应属性或管理项、重建受影响服务并复扫，避免将同族组件拆开回退。
+
+验证采用 `mvn -B -fae -T 2 test`，本地镜像下载握手失败后，本次运行通过临时 Maven settings 优先使用 Maven Central，保留原镜像作备用，未改个人或项目仓库配置。26 个模块构建成功，共 1,755 项，1,724 项通过、31 项条件跳过。另行设置解释器运行上述 10 项联验全部通过。已核对新测试类路径的实际版本。供应链策略、可观测性配置与 MyBatis 边界检查通过。
