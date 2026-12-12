@@ -38,7 +38,7 @@ class WorkflowTerminalKafkaListenerTest {
         listener.handle(message());
 
         ArgumentCaptor<ChannelCallbackRequest> req = ArgumentCaptor.forClass(ChannelCallbackRequest.class);
-        verify(callbackService).handleCallback(req.capture(), eq("acme"));
+        verify(callbackService).deliverEvent(req.capture(), eq("acme"), eq("workflow:inst-9"));
         assertThat(req.getValue().channel()).isEqualTo("feishu");
         assertThat(req.getValue().target()).isEqualTo("u1");
         assertThat(req.getValue().message()).isEqualTo("refund approved");
@@ -56,7 +56,7 @@ class WorkflowTerminalKafkaListenerTest {
         listener.handle(message());
         listener.handle(message());
 
-        verify(callbackService, times(1)).handleCallback(org.mockito.ArgumentMatchers.any(), eq("acme"));
+        verify(callbackService, times(1)).deliverEvent(org.mockito.ArgumentMatchers.any(), eq("acme"), eq("workflow:inst-9"));
     }
 
     @Test
@@ -65,10 +65,8 @@ class WorkflowTerminalKafkaListenerTest {
         InMemoryProcessedEventStore store = new InMemoryProcessedEventStore();
         WorkflowTerminalKafkaListener listener =
                 new WorkflowTerminalKafkaListener(callbackService, store, mapper);
-        // 首次回推失败（瞬时故障），之后成功（handleCallback 返回 Result，用 when/thenThrow/thenReturn）
-        org.mockito.Mockito.when(callbackService.handleCallback(org.mockito.ArgumentMatchers.any(), eq("acme")))
-                .thenThrow(new RuntimeException("push failed"))
-                .thenReturn(null);
+        org.mockito.Mockito.doThrow(new RuntimeException("push failed")).doNothing()
+                .when(callbackService).deliverEvent(org.mockito.ArgumentMatchers.any(), eq("acme"), eq("workflow:inst-9"));
 
         // 首次：回推抛异常 → 不标记（对应 Kafka 重投而非跳过）
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> listener.handle(message()))
@@ -80,7 +78,7 @@ class WorkflowTerminalKafkaListenerTest {
         // 再重投：已完成 → 去重跳过
         listener.handle(message());
 
-        verify(callbackService, times(2)).handleCallback(org.mockito.ArgumentMatchers.any(), eq("acme"));
+        verify(callbackService, times(2)).deliverEvent(org.mockito.ArgumentMatchers.any(), eq("acme"), eq("workflow:inst-9"));
     }
 
     @Test
@@ -91,6 +89,6 @@ class WorkflowTerminalKafkaListenerTest {
 
         listener.onMessage(mapper.writeValueAsString(message()));
 
-        verify(callbackService).handleCallback(org.mockito.ArgumentMatchers.any(), eq("acme"));
+        verify(callbackService).deliverEvent(org.mockito.ArgumentMatchers.any(), eq("acme"), eq("workflow:inst-9"));
     }
 }

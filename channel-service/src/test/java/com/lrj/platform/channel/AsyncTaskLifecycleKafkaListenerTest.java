@@ -41,7 +41,7 @@ class AsyncTaskLifecycleKafkaListenerTest {
         listener.handle(message());
 
         ArgumentCaptor<ChannelCallbackRequest> req = ArgumentCaptor.forClass(ChannelCallbackRequest.class);
-        verify(callbackService).handleCallback(req.capture(), eq("acme"));
+        verify(callbackService).deliverEvent(req.capture(), eq("acme"), eq("asynctask:task-7:SUCCEEDED"));
         assertThat(req.getValue().channel()).isEqualTo("feishu");
         assertThat(req.getValue().target()).isEqualTo("u1");
         assertThat(req.getValue().message()).isEqualTo("all done");
@@ -58,7 +58,7 @@ class AsyncTaskLifecycleKafkaListenerTest {
         listener.handle(message());
         listener.handle(message());
 
-        verify(callbackService, times(1)).handleCallback(org.mockito.ArgumentMatchers.any(), eq("acme"));
+        verify(callbackService, times(1)).deliverEvent(org.mockito.ArgumentMatchers.any(), eq("acme"), eq("asynctask:task-7:SUCCEEDED"));
     }
 
     @Test
@@ -69,6 +69,6 @@ class AsyncTaskLifecycleKafkaListenerTest {
 
         listener.onMessage(mapper.writeValueAsString(message()));
 
-        verify(callbackService).handleCallback(org.mockito.ArgumentMatchers.any(), eq("acme"));
+        verify(callbackService).deliverEvent(org.mockito.ArgumentMatchers.any(), eq("acme"), eq("asynctask:task-7:SUCCEEDED"));
     }
 }

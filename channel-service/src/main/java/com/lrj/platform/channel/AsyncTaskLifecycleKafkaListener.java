@@ -56,8 +56,12 @@ public class AsyncTaskLifecycleKafkaListener {
             log.debug("async task lifecycle event deduplicated eventId={}", message.eventId());
             return;
         }
-        callbackService.handleCallback(toCallback(message), message.tenantId());
-        processedEvents.markProcessed(message.eventId());
+        callbackService.deliverEvent(toCallback(message), message.tenantId(), message.eventId());
+        try {
+            processedEvents.markProcessed(message.eventId());
+        } catch (RuntimeException ex) {
+            throw new DeliveryReviewRequired("CHANNEL_CONFIRMATION_UNKNOWN");
+        }
     }
 
     /** 映射为回调请求；沿用 async-task HTTP 回调结构（result 里带 channel/target/reply）。 */

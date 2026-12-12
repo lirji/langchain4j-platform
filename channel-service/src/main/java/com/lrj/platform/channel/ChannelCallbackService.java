@@ -9,6 +9,7 @@ import com.lrj.platform.protocol.channel.ChannelMessageReply;
 import com.lrj.platform.protocol.channel.ChannelMessageRequest;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -17,7 +18,7 @@ import java.util.UUID;
 /**
  * 渠道回推的出站投递收口（从 {@link ChannelController} 抽出）。HTTP callback 端点与
  * B1b 的 Kafka 监听器（{@code WorkflowTerminalKafkaListener}/{@code AsyncTaskLifecycleKafkaListener}）
- * <b>汇入同一个 accept/handleCallback</b>，共用 dispatcher + 审计 + 事件发布，保证两条通道幂等一致。
+ * <b>汇入同一个 accept/handleCallback</b>，共用 dispatcher + 审计 + 事件发布，Kafka 重放复用稳定标识，HTTP 保留原随机标识。
  *
  * <p>不依赖 {@code TenantContext}：tenantId 由调用方显式传入（HTTP 路径传 {@code TenantContext.current()}，
  * Kafka 路径传事件里的 tenantId），因为 Kafka 消费线程没有过过滤器链、无租户上下文。
@@ -39,19 +40,55 @@ public class ChannelCallbackService {
 
     /** 把回调请求转成出站消息并投递（HTTP callback 与 Kafka 监听器共用）。 */
     public Result handleCallback(ChannelCallbackRequest request, String tenantId) {
-        return accept(new ChannelMessageRequest(
+        return accept(callbackRequest(request), tenantId);
+    }
+
+    /** Kafka 失败不得静默写入完成记录。外部结果不明确时交给死信核对。 */
+    void deliverEvent(ChannelCallbackRequest request, String tenantId, String eventId) {
+        if (blank(tenantId) || blank(eventId) || blank(request.channel()) || blank(request.target())) {
+            throw new DeliveryReviewRequired("CHANNEL_DELIVERY_REJECTED");
+        }
+        // 长度前缀消除分隔符碰撞，保持下游已有 UUID 字段格式。
+        String key = part(tenantId) + part(eventId) + part(request.channel()) + part(request.target());
+        String messageId = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+        Result result;
+        try {
+            result = accept(callbackRequest(request), tenantId, messageId);
+        } catch (RuntimeException ex) {
+            // 外部发送、审计或事件发布任一步失败均无法证明未送达。
+            throw new DeliveryReviewRequired("CHANNEL_DELIVERY_UNKNOWN");
+        }
+        if (!result.accepted() || result.reply() == null) {
+            throw new DeliveryReviewRequired("CHANNEL_DELIVERY_REJECTED");
+        }
+        // ACCEPTED 延续出站禁用或适配器挂起的受理语义，不能据此声明已送达。
+        String status = result.reply().status();
+        if (!"SENT".equals(status) && !"ACCEPTED".equals(status)) {
+            throw new DeliveryReviewRequired("CHANNEL_DELIVERY_FAILED");
+        }
+    }
+
+    private static String part(String value) {
+        return value.length() + ":" + value;
+    }
+
+    private static ChannelMessageRequest callbackRequest(ChannelCallbackRequest request) {
+        return new ChannelMessageRequest(
                 request.channel(),
                 request.target(),
                 callbackMessage(request),
-                callbackMetadata(request)), tenantId);
+                callbackMetadata(request));
     }
 
     /** 校验 + 出站投递 + 审计 + 事件发布。校验不过返回 {@link Result#rejected()}（调用方映射 400）。 */
     public Result accept(ChannelMessageRequest request, String tenantId) {
+        return accept(request, tenantId, UUID.randomUUID().toString());
+    }
+
+    private Result accept(ChannelMessageRequest request, String tenantId, String messageId) {
         if (request == null || blank(request.channel()) || blank(request.target()) || blank(request.message())) {
             return Result.rejected();
         }
-        String messageId = UUID.randomUUID().toString();
         ChannelDeliveryResult delivery = dispatcher.dispatch(messageId, request);
         audit.record(AuditEventType.CHANNEL_MESSAGE_ACCEPTED, Map.of(
                 "messageId", messageId,

@@ -16,7 +16,7 @@ import java.util.Map;
 
 /**
  * B1b：消费 {@link EventTopics#WORKFLOW_TERMINAL} 的工作流终态事件，去重后经 {@link ChannelCallbackService}
- * 回推——与 HTTP {@code /channel/callbacks/workflow} 端点走同一 accept 逻辑，双通道幂等一致。
+ * 回推——与 HTTP {@code /channel/callbacks/workflow} 端点走同一 accept 逻辑。
  *
  * <p>仅 {@code platform.eventbus.enabled=true} 时装配（默认 Noop，不加载任何 Kafka 监听容器）。
  * 即便生产侧已是原生事务 exactly-once，仍用 {@link ProcessedEventStore} 按 eventId 二次去重兜底（重启/重投）。
@@ -58,8 +58,12 @@ public class WorkflowTerminalKafkaListener {
             log.debug("workflow terminal event deduplicated eventId={}", message.eventId());
             return;
         }
-        callbackService.handleCallback(toCallback(message), message.tenantId());
-        processedEvents.markProcessed(message.eventId());
+        callbackService.deliverEvent(toCallback(message), message.tenantId(), message.eventId());
+        try {
+            processedEvents.markProcessed(message.eventId());
+        } catch (RuntimeException ex) {
+            throw new DeliveryReviewRequired("CHANNEL_CONFIRMATION_UNKNOWN");
+        }
     }
 
     /** 映射为回调请求；channel/target 从 chatId 前缀（如 {@code feishu:<open_id>}）解析，message = reply。 */
