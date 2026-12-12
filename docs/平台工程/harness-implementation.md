@@ -185,3 +185,17 @@ AGENTSCOPE_TEST_PYTHON="$PWD/../agentscope-platform/.venv/bin/python" \
 | a5b55531 | 清理仅删除早于截止时刻的已送达记录，保留待发、死信和临界行 | 连同截止时刻一起删除 |
 
 三项原实现均为 100 分，三个缺陷版均触发 JUnit 断言失败并降至 75 分，低于 80 分门槛。共 9/50 项有评分端行为验收，剩余 41 项仍沿用原检查。测试覆盖顺序交错和时间边界，未模拟真实 MySQL 并发锁等待。四版清单校验和历史审计、43 项 Node 测试、工具包校验及 Java 代码图均通过。需要重放旧计划时选用 [v3.1 清单](../qa/coding-agent-golden/manifest-v3.1.json)。
+
+### 从管道验证扩展到真实 HTTP 领取、恢复和取消
+
+上一批的管道验证绕过了 HTTP 路由、短期令牌、请求序列化和终态回写。新增 [DagHttpRecoveryTest](../../async-task-service/src/test/java/com/lrj/platform/asynctask/DagHttpRecoveryTest.java) 启动随机回环端口的 Spring Boot 服务，在 H2 上通过项目迁移器只加载异步任务库，禁用测试类路径的通用 Flyway 自动扫描，避免其他服务同版本迁移冲突。[子进程](../../async-task-service/src/test/resources/dag_recovery_worker.py)调用 AgentScope 的 HttpAsyncTaskClient，使用测试用 worker JWT。Python 与 Java 回环客户端显式直连。初次测试遇到 502，指定直连后通过。保留管道测试用于区分存储与传输问题。
+
+- 任务通过 Java 调度器入队，首个进程通过 HTTP 领取，重规划后在新节点中断。测试将租约置为过期。第二个进程领取到第 2 代租约，旧租约读取返回 409，接手进程恢复两轮计划并通过 PATCH 提交成功，Java 核对结果。
+- 独立任务在接手进程准备保存检查点时暂停。跨租户同名用户和同租户其他用户发起 DELETE 均返回 404。所有者取消返回 200，后续保存返回 409，迟到的成功上报仍得到 CANCELLED 且结果为空。管道只同步取消时机。
+- 使用相邻仓库 7738cb7 的解释器运行以下命令，共 10 项通过，无跳过。测试模型和工具仍为固定替身，尚未验证门户 SSE、外部在途模型中断和真实 MySQL 故障切换。撤回测试文件即可回滚，常规 CI 未设置解释器时跳过跨进程用例。
+
+```bash
+AGENTSCOPE_TEST_PYTHON="$PWD/../agentscope-platform/.venv/bin/python" \
+  mvn -B -pl async-task-service -am test -Dtest=DagCheckpointTest,DagHttpRecoveryTest \
+  -Dsurefire.failIfNoSpecifiedTests=false
+```
