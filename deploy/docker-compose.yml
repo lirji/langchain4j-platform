@@ -936,8 +936,8 @@ services:
         VITE_SHARED_KB_UI_ENABLED: ${SHOWCASE_SHARED_KB_UI_ENABLED:-true}
         # demo 一键登录：本地演示可开并注入口令；生产置 false / 留空口令，产物即不含明文口令。
         VITE_DEMO_LOGIN_ENABLED: ${SHOWCASE_DEMO_LOGIN_ENABLED:-true}
-        VITE_DEMO_PASSWORD: ${SHOWCASE_DEMO_PASSWORD:-demo12345}
-        # ③ 阶段④ Casdoor OIDC（构建期烘焙、可秒回滚）：默认 apikey（引入即安全，走现状 X-Api-Key/会话 Bearer）。
+        VITE_DEMO_PASSWORD: ${SHOWCASE_DEMO_PASSWORD:-}
+        # 默认使用 Casdoor OIDC，回滚自建登录需显式指定 apikey 并重建前端。
         # 切 oidc/dual 前须先开后端 EDGE_CASDOOR_ENABLED=true（DR-11 顺序约束），否则 Casdoor Bearer 落到会话 filter 全 401。
         VITE_AUTH_MODE: ${SHOWCASE_AUTH_MODE:-oidc}
         VITE_CASDOOR_ISSUER: ${SHOWCASE_CASDOOR_ISSUER:-http://localhost:8000}

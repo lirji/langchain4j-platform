@@ -2,7 +2,7 @@
 
 langchain4j-platform 各服务能力的展示与试用控制台。**前后端分离**：本工程是纯静态 SPA（Vue3 + TS + Vite），不属于后端 Maven 构建，可独立部署到任意静态托管（nginx / Netlify / CDN / 对象存储）。
 
-浏览器以 **direct mode** 带用户输入的 `X-Api-Key` 跨域直调 `edge-gateway` 暴露的业务能力（`/chat`、`/rag/query`、`/agent/run` …）。能力目录默认打包为静态 `catalog.json`（由 `capabilities.yml` 生成），**零后端依赖**。
+浏览器默认携带 Casdoor Bearer Token 跨域直调 `edge-gateway` 暴露的业务能力（`/chat`、`/rag/query`、`/agent/run` …）。能力目录默认打包为静态 `catalog.json`（由 `capabilities.yml` 生成），**零后端依赖**。
 
 ## 与后端的关系
 
@@ -36,33 +36,35 @@ VITE_EDGE_BASE_URL=https://api.example.com npm run build
 
 ```bash
 docker build --build-arg VITE_EDGE_BASE_URL=http://localhost:8080 -t showcase-frontend .
-docker run -p 8093:80 showcase-frontend      # http://localhost:8093
+docker run -e CSP_EDGE_ORIGIN=http://localhost:8080 -p 8093:80 showcase-frontend      # http://localhost:8093
 ```
 
 deploy/docker-compose.yml 已含 `capability-showcase-frontend` 服务（:8093），并给 edge-gateway 配好 `GATEWAY_CORS_ORIGINS`。
 
 ## 登录
 
-除"手输 API Key 直连"外，控制台支持**账号密码登录**（auth-service）：登录得会话 JWT（仅内存，Bearer）+ httpOnly 刷新 cookie 静默续期；边缘用会话 Bearer 换发内部 JWT，下游零改动。API Key 双模保留——**顶栏填 Key 时覆盖登录会话**（顶栏高对比警告提示，账号权限预判暂停，以服务端鉴权为准）。
+默认选择组织（本地为 `acme`），点击“用 Casdoor 登录”。请先[配置共享应用和租户](../deploy/README-multitenant-login.md)，并登记前端实际端口的回调地址。
+
+仅在显式回滚到 `apikey` 时，控制台支持**账号密码登录**（auth-service）：登录得会话 JWT（仅内存，Bearer）+ httpOnly 刷新 cookie 静默续期；边缘用会话 Bearer 换发内部 JWT，下游零改动。API Key 双模保留——**顶栏填 Key 时覆盖登录会话**（顶栏高对比警告提示，账号权限预判暂停，以服务端鉴权为准）。
 
 - **自助注册**：运行时遵从 `/auth/public-config`（注册开关 + 密码策略）；用户不选租户/角色。
 - **RAG 双视图**：当前租户库 / 共享知识库（`__public__`）tab（受 `SHARED_KB_UI_ENABLED` + 运行时 `/rag/config.publicEnabled` 双控）；查询命中打"租户/共享"来源 badge（服务端 `visibility` 权威）；共享图片本期禁用。
 
 > 平台管理模块（`/admin` 用户/角色/租户/用户组管理）已从本控制台移除：身份与授权统一由外部 IAM（Casdoor SSO + auth-platform）承担，本前端只消费登录会话与 scopes。
 
-### Casdoor OIDC 单点登录（阶段④，构建期灰度）
+### Casdoor OIDC 单点登录
 
-除上述账号密码/API Key 外，控制台可接 **Casdoor OIDC**（Authorization Code + PKCE）：登录后业务请求以 `Authorization: Bearer <casdoor-token>` 走边缘网关，网关验签换发形状不变的内部 JWT，使 `Casdoor sub = 内部 JWT uid = TenantContext.userId = SpiceDB user id` 四者一致。由构建期 `VITE_AUTH_MODE` 三态灰度、可秒回滚：
+控制台默认使用 **Casdoor OIDC**（Authorization Code + PKCE）：登录后业务请求以 `Authorization: Bearer <casdoor-token>` 走边缘网关，网关验签换发形状不变的内部 JWT，使 `Casdoor sub = 内部 JWT uid = TenantContext.userId = SpiceDB user id` 四者一致。构建时通过 `VITE_AUTH_MODE` 选择模式。
 
-- `apikey`（默认）：现状——API Key / 账号密码会话；**不加载** Casdoor，与接入前逐字一致。
-- `oidc`：Casdoor 为唯一登录入口（隐藏账密表单与 API Key 直连入口），身份从 access token 的 `permissions[].name ∩ allowlist` 解出。
+- `apikey`（显式回滚）：API Key / 账号密码会话；**不加载** Casdoor，与接入前逐字一致。
+- `oidc`（默认）：Casdoor 为唯一登录入口（隐藏账密表单与 API Key 直连入口），身份从 access token 的 `permissions[].name ∩ allowlist` 解出。
 - `dual`：迁移期两者并存——边缘 Casdoor 优先、API Key 兜底。
 
 实现要点：`oidc-client-ts` 薄封装（token 存 `sessionStorage`，硬刷新秒恢复、过期靠 refresh_token 轮换）；`/callback` 回调页；近失效静默续期 + 续期失败弹会话过期模态（不丢 deep-link）；单点登出经 Casdoor `end_session` + `BroadcastChannel` 多标签同步；SSE 中途断流带 `Last-Event-ID` 续订。设计与决策记录见 [`docs/平台工程/公网化-OIDC-改造方案.md`](../docs/平台工程/公网化-OIDC-改造方案.md)。
 
 **多租户登录（方案C：Casdoor Shared Application + 选组织）**：`oidc`/`dual` 模式下登录页先要求输入**租户 / 组织名（Casdoor org）**，`getUserManager(tenant)` 据此以 `<base>-org-<tenant>`（base = `VITE_CASDOOR_CLIENT_ID`）构造客户端发起登录（见 `src/auth/oidc.ts`）。每租户 access token 的 `aud=<base>-org-<org>`、`owner=该 org`；活跃租户写 `sessionStorage`，回调/续期/硬刷新据此恢复对应 UserManager。
 
-**灰度硬约束**：① 切前端 `oidc`/`dual` 前须确保边缘 `EDGE_CASDOOR_ENABLED=true`（**现整栈默认已开**；若被显式关，Casdoor Bearer 会落到会话 filter 全 401）；② 前端 `VITE_CASDOOR_CLIENT_ID` 是 Shared Application 的 **base**，须与边缘 `edge.casdoor.audiences` 的 base 一致——**不再要求逐字相等**：方案C 下每租户 token 的 `aud=<base>-org-<org>`，边缘按 `<base>-org-*` audience 家族 + `(owner,aud)` 绑定（`owner==org`）放行；前端 scope allowlist 仍与边缘 `edge.casdoor.scope-allowlist` 逐字同步；③ 回调/登出/静默续期三个 SPA 路径须在 Casdoor 应用 redirectUris 精确登记，并放行该源 CORS。回滚＝改 `VITE_AUTH_MODE=apikey` 重构建。
+**灰度硬约束**：① 切前端 `oidc`/`dual` 前须确保边缘 `EDGE_CASDOOR_ENABLED=true`（**现整栈默认已开**；若被显式关，Casdoor Bearer 会落到会话 filter 全 401）；② 前端 `VITE_CASDOOR_CLIENT_ID` 是 Shared Application 的 **base**，须与边缘 `edge.casdoor.audiences` 的 base 一致——**不再要求逐字相等**：方案C 下每租户 token 的 `aud=<base>-org-<org>`，边缘按 `<base>-org-*` audience 家族 + `(owner,aud)` 绑定（`owner==org`）放行；前端 scope allowlist 仍与边缘 `edge.casdoor.scope-allowlist` 逐字同步；③ 回调/登出/静默续期三个 SPA 路径须在 Casdoor 应用 redirectUris 精确登记，并放行该源 CORS。回滚时将网关设为 `EDGE_CASDOOR_MODE=dual` 并重启，再以 `VITE_AUTH_MODE=apikey`（Compose 使用 `SHOWCASE_AUTH_MODE=apikey`）重建前端。
 
 **公开能力门户入口**：统一门户只进入本项目的租户输入页，不替用户预选 Casdoor organization：
 
@@ -100,7 +102,7 @@ https://ai.example.com/login?redirect=%2F
 | `VITE_SHARED_KB_UI_ENABLED` | `true` | 共享库双视图；`false` 只留租户库。仍取决于 `/rag/config.publicEnabled` |
 | `VITE_DEMO_LOGIN_ENABLED` | `true` | 演示账号一键登录卡；生产置 `false` |
 | `VITE_DEMO_PASSWORD` | 空 | demo 一键登录口令（仅内部/本地注入）；**生产绝不设置**——为空则产物不含任何明文口令 |
-| `VITE_AUTH_MODE` | `apikey` | 认证模式：`apikey`(源码默认) / `oidc` / `dual`；**整栈 compose 构建期烘焙 `oidc`**（`SHOWCASE_AUTH_MODE`，见上节） |
+| `VITE_AUTH_MODE` | `oidc` | 仅显式设置 `dual` 或 `apikey` 时切换模式。Compose 使用 `SHOWCASE_AUTH_MODE`。 |
 | `VITE_CASDOOR_ISSUER` | `http://localhost:8000` | Casdoor issuer（oidc-client-ts authority，自动 discovery） |
 | `VITE_CASDOOR_CLIENT_ID` | `ragshared0client00000001` | Casdoor **Shared Application** 的 base client_id（方案C）；每租户实际以 `<base>-org-<tenant>` 登录。须与边缘 `edge.casdoor.audiences` 的 **base 一致**（边缘按 `<base>-org-*` audience 家族 + `(owner,aud)` 绑定放行，非逐字相等） |
 | `VITE_CASDOOR_SCOPES` | `openid profile email offline_access` | OIDC 请求 scope（业务 scope 由 Casdoor permissions claim 展开，不在此请求） |

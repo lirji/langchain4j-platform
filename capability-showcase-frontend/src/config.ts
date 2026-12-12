@@ -40,13 +40,13 @@ export const DEMO_LOGIN_ENABLED: boolean = env.VITE_DEMO_LOGIN_ENABLED !== 'fals
 
 /**
  * 认证模式（灰度/回滚开关，构建期烘焙）：
- * - `apikey`（默认）：现状——顶栏手输 X-Api-Key / 账号密码会话 Bearer；不加载 Casdoor OIDC。
- * - `oidc`：Casdoor OIDC 登录（Authorization Code + PKCE），业务请求带 `Authorization: Bearer <casdoor-token>`。
+ * - `apikey`（显式回滚）：顶栏手输 X-Api-Key / 账号密码会话 Bearer；不加载 Casdoor OIDC。
+ * - `oidc`（默认）：Casdoor OIDC 登录（Authorization Code + PKCE），业务请求带 `Authorization: Bearer <casdoor-token>`。
  * - `dual`：迁移期两者都带（edge 侧 Casdoor 优先、api-key 兜底）。
  * 独立于 {@link REQUIRE_LOGIN}（后者是 legacy 守卫开关，不复用）。回滚＝改 env 重构建。
  */
 export const AUTH_MODE: 'apikey' | 'oidc' | 'dual' =
-  env.VITE_AUTH_MODE === 'oidc' || env.VITE_AUTH_MODE === 'dual' ? env.VITE_AUTH_MODE : 'apikey'
+  env.VITE_AUTH_MODE === 'apikey' || env.VITE_AUTH_MODE === 'dual' ? env.VITE_AUTH_MODE : 'oidc'
 
 /** 是否启用 Casdoor OIDC（oidc 或 dual 模式）。apikey 模式下前端不初始化 UserManager。 */
 export const OIDC_ENABLED: boolean = AUTH_MODE !== 'apikey'

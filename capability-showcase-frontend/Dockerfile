@@ -10,10 +10,10 @@ ARG VITE_SHARED_KB_UI_ENABLED=true
 # 生产默认关闭 demo 一键登录，且不注入口令 —— 保证产物不含任何明文口令。
 ARG VITE_DEMO_LOGIN_ENABLED=false
 ARG VITE_DEMO_PASSWORD=
-# ③ 阶段④ Casdoor OIDC（构建期烘焙、可秒回滚）：默认 apikey（引入即安全）。client_id 须 = edge.casdoor.audiences。
-ARG VITE_AUTH_MODE=apikey
+# 默认使用 Casdoor 共享应用，基础 client_id 与网关 audience 保持一致。
+ARG VITE_AUTH_MODE=oidc
 ARG VITE_CASDOOR_ISSUER=http://localhost:8000
-ARG VITE_CASDOOR_CLIENT_ID=cad5642b16071c3513d4
+ARG VITE_CASDOOR_CLIENT_ID=ragshared0client00000001
 ARG VITE_CASDOOR_TENANTS=acme
 ARG VITE_CASDOOR_SCOPES=openid profile email offline_access
 ARG VITE_CASDOOR_REDIRECT_PATH=callback
@@ -41,6 +41,10 @@ COPY . .
 RUN npm run build
 
 FROM nginx:1.30-alpine
+# 独立运行时也允许浏览器访问构建时指定的认证服务和网关，Compose 可覆盖这两个源。
+ARG VITE_CASDOOR_ISSUER=http://localhost:8000
+ARG VITE_EDGE_BASE_URL=
+ENV CSP_CASDOOR_ORIGIN=$VITE_CASDOOR_ISSUER CSP_EDGE_ORIGIN=$VITE_EDGE_BASE_URL NGINX_ENVSUBST_FILTER=^CSP_
 # 运行层同步 Alpine 修复，保留官方 envsubst 入口和现有 CSP 模板。
 RUN apk upgrade --no-cache
 # 放进官方镜像的模板目录：容器启动时 /docker-entrypoint.d/20-envsubst-on-templates.sh 会用 envsubst 把

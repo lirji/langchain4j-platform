@@ -257,7 +257,7 @@ config:
   RAG_AUTHZ_MAX_CANDIDATES: "200"
   RAG_AUTHZ_BULK_SIZE: "100"
   # edge Casdoor 认证模式：dual（灰度）| only（严格 Casdoor-only，非 open path 无有效 token→401）。仅 EDGE_CASDOOR_ENABLED=true 生效。
-  EDGE_CASDOOR_MODE: "dual"
+  EDGE_CASDOOR_MODE: "only"
 
   # --- conversation（可选 RAG 增强） ---
   CONVERSATION_MEMORY_PROFILE_STORE: "jdbc"
