@@ -5,6 +5,8 @@ import com.lrj.platform.eventbus.ProcessedEventStore;
 import com.lrj.platform.protocol.channel.ChannelCallbackRequest;
 import com.lrj.platform.protocol.event.EventTopics;
 import com.lrj.platform.protocol.event.WorkflowTerminalMessage;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -31,9 +33,18 @@ public class WorkflowTerminalKafkaListener {
     private final ProcessedEventStore processedEvents;
     private final ObjectMapper objectMapper;
 
+    private final OutboundDeliveryJournal journal;
+
     public WorkflowTerminalKafkaListener(ChannelCallbackService callbackService,
                                          ProcessedEventStore processedEvents,
                                          ObjectMapper objectMapper) {
+        this(callbackService, processedEvents, objectMapper, null);
+    }
+
+    @Autowired
+    public WorkflowTerminalKafkaListener(ChannelCallbackService callbackService, ProcessedEventStore processedEvents,
+            ObjectMapper objectMapper, @Nullable OutboundDeliveryJournal journal) {
+        this.journal = journal;
         this.callbackService = callbackService;
         this.processedEvents = processedEvents;
         this.objectMapper = objectMapper;
@@ -48,14 +59,14 @@ public class WorkflowTerminalKafkaListener {
         handle(message);
     }
 
-    /**
-     * 去重 + 回推（抽出便于纯 POJO 单测，不经 Kafka）。顺序：先查 → 回推 → 成功后标记。
-     * 回推抛异常时未标记 → 消息重投会再次处理（不丢）；已完成事件重投时被 isProcessed 跳过（去重）。
-     * 同一 eventId 恒落同一分区、单分区消费串行，故此「查后标记」无并发竞态。
-     */
+    /** 先尊重升级前的完成标记。启用登记后，新增事件完全由租户级登记表判重。 */
     void handle(WorkflowTerminalMessage message) {
         if (processedEvents.isProcessed(message.eventId())) {
             log.debug("workflow terminal event deduplicated eventId={}", message.eventId());
+            return;
+        }
+        if (journal != null) {
+            journal.deliver(toCallback(message), message.tenantId(), message.eventId(), message.traceId());
             return;
         }
         callbackService.deliverEvent(toCallback(message), message.tenantId(), message.eventId());

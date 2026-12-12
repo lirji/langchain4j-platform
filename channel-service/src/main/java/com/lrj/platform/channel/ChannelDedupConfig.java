@@ -28,6 +28,8 @@ public class ChannelDedupConfig {
         JdbcRequired() { super(ConfigurationPhase.REGISTER_BEAN); }
         @ConditionalOnProperty(prefix = "platform.eventbus", name = "processed-event-store", havingValue = "jdbc")
         static class Dedup {}
+        @ConditionalOnProperty(name = "channel.delivery.enabled", havingValue = "true")
+        static class Delivery {}
         @ConditionalOnProperty(prefix = "channel.inbox", name = "store", havingValue = "jdbc")
         static class Inbox {}
     }

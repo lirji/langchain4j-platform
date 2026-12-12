@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lrj.platform.channel.mapper.OutboundDeliveryMapper">
+    <insert id="insert">
+        INSERT INTO CHANNEL_OUTBOUND_DELIVERY
+        (DELIVERY_KEY,TENANT_HASH,PAYLOAD_HASH,MESSAGE_ID,TRACE_ID,STATUS_CODE,ATTEMPT,CREATED_AT,UPDATED_AT)
+        VALUES (#{entry.deliveryKey},#{tenant},#{entry.payloadHash},#{entry.messageId},#{entry.traceId},
+                'SENDING',1,#{entry.updatedAt},#{entry.updatedAt})
+    </insert>
+    <select id="find" resultType="com.lrj.platform.channel.mapper.OutboundDeliveryMapper$Entry">
+        SELECT DELIVERY_KEY,PAYLOAD_HASH,MESSAGE_ID,TRACE_ID,STATUS_CODE,ATTEMPT,UPDATED_AT
+        FROM CHANNEL_OUTBOUND_DELIVERY WHERE TENANT_HASH=#{tenant} AND DELIVERY_KEY=#{key} AND DELETED=0
+    </select>
+    <select id="list" resultType="com.lrj.platform.channel.mapper.OutboundDeliveryMapper$Entry">
+        SELECT DELIVERY_KEY,PAYLOAD_HASH,MESSAGE_ID,TRACE_ID,STATUS_CODE,ATTEMPT,UPDATED_AT
+        FROM CHANNEL_OUTBOUND_DELIVERY WHERE TENANT_HASH=#{tenant} AND STATUS_CODE=#{status} AND DELETED=0
+        ORDER BY UPDATED_AT, DELIVERY_KEY LIMIT #{limit}
+    </select>
+    <update id="claim">
+        UPDATE CHANNEL_OUTBOUND_DELIVERY SET STATUS_CODE='SENDING',ATTEMPT=ATTEMPT+1,UPDATED_AT=#{now}
+        WHERE TENANT_HASH=#{tenant} AND DELIVERY_KEY=#{key} AND STATUS_CODE='READY' AND ATTEMPT=#{attempt} AND DELETED=0
+    </update>
+    <update id="finish">
+        UPDATE CHANNEL_OUTBOUND_DELIVERY SET STATUS_CODE=#{status},UPDATED_AT=#{now}
+        WHERE TENANT_HASH=#{tenant} AND DELIVERY_KEY=#{key} AND STATUS_CODE='SENDING' AND ATTEMPT=#{attempt} AND DELETED=0
+    </update>
+    <update id="review">
+        UPDATE CHANNEL_OUTBOUND_DELIVERY SET STATUS_CODE=#{status},UPDATED_AT=#{now},
+          REVIEWER_HASH=#{reviewer},EVIDENCE_REF=#{evidence}
+        WHERE TENANT_HASH=#{tenant} AND DELIVERY_KEY=#{key} AND ATTEMPT=#{attempt} AND DELETED=0
+          AND (STATUS_CODE='UNKNOWN' OR (STATUS_CODE='SENDING' AND #{status}='SENT'))
+    </update>
+</mapper>

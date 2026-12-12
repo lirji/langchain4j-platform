@@ -29,6 +29,8 @@ platform:
     processed-event-store: ${CHANNEL_DEDUP_STORE:memory}
 
 channel:
+  delivery:
+    enabled: ${CHANNEL_DELIVERY_ENABLED:false}
   inbox:
     # 沿用现有生产 JDBC 选择，开发 memory 不保证跨重启恢复。
     store: ${CHANNEL_INBOX_STORE:${CHANNEL_DEDUP_STORE:memory}}

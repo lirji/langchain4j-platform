@@ -45,12 +45,21 @@ public class ChannelCallbackService {
 
     /** Kafka 失败不得静默写入完成记录。外部结果不明确时交给死信核对。 */
     void deliverEvent(ChannelCallbackRequest request, String tenantId, String eventId) {
+        sendEvent(request, tenantId, messageId(request, tenantId, eventId));
+    }
+
+    /** 首发和重放共用相同的标识生成规则。 */
+    static String messageId(ChannelCallbackRequest request, String tenantId, String eventId) {
         if (blank(tenantId) || blank(eventId) || blank(request.channel()) || blank(request.target())) {
             throw new DeliveryReviewRequired("CHANNEL_DELIVERY_REJECTED");
         }
         // 长度前缀消除分隔符碰撞，保持下游已有 UUID 字段格式。
         String key = part(tenantId) + part(eventId) + part(request.channel()) + part(request.target());
-        String messageId = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    /** 返回实际受理或送达状态，供出站登记持久化。 */
+    String sendEvent(ChannelCallbackRequest request, String tenantId, String messageId) {
         Result result;
         try {
             result = accept(callbackRequest(request), tenantId, messageId);
@@ -66,6 +75,7 @@ public class ChannelCallbackService {
         if (!"SENT".equals(status) && !"ACCEPTED".equals(status)) {
             throw new DeliveryReviewRequired("CHANNEL_DELIVERY_FAILED");
         }
+        return status;
     }
 
     private static String part(String value) {
