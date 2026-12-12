@@ -275,3 +275,5 @@ HikariCP 6.3.3 的 DriverDataSource 保留属性原类型，整数无法被按�
 ### 第五批验证与发布边界
 
 最终设置 AGENTSCOPE_TEST_PYTHON 后串行运行 `mvn -B -fae test`，本地沿用临时 Maven Central settings。26 个模块构建成功，1,757 项中 1,729 项通过、28 项条件跳过，包含跨进程任务与实际 HTTP 联验。另用 `python3 deploy/test-channel-delivery.py` 验证隔离渠道。生产切换、运行加固、迁移、供应链配置、可观测性、MyBatis 边界与 AgentScope 契约检查通过。未调用付费模型，未进行生产部署。最终剩余风险以本次 main 提交的聚合 Trivy 产物为准。
+
+**空目录复验。** 首次提交 c99d12a 的本地增量测试通过，远程四个 Java 工作流在编译 platform-security 测试时失败。手写 HttpRequest 替身未实现 Spring 6.2 的 getAttributes，旧 class 文件掩盖了接口变化。[出站拦截器测试](../../platform-security/src/test/java/com/lrj/platform/security/OutboundHttpResilienceInterceptorTest.java)改用 Spring Test 自带的 MockClientHttpRequest，保留请求方法、地址和原断言。将暂存区跟踪文件导出至空目录，依次执行 test-compile、全仓 test 与 `-Dmaven.test.skip=true package`，26 个模块全部成功。测试为 1,729 项通过、28 项条件跳过，包含拦截器 4 项。以后处理类似框架升级时，空目录编译可排除增量缓存误判。

@@ -35,3 +35,5 @@
 第四批基线 1ccf35d，分支 feat/harness-dependency-http。[技术评审与复现](docs/平台工程/harness-implementation.md)记录七组依赖升级、HTTP 领取和取消、v3.2 的 9/50 项行为验收。26 个模块构建成功，1,724 项通过、31 项条件跳过，跨进程专项 10 项通过，Node 43 项通过。未使用付费模型，未改相邻仓库。后续依据本批 main 扫描产物安排框架和 gRPC 升级，继续补齐 41 项历史任务。生产 HOLD，未部署。
 
 第五批从 7d6f4b0 继续，分支 feat/harness-spring-baseline。[执行与技术评审](docs/平台工程/harness-implementation.md)记录 Spring 过渡版本、网关迁移、数据库握手超时修复、向量客户端 gRPC 与 v3.3 评分端验收。26 个模块成功，1,729 项通过、28 项条件跳过，另有隔离渠道 4 项和 Node 43 项通过。付费模型未调用。后续以 main 聚合扫描为准，优先评审 Boot 4 配套迁移和 pgvector 兼容版本，仍有 39 项历史验收待补。生产 HOLD。
+
+第五批补充复验。c99d12a 首次 CI 发现手写 HttpRequest 测试替身与 Spring 6.2 不兼容，已切换至 MockClientHttpRequest。在仅含 Git 跟踪文件的空目录重新编译、运行全仓测试并打包，全部成功。远程 CI 核对以修复后的 main 提交为准。

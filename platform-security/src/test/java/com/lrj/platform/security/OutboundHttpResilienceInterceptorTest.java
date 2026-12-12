@@ -2,9 +2,10 @@ package com.lrj.platform.security;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.mock.http.client.MockClientHttpResponse;
 
 import java.net.URI;
@@ -142,24 +143,7 @@ class OutboundHttpResilienceInterceptorTest {
     }
 
     private static HttpRequest request(String uri) {
-        return new HttpRequest() {
-            private final HttpHeaders headers = new HttpHeaders();
-
-            @Override
-            public org.springframework.http.HttpMethod getMethod() {
-                return org.springframework.http.HttpMethod.GET;
-            }
-
-            @Override
-            public URI getURI() {
-                return URI.create(uri);
-            }
-
-            @Override
-            public HttpHeaders getHeaders() {
-                return headers;
-            }
-        };
+        return new MockClientHttpRequest(HttpMethod.GET, URI.create(uri));
     }
 
     private static final class MutableClock extends Clock {
