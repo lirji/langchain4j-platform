@@ -42,3 +42,38 @@ describe('SseEventTimeline', () => {
     expect(w.text()).toContain('not-json-payload')
   })
 })
+
+describe('DAG 诊断', () => {
+  it('展示恢复片段、未知成本及观测缺口，展开后可核对任务与 Trace', async () => {
+    const event = ev('dag-diagnostic-summary', { taskId: 't1', data: {
+      kind: 'summary', schemaVersion: 1, status: 'DONE', executionId: 'run1', traceId: 'trace1',
+      resumed: true, historyComplete: false, observedModelCalls: 2, knownInputTokens: 0,
+      knownOutputTokens: 18, unknownUsageCalls: 1, estimatedCostUsd: null, tenantId: 'private',
+    } })
+    const w = mount(SseEventTimeline, { props: { events: [event, event], status: 'done' } })
+    expect(w.text()).toContain('恢复后的执行片段')
+    expect(w.text()).toContain('历史不完整')
+    expect(w.text()).toContain('预估费用未知')
+    expect(w.text()).toContain('用量未知 1 次')
+    expect(w.text()).not.toContain('private')
+    expect(w.text()).not.toContain('模型调用4')
+    await w.find('summary').trigger('click')
+    expect(w.find('details').text()).toContain('trace1')
+    expect(w.find('details').text()).toContain('t1')
+  })
+
+  it('展示工具重跑原因、调用费用，拒绝回显协议不匹配的数据', () => {
+    const fields = { schemaVersion: 1, role: 'worker', attempt: 2, durationMs: 50, status: 'DONE' }
+    const events = [
+      ev('dag-diagnostic-operation', { ...fields, kind: 'operation', reason: 'non_reusable_tools', queueMs: 5 }),
+      ev('dag-diagnostic-model', { ...fields, kind: 'model', model: 'chat-default', estimatedCostUsd: '0.000015' }),
+      ev('dag-diagnostic-summary', { schemaVersion: 2, prompt: 'hidden-value' }),
+    ]
+    const w = mount(SseEventTimeline, { props: { events, status: 'done' } })
+    expect(w.text()).toContain('工具需重新执行')
+    expect(w.text()).toContain('排队5 ms')
+    expect(w.text()).toContain('0.000015 USD')
+    expect(w.text()).toContain('无法识别')
+    expect(w.text()).not.toContain('hidden-value')
+  })
+})

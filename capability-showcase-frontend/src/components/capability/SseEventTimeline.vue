@@ -7,6 +7,7 @@
  * 从不发无名 message，因此拼接视图会永远卡「等待首个 token」。本组件按到达顺序把命名事件渲染成
  * 时间线（事件名 chip + 格式化 data），并高亮最新一条。所有数据从 events 派生，无需额外状态。
  */
+import DagDiagnosticEvent from './DagDiagnosticEvent.vue'
 import { computed } from 'vue'
 import type { SseEvent } from '../../api/sse'
 import type { SseStatus } from '../../composables/useCapabilityRun'
@@ -77,7 +78,8 @@ function tone(name: string): string {
           <span class="evtl__node" :data-tone="tone(ev.event)" aria-hidden="true">{{ i + 1 }}</span>
           <div class="evtl__content">
             <span class="evtl__name" :data-tone="tone(ev.event)">{{ ev.event }}</span>
-            <pre class="evtl__data">{{ fmtData(ev.data) }}</pre>
+            <DagDiagnosticEvent v-if="ev.event.startsWith('dag-diagnostic-')" :event="ev" />
+            <pre v-else class="evtl__data">{{ fmtData(ev.data) }}</pre>
           </div>
         </li>
       </ol>
