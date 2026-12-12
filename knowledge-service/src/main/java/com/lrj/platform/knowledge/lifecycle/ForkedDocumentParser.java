@@ -104,7 +104,7 @@ final class ForkedDocumentParser implements AutoCloseable {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new DocumentParsingException(DocumentParsingError.PROCESS_UNAVAILABLE, ex);
-        } catch (IOException ex) {
+        } catch (IOException | tools.jackson.core.JacksonException ex) {
             throw new DocumentParsingException(DocumentParsingError.PROCESS_UNAVAILABLE, ex);
         } finally {
             if (process != null && !stopped) stopped = terminate(process, limits.getTerminationTimeout());
@@ -160,7 +160,7 @@ final class ForkedDocumentParser implements AutoCloseable {
         args.add(suffix.endsWith(".csv") ? ".csv" : suffix.endsWith(".md") || suffix.endsWith(".markdown") ? ".md" : "");
         args.add(Integer.toString(limits.getMaxStructureUnits()));
         if (limits.getOcr().isEnabled()) {
-            new com.fasterxml.jackson.databind.ObjectMapper().writeValue(directory.resolve(ParsingProcessMain.OCR_POLICY).toFile(),limits.getOcr().snapshot());
+            new tools.jackson.databind.ObjectMapper().writeValue(directory.resolve(ParsingProcessMain.OCR_POLICY).toFile(),limits.getOcr().snapshot());
         }
         var builder = new ProcessBuilder(args).directory(directory.toFile());
         builder.environment().clear();

@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.multimodal;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.knowledge.store.CollectionManager;
 import com.lrj.platform.knowledge.store.EmbeddingStoreRouter;
 import com.lrj.platform.knowledge.store.InMemoryEmbeddingStoreRouter;

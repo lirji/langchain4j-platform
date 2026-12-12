@@ -54,7 +54,7 @@ class StructuredDocumentParsingTest {
                     "rowsWithHeaderSameChunk",linked,"locatedChunks",chunks.stream().filter(c -> c.metadata().getString(ParsedDocument.SOURCE_LOCATION)!=null).count(),
                     "warnings",parsed.warnings().stream().map(ParsedDocument.Warning::code).toList()));
             Path output=Path.of("target/knowledge-parsing-hardening/kdp06b/structure-report.json");Files.createDirectories(output.getParent());
-            new com.fasterxml.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(output.toFile(),report);
+            new tools.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(output.toFile(),report);
         }));
         return tests;
     }

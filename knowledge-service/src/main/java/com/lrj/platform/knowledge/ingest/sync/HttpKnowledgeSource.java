@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.ingest.sync;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -12,9 +12,9 @@ import static com.lrj.platform.protocol.knowledge.KnowledgeSourceFeed.*;
 public class HttpKnowledgeSource {
     public static final int PAGE_SIZE = 25;
     private static final int MAX_BYTES = 1_048_576;
-    private final ObjectMapper json;
+    private final tools.jackson.databind.ObjectReader pageReader;
     public HttpKnowledgeSource(ObjectMapper json) {
-        this.json = json.copy().disable(com.fasterxml.jackson.databind.DeserializationFeature.ACCEPT_FLOAT_AS_INT);
+        this.pageReader = json.readerFor(Page.class).without(tools.jackson.databind.DeserializationFeature.ACCEPT_FLOAT_AS_INT);
     }
 
     /** cursor是数据参数，绝不能被解释成下一页URL。 */
@@ -46,7 +46,7 @@ public class HttpKnowledgeSource {
                 bytes = output.toByteArray();
             }
             if (bytes.length > MAX_BYTES) throw new SyncFailure("SOURCE_TOO_LARGE");
-            return validate(json.readValue(bytes, Page.class), cursor);
+            return validate(pageReader.readValue(bytes), cursor);
         } catch (SyncFailure failure) { throw failure; }
         catch (Exception failure) { throw new SyncFailure("SOURCE_UNAVAILABLE_OR_INVALID"); }
         finally { if (connection != null) connection.disconnect(); }

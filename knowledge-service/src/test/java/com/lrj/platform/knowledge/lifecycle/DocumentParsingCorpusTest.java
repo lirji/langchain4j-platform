@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.lifecycle;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.knowledge.ChunkIndexing;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.splitter.DocumentSplitters;

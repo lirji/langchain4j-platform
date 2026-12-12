@@ -15,7 +15,7 @@ class IngestionDatasourceBudgetTest {
         assertThatThrownBy(() -> new IngestionJobConfig().ingestionJobDataSource(properties))
                 .isInstanceOf(IngestionResourceException.class);
         assertThatThrownBy(() -> new JdbcIngestionJobStore(new org.springframework.jdbc.datasource.DriverManagerDataSource(),
-                new com.fasterxml.jackson.databind.ObjectMapper(),0)).isInstanceOf(IngestionResourceException.class);
+                new tools.jackson.databind.ObjectMapper(),0)).isInstanceOf(IngestionResourceException.class);
     }
     @Test void silentDatabaseHandshakeCannotHangApplicationStartup() throws Exception {
         try(var socket=new ServerSocket(0);var executor=Executors.newSingleThreadExecutor()) {

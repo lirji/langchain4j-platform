@@ -36,7 +36,7 @@ public final class ParsingProcessMain {
             Path policy = directory.resolve(OCR_POLICY);
             if (Files.exists(policy)) {
                 if (Files.size(policy) > MAX_POLICY_BYTES) throw new DocumentParsingException(DocumentParsingError.OCR_LIMIT,null);
-                properties.getOcr().apply(new com.fasterxml.jackson.databind.ObjectMapper().readValue(policy.toFile(),DocumentOcrProperties.Settings.class));
+                properties.getOcr().apply(new tools.jackson.databind.ObjectMapper().readValue(policy.toFile(),DocumentOcrProperties.Settings.class));
             }
             if (Boolean.parseBoolean(args[4])) {
                 var parsed = new StructuredDocumentParser(properties).parse(directory.resolve(INPUT), args[5]);

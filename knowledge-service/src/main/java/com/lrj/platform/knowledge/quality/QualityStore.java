@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.quality;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.knowledge.operations.OperationsException;
 import com.lrj.platform.knowledge.quality.mapper.*;
 import com.lrj.platform.persistence.PlusMapperFactory;
@@ -99,11 +99,11 @@ public final class QualityStore {
     private <T> T body(QualityRow row, Class<T> type) {
         if (row == null) throw OperationsException.missing();
         try { return json.readValue(row.bodyJson, type); }
-        catch (java.io.IOException e) { throw new IllegalStateException("invalid stored quality record", e); }
+        catch (tools.jackson.core.JacksonException e) { throw new IllegalStateException("invalid stored quality record", e); }
     }
     private String write(Object value) {
         try { return json.writeValueAsString(value); }
-        catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException("quality serialization failed", e); }
+        catch (tools.jackson.core.JacksonException e) { throw new IllegalStateException("quality serialization failed", e); }
     }
     private static void one(int count) { if (count != 1) throw OperationsException.conflict(); }
     private static void page(String before, int limit) {

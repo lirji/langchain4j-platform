@@ -58,7 +58,7 @@ public class IngestionJobWorker implements AutoCloseable {
         // 便捷构造只服务于单实例 dev/test；生产配置必须显式注入跨进程共享的结果存储。
         this(store, preparer, processor, lifecycle, clock, properties,
                 new ObjectStorageIngestionPreparedStore(new InMemoryDocumentSourceStore(),
-                        new com.fasterxml.jackson.databind.ObjectMapper(), new IngestionPreparedProperties(), java.util.Map.of()));
+                        new tools.jackson.databind.ObjectMapper(), new IngestionPreparedProperties(), java.util.Map.of()));
     }
 
     /** 引用持久化和任务 CAS 分开，允许写入后崩溃恢复但禁止索引先于引用绑定。 */

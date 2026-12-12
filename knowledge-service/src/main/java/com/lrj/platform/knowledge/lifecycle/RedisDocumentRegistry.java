@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.lifecycle;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -169,6 +169,11 @@ public class RedisDocumentRegistry implements DocumentRegistry {
 
     @Override
     public boolean markCleaned(DocumentInfo observed, long previous, long next) {
+        // 旧记录可缺少 deleted，Lua 重编码也会改变字段顺序。先比较完整业务快照，
+        // 再将本次读取的原文交给 Lua 原子核对，避免读后发生的变更被旧执行器覆盖。
+        String docs = key(observed.tenantId());
+        String raw = redis.<String, String>opsForHash().get(docs, observed.docId());
+        if (raw == null || !observed.equals(fromJson(raw))) return false;
         var script = new org.springframework.data.redis.core.script.DefaultRedisScript<Long>("""
                 local raw = redis.call('HGET', KEYS[1], ARGV[1])
                 if not raw or raw ~= ARGV[2] then return 0 end
@@ -176,8 +181,8 @@ public class RedisDocumentRegistry implements DocumentRegistry {
                 if old ~= tonumber(ARGV[3]) or tonumber(ARGV[4]) ~= old + 1 then return 0 end
                 redis.call('HSET', KEYS[2], ARGV[1], ARGV[4]); return 1
                 """, Long.class);
-        return Long.valueOf(1).equals(redis.execute(script, List.of(key(observed.tenantId()), gcKey(observed.tenantId())),
-                observed.docId(), toJson(observed), Long.toString(previous), Long.toString(next)));
+        return Long.valueOf(1).equals(redis.execute(script, List.of(docs, gcKey(observed.tenantId())),
+                observed.docId(), raw, Long.toString(previous), Long.toString(next)));
     }
 
     private String gcKey(String tenant) { return projectPrefix + "rag:gc:" + tenant; }
@@ -213,7 +218,7 @@ public class RedisDocumentRegistry implements DocumentRegistry {
         try {
             return mapper.readValue(json, DocumentInfo.class);
         } catch (Exception e) {
-            throw new IllegalStateException("failed to deserialize DocumentInfo: " + json, e);
+            throw new IllegalStateException("failed to deserialize DocumentInfo", e);
         }
     }
 }

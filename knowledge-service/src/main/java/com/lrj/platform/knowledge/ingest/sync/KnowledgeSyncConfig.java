@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.ingest.sync;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.audit.AuditLogger;
 import com.lrj.platform.knowledge.ingest.job.IngestionSubmissionService;
 import com.lrj.platform.knowledge.lifecycle.DocumentRegistry;

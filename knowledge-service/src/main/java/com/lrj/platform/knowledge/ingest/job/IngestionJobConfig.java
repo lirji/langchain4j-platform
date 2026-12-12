@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.ingest.job;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.knowledge.DocumentSplitterFactory;
 import com.lrj.platform.knowledge.DocumentMirror;
 import com.lrj.platform.knowledge.authz.KnowledgeAuthz;

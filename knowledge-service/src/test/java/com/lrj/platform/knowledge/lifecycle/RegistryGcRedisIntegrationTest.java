@@ -1,7 +1,6 @@
 package com.lrj.platform.knowledge.lifecycle;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
@@ -16,12 +15,12 @@ import static org.assertj.core.api.Assertions.*;
 @EnabledIfEnvironmentVariable(named = "GC_REDIS_TEST", matches = "true")
 class RegistryGcRedisIntegrationTest {
     @Test void scanningAndCheckpointsSurviveRegistryRestartAndRejectStaleWriters() {
-        var config = new RedisStandaloneConfiguration("127.0.0.1", 46379);
+        var config = new RedisStandaloneConfiguration("127.0.0.1", Integer.getInteger("test.redis.port", 46379));
         config.setPassword(System.getenv("GC_REDIS_PASSWORD"));
         var factory = new LettuceConnectionFactory(config); factory.afterPropertiesSet(); factory.start();
         var redis = new StringRedisTemplate(factory);
         String prefix = "gc-it-" + UUID.randomUUID() + ":";
-        var mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        var mapper = new ObjectMapper();
         try {
             var registry = new RedisDocumentRegistry(redis, mapper);
             ReflectionTestUtils.setField(registry, "projectPrefix", prefix);
@@ -45,6 +44,36 @@ class RegistryGcRedisIntegrationTest {
         } finally {
             // 随机测试前缀，不接受外部清理范围；不运行全库清空。
             Set<String> keys = redis.keys(prefix + "*"); if (keys != null && !keys.isEmpty()) redis.delete(keys);
+            factory.destroy();
+        }
+    }
+
+    @Test
+    void advancesLegacyJsonExactlyOnceAndRejectsChangedMetadata() throws Exception {
+        var config = new RedisStandaloneConfiguration("127.0.0.1", Integer.getInteger("test.redis.port", 46379));
+        config.setPassword(System.getenv("GC_REDIS_PASSWORD"));
+        var factory = new LettuceConnectionFactory(config);
+        factory.afterPropertiesSet();
+        factory.start();
+        var redis = new StringRedisTemplate(factory);
+        String prefix = "gc-it-" + UUID.randomUUID() + ":";
+        String docs = prefix + "rag:docs:t";
+        try {
+            var registry = new RedisDocumentRegistry(redis, new ObjectMapper());
+            ReflectionTestUtils.setField(registry, "projectPrefix", prefix);
+            var observed = new DocumentInfo("doc", "t", "old", "text/plain", 1, 1, 5, Instant.EPOCH, null);
+            var legacy = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+            var raw = legacy.valueToTree(observed);
+            ((com.fasterxml.jackson.databind.node.ObjectNode) raw).remove("deleted");
+            redis.opsForHash().put(docs, "doc", legacy.writeValueAsString(raw));
+            assertThat(registry.get("t", "doc")).contains(observed);
+            assertThat(registry.markCleaned(observed, 0, 1)).isTrue();
+            assertThat(registry.markCleaned(observed, 0, 1)).isFalse();
+            registry.put(new DocumentInfo("doc", "t", "changed", "text/plain", 1, 1, 5, Instant.EPOCH, null));
+            assertThat(registry.markCleaned(observed, 1, 2)).isFalse();
+            assertThat(registry.cleanedThrough("t", "doc")).isEqualTo(1);
+        } finally {
+            redis.delete(List.of(docs, prefix + "rag:gc:t"));
             factory.destroy();
         }
     }

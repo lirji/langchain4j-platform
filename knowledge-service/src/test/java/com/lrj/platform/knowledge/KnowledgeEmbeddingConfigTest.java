@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.context.ConfigurationPropertiesAutoConfiguration;
 import com.lrj.platform.knowledge.multimodal.MultimodalEmbeddingConfig;

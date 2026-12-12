@@ -28,6 +28,13 @@ if rg -n '^\s*pull_request_target:' "${existing_workflows[@]}"; then
   exit 1
 fi
 
+# 允许共享注解和测试用的旧版读写器，阻止生产代码重新依赖旧装配。
+if rg -n 'spring-boot-jackson2' pom.xml */pom.xml ||
+   rg -n -g '*.java' 'com\.fasterxml\.jackson\.(core|databind|datatype)\.' */src/main/java; then
+  echo "production JSON must use Jackson 3" >&2
+  exit 1
+fi
+
 supply_chain=.github/workflows/supply-chain.yml
 required_fragments=(
   'mvn -B -DskipITs test'

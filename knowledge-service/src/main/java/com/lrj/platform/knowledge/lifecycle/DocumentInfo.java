@@ -1,5 +1,7 @@
 package com.lrj.platform.knowledge.lifecycle;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import java.time.Instant;
 
 /**
@@ -27,7 +29,8 @@ public record DocumentInfo(
         int version,
         Instant uploadedAt,
         String category,
-        boolean deleted) {
+        // 墓碑字段加入前的记录缺少 deleted，仅此字段沿用旧版默认值。
+        @JsonSetter(nulls = Nulls.AS_EMPTY) boolean deleted) {
     /** 兼容既有调用和旧JSON：未携带deleted的文档仍按正常文档处理。 */
     public DocumentInfo(String docId, String tenantId, String displayName, String contentType,
                         long sizeBytes, int segmentCount, int version, Instant uploadedAt, String category) {

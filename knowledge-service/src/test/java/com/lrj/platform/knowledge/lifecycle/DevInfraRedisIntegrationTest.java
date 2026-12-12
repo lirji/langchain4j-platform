@@ -1,7 +1,6 @@
 package com.lrj.platform.knowledge.lifecycle;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
@@ -17,7 +16,7 @@ import static org.assertj.core.api.Assertions.*;
 class DevInfraRedisIntegrationTest {
     @Test
     void projectAclAndVersionCommitWorkAgainstSharedRedis() {
-        var config = new RedisStandaloneConfiguration("127.0.0.1", 46379);
+        var config = new RedisStandaloneConfiguration("127.0.0.1", Integer.getInteger("test.redis.port", 46379));
         config.setUsername("lc4j");
         config.setPassword(System.getenv("LC4J_REDIS_PASSWORD"));
         var factory = new LettuceConnectionFactory(config);
@@ -31,7 +30,7 @@ class DevInfraRedisIntegrationTest {
             try (var connection = factory.getConnection()) {
                 assertThat(connection.serverCommands().info()).isNotEmpty();
             }
-            var registry = new RedisDocumentRegistry(redis, new ObjectMapper().registerModule(new JavaTimeModule()));
+            var registry = new RedisDocumentRegistry(redis, new ObjectMapper());
             ReflectionTestUtils.setField(registry, "projectPrefix", "lc4j:");
             var first = new DocumentInfo("doc", tenant, "probe", "text/plain", 1, 1, 1, Instant.now(), null);
             var second = new DocumentInfo("doc", tenant, "probe", "text/plain", 1, 1, 2, Instant.now(), null);
@@ -48,7 +47,7 @@ class DevInfraRedisIntegrationTest {
             assertThat(registry.commitVersion(new DocumentInfo("doc", tenant, "late", "text/plain", 1, 1, 3, Instant.now(), null))).isFalse();
             assertThatThrownBy(() -> registry.put(first)).isInstanceOf(IllegalStateException.class);
             assertThat(registry.remove(tenant, "doc")).isEmpty();
-            var restarted = new RedisDocumentRegistry(redis, new ObjectMapper().registerModule(new JavaTimeModule()));
+            var restarted = new RedisDocumentRegistry(redis, new ObjectMapper());
             ReflectionTestUtils.setField(restarted, "projectPrefix", "lc4j:");
             assertThat(restarted.commitVersion(first)).isFalse();
             assertThat(restarted.retireVersion(tenant, "doc", 2)).isTrue();

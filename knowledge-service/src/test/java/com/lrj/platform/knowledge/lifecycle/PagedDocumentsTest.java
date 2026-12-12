@@ -1,12 +1,10 @@
 package com.lrj.platform.knowledge.lifecycle;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -21,10 +19,8 @@ class PagedDocumentsTest {
         PagedDocuments envelope = new PagedDocuments(List.of(), 2, 20, 21L, 2);
 
         JsonNode json = new ObjectMapper().valueToTree(envelope);
-        Set<String> fields = new LinkedHashSet<>();
-        json.fieldNames().forEachRemaining(fields::add);
 
-        assertThat(fields).containsExactlyInAnyOrder(
+        assertThat(json.propertyNames()).containsExactlyInAnyOrder(
                 "items", "page", "size", "total", "totalPages");
         assertThat(json.get("items").isArray()).isTrue();
         assertThat(json.get("items").isEmpty()).isTrue();

@@ -57,7 +57,7 @@ class AdditionalDocumentParsingTest {
         }
         try(var files=Files.list(properties.getTempRoot())) {assertThat(files).isEmpty();}
         var output=Path.of("target/knowledge-parsing-hardening/kdp06e/formats-report.json");Files.createDirectories(output.getParent());
-        new com.fasterxml.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(output.toFile(),report);
+        new tools.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(output.toFile(),report);
     }
     @Test void malformedOfficeContainersFailWithoutPartialSuccess() throws Exception {
         try(var extractor=new DocumentTextExtractor()) {

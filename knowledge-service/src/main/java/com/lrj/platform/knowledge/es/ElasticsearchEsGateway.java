@@ -1,9 +1,9 @@
 package com.lrj.platform.knowledge.es;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.apache.http.Header;
 import org.apache.http.HttpHost;
 import org.apache.http.auth.AuthScope;
@@ -81,6 +81,12 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
         return hosts.toArray(new HttpHost[0]);
     }
 
+    /** JSON 解析异常在 Jackson 3 中不再继承 IOException，维持既有网关错误契约。 */
+    private static UncheckedIOException transportFailure(Exception failure) {
+        return new UncheckedIOException(failure instanceof IOException io
+                ? io : new IOException("ES JSON processing failed", failure));
+    }
+
     @Override
     public void ensureIndex() {
         try {
@@ -93,8 +99,8 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
             if (e.getResponse().getStatusLine().getStatusCode() != 404) {
                 throw new UncheckedIOException(new IOException("ES index HEAD failed", e));
             }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IOException | tools.jackson.core.JacksonException e) {
+            throw transportFailure(e);
         }
         ObjectNode properties = mapper.createObjectNode();
         for (String field : List.of("tenantId", "docId", "displayName", "category", "index", "version")) {
@@ -118,8 +124,8 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
             }
             throw new UncheckedIOException(new IOException(
                     "ES index create failed (analyzer=" + analyzer + " 插件是否已装? mapping 是否合法?): " + errBody, e));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IOException | tools.jackson.core.JacksonException e) {
+            throw transportFailure(e);
         }
     }
 
@@ -131,7 +137,7 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
         for (JsonNode mapping : mappings) {
             JsonNode field = mapping.path("mappings").path("properties").path("sourceMetadata");
             if (field.isMissingNode()) missing = true;
-            else if (!"object".equals(field.path("type").asText()) || field.path("enabled").asBoolean(true)) {
+            else if (!"object".equals(field.path("type").asString("")) || field.path("enabled").asBoolean(true)) {
                 throw new IOException("ES sourceMetadata mapping is incompatible; provision a compatible index before ingestion");
             }
         }
@@ -184,8 +190,8 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
             }
         } catch (ResponseException e) {
             throw new UncheckedIOException(new IOException("ES bulk failed", e));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IOException | tools.jackson.core.JacksonException e) {
+            throw transportFailure(e);
         }
     }
 
@@ -230,8 +236,8 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
                 return;
             }
             throw new UncheckedIOException(new IOException("ES delete_by_query failed", e));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IOException | tools.jackson.core.JacksonException e) {
+            throw transportFailure(e);
         }
     }
 
@@ -257,8 +263,8 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
                 return List.of();
             }
             throw new UncheckedIOException(new IOException("ES search failed", e));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IOException | tools.jackson.core.JacksonException e) {
+            throw transportFailure(e);
         }
     }
 
@@ -266,8 +272,8 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
     private static java.util.Map<String,String> sourceMetadata(JsonNode source) {
         var values = new java.util.LinkedHashMap<String,String>();
         var node = source.path("sourceMetadata");
-        if (node.isObject()) node.fields().forEachRemaining(entry -> {
-            if (entry.getValue().isTextual()) values.put(entry.getKey(),entry.getValue().asText());
+        if (node.isObject()) node.properties().forEach(entry -> {
+            if (entry.getValue().isString()) values.put(entry.getKey(),entry.getValue().asString(""));
         });
         return values;
     }
@@ -302,7 +308,7 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
 
     private static String text(JsonNode node, String field) {
         JsonNode v = node.path(field);
-        return v.isNull() || v.isMissingNode() ? null : v.asText();
+        return v.isNull() || v.isMissingNode() ? null : v.asString("");
     }
 
     @Override

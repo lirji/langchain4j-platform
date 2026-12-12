@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.ingest.job;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -13,7 +13,18 @@ import java.util.List;
 public final class IngestionBatcher {
     private final IngestionResourceProperties limits;
     private final OpenAiTokenCountEstimator tokenizer;
-    private final ObjectMapper mapper = new ObjectMapper();
+    // 计量专用，沿用旧写入器的代理对转义，避免升级后改变整文与单批准入边界。
+    private static final ObjectMapper METADATA_JSON = tools.jackson.databind.json.JsonMapper.builder()
+            .disable(tools.jackson.core.json.JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8).build();
+
+    static int metadataBytes(TextSegment segment, IngestionResourceError error) {
+        try {
+            return METADATA_JSON.writeValueAsBytes(segment.metadata().toMap()).length;
+        } catch (tools.jackson.core.JacksonException failure) {
+            throw new IngestionResourceException(error, failure);
+        }
+    }
+
     public IngestionBatcher(IngestionResourceProperties limits) {
         this.limits = limits; this.tokenizer = new OpenAiTokenCountEstimator(limits.getTokenizerModel());
     }
@@ -80,12 +91,10 @@ public final class IngestionBatcher {
     public List<Batch> sinkBatches(PreparedIngestionDocument prepared) {
         List<Batch> batches = new ArrayList<>(); int from = 0; long bytes = 0;
         for (int index = 0; index < prepared.segments().size(); index++) {
-            TextSegment segment = prepared.segments().get(index); long item;
-            try {
-                item = segment.text().getBytes(StandardCharsets.UTF_8).length
-                        + mapper.writeValueAsBytes(segment.metadata().toMap()).length
-                        + (long) prepared.embeddings().get(index).dimension() * Float.BYTES;
-            } catch (java.io.IOException failure) { throw new IngestionResourceException(IngestionResourceError.BATCH_LIMIT,failure); }
+            TextSegment segment = prepared.segments().get(index);
+            long item = (long) segment.text().getBytes(StandardCharsets.UTF_8).length
+                    + metadataBytes(segment, IngestionResourceError.BATCH_LIMIT)
+                    + (long) prepared.embeddings().get(index).dimension() * Float.BYTES;
             if (item > limits.getMaxBatchBytes()) fail(IngestionResourceError.BATCH_LIMIT);
             if (index > from && (index - from >= limits.getMaxBatchSegments() || bytes + item > limits.getMaxBatchBytes())) {
                 batches.add(new Batch(from,index)); from = index; bytes = 0;

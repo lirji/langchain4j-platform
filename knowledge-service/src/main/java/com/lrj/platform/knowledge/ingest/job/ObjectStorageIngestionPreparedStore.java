@@ -1,7 +1,6 @@
 package com.lrj.platform.knowledge.ingest.job;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.knowledge.lifecycle.DocumentInfo;
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.embedding.Embedding;
@@ -35,7 +34,7 @@ public final class ObjectStorageIngestionPreparedStore implements IngestionPrepa
                                                IngestionPreparedProperties properties,
                                                Map<String, String> profile) {
         this.objects = Objects.requireNonNull(objects);
-        this.mapper = mapper.copy().registerModule(new JavaTimeModule());
+        this.mapper = mapper;
         this.maxBytes = properties.getMaxBytes();
         this.processingVersion = properties.getProcessingVersion();
         this.profile = Map.copyOf(profile);
@@ -61,7 +60,7 @@ public final class ObjectStorageIngestionPreparedStore implements IngestionPrepa
             var ref = objects.put(new DocumentSourceStore.PutSource(job.tenantId(), job.jobId(),
                     job.documentVersion(), CONTENT_TYPE, bytes.length, hash(bytes), new ByteArrayInputStream(bytes)));
             return new IngestionPreparation(IngestionPreparation.CURRENT_SCHEMA, processingVersion, ref);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+        } catch (tools.jackson.core.JacksonException ex) {
             throw classified(ex);
         } catch (IOException ex) {
             throw new PreparedResultException(PreparedResultError.UNAVAILABLE, ex);
@@ -110,7 +109,7 @@ public final class ObjectStorageIngestionPreparedStore implements IngestionPrepa
                     snapshot.embeddings().stream().map(Embedding::from).toList());
             validate(job, prepared);
             return prepared;
-        } catch (IOException | IllegalArgumentException | NullPointerException ex) {
+        } catch (tools.jackson.core.JacksonException | IllegalArgumentException | NullPointerException ex) {
             throw new PreparedResultException(PreparedResultError.INVALID, ex);
         }
     }

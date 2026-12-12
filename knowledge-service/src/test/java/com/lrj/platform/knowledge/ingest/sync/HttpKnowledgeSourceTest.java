@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.ingest.sync;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
 import java.net.*;
@@ -37,6 +37,7 @@ class HttpKnowledgeSourceTest {
     @Test void mapsFeedAndEncodesOpaqueCursorWithoutForwardingInternalIdentity() {
         var result = new HttpKnowledgeSource(new ObjectMapper()).fetch(source(), "x&limit=900");
         assertThat(result.items()).hasSize(1); assertThat(result.nextCursor()).isEqualTo("next");
+        assertThat(result.items().getFirst().deleted()).isFalse();
         assertThat(query).isEqualTo("limit=25&cursor=x%26limit%3D900");
         assertThat(token).isEqualTo("Bearer external-only"); assertThat(internal).isNull();
         assertThat(source().toString()).doesNotContain("external-only", "127.0.0.1");
@@ -65,6 +66,11 @@ class HttpKnowledgeSourceTest {
         assertThatThrownBy(() -> client.fetch(source(), "")).hasMessage("SOURCE_UNAVAILABLE_OR_INVALID");
         body = "{\"items\":[{\"id\":\"faq\",\"revision\":1,\"deleted\":true},{\"id\":\"faq\",\"revision\":2,\"deleted\":true}],\"nextCursor\":\"next\"}";
         assertThatThrownBy(() -> client.fetch(source(), "")).hasMessage("INVALID_ITEM");
+    }
+    @Test void onlyDeletedFlagIsOptionalAndRevisionRemainsStrict() {
+        var client = new HttpKnowledgeSource(new ObjectMapper());
+        body = body.replace("\"revision\":1", "\"revision\":null");
+        assertThatThrownBy(() -> client.fetch(source(), "")).hasMessage("SOURCE_UNAVAILABLE_OR_INVALID");
     }
     @Test void endpointRequiresExplicitInsecureOptInAndRejectsEmbeddedCredentials() {
         var base = source();

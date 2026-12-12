@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.ingest.sync;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.knowledge.ingest.sync.mapper.*;
 import com.lrj.platform.persistence.PlusMapperFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -152,7 +152,7 @@ public final class KnowledgeSyncStore {
     private Run readRun(SyncRunRow row) {
         try {
             // 统计字段由条目结果推导；兼容历史JSON中的派生统计字段。
-            Run r = json.readerFor(Run.class).without(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).readValue(row.bodyJson);
+            Run r = json.readerFor(Run.class).without(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).readValue(row.bodyJson);
             return new Run(r.id(), Long.toString(row.seq), r.sourceId(), r.status(), r.triggeredBy(), r.executionUserId(),
                     r.startedAt(), r.updatedAt(), r.finishedAt(), r.configHash(), r.checkpointBeforeHash(), r.checkpointAfterHash(),
                     r.fetchedCount(), r.remaining(), r.errorCode(), r.records());

@@ -1,8 +1,8 @@
 package com.lrj.platform.knowledge.es;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,7 +26,7 @@ class ElasticsearchEsGatewayTest {
         ObjectNode body = ElasticsearchEsGateway.buildSearchBody(M, "acme", null, "退款", 10);
         JsonNode filter = filters(body);
         assertTrue(filter.isArray());
-        assertEquals("acme", filter.path(0).path("term").path("tenantId").asText());
+        assertEquals("acme", filter.path(0).path("term").path("tenantId").asString(""));
     }
 
     @Test
@@ -34,15 +34,15 @@ class ElasticsearchEsGatewayTest {
         ObjectNode body = ElasticsearchEsGateway.buildSearchBody(M, "acme", "客服", "退款", 10);
         JsonNode filter = filters(body);
         assertEquals(2, filter.size());
-        assertEquals("acme", filter.path(0).path("term").path("tenantId").asText());
-        assertEquals("客服", filter.path(1).path("term").path("category").asText());
+        assertEquals("acme", filter.path(0).path("term").path("tenantId").asString(""));
+        assertEquals("客服", filter.path(1).path("term").path("category").asString(""));
     }
 
     @Test
     void omitsCategoryTermWhenBlank() {
         JsonNode filter = filters(ElasticsearchEsGateway.buildSearchBody(M, "acme", "  ", "q", 10));
         assertEquals(1, filter.size());
-        assertEquals("acme", filter.path(0).path("term").path("tenantId").asText());
+        assertEquals("acme", filter.path(0).path("term").path("tenantId").asString(""));
     }
 
     @Test

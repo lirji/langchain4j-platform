@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.operations;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.knowledge.KnowledgeQueryService;
 import com.lrj.platform.knowledge.KnowledgeRuntimeProperties;
 import com.lrj.platform.knowledge.ingest.job.IngestionJobStore;

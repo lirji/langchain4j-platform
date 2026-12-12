@@ -28,7 +28,7 @@ public final class ParsingOcrContainerProbe {
             }
         }
         try(var files=Files.list(properties.getTempRoot())) {require(files.findAny().isEmpty(),"parser temporary files leaked","cleanup");}
-        System.out.println("REPORT "+new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(reports));
+        System.out.println("REPORT "+new tools.jackson.databind.ObjectMapper().writeValueAsString(reports));
         for(String metric:List.of("memory.peak","memory.max","pids.max","cpu.max")) {
             var path=Path.of("/sys/fs/cgroup",metric);if(Files.exists(path))System.out.println(metric+"="+Files.readString(path).strip());
         }

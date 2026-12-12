@@ -1,6 +1,5 @@
 package com.lrj.platform.knowledge.ingest.job;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lrj.platform.knowledge.ParentChildSplitter;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
@@ -88,11 +87,10 @@ public final class IngestionModelWork {
 
     /** 对完整 metadata 编码计量；保留 parent_text 契约，超限整文失败而非只删部分父块。 */
     public void validateMetadata(List<TextSegment> segments) {
-        long bytes=0,parents=0;var mapper=new ObjectMapper();
+        long bytes=0,parents=0;
         for(var segment:segments) {
             checkpoint.run();
-            try { bytes+=mapper.writeValueAsBytes(segment.metadata().toMap()).length; }
-            catch(java.io.IOException error) { throw new IngestionResourceException(IngestionResourceError.METADATA_LIMIT,error); }
+            bytes += IngestionBatcher.metadataBytes(segment, IngestionResourceError.METADATA_LIMIT);
             String parent=segment.metadata().getString(ParentChildSplitter.PARENT_TEXT);
             if(parent!=null) parents+=parent.getBytes(StandardCharsets.UTF_8).length;
             if(bytes>limits.getMaxMetadataBytes()) throw new IngestionResourceException(IngestionResourceError.METADATA_LIMIT);

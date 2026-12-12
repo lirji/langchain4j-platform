@@ -37,9 +37,9 @@ class DocumentVersionCommitTest {
                 .isInstanceOf(IllegalStateException.class);
     }
     @Test void oldJsonWithoutDeletedFieldRemainsReadable() throws Exception {
-        var json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        var json = new tools.jackson.databind.ObjectMapper();
         var legacy = json.valueToTree(info(1, "first"));
-        ((com.fasterxml.jackson.databind.node.ObjectNode) legacy).remove("deleted");
+        ((tools.jackson.databind.node.ObjectNode) legacy).remove("deleted");
         assertThat(json.treeToValue(legacy, DocumentInfo.class).deleted()).isFalse();
     }
     private DocumentInfo info(int version, String name) {

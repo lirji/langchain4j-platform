@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.operations;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.knowledge.quality.*;
 import com.lrj.platform.protocol.knowledge.KnowledgeHit;
 import com.lrj.platform.protocol.knowledge.KnowledgeQueryReply;
@@ -23,7 +23,7 @@ class RetrievalQualityTest {
     final TenantContext.Tenant actor = new TenantContext.Tenant("quality-" + UUID.randomUUID(), "editor", Set.of("ingest", "query"));
     final Settings settings = new Settings(5, 0, null, 0, 10000);
     final Definition definition = new Definition("售后检索", List.of(new Case("refund", "多久退款", List.of(new Target("tenant", "refund")), null)), settings);
-    final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
+    final ObjectMapper json = new ObjectMapper();
     QualityStore store;
     JdbcKnowledgeOperationsStore operations;
     QualityService service;
@@ -138,5 +138,15 @@ class RetrievalQualityTest {
             assertThat(service.run(actor, active.id())).isEqualTo(abandoned);
             assertThat(service.runs(actor, d.id(), "~", 20)).hasSize(2);
         } finally { resume.countDown(); executor.shutdownNow(); }
+    }
+
+    @Test
+    void requestFingerprintsMatchLegacyJson() throws Exception {
+        var command = new Create("fixture/🙂", definition);
+        var legacy = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        byte[] bytes = legacy.writeValueAsString(command).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String expected = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        assertThat(store.hash(command)).isEqualTo(expected);
+        assertThat(operations.fingerprint(command)).isEqualTo(expected);
     }
 }

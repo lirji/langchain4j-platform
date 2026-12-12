@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.es;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.knowledge.lifecycle.ParsedDocument;
 import com.lrj.platform.knowledge.search.*;
 import dev.langchain4j.data.document.Metadata;

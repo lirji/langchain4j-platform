@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.knowledge.authz.NoopKnowledgeAuthz;
 import com.lrj.platform.knowledge.es.NoopSegmentIndexer;
 import com.lrj.platform.knowledge.hybrid.KeywordSearchService;

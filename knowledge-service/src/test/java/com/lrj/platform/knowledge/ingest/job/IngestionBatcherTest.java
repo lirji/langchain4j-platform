@@ -74,4 +74,29 @@ class IngestionBatcherTest {
                 .isInstanceOf(IngestionJobConflictException.class);
         assertThat(calls).hasValue(1);
     }
+
+    @Test
+    void preservesLegacyMetadataAndBatchByteLimits() throws Exception {
+        var document = PreparedIngestionFixtures.prepared(PreparedIngestionFixtures.job("unicode"));
+        var segment = document.segments().getFirst();
+        segment.metadata().put("title", "说明🙂/A");
+        var legacy = new com.fasterxml.jackson.databind.ObjectMapper();
+        int bytes = legacy.writeValueAsBytes(segment.metadata().toMap()).length;
+        int batch = bytes + segment.text().getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+                + document.embeddings().getFirst().dimension() * Float.BYTES;
+        var limits = new IngestionResourceProperties();
+        limits.setMaxMetadataBytes(bytes);
+        limits.setMaxBatchBytes(batch);
+        var work = new IngestionModelWork(limits, () -> {});
+        work.validateMetadata(document.segments());
+        assertThat(work.snapshot().metadataBytes()).isEqualTo(bytes);
+        assertThat(new IngestionBatcher(limits).sinkBatches(document)).hasSize(1);
+
+        limits.setMaxMetadataBytes(bytes - 1);
+        limits.setMaxBatchBytes(batch - 1);
+        assertThatThrownBy(() -> work.validateMetadata(document.segments()))
+                .isInstanceOf(IngestionResourceException.class);
+        assertThatThrownBy(() -> new IngestionBatcher(limits).sinkBatches(document))
+                .isInstanceOf(IngestionResourceException.class);
+    }
 }

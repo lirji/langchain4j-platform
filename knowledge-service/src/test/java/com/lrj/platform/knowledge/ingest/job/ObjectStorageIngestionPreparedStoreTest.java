@@ -1,7 +1,7 @@
 package com.lrj.platform.knowledge.ingest.job;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
@@ -113,5 +113,26 @@ class ObjectStorageIngestionPreparedStoreTest {
     private static void assertError(org.assertj.core.api.ThrowableAssert.ThrowingCallable action, PreparedResultError error) {
         assertThatThrownBy(action).isInstanceOfSatisfying(PreparedResultException.class,
                 exception -> assertThat(exception.error()).isEqualTo(error));
+    }
+
+    @Test
+    void restoresLegacySnapshotWithoutReprocessing() throws Exception {
+        var job = job("legacy");
+        var expected = prepared(job);
+        var saved = store().save(job, expected);
+        var legacy = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        ObjectStorageIngestionPreparedStore.Snapshot snapshot;
+        try (var input = objects.open(job.tenantId(), saved.result())) {
+            snapshot = legacy.readValue(input, ObjectStorageIngestionPreparedStore.Snapshot.class);
+        }
+        assertThat(snapshot.info()).isEqualTo(expected.info());
+        // 旧节点按数值时间戳写入，读取时先验旧对象的原始字节摘要。
+        byte[] bytes = legacy.writeValueAsBytes(snapshot);
+        var ref = objects.put(new DocumentSourceStore.PutSource(job.tenantId(), job.jobId(), job.documentVersion(),
+                ObjectStorageIngestionPreparedStore.CONTENT_TYPE, bytes.length,
+                "sha256:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)),
+                new ByteArrayInputStream(bytes)));
+        var previous = new IngestionPreparation(1, saved.processingVersion(), ref);
+        assertThat(store().load(job, previous)).isEqualTo(expected);
     }
 }

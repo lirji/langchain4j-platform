@@ -1,6 +1,6 @@
 package com.lrj.platform.knowledge.lifecycle;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.protocol.knowledge.KnowledgeHit;
 import org.junit.jupiter.api.Test;
 import java.util.Map;

@@ -5,9 +5,9 @@ import com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreRow;
 import com.lrj.platform.persistence.PlusMapperFactory;
 import com.lrj.platform.persistence.Rows;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.dao.DuplicateKeyException;
 
 import javax.sql.DataSource;
@@ -301,7 +301,7 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
     private String write(Object value) {
         try {
             return mapper.writeValueAsString(value);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("cannot serialize ingestion job", ex);
         }
     }
@@ -309,7 +309,7 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
     private <T> T read(String value, TypeReference<T> type) {
         try {
             return mapper.readValue(value, type);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("cannot deserialize ingestion job", ex);
         }
     }

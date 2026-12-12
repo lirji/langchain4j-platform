@@ -63,7 +63,7 @@ class DocumentProcessingCostTest {
         }
         report.put("contextual",enhancement);
         var path=Path.of("target/knowledge-parsing-hardening/kdp06d/cost-report.json");Files.createDirectories(path.getParent());
-        new com.fasterxml.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(path.toFile(),report);
+        new tools.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(path.toFile(),report);
     }
     private IngestionModelWork work() {return new IngestionModelWork(new IngestionResourceProperties(),()->{});}
     private DocumentSplitterFactory factory(String strategy) {

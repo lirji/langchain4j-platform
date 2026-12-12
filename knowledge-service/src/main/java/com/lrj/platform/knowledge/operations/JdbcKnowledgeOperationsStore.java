@@ -4,8 +4,8 @@ import com.lrj.platform.knowledge.operations.mapper.KnowledgeOperationsStoreMapp
 import com.lrj.platform.persistence.PlusMapperFactory;
 import com.lrj.platform.persistence.Rows;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -147,11 +147,11 @@ public final class JdbcKnowledgeOperationsStore {
     }
     private String write(Object value) {
         try { return mapper.writeValueAsString(value); }
-        catch (JsonProcessingException e) { throw new IllegalStateException("operation encoding failed", e); }
+        catch (JacksonException e) { throw new IllegalStateException("operation encoding failed", e); }
     }
     private <T> T read(String value, Class<T> type) {
         try { return mapper.readValue(value, type); }
-        catch (JsonProcessingException e) { throw new IllegalStateException("operation decoding failed", e); }
+        catch (JacksonException e) { throw new IllegalStateException("operation decoding failed", e); }
     }
     private static String hash(String value) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }
