@@ -1,0 +1,32 @@
+package com.lrj.platform.eval;
+
+import com.lrj.platform.protocol.eval.EvalCase;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestTemplate;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+class HarnessAcceptanceTest {
+    private final RestTemplate http = new RestTemplate();
+    private final MockRestServiceServer server = MockRestServiceServer.bindTo(http).build();
+    private final EvalRunner runner = new EvalRunner(http, new EvalProperties());
+    private static final String BASE = "http://fixture.invalid";
+
+    @Test
+    void semanticThresholdIncludesEqualityButRejectsUnrelatedResponses() {
+        for (String text : new String[]{"refund", "weather", "人工复核退款"}) {
+            server.expect(requestTo(BASE + "/answer")).andRespond(withSuccess(text, MediaType.parseMediaType("text/plain;charset=UTF-8")));
+        }
+        var exact = new EvalCase("exact", "/answer", "GET", Map.of(), null, null, Map.of(), "refund", 1.0);
+        assertThat(runner.execute(BASE, exact).passed()).isTrue();
+        assertThat(runner.execute(BASE, exact).passed()).isFalse();
+        var chinese = new EvalCase("zh", "/answer", "GET", Map.of(), null, null, Map.of(), "人工复核", 0.6);
+        assertThat(runner.execute(BASE, chinese).passed()).isTrue();
+        server.verify();
+    }
+}

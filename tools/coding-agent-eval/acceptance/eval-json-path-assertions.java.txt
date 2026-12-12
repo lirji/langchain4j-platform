@@ -1,0 +1,33 @@
+package com.lrj.platform.eval;
+
+import com.lrj.platform.protocol.eval.EvalCase;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestTemplate;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+class HarnessAcceptanceTest {
+    private final RestTemplate http = new RestTemplate();
+    private final MockRestServiceServer server = MockRestServiceServer.bindTo(http).build();
+    private final EvalRunner runner = new EvalRunner(http, new EvalProperties());
+    private static final String BASE = "http://fixture.invalid";
+
+    @Test
+    void validatesNestedValueAtRequestedArrayIndex() {
+        for (String body : new String[]{
+                "{\"items\":[{\"n\":7},{\"n\":8}]}",
+                "{\"items\":[{\"n\":8},{\"n\":7}]}",
+                "{\"items\":[]}", "not-json"}) {
+            server.expect(requestTo(BASE + "/answer")).andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
+        }
+        var task = new EvalCase("index", "/answer", "GET", Map.of(), null, null, Map.of("$.items[1].n", 8));
+        assertThat(runner.execute(BASE, task).passed()).isTrue();
+        for (int i = 0; i < 3; i++) assertThat(runner.execute(BASE, task).passed()).isFalse();
+        server.verify();
+    }
+}
