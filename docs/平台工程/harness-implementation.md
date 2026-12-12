@@ -234,3 +234,34 @@ AGENTSCOPE_TEST_PYTHON="$PWD/../agentscope-platform/.venv/bin/python" \
 中文样本首次回放因纯文本未指定编码而失败，改为显式 UTF-8 后独立重放。历史原实现各 100 分，缺陷版各 75 分，均触发 JUnit 断言。当前 11/50 项使用独立行为测试，其余 39 项仍沿用旧检查。旧计划继续使用 [v3.2 清单](../qa/coding-agent-golden/manifest-v3.2.json)。语义样本验证的是原有分词与阈值逻辑，不用于推断真实 Judge 质量。
 
 五版清单均完成校验和历史审计，工具包检查、43 项 Node 测试与 Java 代码图检查通过。
+
+### Spring 兼容升级和剩余风险
+
+旧基线的 Boot 3.3.5、Cloud 2023.0.3 同时影响网关、集中配置、消息客户端和服务端。分别强制覆盖 Spring Web、Security、Data 容易让自动配置与实际加载的组件偏离。[兼容矩阵](https://spring.io/projects/spring-cloud/)将 Boot 3.5.x 与 Cloud 2025.0.x 配对。本次保留 Java 21、Boot 3 和 Jackson 2，采用 3.5.16 与 2025.0.3，先缩小后续大版本迁移的排查范围。
+
+**维护边界。** [Boot 发布说明](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/)明确 3.5.16 是该系列最后一个开源版本，[Cloud 公告](https://spring.io/blog/2026/06/11/spring-cloud-2025-0-3-aka-northfields-has-been-released/)给出的 2025.0.x 开源支持截止日为 2026-06-30。本批只能作为过渡。当前 Spring Framework 6.2.19 仍落在 [Spring MVC 公告](https://spring.io/security/cve-2026-47884)与 [WebFlux 公告](https://spring.io/security/cve-2026-47892)的受影响范围。6.2 系列修复需要企业支持，公共修复从 7.0.9 开始。下一步需成套评估 Boot 4、匹配的 Cloud 与 Framework 7，重点验证 Jackson、MyBatis、Flowable 和 IAM SDK。本次不单独覆盖 Spring 主版本，保留生产 HOLD。
+
+| 调整 | 原因与预期收益 | 验证与兼容代价 |
+| --- | --- | --- |
+| Config Server 4.3.4、Gateway 4.3.5 | 使用 Cloud BOM 覆盖上批配置服务和网关的修复要求 | 按[迁移说明](https://github.com/spring-cloud/spring-cloud-release/wiki/Spring-Cloud-2025.0-Release-Notes)采用 WebFlux 专用 starter 与配置前缀 |
+| Jackson BOM 2.21.8、HttpClient 5.6.5、HttpCore 5.4.4 | 避免沿用旧版序列化模块和 HTTP/2 核心，按 HttpClient 上游 POM 配套 | 回归 JSON、跨语言检查点、文件解析和网关，保留 S3 URLConnection 客户端 |
+| Kafka Clients 3.9.2、Spring Kafka 3.3.16 | 统一到 Boot 管理版本，随客户端改用 at.yawk.lz4 实现 | 保留既有代理版本和事件契约。隔离 MySQL 8.4.11 与 Kafka 3.7.1 的渠道恢复测试 4 项通过 |
+| Guava 33.7.2-jre、Junrar 7.6.1 | 在父级统一工具库和压缩文档依赖 | 以聚合 SBOM 和解析测试复核，扫描条数不能代替业务验证 |
+| Elasticsearch 客户端保留 8.13.4 | 原 BOM 实际解析为 8.13.4，旧注释写成约 8.15。新 BOM 会自动升至 8.18.8，超前于部署的 8.15.3 集群 | 显式固定原客户端，集群与客户端升级另行联验 |
+
+**网关运行时验证。** 仓库内路由、CORS、HTTP 连接池从 `spring.cloud.gateway.*` 迁到 `spring.cloud.gateway.server.webflux.*`，原有 EDGE 环境变量和业务地址不变。[Spring 上下文测试](../../edge-gateway/src/test/java/com/lrj/platform/edge/GatewayCorsTest.java)核对 15 条路由顺序、4 个非默认连接参数以及允许和拒绝的跨域请求。外部 Config Server 若另有旧前缀覆盖，升级时需同步迁移并核对可信代理配置。未扩大转发头信任范围。回滚时将网关配置、starter、父 POM 和外部配置一起恢复，旧版扫描风险仍须处理。
+
+### 数据库握手等待回归
+
+原有[静默握手测试](../../knowledge-service/src/test/java/com/lrj/platform/knowledge/ingest/job/IngestionDatasourceBudgetTest.java)升级后并行耗时约 4.14 秒、串行约 4.20 秒，均超过 4 秒上限。用回环 TCP 接收连接但不返回握手，连接池获取预算 3 秒，连接与读取超时各 200 毫秒。在同一台机器对照两版 HikariCP、两版 Connector/J 和两种属性类型，观测的是连接池启动失败耗时，包含重试和初始化开销。
+
+| HikariCP | Connector/J | 整数属性 | 字符串属性 |
+| --- | --- | ---: | ---: |
+| 5.1.0 | 8.3.0 | 1626 ms | 1646 ms |
+| 5.1.0 | 9.7.0 | 1626 ms | 1698 ms |
+| 6.3.3 | 8.3.0 | 4446 ms | 1700 ms |
+| 6.3.3 | 9.7.0 | 4493 ms | 1530 ms |
+
+HikariCP 6.3.3 的 DriverDataSource 保留属性原类型，整数无法被按字符串读取的驱动参数正常识别。[入库数据源](../../knowledge-service/src/main/java/com/lrj/platform/knowledge/ingest/job/IngestionJobConfig.java)改为传递十进制毫秒字符串，保留正数校验、原超时值和测试上限。旧连接池也支持该形式，框架回滚时可保留此修复。
+
+修复后的原始静默握手用例实测 1.38 秒，低于原 4 秒上限。计时取自本地 Surefire 单例记录，只证明本机本轮运行满足约束。

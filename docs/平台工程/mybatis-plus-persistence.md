@@ -1,6 +1,6 @@
 # MyBatis-Plus 持久化
 
-Java 自有关系库访问统一由 `platform-persistence` 装配 MyBatis-Plus 3.5.17，MyBatis 3.5.19、mybatis-spring 3.0.5。Java 21 / Spring Boot 3.3.5 不变。Python AgentScope 服务不使用 Java 持久化框架。
+Java 自有关系库访问统一由 `platform-persistence` 装配 MyBatis-Plus 3.5.17，MyBatis 3.5.19、mybatis-spring 3.0.5。当前基线为 Java 21 和 Spring Boot 3.5.16。Python AgentScope 服务不使用 Java 持久化框架。
 
 ## 实现约定
 

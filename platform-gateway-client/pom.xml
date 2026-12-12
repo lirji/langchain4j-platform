@@ -41,7 +41,7 @@
           conversation/eval/vision/workflow）；edge-gateway/config-server 不依赖本模块故不受影响。
           OTLP 默认 okhttp sender（HTTP/protobuf），不引 grpc —— 与固定的 grpc-bom:1.59.1 无冲突。
           默认关：见 TracingDefaultsEnvironmentPostProcessor（management.tracing.enabled=false 兜底）。
-          版本由 Spring Boot 3.3.5 BOM 管理。
+          版本由 Spring Boot BOM 管理。
         -->
         <dependency>
             <groupId>io.micrometer</groupId>

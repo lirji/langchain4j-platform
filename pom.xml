@@ -12,7 +12,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.3.5</version>
+        <version>3.5.16</version>
         <relativePath/>
     </parent>
 
@@ -57,9 +57,14 @@
         <!-- 统一嵌入式容器组件，保持 Servlet 6 / Tomcat 10.1 基线。 -->
         <tomcat.version>10.1.63</tomcat.version>
         <!-- 共享协议、网关与驱动版本在父级统一，避免单个服务覆盖部分组件。 -->
-        <jackson-bom.version>2.18.11</jackson-bom.version>
+        <jackson-bom.version>2.21.8</jackson-bom.version>
         <netty.version>4.1.139.Final</netty.version>
         <postgresql.version>42.7.12</postgresql.version>
+        <!-- 沿用原有 ES 客户端，避免新 BOM 的 8.18 客户端先于部署的 8.15 集群升级。 -->
+        <elasticsearch-client.version>8.13.4</elasticsearch-client.version>
+        <!-- HttpClient 与 HttpCore 按上游父 POM 配对，避免 HTTP/2 组件混用。 -->
+        <httpclient5.version>5.6.5</httpclient5.version>
+        <httpcore5.version>5.4.4</httpcore5.version>
         <mybatis-plus.version>3.5.17</mybatis-plus.version>
         <mybatis-spring.version>3.0.5</mybatis-spring.version>
         <mybatis.version>3.5.19</mybatis.version>
@@ -67,13 +72,23 @@
         <langchain4j.version>1.13.1</langchain4j.version>
         <langchain4j-mcp.version>1.13.1-beta23</langchain4j-mcp.version>
         <playwright.version>1.47.0</playwright.version>
-        <spring-cloud.version>2023.0.3</spring-cloud.version>
+        <spring-cloud.version>2025.0.3</spring-cloud.version>
         <jjwt.version>0.12.6</jjwt.version>
         <json-schema-validator.version>1.5.1</json-schema-validator.version>
     </properties>
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>com.github.junrar</groupId>
+                <artifactId>junrar</artifactId>
+                <version>7.6.1</version>
+            </dependency>
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>33.7.2-jre</version>
+            </dependency>
             <!-- 文档解析和配置服务传递引入不同 BC 版本，统一提供者和 PKIX 工具。 -->
             <dependency>
                 <groupId>org.bouncycastle</groupId>

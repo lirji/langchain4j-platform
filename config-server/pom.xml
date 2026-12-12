@@ -15,7 +15,7 @@
     <description>Spring Cloud Config Server: 集中化配置分发（native/git 后端可切换）。各服务经 optional import 接入，不可达也能启动。</description>
 
     <dependencies>
-        <!-- Spring Cloud Config Server（版本由根 pom 的 spring-cloud BOM 2023.0.3 管理） -->
+        <!-- Spring Cloud Config Server（版本由根 pom 的 Spring Cloud BOM 管理） -->
         <dependency>
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-config-server</artifactId>

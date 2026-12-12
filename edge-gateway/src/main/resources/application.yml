@@ -13,95 +13,97 @@ spring:
     import: "optional:configserver:${CONFIG_SERVER_URI:http://localhost:8888}"
   cloud:
     gateway:
-      httpclient:
-        connect-timeout: ${EDGE_DOWNSTREAM_CONNECT_TIMEOUT_MS:3000}
-        pool:
-          # Docker recreate 后旧连接/IP 必须快速淘汰；配合下方 5s DNS TTL 自动恢复，无需重启 edge。
-          max-idle-time: ${EDGE_DOWNSTREAM_MAX_IDLE_TIME:10s}
-          max-life-time: ${EDGE_DOWNSTREAM_MAX_LIFE_TIME:30s}
-          eviction-interval: ${EDGE_DOWNSTREAM_EVICTION_INTERVAL:5s}
-      # 前后端分离：允许独立部署的能力展示前端（及其它可信前端）跨域调用业务能力。
-      # 生产务必用白名单具体来源，不要 *（X-Api-Key/Authorization 敏感）。
-      # allow-credentials=true（刷新令牌 httpOnly cookie 跨域必需）时，allowedHeaders 不能为 *、
-      # allowedOrigins 不能为 *，故显式列举。
-      globalcors:
-        cors-configurations:
-          '[/**]':
-            allowedOrigins: "${GATEWAY_CORS_ORIGINS:http://localhost:8093,http://127.0.0.1:8093,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5273,http://127.0.0.1:5273,http://localhost:4173,http://127.0.0.1:4173}"
-            allowedMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
-            # If-Match：RBAC 管理写（PATCH/PUT）的乐观锁版本头，跨域预检必须放行。
-            # Idempotency-Key：异步文档入库重发时复用提交身份，浏览器跨域必须携带。
-            allowedHeaders: [Content-Type, Authorization, X-Api-Key, Accept, X-Trace-Id, If-Match, Idempotency-Key]
-            # X-Total-Count/ETag：管理端分页总数与资源版本，须暴露给浏览器读取。
-            exposedHeaders: [X-Trace-Id, X-Total-Count, ETag, X-Agent-Backend]
-            allowCredentials: true
-            maxAge: 3600
-      routes:
-        - id: auth
-          uri: ${AUTH_URI:http://localhost:8092}
-          predicates:
-            - Path=/auth,/auth/**
-        - id: analytics
-          uri: ${ANALYTICS_URI:http://localhost:8083}
-          predicates:
-            - Path=/chat/sql,/analytics,/analytics/**
-        - id: conversation
-          uri: ${CONVERSATION_URI:http://localhost:8081}
-          predicates:
-            - Path=/chat,/chat/**,/extract,/extract/**,/memory,/memory/**
-        - id: workflow
-          uri: ${WORKFLOW_URI:http://localhost:8082}
-          predicates:
-            - Path=/workflow,/workflow/**
-        # 精确入库路径先于 /rag/**，未拆分时回退到既有地址。
-        - id: knowledge-ingestion
-          uri: ${KNOWLEDGE_INGEST_URI:${KNOWLEDGE_URI:http://localhost:8084}}
-          predicates:
-            - Path=/rag/ingestions,/rag/ingestions/**,/rag/operations,/rag/operations/**
-        # 删除/分享保留独立管理路由；拆分部署须指定具备管理能力的 combined 实例。
-        - id: knowledge-admin
-          uri: ${KNOWLEDGE_ADMIN_URI:${KNOWLEDGE_URI:http://localhost:8084}}
-          predicates:
-            - Path=/rag/documents/*,/rag/documents/*/share,/rag/documents/*/share/*
-            - Method=POST,DELETE
-        - id: knowledge
-          uri: ${KNOWLEDGE_QUERY_URI:${KNOWLEDGE_URI:http://localhost:8084}}
-          predicates:
-            - Path=/rag,/rag/**,/knowledge,/knowledge/**
-        - id: agent
-          uri: ${AGENT_URI:http://localhost:18085}
-          predicates:
-            - Path=/agent,/agent/**
-        - id: async-task
-          uri: ${ASYNC_TASK_URI:http://localhost:8086}
-          predicates:
-            - Path=/async,/async/**
-        - id: channel
-          uri: ${CHANNEL_URI:http://localhost:8087}
-          predicates:
-            - Path=/channel,/channel/**
-        - id: interop
-          uri: ${INTEROP_URI:http://localhost:8088}
-          predicates:
-            # /.well-known/agent-card.json 是 A2A 发现惯例别名：已在 ApiKeyToInternalTokenFilter.isOpen 免鉴权放行，
-            # 其余 /interop/** 仍需鉴权。
-            - Path=/interop,/interop/**,/.well-known/agent-card.json
-        - id: vision
-          uri: ${VISION_URI:http://localhost:8090}
-          predicates:
-            - Path=/vision,/vision/**
-        - id: voice
-          uri: ${VOICE_URI:http://localhost:8091}
-          predicates:
-            - Path=/voice,/voice/**
-        - id: order
-          uri: ${ORDER_URI:http://localhost:8093}
-          predicates:
-            - Path=/orders,/orders/**
-        - id: tax
-          uri: ${TAX_URI:http://localhost:8094}
-          predicates:
-            - Path=/tax,/tax/**
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: ${EDGE_DOWNSTREAM_CONNECT_TIMEOUT_MS:3000}
+            pool:
+              # Docker recreate 后旧连接/IP 必须快速淘汰；配合下方 5s DNS TTL 自动恢复，无需重启 edge。
+              max-idle-time: ${EDGE_DOWNSTREAM_MAX_IDLE_TIME:10s}
+              max-life-time: ${EDGE_DOWNSTREAM_MAX_LIFE_TIME:30s}
+              eviction-interval: ${EDGE_DOWNSTREAM_EVICTION_INTERVAL:5s}
+          # 前后端分离：允许独立部署的能力展示前端（及其它可信前端）跨域调用业务能力。
+          # 生产务必用白名单具体来源，不要 *（X-Api-Key/Authorization 敏感）。
+          # allow-credentials=true（刷新令牌 httpOnly cookie 跨域必需）时，allowedHeaders 不能为 *、
+          # allowedOrigins 不能为 *，故显式列举。
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowedOrigins: "${GATEWAY_CORS_ORIGINS:http://localhost:8093,http://127.0.0.1:8093,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5273,http://127.0.0.1:5273,http://localhost:4173,http://127.0.0.1:4173}"
+                allowedMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+                # If-Match：RBAC 管理写（PATCH/PUT）的乐观锁版本头，跨域预检必须放行。
+                # Idempotency-Key：异步文档入库重发时复用提交身份，浏览器跨域必须携带。
+                allowedHeaders: [Content-Type, Authorization, X-Api-Key, Accept, X-Trace-Id, If-Match, Idempotency-Key]
+                # X-Total-Count/ETag：管理端分页总数与资源版本，须暴露给浏览器读取。
+                exposedHeaders: [X-Trace-Id, X-Total-Count, ETag, X-Agent-Backend]
+                allowCredentials: true
+                maxAge: 3600
+          routes:
+            - id: auth
+              uri: ${AUTH_URI:http://localhost:8092}
+              predicates:
+                - Path=/auth,/auth/**
+            - id: analytics
+              uri: ${ANALYTICS_URI:http://localhost:8083}
+              predicates:
+                - Path=/chat/sql,/analytics,/analytics/**
+            - id: conversation
+              uri: ${CONVERSATION_URI:http://localhost:8081}
+              predicates:
+                - Path=/chat,/chat/**,/extract,/extract/**,/memory,/memory/**
+            - id: workflow
+              uri: ${WORKFLOW_URI:http://localhost:8082}
+              predicates:
+                - Path=/workflow,/workflow/**
+            # 精确入库路径先于 /rag/**，未拆分时回退到既有地址。
+            - id: knowledge-ingestion
+              uri: ${KNOWLEDGE_INGEST_URI:${KNOWLEDGE_URI:http://localhost:8084}}
+              predicates:
+                - Path=/rag/ingestions,/rag/ingestions/**,/rag/operations,/rag/operations/**
+            # 删除/分享保留独立管理路由；拆分部署须指定具备管理能力的 combined 实例。
+            - id: knowledge-admin
+              uri: ${KNOWLEDGE_ADMIN_URI:${KNOWLEDGE_URI:http://localhost:8084}}
+              predicates:
+                - Path=/rag/documents/*,/rag/documents/*/share,/rag/documents/*/share/*
+                - Method=POST,DELETE
+            - id: knowledge
+              uri: ${KNOWLEDGE_QUERY_URI:${KNOWLEDGE_URI:http://localhost:8084}}
+              predicates:
+                - Path=/rag,/rag/**,/knowledge,/knowledge/**
+            - id: agent
+              uri: ${AGENT_URI:http://localhost:18085}
+              predicates:
+                - Path=/agent,/agent/**
+            - id: async-task
+              uri: ${ASYNC_TASK_URI:http://localhost:8086}
+              predicates:
+                - Path=/async,/async/**
+            - id: channel
+              uri: ${CHANNEL_URI:http://localhost:8087}
+              predicates:
+                - Path=/channel,/channel/**
+            - id: interop
+              uri: ${INTEROP_URI:http://localhost:8088}
+              predicates:
+                # /.well-known/agent-card.json 是 A2A 发现惯例别名：已在 ApiKeyToInternalTokenFilter.isOpen 免鉴权放行，
+                # 其余 /interop/** 仍需鉴权。
+                - Path=/interop,/interop/**,/.well-known/agent-card.json
+            - id: vision
+              uri: ${VISION_URI:http://localhost:8090}
+              predicates:
+                - Path=/vision,/vision/**
+            - id: voice
+              uri: ${VOICE_URI:http://localhost:8091}
+              predicates:
+                - Path=/voice,/voice/**
+            - id: order
+              uri: ${ORDER_URI:http://localhost:8093}
+              predicates:
+                - Path=/orders,/orders/**
+            - id: tax
+              uri: ${TAX_URI:http://localhost:8094}
+              predicates:
+                - Path=/tax,/tax/**
 
 # 边缘持有 api-key → 租户映射；换发内部 JWT 后下游只认 JWT。
 platform:

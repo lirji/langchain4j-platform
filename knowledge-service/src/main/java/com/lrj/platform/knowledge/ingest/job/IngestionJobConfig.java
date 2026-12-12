@@ -79,8 +79,9 @@ public class IngestionJobConfig {
             int socketMillis = Math.toIntExact(source.getSocketTimeout().toMillis());
             if (connectMillis < 1 || socketMillis < 1)
                 throw new IngestionResourceException(IngestionResourceError.ADMISSION_CONFIG);
-            config.addDataSourceProperty("connectTimeout", connectMillis);
-            config.addDataSourceProperty("socketTimeout", socketMillis);
+            // HikariCP 6 保留属性原始类型，JDBC 驱动按字符串读取毫秒数，整数会使超时配置失效。
+            config.addDataSourceProperty("connectTimeout", Integer.toString(connectMillis));
+            config.addDataSourceProperty("socketTimeout", Integer.toString(socketMillis));
         }
         config.setPoolName("knowledge-ingestion-job");
         return new HikariDataSource(config);

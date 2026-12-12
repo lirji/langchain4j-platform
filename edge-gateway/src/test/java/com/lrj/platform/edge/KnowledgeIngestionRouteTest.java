@@ -16,7 +16,7 @@ class KnowledgeIngestionRouteTest {
         var env = environment().withProperty("KNOWLEDGE_INGEST_URI", "http://ingest:8084")
                 .withProperty("KNOWLEDGE_QUERY_URI", "http://query:8084")
                 .withProperty("KNOWLEDGE_ADMIN_URI", "http://admin:8084");
-        var routes = Binder.get(env).bind("spring.cloud.gateway", GatewayProperties.class).get().getRoutes();
+        var routes = Binder.get(env).bind("spring.cloud.gateway.server.webflux", GatewayProperties.class).get().getRoutes();
         var ingestion = routes.stream().filter(r -> r.getId().equals("knowledge-ingestion")).findFirst().orElseThrow();
         var query = routes.stream().filter(r -> r.getId().equals("knowledge")).findFirst().orElseThrow();
         var admin = routes.stream().filter(r -> r.getId().equals("knowledge-admin")).findFirst().orElseThrow();
@@ -36,7 +36,7 @@ class KnowledgeIngestionRouteTest {
     @Test
     void combinedDeploymentsKeepExistingKnowledgeUri() throws Exception {
         var env = environment().withProperty("KNOWLEDGE_URI", "http://combined:8084");
-        var routes = Binder.get(env).bind("spring.cloud.gateway", GatewayProperties.class).get().getRoutes();
+        var routes = Binder.get(env).bind("spring.cloud.gateway.server.webflux", GatewayProperties.class).get().getRoutes();
         assertThat(routes.stream().filter(r -> r.getId().startsWith("knowledge")))
                 .allSatisfy(r -> assertThat(r.getUri().toString()).isEqualTo("http://combined:8084"));
     }

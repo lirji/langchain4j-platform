@@ -99,7 +99,7 @@
             <artifactId>hanlp</artifactId>
             <version>portable-1.8.6</version>
         </dependency>
-        <!-- 可选 ES 全文混排（app.rag.es.enabled=true）；版本由 Spring Boot BOM 托管（elasticsearch-client ≈8.15.x） -->
+        <!-- 可选 ES 全文混排（app.rag.es.enabled=true）；客户端版本由父 POM 统一指定 -->
         <dependency>
             <groupId>co.elastic.clients</groupId>
             <artifactId>elasticsearch-java</artifactId>
@@ -115,7 +115,7 @@
             <artifactId>s3</artifactId>
             <version>2.46.8</version>
             <exclusions>
-                <!-- Spring Boot 3.3 BOM pins HttpClient5 below the API expected by AWS apache5-client. -->
+                <!-- 保留现有 URLConnection 实现，避免同时引入两套 AWS HTTP 客户端。 -->
                 <exclusion>
                     <groupId>software.amazon.awssdk</groupId>
                     <artifactId>apache5-client</artifactId>
