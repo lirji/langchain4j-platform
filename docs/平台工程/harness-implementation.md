@@ -146,3 +146,11 @@ AGENTSCOPE_TEST_PYTHON="$PWD/../agentscope-platform/.venv/bin/python" \
 ```
 
 不设置变量会跳过两项跨进程联验。测试直接调用存储层并模拟租约到期，尚未覆盖实际 HTTP 鉴权、用户取消请求到在途模型中断的传播、MySQL 故障切换或门户 SSE。仅增加测试，回退不改变任务协议或数据。
+
+### 供应链第一步，统一嵌入式 Tomcat 补丁版本
+
+基线 [CI 48972885076](https://github.com/lirji/langchain4j-platform/actions/runs/48972885076) 的 `target/trivy-dependencies.json` 按包、安装版本、漏洞编号、修复版本和级别去重，得到 HIGH 79、CRITICAL 18。Tomcat Embed Core 10.1.31 涉及 24 条，报告中 10.1 系列的最高修复要求为 10.1.58。
+
+在[父 POM](../../pom.xml)覆盖 Spring Boot 管理的 tomcat.version，统一采用 Maven 仓库可解析的 10.1.63，保持 10.1 系列。集中更新避免各服务独立指定造成 core、EL、WebSocket 混用，代价是需要自行跟踪后续 Boot BOM 和容器兼容性。已从测试类路径确认三个组件版本相同。执行 `mvn -B -fae test`，26 个模块构建成功，1,724 项通过，30 项条件跳过。供应链配置、可观测性和 MyBatis 边界检查通过。
+
+保留原 Trivy 门槛，实际剩余数量以新提交的聚合 SBOM 扫描为准。后续按依赖族分别验证 Bouncy Castle、Netty、Jackson 等升级。若容器不兼容，撤回版本覆盖后重建全部服务，旧版本已有扫描发现，生产继续 HOLD。

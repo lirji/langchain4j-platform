@@ -54,6 +54,8 @@
 
     <properties>
         <java.version>21</java.version>
+        <!-- 统一嵌入式容器组件，保持 Servlet 6 / Tomcat 10.1 基线。 -->
+        <tomcat.version>10.1.63</tomcat.version>
         <mybatis-plus.version>3.5.17</mybatis-plus.version>
         <mybatis-spring.version>3.0.5</mybatis-spring.version>
         <mybatis.version>3.5.19</mybatis.version>
