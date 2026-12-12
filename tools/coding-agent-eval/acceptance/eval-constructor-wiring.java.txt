@@ -1,0 +1,47 @@
+package com.lrj.platform.eval;
+
+import com.lrj.platform.protocol.eval.EvalCase;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+/** 通过容器解析生产依赖，并检查实际评分路径，防止误选关闭评审的便捷构造器。 */
+class HarnessAcceptanceTest {
+    @Test
+    void usesBothConfiguredEvaluators() {
+        var http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        server.expect(requestTo("http://eval.test/check")).andRespond(withSuccess("answer", MediaType.TEXT_PLAIN));
+        var judge = mock(EvalJudge.class);
+        var comparator = mock(EvalEmbeddingComparator.class);
+        when(judge.enabled()).thenReturn(true);
+        when(judge.score("criterion", "answer")).thenReturn(1.0);
+        when(comparator.enabled()).thenReturn(true);
+        when(comparator.similarity("reference", "answer")).thenReturn(0.2);
+        new ApplicationContextRunner().withUserConfiguration(EvalRunner.class)
+                .withBean(RestTemplate.class, () -> http)
+                .withBean(EvalProperties.class, EvalProperties::new)
+                .withBean(EvalJudge.class, () -> judge)
+                .withBean(EvalEmbeddingComparator.class, () -> comparator)
+                .run(ctx -> {
+                    assertThat(ctx).hasSingleBean(EvalRunner.class);
+                    var input = new EvalCase("fixture", "/check", "GET", Map.of(), null, null,
+                            Map.of(), null, null, "criterion", 0.7, "reference", 0.8);
+                    var result = ctx.getBean(EvalRunner.class).execute("http://eval.test", input);
+                    assertThat(result.passed()).isFalse();
+                    assertThat(result.error()).contains("embedding");
+                    verify(judge).score("criterion", "answer");
+                    verify(comparator).similarity("reference", "answer");
+                    server.verify();
+                });
+    }
+}

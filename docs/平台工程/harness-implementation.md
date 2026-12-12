@@ -343,3 +343,15 @@ LZ4 更新后复测 platform-eventbus、async-task-service、workflow-service、
 旧版评测服务的 HTTP 层使用 Boot 4 默认的 Jackson 3，文件层和 Judge 使用 Jackson 2。维护两套异常处理和日期配置容易让同一用例在接口和文件里表现不同。现在 eval-service 使用 Jackson 3，套件、快照、报告与影子报告读写使用注入的 mapper，Judge 单独使用不可变配置，继续拒绝重复字段、尾随 JSON、非整数和越界分值。Jackson 3 的解析异常不再由 IOException 捕获，文件边界显式映射为原有错误类别，外部文件损坏时禁止回退到内置基线。
 
 在只有 Jackson 3 自动装配的测试上下文中验证错误路径，并核对报告可回读和 ISO 时间格式。执行 `mvn -B -pl eval-service -am test` 后 244 项通过，5 项条件跳过。测试使用本地替身，没有对外发送评审请求。共享脱敏组件仍依赖 Jackson 2，保留平台兼容层。若历史报告或接口校验出现回归，可单独回退本次 eval-service 改动，不需要转换存量文件。
+
+### 第二步 · 用真实容器装配替换三项编译验收
+
+评测服务打包后用本地替身地址启动，存活探针返回 200 和 UP。历史缺陷仍需独立评分。仅执行 package 不会创建 Spring 上下文，无法区分缺少注入构造器、开关未生效和正常启动。[v3.4 清单](../qa/coding-agent-golden/manifest-v3.json) 在相同 50 项中将行为验收提升到 14 项。新测试注入离线替身，未启动业务栈。
+
+| 案例 | 独立验收 | 历史修复提交 |
+| --- | --- | --- |
+| eval-constructor-wiring | 从 Spring 获取 EvalRunner，验证 Judge 通过后由低分 embedding 拒绝，两个替身都收到请求 | abafac1 |
+| channel-publisher-conditional | 交换注册顺序，检查缺省、关闭、开启时恰有一个正确类型的发布器 | 8a16282 |
+| knowledge-graph-conditional | 提供存储与实体链接器替身，交换控制器与查询服务注册顺序，检查开关同时控制二者 | 0ede7e4 |
+
+在隔离工作树逐一执行 score，修复提交均得 100 分。将主代码恢复到对应 baseRef 的逻辑，保留无行为影响的注释使路径分和范围分可比，三个缺陷版均得 75 分。逐一核对 Surefire，均由 HarnessAcceptanceTest 断言失败，未通过 80 分门槛。六版清单验证及审计、43 项 Node 测试与 Java 代码图通过。旧计划使用[归档 v3.3 清单](../qa/coding-agent-golden/manifest-v3.3.json)，不能混用摘要。其余 36 项仍沿用历史检查。

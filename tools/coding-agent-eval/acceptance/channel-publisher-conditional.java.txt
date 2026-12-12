@@ -1,0 +1,30 @@
+package com.lrj.platform.channel;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.kafka.core.KafkaTemplate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+/** 两种注册顺序下均只能选中一个发布器，无需启动 Kafka。 */
+class HarnessAcceptanceTest {
+    @Test
+    void selectsPublisherByFlagRegardlessOfOrder() {
+        for (boolean reverse : new boolean[]{false, true}) {
+            var runner = new ApplicationContextRunner()
+                    .withBean(ChannelProperties.class, ChannelProperties::new)
+                    .withBean(ObjectMapper.class, () -> new ObjectMapper())
+                    .withBean(KafkaTemplate.class, () -> mock(KafkaTemplate.class))
+                    .withUserConfiguration(reverse ? KafkaChannelEventPublisher.class : NoopChannelEventPublisher.class,
+                            reverse ? NoopChannelEventPublisher.class : KafkaChannelEventPublisher.class);
+            runner.run(ctx -> assertThat(ctx).hasSingleBean(ChannelEventPublisher.class)
+                    .hasSingleBean(NoopChannelEventPublisher.class));
+            runner.withPropertyValues("app.channel.events-enabled=false").run(ctx ->
+                    assertThat(ctx).hasSingleBean(ChannelEventPublisher.class).hasSingleBean(NoopChannelEventPublisher.class));
+            runner.withPropertyValues("app.channel.events-enabled=true").run(ctx ->
+                    assertThat(ctx).hasSingleBean(ChannelEventPublisher.class).hasSingleBean(KafkaChannelEventPublisher.class));
+        }
+    }
+}
