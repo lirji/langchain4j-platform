@@ -1,0 +1,20 @@
+name: 功能建议 / Feature request
+description: 描述场景和验收条件 / Describe a use case and success criteria
+body:
+  - type: textarea
+    id: usecase
+    attributes:
+      label: 使用场景和当前限制 / Use case and current limitation
+      description: 请使用虚构示例。Use fictional data only.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 如何验证改进 / How to verify the improvement
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 备选方案与兼容性 / Alternatives and compatibility

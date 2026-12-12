@@ -1,0 +1,24 @@
+name: 缺陷报告 / Bug report
+description: 提供可复现的非安全问题 / Report a reproducible, non-security bug
+body:
+  - type: markdown
+    attributes:
+      value: "安全问题请参阅 [SECURITY.md](https://github.com/lirji/langchain4j-platform/blob/main/SECURITY.md)。Remove tokens, keys and personal data."
+  - type: input
+    id: environment
+    attributes:
+      label: 提交、模块与环境 / Commit, module and environment
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最小复现步骤 / Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期结果与实际表现 / Expected and actual results
+    validations:
+      required: true

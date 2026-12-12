@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-labelledby="title">
+<title id="title">LangChain4j Platform</title>
+<rect width="200" height="200" rx="46" fill="#091930"/>
+<g transform="translate(20 20)"><g stroke-width="5" stroke-linejoin="round" fill="#102647">
+<path d="M80 10 141 45V115L80 150 19 115V45Z" stroke="#76bdff"/>
+<path d="M19 45 80 80 141 45M80 80V150" fill="none" stroke="#7be8de"/>
+<path d="M19 115 80 80 141 115M80 80V10" stroke="#4884c2" stroke-width="3" fill="none"/>
+<g fill="#93caff">
+<circle cx="80" cy="10" r="9"/><circle cx="141" cy="45" r="9"/><circle cx="141" cy="115" r="9"/>
+<circle cx="80" cy="150" r="9"/><circle cx="19" cy="115" r="9"/><circle cx="19" cy="45" r="9"/>
+</g>
+<path d="M80 55Q84 76 105 80Q84 84 80 105Q76 84 55 80Q76 76 80 55" fill="#92fff0"/>
+</g></g>
+</svg>

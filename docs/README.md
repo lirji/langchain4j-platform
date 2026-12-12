@@ -1,8 +1,16 @@
-# Project Documentation
+# LangChain4j Platform 文档
 
-这组文档面向新接手项目的工程师、架构评审者和集成方，用来快速了解平台能力、服务边界、部署方式和接口入口。
+[简体中文](../README.md) · [English](../README_EN.md) · [路线图](../ROADMAP.md) · [变更摘要](../CHANGELOG.md) · [贡献指南](../CONTRIBUTING.md)
 
-> **作品与当前能力入口（2026-10-20）**：[项目 README](../README.md) 汇总 Java 平台与 [AgentScope 编排项目](https://github.com/lirji/platform-agentscope)的协作架构、可靠文档入库、内容去重、可治理记忆，以及 DAG 恢复与诊断。各项默认开关和验证边界见对应专题；较早的演进记录见 [变更记录](变更记录.md)。
+## 按任务查找
+
+| 我想… | 从这里开始 |
+| --- | --- |
+| 跑通本地环境 | [环境准备、启动与排查](参考/platform-guide.md#本地运行) · [共享基础设施](../deploy/dev-infra/README.md) |
+| 理解两个仓库 | [服务调用图](参考/platform-guide.md#系统架构) · [AgentScope 切换与回滚](Agent编排/agentscope-full-cutover.md) |
+| 验证一次入库 | [可靠入库协议](对话与检索/可靠入库接入.md) · [检索指南](对话与检索/rag-guide.md) |
+| 评审与发布 | [Harness 技术评审](平台工程/harness-implementation.md) · [供应链](平台工程/software-supply-chain.md) · [安全报告](../SECURITY.md) |
+
 
 ## 推荐阅读顺序
 
@@ -89,7 +97,7 @@
 
 ## 当前定位
 
-`langchain4j-platform` 是从原单体 `LangChain4j_project` 拆分出来的微服务平台。业务 API 统一从 `edge-gateway` 进入（Casdoor OIDC Bearer **或** 登录会话 Bearer **或** api-key → 内部 JWT；整栈默认 Casdoor `only` 严格模式，`dual` 时回退老路），所有 LLM 调用统一走 LiteLLM/OpenAI-compatible 网关。当前覆盖 auth（登录 + RBAC）、conversation、knowledge、agent、analytics、workflow、async-task、channel、interop、eval、vision、voice、order、tax 等限界上下文，配套 config-server 配置中心、platform-eventbus 事件总线（Kafka 事务性 outbox + relay 的可靠终态投递），RAG 检索接 Qdrant 向量库 + Elasticsearch(smartcn) 全文混排，另有前后端分离的能力展示前端 `capability-showcase-frontend`。授权侧除内建 RBAC/多租户硬隔离外，已落地**外接 auth-platform（Casdoor 身份 + SpiceDB ReBAC）**：Casdoor 多租户 SSO 登录（方案 C，整栈默认开、`only` 严格）+ RAG 文档/部门层级细粒度授权（`app.rag.authz.mode`，默认 `disabled`，可切 `shadow`/`enforce`）。
+`langchain4j-platform` 是从原单体 `LangChain4j_project` 拆分出来的微服务平台。业务 API 统一从 `edge-gateway` 进入（Casdoor OIDC Bearer **或** 登录会话 Bearer **或** api-key → 内部 JWT；整栈默认 Casdoor `only` 严格模式，`dual` 时回退老路），聊天模型经 LiteLLM 路由，向量化和重排可直连模型端点。Agent 默认由独立的 Python AgentScope 服务编排，Java agent-service 保留为回滚目标。当前覆盖 auth（登录 + RBAC）、conversation、knowledge、agent、analytics、workflow、async-task、channel、interop、eval、vision、voice、order、tax 等限界上下文，配套 config-server 配置中心、platform-eventbus 事件总线（Kafka 事务性 outbox + relay 的可靠终态投递），RAG 检索接 Qdrant 向量库 + Elasticsearch(smartcn) 全文混排，另有前后端分离的能力展示前端 `capability-showcase-frontend`。授权侧除内建 RBAC/多租户硬隔离外，已落地**外接 auth-platform（Casdoor 身份 + SpiceDB ReBAC）**：Casdoor 多租户 SSO 登录（方案 C，整栈默认开、`only` 严格）+ RAG 文档/部门层级细粒度授权（`app.rag.authz.mode`，默认 `disabled`，可切 `shadow`/`enforce`）。
 
 ## 文档维护原则
 
