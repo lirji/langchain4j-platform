@@ -43,3 +43,5 @@
 第六批从 9c2d69c 继续，分支 feat/harness-boot4。[技术评审](docs/平台工程/harness-implementation.md)记录 Boot 4.0.10、Framework 7.0.11、Cloud 2025.1.5 和 LangChain4j 1.16.3 的迁移、兼容性修复及回滚。26 模块编译、测试、打包通过，1,733 项通过、29 项条件跳过。另验 pgvector 1 项、渠道恢复 5 项、嵌入式 Kafka 2 项、7 个打包服务存活端点。未调用付费模型。下一步核对 main 的依赖与镜像扫描，生产 HOLD。后续逐模块迁移 Jackson 2 兼容层，继续补 39 项历史验收。
 
 第六批复扫。f31bacb 的聚合依赖发现从 5 条降到 0 条。首次进入镜像矩阵后，Java 运行层的 Ubuntu glibc 和前端 Alpine 软件包仍有发现。分支 fix/harness-runtime-images 统一 17 个 Java 补丁层并更新前端 NGINX 运行层，补上配置一致性检查。具体证据和回滚见[第六批追加评审](docs/平台工程/harness-implementation.md)。以最新 main 的 18 项镜像复扫为准，未执行生产部署。
+
+第七批从 17c3c4d 继续，分支 feat/harness-eval-ci。上批聚合依赖及 18 个镜像复扫通过。[技术评审](docs/平台工程/harness-implementation.md)记录评测模块 Jackson 3 迁移、GoldenCase v3.4 和镜像任务单服务制品分发。评测及上游 244 项通过、5 项条件跳过，打包启动通过。三组历史修复与缺陷分别得 100 和 75 分，独立行为验收达 14/50。未调用付费模型。后续核对 main 制品分发和复扫，继续处理 36 项历史验收和共享 Jackson 2 依赖。未执行部署。

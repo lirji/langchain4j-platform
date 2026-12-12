@@ -11,6 +11,10 @@
   `HIGH,CRITICAL` 漏洞做阻断扫描。
 - `image-scan` 矩阵从仓库实际 Dockerfile 派生并由静态测试核对，当前覆盖 18 个可部署镜像：
   Java 服务、数据库迁移器和能力展示前端。任何镜像扫描失败都会阻止发布。
+- 完整的 `java-supply-chain-<sha>` 保留 JAR、SBOM 和依赖扫描报告。扫描和发布矩阵各自只下载
+  `runtime-<service>-<sha>` 到对应模块的 target 目录，前端跳过。增加服务或调整版本时同步
+  更新单文件上传路径、两个矩阵和 Dockerfile，并运行 `bash deploy/test-supply-chain-config.sh`。
+  缺少文件或摘要不符时检查本次构建，禁止跨提交取件。
 - 只有 `v*` tag 的 release jobs 拥有 GHCR、OIDC 和 attestation 写权限。每个实际推送 digest
   会再次扫描，生成独立 CycloneDX SBOM，再通过 Cosign GitHub OIDC 签名并绑定 SLSA
   provenance 与 SBOM attestation；JAR 及 aggregate SBOM 也绑定来源证明。

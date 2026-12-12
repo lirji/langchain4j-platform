@@ -102,8 +102,7 @@ jobs:
       - name: Upload JARs, SBOM and dependency scan evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        # 通配符要覆盖带 classifier 的产物：database-migrations 的可执行 jar 是 -exec.jar，而下游
-        # image-scan / release-images 只有 download-artifact 这一个 jar 来源，漏传即镜像构建失败。
+        # 保留完整归档供审计与标签证明使用，包含数据库迁移器的 -exec.jar。
         with:
           name: java-supply-chain-${{ github.sha }}
           path: |
@@ -111,6 +110,161 @@ jobs:
             target/langchain4j-platform.cdx.json
             target/trivy-dependencies.json
           if-no-files-found: error
+          retention-days: 30
+
+      # 直接从本次已扫描的构建结果上传，镜像任务无需下载其他服务。
+      # JAR 已压缩，关闭二次压缩。单文件上传在下载目录中保留原文件名。
+      - name: Stage verified JAR for agent-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-agent-service-${{ github.sha }}
+          path: agent-service/target/agent-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for analytics-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-analytics-service-${{ github.sha }}
+          path: analytics-service/target/analytics-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for async-task-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-async-task-service-${{ github.sha }}
+          path: async-task-service/target/async-task-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for auth-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-auth-service-${{ github.sha }}
+          path: auth-service/target/auth-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for channel-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-channel-service-${{ github.sha }}
+          path: channel-service/target/channel-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for config-server
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-config-server-${{ github.sha }}
+          path: config-server/target/config-server-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for conversation-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-conversation-service-${{ github.sha }}
+          path: conversation-service/target/conversation-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for database-migrations
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-database-migrations-${{ github.sha }}
+          path: database-migrations/target/database-migrations-0.1.0-SNAPSHOT-exec.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for edge-gateway
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-edge-gateway-${{ github.sha }}
+          path: edge-gateway/target/edge-gateway-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for eval-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-eval-service-${{ github.sha }}
+          path: eval-service/target/eval-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for interop-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-interop-service-${{ github.sha }}
+          path: interop-service/target/interop-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for knowledge-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-knowledge-service-${{ github.sha }}
+          path: knowledge-service/target/knowledge-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for order-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-order-service-${{ github.sha }}
+          path: order-service/target/order-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for tax-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-tax-service-${{ github.sha }}
+          path: tax-service/target/tax-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for vision-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-vision-service-${{ github.sha }}
+          path: vision-service/target/vision-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for voice-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-voice-service-${{ github.sha }}
+          path: voice-service/target/voice-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Stage verified JAR for workflow-service
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: runtime-workflow-service-${{ github.sha }}
+          path: workflow-service/target/workflow-service-0.1.0-SNAPSHOT.jar
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 30
 
   image-scan:
@@ -147,11 +301,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download verified reactor artifacts
+      - name: Download verified service JAR
+        if: matrix.service != 'capability-showcase-frontend'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: java-supply-chain-${{ github.sha }}
-          path: .
+          name: runtime-${{ matrix.service }}-${{ github.sha }}
+          path: ${{ matrix.service }}/target
+          digest-mismatch: error
 
       - name: Build image under test
         run: docker build --tag "local/${{ matrix.service }}:ci-${{ github.sha }}" "${{ matrix.service }}"
@@ -222,11 +378,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download verified reactor artifacts
+      - name: Download verified service JAR
+        if: matrix.service != 'capability-showcase-frontend'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: java-supply-chain-${{ github.sha }}
-          path: .
+          name: runtime-${{ matrix.service }}-${{ github.sha }}
+          path: ${{ matrix.service }}/target
+          digest-mismatch: error
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
