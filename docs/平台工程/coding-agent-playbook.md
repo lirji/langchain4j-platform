@@ -160,3 +160,19 @@ node tools/coding-agent-eval/cli.mjs benchmark report --run-dir /tmp/codex-basel
 - verification 环境失败：报告为 blocked/失败证据，不修改 Case 让它“通过”。
 - oracle 评分失败：说明 Case 已漂移，应修复 Case 或固定执行环境，不进入候选比较。
 - 工作区包含无关修改：重新 `prepare`，不要在用户主工作树评分。
+
+## 配对比较与失败重跑
+
+两个目录均需包含原始计划、检查点和完整事件链。使用相同清单、评分规则、候选类型、隔离方式、超时和同序案例。命令不会执行模型。
+
+```bash
+manifest=docs/qa/coding-agent-golden/manifest-v3.json
+node tools/coding-agent-eval/cli.mjs benchmark compare --manifest "$manifest" \
+  --before /tmp/experiment-a --after /tmp/experiment-b --output /tmp/comparison.json
+node tools/coding-agent-eval/cli.mjs benchmark plan-failures --manifest "$manifest" \
+  --run-dir /tmp/experiment-b --output /tmp/failure-plan
+```
+
+compare 输出案例配对、耗时差、两组通过数和 P95。tokenCoverage 为用量完整的案例数，任一案例缺输入或输出用量时总 Token 为 null。改善或退化只统计两侧均已评分的案例，超时、阻塞及基础设施故障标为 unscored。模型及工作流标签随报告输出，实验前还要核对实际技能、工具和环境，避免将多个变量的差异归因于单个模型。
+
+plan-failures 仅生成新的独立计划，按原顺序选取所有非 pass 终态，保留来源计划和事件摘要。运行前审查重跑范围及原环境，继续遵守模型执行授权。重跑结果用于定位与复验，不得用失败子集替换全量基准。不在输出中复制模型正文、错误详情或原始事件。

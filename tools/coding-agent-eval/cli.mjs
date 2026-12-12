@@ -7,7 +7,7 @@ import { CommandError, prepareWorktree } from './lib/git.mjs';
 import { findCase, loadDataset, ValidationError } from './lib/manifest.mjs';
 import { aggregateReports } from './lib/report.mjs';
 import { scoreCase } from './lib/scorer.mjs';
-import { createBenchmarkPlan, generateBenchmarkReport, initializeBenchmarkRun, runBenchmark } from './lib/benchmark.mjs';
+import { compareRuns, planFailures, createBenchmarkPlan, generateBenchmarkReport, initializeBenchmarkRun, runBenchmark } from './lib/benchmark.mjs';
 import { auditDatasetHistory } from './lib/history-audit.mjs';
 
 const DEFAULT_MANIFEST = 'docs/qa/coding-agent-golden/manifest.json';
@@ -40,6 +40,8 @@ Usage:
   node tools/coding-agent-eval/cli.mjs benchmark plan --candidate <oracle|codex> --output <dir> [options]
   node tools/coding-agent-eval/cli.mjs benchmark run --run-dir <dir> [--max-cases <n>] [--allow-model-execution]
   node tools/coding-agent-eval/cli.mjs benchmark resume --run-dir <dir> [--max-cases <n>] [--allow-model-execution]
+  node tools/coding-agent-eval/cli.mjs benchmark compare --before <dir> --after <dir> [--manifest <file>] [--output <file>]
+  node tools/coding-agent-eval/cli.mjs benchmark plan-failures --run-dir <dir> --output <new-dir> [--manifest <file>]
   node tools/coding-agent-eval/cli.mjs benchmark report --run-dir <dir> [--manifest <file>]
 
 Exit codes: 0 success, 2 invalid input/data, 3 missing git history, 4 score verdict failed.`;
@@ -69,8 +71,24 @@ function parseArgs(tokens) {
 
 async function handleBenchmark(tokens) {
     const [subcommand, ...remaining] = tokens;
-    if (!subcommand) throw new ValidationError('benchmark requires plan, run, resume, or report');
+    if (!subcommand) throw new ValidationError('benchmark requires plan, plan-failures, run, resume, compare, or report');
     const options = parseArgs(remaining);
+    if (subcommand === 'compare') {
+        assertOptions(options, ['manifest', 'before', 'after', 'output'], ['before', 'after']);
+        const dataset = await loadDataset(options.manifest ?? DEFAULT_MANIFEST);
+        await writeJson(options.output, await compareRuns(dataset, options.before, options.after));
+        return 0;
+    }
+    if (subcommand === 'plan-failures') {
+        assertOptions(options, ['manifest', 'run-dir', 'output', 'repo', 'run-id'], ['run-dir', 'output']);
+        const dataset = await loadDataset(options.manifest ?? DEFAULT_MANIFEST);
+        const plan = await planFailures(dataset, options['run-dir'], {
+            sourceRepo: options.repo ?? process.cwd(), runId: options['run-id']
+        });
+        const initialized = await initializeBenchmarkRun(options.output, plan);
+        await writeJson(null, { status: 'planned', runDirectory: initialized.root, plan });
+        return 0;
+    }
     if (subcommand === 'plan') {
         assertOptions(options, [
             'manifest', 'candidate', 'output', 'isolation', 'case-limit', 'timeout-seconds',

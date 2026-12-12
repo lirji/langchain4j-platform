@@ -301,3 +301,86 @@ export async function generateBenchmarkReport(dataset, runDirectory) {
     await writeFile(path.join(state.root, 'REPORT.md'), markdown);
     return summary;
 }
+
+// 比较与重跑只读取已经完成的运行。事件链负责核对终态，避免把半途停止当成全量实验。
+async function completedRun(dataset, directory) {
+    const { root, plan, checkpoint } = await loadBenchmarkRun(directory, dataset);
+    const events = await readEvents(path.join(root, 'events.jsonl'));
+    const { finalDigest } = verifyEventChain(events);
+    if (plan.scoringVersion !== SCORING_VERSION || plan.dataset.id !== dataset.manifest.datasetId
+            || plan.dataset.version !== dataset.manifest.version || plan.toolVersion !== dataset.manifest.toolVersion) {
+        throw new ValidationError('incompatible scoring, dataset or tool version');
+    }
+    if (checkpoint.overallStatus !== 'complete' || checkpoint.runId !== plan.runId || !plan.cases.length
+            || events.at(-1)?.status !== 'complete' || events.some(event => event.runId !== plan.runId)) {
+        throw new ValidationError('expected a complete benchmark run');
+    }
+    const results = new Map();
+    for (const event of events) {
+        if (event.phase !== 'case' || !TERMINAL.has(event.status)) continue;
+        if (!plan.cases.includes(event.caseId) || results.has(event.caseId)
+                || checkpoint.cases[event.caseId]?.status !== event.status
+                || !Number.isFinite(event.durationMs) || event.durationMs < 0) {
+            throw new ValidationError('inconsistent benchmark terminal event');
+        }
+        results.set(event.caseId, event);
+    }
+    if (results.size !== plan.cases.length || Object.keys(checkpoint.cases).length !== results.size) {
+        throw new ValidationError('incomplete case coverage');
+    }
+    return { plan, results, finalDigest };
+}
+
+/** 仅创建独立计划，不继承旧来源路径或执行授权。 */
+export async function planFailures(dataset, directory, options) {
+    const previous = await completedRun(dataset, directory);
+    const failed = previous.plan.cases.filter(id => previous.results.get(id).status !== 'pass');
+    if (!failed.length) throw new ValidationError('no unsuccessful cases to replay');
+    const plan = await createBenchmarkPlan(dataset, {
+        candidate: previous.plan.candidate, model: previous.plan.model, isolation: previous.plan.isolation,
+        workflowVersion: previous.plan.workflowVersion, timeoutSeconds: previous.plan.timeoutSeconds,
+        sourceRepo: options.sourceRepo, runId: options.runId, caseLimit: failed.length
+    });
+    plan.cases = failed;
+    plan.replayOf = { planDigest: previous.plan.planDigest, eventDigest: previous.finalDigest };
+    return { ...plan, planDigest: planDigest(plan) };
+}
+
+function describeRun({ plan, results, finalDigest }) {
+    const trials = [...results.values()];
+    const usage = trials.filter(({ tokens }) => Number.isSafeInteger(tokens?.inputTokens)
+        && Number.isSafeInteger(tokens?.outputTokens) && tokens.inputTokens >= 0 && tokens.outputTokens >= 0);
+    return {
+        runId: plan.runId, planDigest: plan.planDigest, eventDigest: finalDigest,
+        model: plan.model, workflowVersion: plan.workflowVersion,
+        passed: trials.filter(item => item.status === 'pass').length,
+        p95Ms: percentile(trials.map(item => item.durationMs), 0.95),
+        tokenCoverage: usage.length,
+        totalTokens: usage.length === trials.length
+            ? usage.reduce((sum, item) => sum + item.tokens.inputTokens + item.tokens.outputTokens, 0) : null
+    };
+}
+
+/** 相同任务配对，分开报告业务回归、未能评分及耗时。只输出受控字段。 */
+export async function compareRuns(dataset, before, after) {
+    const a = await completedRun(dataset, before);
+    const b = await completedRun(dataset, after);
+    for (const key of ['candidate', 'isolation', 'timeoutSeconds']) {
+        if (a.plan[key] !== b.plan[key]) throw new ValidationError('incompatible ' + key);
+    }
+    if (a.plan.planDigest === b.plan.planDigest || stableStringify(a.plan.cases) !== stableStringify(b.plan.cases)) {
+        throw new ValidationError('comparison requires distinct plans with identical ordered cases');
+    }
+    const pairs = a.plan.cases.map(caseId => {
+        const left = a.results.get(caseId);
+        const right = b.results.get(caseId);
+        const scored = [left, right].every(item => ['pass', 'fail'].includes(item.status));
+        const outcome = !scored ? 'unscored' : left.status === right.status ? 'unchanged'
+            : right.status === 'pass' ? 'improved' : 'regressed';
+        return { caseId, before: left.status, after: right.status, outcome,
+            durationDeltaMs: right.durationMs - left.durationMs };
+    });
+    return { schemaVersion: 'coding-agent-comparison/v1', dataset: a.plan.dataset,
+        scoringVersion: SCORING_VERSION, candidate: a.plan.candidate, isolation: a.plan.isolation,
+        timeoutSeconds: a.plan.timeoutSeconds, before: describeRun(a), after: describeRun(b), pairs };
+}

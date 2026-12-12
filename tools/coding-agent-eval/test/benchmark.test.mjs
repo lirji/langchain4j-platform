@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createBenchmarkPlan, generateBenchmarkReport, initializeBenchmarkRun, loadBenchmarkRun, runBenchmark } from '../lib/benchmark.mjs';
+import { compareRuns, planFailures, createBenchmarkPlan, generateBenchmarkReport, initializeBenchmarkRun, loadBenchmarkRun, runBenchmark } from '../lib/benchmark.mjs';
 import { runCommand } from '../lib/git.mjs';
 import { computeDatasetDigest, loadDataset, SCHEMA_VERSION, TOOL_VERSION } from '../lib/manifest.mjs';
 
@@ -168,4 +168,46 @@ test('codex plans require a pinned model and persist running state before invoca
         }
     });
     assert.equal(observed, true);
+});
+
+test('paired comparison isolates unscored outcomes and plans just the failed cases without execution', async () => {
+    const { dataset, repository, root } = await fixture();
+    const run = async (name, outcomes) => {
+        const dir = path.join(root, name);
+        const plan = await createBenchmarkPlan(dataset, {
+            candidate: 'codex', model: name, isolation: 'host', caseLimit: outcomes.length,
+            sourceRepo: repository, runId: name
+        });
+        await initializeBenchmarkRun(dir, plan);
+        await runBenchmark(dataset, dir, { allowModelExecution: true, candidateRunner: async ({ workspace }) => {
+            const outcome = outcomes.shift();
+            if (outcome === 'pass') await writeFile(path.join(workspace, 'src', 'changed.txt'), 'fixed\n');
+            return { status: outcome === 'timeout' ? 'timeout' : 'completed', errorSummary: 'do not disclose',
+                tokens: outcome === 'timeout' ? null : { inputTokens: 1, outputTokens: 2 } };
+        } });
+        return dir;
+    };
+    const before = await run('old-model', ['pass', 'fail', 'timeout']);
+    const after = await run('new-model', ['fail', 'pass', 'pass']);
+    const result = await compareRuns(dataset, before, after);
+    assert.deepEqual(result.pairs.map(item => item.outcome), ['regressed', 'improved', 'unscored']);
+    assert.equal(result.before.totalTokens, null);
+    assert.equal(result.after.totalTokens, 9);
+    assert.doesNotMatch(JSON.stringify(result), /do not disclose/);
+    const retry = await planFailures(dataset, before, { sourceRepo: repository, runId: 'retry-plan' });
+    assert.deepEqual(retry.cases, ['benchmark-case-01', 'benchmark-case-02']);
+    assert.equal(retry.replayOf.eventDigest, result.before.eventDigest);
+    const retryDir = path.join(root, 'retry');
+    await initializeBenchmarkRun(retryDir, retry);
+    await assert.rejects(runBenchmark(dataset, retryDir), /allow-model-execution/);
+    await assert.rejects(compareRuns(dataset, retryDir, before), /complete benchmark/);
+    await assert.rejects(compareRuns(dataset, before, before), /distinct plans/);
+    const other = await run('partial-model', ['pass']);
+    await assert.rejects(compareRuns(dataset, before, other), /identical ordered cases/);
+    await assert.rejects(planFailures(dataset, other, {}), /no unsuccessful cases/);
+    const file = path.join(after, 'checkpoint.json');
+    const checkpoint = JSON.parse(await readFile(file, 'utf8'));
+    checkpoint.cases['benchmark-case-00'].status = 'pass';
+    await writeFile(file, JSON.stringify(checkpoint));
+    await assert.rejects(compareRuns(dataset, before, after), /inconsistent benchmark/);
 });
