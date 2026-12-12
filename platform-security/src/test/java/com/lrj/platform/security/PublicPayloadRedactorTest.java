@@ -38,6 +38,16 @@ class PublicPayloadRedactorTest {
         assertThat(result).isEqualTo(Map.of("createdAt", "2026-08-03T00:00:00Z"));
     }
 
+    @Test
+    void serializationFailureNeverReturnsRawObjectOrExceptionText() {
+        Object result = redactor.redact(new Object() {
+            public String getContact() {
+                throw new IllegalStateException("alice@example.com");
+            }
+        });
+        assertThat(result).isEqualTo("[REDACTED-unserializable]");
+    }
+
     private record Contact(String email, String label) {
     }
 

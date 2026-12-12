@@ -32,8 +32,8 @@
         </dependency>
         <!-- KafkaEventPublisher 序列化用（optional：Noop 默认路径不触及） -->
         <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jackson</artifactId>
             <optional>true</optional>
         </dependency>
         <!-- JdbcProcessedEventStore 用（optional：默认内存实现零依赖） -->

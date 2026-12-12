@@ -29,7 +29,7 @@ class KnowledgeHttpSyncPipelineTest {
         var registry = new InMemoryDocumentRegistry(); var router = new InMemoryEmbeddingStoreRouter();
         var originals = new InMemoryDocumentSourceStore(); var auth = new NoopKnowledgeAuthz();
         var submissions = new IngestionSubmissionService(originals, jobs, registry, auth, clock, Set.of(IngestionSink.VECTOR, IngestionSink.REGISTRY));
-        var service = new KnowledgeSyncService(checkpoint, new HttpKnowledgeSource(json), submissions, registry, auth, new com.lrj.platform.audit.AuditLogger(json));
+        var service = new KnowledgeSyncService(checkpoint, new HttpKnowledgeSource(json), submissions, registry, auth, new com.lrj.platform.audit.AuditLogger(new tools.jackson.databind.ObjectMapper()));
         var feed = new AtomicReference<>(new Page(List.of(new Item("faq", 1, "Refund", "refund within three days", false)), "c1"));
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/feed", exchange -> {

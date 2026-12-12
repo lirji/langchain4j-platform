@@ -1,8 +1,8 @@
 package com.lrj.platform.eventbus;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.kafka.core.KafkaTemplate;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
 import java.util.concurrent.ExecutionException;
@@ -44,7 +44,7 @@ public class KafkaEventPublisher implements EventPublisher {
         String json;
         try {
             json = objectMapper.writeValueAsString(payload);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new IllegalStateException("failed to serialize eventbus payload for topic " + topic, ex);
         }
         try {

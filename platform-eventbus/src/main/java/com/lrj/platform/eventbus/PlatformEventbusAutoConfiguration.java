@@ -1,6 +1,7 @@
 package com.lrj.platform.eventbus;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lrj.platform.persistence.PlusMapperFactory;
+import javax.sql.DataSource;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -9,10 +10,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
-import com.lrj.platform.persistence.PlusMapperFactory;
 import org.springframework.kafka.core.KafkaTemplate;
-
-import javax.sql.DataSource;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * platform-eventbus 自动装配。铁律：默认关闭（{@code platform.eventbus.enabled=false}）时

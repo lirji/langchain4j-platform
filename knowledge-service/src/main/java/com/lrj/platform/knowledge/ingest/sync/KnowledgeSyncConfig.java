@@ -1,6 +1,7 @@
 package com.lrj.platform.knowledge.ingest.sync;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lrj.platform.audit.AuditLogger;
 import com.lrj.platform.knowledge.ingest.job.IngestionSubmissionService;
 import com.lrj.platform.knowledge.lifecycle.DocumentRegistry;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -37,10 +38,11 @@ public class KnowledgeSyncConfig {
     @Bean
     @Conditional(SourcesConfigured.class)
     KnowledgeSyncService knowledgeSyncService(KnowledgeSyncStore store, ObjectMapper json,
-            IngestionSubmissionService submissions, DocumentRegistry registry,
+            IngestionSubmissionService submissions, DocumentRegistry registry, AuditLogger audit,
             org.springframework.beans.factory.ObjectProvider<com.lrj.platform.knowledge.authz.KnowledgeAuthz> authorization) {
-        return new KnowledgeSyncService(store, new HttpKnowledgeSource(json), submissions, registry, authorization.getIfAvailable(com.lrj.platform.knowledge.authz.NoopKnowledgeAuthz::new),
-                new com.lrj.platform.audit.AuditLogger(json));
+        // 来源协议沿用原解析器，审计记录复用平台统一装配的序列化规则。
+        return new KnowledgeSyncService(store, new HttpKnowledgeSource(json), submissions, registry,
+                authorization.getIfAvailable(com.lrj.platform.knowledge.authz.NoopKnowledgeAuthz::new), audit);
     }
     @Bean
     @Conditional(SourcesConfigured.class)

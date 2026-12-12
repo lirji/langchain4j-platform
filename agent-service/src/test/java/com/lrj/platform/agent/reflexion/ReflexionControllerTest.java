@@ -1,6 +1,5 @@
 package com.lrj.platform.agent.reflexion;
 
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.lrj.platform.security.PublicPayloadRedactor;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -34,8 +33,7 @@ class ReflexionControllerTest {
     @Test
     void progressSinkRedactsNestedPiiBeforeSending() {
         RecordingEmitter emitter = new RecordingEmitter();
-        PublicPayloadRedactor redactor = new PublicPayloadRedactor(
-                JsonMapper.builder().findAndAddModules().build());
+        PublicPayloadRedactor redactor = PublicPayloadRedactor.standalone();
 
         ReflexionController.sink(emitter, new AtomicBoolean(), redactor)
                 .emit("answer", Map.of(

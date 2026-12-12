@@ -34,6 +34,46 @@ class BudgetModelDecoratorTest {
         return ChatResponse.builder().aiMessage(AiMessage.from("answer")).tokenUsage(new TokenUsage(10, 20)).build();
     }
 
+    @Test
+    void preservesLegacyUtf8ByteBudgetAndRejectsOneExtraByte() throws Exception {
+        identity();
+        var delegate = mock(ChatModel.class);
+        var defaults = ChatRequestParameters.builder().build();
+        when(delegate.defaultRequestParameters()).thenReturn(defaults);
+        when(delegate.chat(any(), any())).thenReturn(response());
+        var input = ChatRequest.builder().messages(UserMessage.from("查询 /orders/42 🧾")).build();
+        var legacy = new com.fasterxml.jackson.databind.ObjectMapper().setVisibility(
+                com.fasterxml.jackson.annotation.PropertyAccessor.FIELD,
+                com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.ANY);
+        int bytes = legacy.writeValueAsBytes(input.messages()).length
+                + legacy.writeValueAsBytes(defaults.overrideWith(input.parameters()).toolSpecifications()).length;
+        var limits = new ReservationBudgetProperties();
+        limits.setMaxInputBytes(bytes);
+        var model = new BudgetModelDecorator(ledger, limits).decorate(delegate);
+        model.chat(input);
+        verify(ledger).reserve(eq("t1"), eq("u1"), anyString(), eq(bytes + 256L + limits.getMaxOutputTokens()));
+        limits.setMaxInputBytes(bytes - 1);
+        assertThatThrownBy(() -> model.chat(input)).hasMessage("model input exceeds budget limit");
+        verify(delegate, times(1)).chat(any(), any());
+    }
+
+    @Test
+    void imageAllowanceDoesNotDependOnBase64Length() {
+        identity();
+        var delegate = mock(ChatModel.class);
+        when(delegate.defaultRequestParameters()).thenReturn(ChatRequestParameters.builder().build());
+        when(delegate.chat(any(), any())).thenReturn(response());
+        var model = decorator.decorate(delegate);
+        for (String encoded : new String[]{"AAAA", "AAAA".repeat(40000)}) {
+            var image = dev.langchain4j.data.message.ImageContent.from(encoded, "image/png");
+            model.chat(ChatRequest.builder().messages(UserMessage.from(image)).build());
+        }
+        var amount = ArgumentCaptor.forClass(Long.class);
+        verify(ledger, times(2)).reserve(eq("t1"), eq("u1"), anyString(), amount.capture());
+        assertThat(amount.getAllValues()).containsOnly(amount.getValue());
+        assertThat(amount.getValue()).isGreaterThan((long) new ReservationBudgetProperties().getImageTokenAllowance());
+    }
+
     @Test void admissionRunsBeforeProviderAndOutputIsBounded() {
         identity();
         var delegate = mock(ChatModel.class);

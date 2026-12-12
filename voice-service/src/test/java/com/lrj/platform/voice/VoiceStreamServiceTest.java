@@ -1,6 +1,5 @@
 package com.lrj.platform.voice;
 
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.lrj.platform.security.PublicPayloadRedactor;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -130,8 +129,7 @@ class VoiceStreamServiceTest {
 
     @Test
     void publicStreamTextRedactorMasksTranscriptAndReplyPii() {
-        PublicPayloadRedactor redactor = new PublicPayloadRedactor(
-                JsonMapper.builder().findAndAddModules().build());
+        PublicPayloadRedactor redactor = PublicPayloadRedactor.standalone();
         VoiceStreamService service = new VoiceStreamService(
                 mock(ConversationClient.class), mock(SpeechService.class), 1, Runnable::run, redactor);
 

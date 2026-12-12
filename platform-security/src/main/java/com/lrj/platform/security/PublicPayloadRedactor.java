@@ -1,8 +1,8 @@
 package com.lrj.platform.security;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.json.JsonMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.lang.reflect.Array;
 import java.util.ArrayList;
@@ -30,10 +30,7 @@ public class PublicPayloadRedactor {
 
     /** 非 Spring 单测/兼容构造器使用；日期保持 Web JSON 的 ISO-8601 形态。 */
     public static PublicPayloadRedactor standalone() {
-        ObjectMapper mapper = JsonMapper.builder()
-                .findAndAddModules()
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .build();
+        ObjectMapper mapper = JsonMapper.builder().build();
         return new PublicPayloadRedactor(mapper);
     }
 
@@ -73,7 +70,7 @@ public class PublicPayloadRedactor {
         }
         try {
             return redact(objectMapper.convertValue(value, Object.class), depth + 1);
-        } catch (IllegalArgumentException ignored) {
+        } catch (IllegalArgumentException | JacksonException ignored) {
             return "[REDACTED-unserializable]";
         }
     }

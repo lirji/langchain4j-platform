@@ -18,6 +18,8 @@ import static com.lrj.platform.protocol.knowledge.KnowledgeSourceFeed.*;
 class KnowledgeSyncServiceTest {
     private final javax.sql.DataSource db = SyncTestSupport.database();
     private final SyncTestSupport.MutableClock clock = new SyncTestSupport.MutableClock();
+    private final com.lrj.platform.audit.AuditLogger audit =
+            new com.lrj.platform.audit.AuditLogger(new tools.jackson.databind.ObjectMapper());
     private final ObjectMapper json = new ObjectMapper();
     private final KnowledgeSyncStore store = new KnowledgeSyncStore(db, json, clock);
     private final HttpKnowledgeSource http = mock(HttpKnowledgeSource.class);
@@ -26,7 +28,7 @@ class KnowledgeSyncServiceTest {
     private final IngestionSubmissionService submissions = spy(new IngestionSubmissionService(new InMemoryDocumentSourceStore(), jobs,
             registry, new NoopKnowledgeAuthz(), clock, Set.of(IngestionSink.VECTOR, IngestionSink.REGISTRY)));
     private final KnowledgeSyncProperties.Source source = SyncTestSupport.source("tenant-" + UUID.randomUUID());
-    private KnowledgeSyncService service = new KnowledgeSyncService(store, http, submissions, registry, new NoopKnowledgeAuthz(), new com.lrj.platform.audit.AuditLogger(json));
+    private KnowledgeSyncService service = new KnowledgeSyncService(store, http, submissions, registry, new NoopKnowledgeAuthz(), audit);
     @AfterEach void clear() { TenantContext.clear(); }
 
     @Test void waitsForReadyAndResumesSnapshotAfterRestartWithoutRefetch() {
@@ -36,7 +38,7 @@ class KnowledgeSyncServiceTest {
         assertThat(service.status(source).status()).isEqualTo("SYNCING");
         String jobId = service.status(source).pendingJobId();
         ready(jobId);
-        service = new KnowledgeSyncService(new KnowledgeSyncStore(db, json, clock), http, submissions, registry, new NoopKnowledgeAuthz(), new com.lrj.platform.audit.AuditLogger(json));
+        service = new KnowledgeSyncService(new KnowledgeSyncStore(db, json, clock), http, submissions, registry, new NoopKnowledgeAuthz(), audit);
         clock.advance(); service.poll(source);
         assertThat(store.get(source).cursorValue).isEqualTo("c1");
         assertThat(store.get(source).pendingJson).isNull();
@@ -139,7 +141,7 @@ class KnowledgeSyncServiceTest {
         var auth = mock(com.lrj.platform.knowledge.authz.KnowledgeAuthz.class);
         when(auth.checkDocument(anyString(), anyString(), anyString(), eq("edit"))).thenReturn(true);
         doThrow(new IllegalStateException("dependency down")).doNothing().when(auth).onDocumentDeleted(anyString(), anyString());
-        service = new KnowledgeSyncService(store, http, submissions, registry, auth, new com.lrj.platform.audit.AuditLogger(json));
+        service = new KnowledgeSyncService(store, http, submissions, registry, auth, audit);
         when(http.fetch(source, "c1")).thenReturn(new Page(List.of(new Item("faq1", 2, null, null, true)), "c2"));
         clock.advance(); service.poll(source);
         assertThat(store.get(source).cursorValue).isEqualTo("c1");
@@ -152,7 +154,7 @@ class KnowledgeSyncServiceTest {
     @Test void deleteWithoutEditPermissionDoesNotHideDocument() {
         ingest(1, "first", "", "c1");
         var auth = mock(com.lrj.platform.knowledge.authz.KnowledgeAuthz.class);
-        service = new KnowledgeSyncService(store, http, submissions, registry, auth, new com.lrj.platform.audit.AuditLogger(json));
+        service = new KnowledgeSyncService(store, http, submissions, registry, auth, audit);
         when(http.fetch(source, "c1")).thenReturn(new Page(List.of(new Item("faq1", 2, null, null, true)), "c2"));
         clock.advance(); service.poll(source);
         assertThat(service.status(source).errorCode()).isEqualTo("INGESTION_FORBIDDEN");

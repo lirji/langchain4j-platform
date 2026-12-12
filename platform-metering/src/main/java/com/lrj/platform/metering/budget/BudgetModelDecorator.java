@@ -1,9 +1,10 @@
 package com.lrj.platform.metering.budget;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.lrj.platform.gateway.ChatModelDecorator;
 import com.lrj.platform.metering.TokenBudgetChatModelListener;
 import com.lrj.platform.security.TenantContext;
+import dev.langchain4j.data.message.ImageContent;
 import dev.langchain4j.model.ModelProvider;
 import dev.langchain4j.model.chat.*;
 import dev.langchain4j.model.chat.listener.ChatModelListener;
@@ -11,6 +12,13 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.request.ChatRequestParameters;
 import dev.langchain4j.model.chat.response.*;
 import dev.langchain4j.model.openai.OpenAiChatRequestParameters;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.json.JsonWriteFeature;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 
 import java.util.List;
 import java.util.Set;
@@ -21,18 +29,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class BudgetModelDecorator implements ChatModelDecorator {
     private final BudgetLedger ledger;
     private final ReservationBudgetProperties props;
-    private final ObjectMapper json = new ObjectMapper().setVisibility(
-            com.fasterxml.jackson.annotation.PropertyAccessor.FIELD, com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.ANY)
-            .registerModule(new com.fasterxml.jackson.databind.module.SimpleModule()
-                    .addSerializer(dev.langchain4j.data.message.ImageContent.class,
-                            new com.fasterxml.jackson.databind.JsonSerializer<dev.langchain4j.data.message.ImageContent>() {
-                                @Override public void serialize(dev.langchain4j.data.message.ImageContent image,
-                                        com.fasterxml.jackson.core.JsonGenerator output,
-                                        com.fasterxml.jackson.databind.SerializerProvider provider) throws java.io.IOException {
-                                    // 图像按显式 token allowance 预留，base64 字节不是文本 token。
-                                    output.writeStartObject(); output.writeStringField("type", "image"); output.writeEndObject();
-                                }
-                            }));
+    // 计量固定读取消息字段，避免 Web 层命名策略或日期配置改变预留量。
+    private static final JsonMapper BUDGET_JSON = JsonMapper.builder()
+            // 按旧版两个 Unicode 转义计量补充字符，避免同一请求升级后少预留 8 字节。
+            .disable(JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8)
+            .changeDefaultVisibility(visibility -> visibility.withFieldVisibility(JsonAutoDetect.Visibility.ANY))
+            .addModule(new SimpleModule().addSerializer(ImageContent.class, new ValueSerializer<>() {
+                @Override
+                public void serialize(ImageContent image, JsonGenerator output, SerializationContext context) {
+                    // 图片按独立额度预留，不将 base64 当作文本预算。
+                    output.writeStartObject();
+                    output.writeStringProperty("type", "image");
+                    output.writeEndObject();
+                }
+            }))
+            .build();
 
     public BudgetModelDecorator(BudgetLedger ledger, ReservationBudgetProperties props) {
         this.ledger = ledger; this.props = props;
@@ -103,16 +114,16 @@ public final class BudgetModelDecorator implements ChatModelDecorator {
         if (output <= 0 || output > props.getMaxOutputTokens()) throw new IllegalArgumentException("model output exceeds budget limit");
         try {
             // UTF-8 字节给文本 token 的保守预算，加上角色/工具封装余量；图片另外预留上限。
-            long bytes = json.writeValueAsBytes(request.messages()).length
-                    + json.writeValueAsBytes(merged.toolSpecifications()).length;
+            long bytes = BUDGET_JSON.writeValueAsBytes(request.messages()).length
+                    + BUDGET_JSON.writeValueAsBytes(merged.toolSpecifications()).length;
             if (bytes > props.getMaxInputBytes()) throw new IllegalArgumentException("model input exceeds budget limit");
             long images = request.messages().stream().filter(m -> m instanceof dev.langchain4j.data.message.UserMessage)
                     .map(m -> (dev.langchain4j.data.message.UserMessage) m)
-                    .flatMap(m -> m.contents().stream()).filter(c -> c instanceof dev.langchain4j.data.message.ImageContent).count();
+                    .flatMap(m -> m.contents().stream()).filter(c -> c instanceof ImageContent).count();
             var parameters = OpenAiChatRequestParameters.builder().overrideWith(merged).maxOutputTokens(output).build();
             return new Prepared(request.toBuilder().parameters(parameters).build(),
                     bytes + request.messages().size() * 256L + images * props.getImageTokenAllowance() + output);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalArgumentException("unable to bound model input", e);
         }
     }

@@ -1,11 +1,11 @@
 package com.lrj.platform.audit;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lrj.platform.security.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;

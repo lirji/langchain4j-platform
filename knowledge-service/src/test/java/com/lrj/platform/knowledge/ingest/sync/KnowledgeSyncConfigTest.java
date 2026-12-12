@@ -95,6 +95,9 @@ class KnowledgeSyncConfigTest {
     private ApplicationContextRunner persistentRunner() {
         return runner.withBean("ingestionJobDataSource", javax.sql.DataSource.class, SyncTestSupport::database)
                 .withBean(com.fasterxml.jackson.databind.ObjectMapper.class, com.fasterxml.jackson.databind.ObjectMapper::new)
+                .withConfiguration(org.springframework.boot.autoconfigure.AutoConfigurations.of(
+                        org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration.class))
+                .withUserConfiguration(com.lrj.platform.audit.PlatformAuditAutoConfiguration.class)
                 .withBean(com.lrj.platform.knowledge.ingest.job.IngestionSubmissionService.class,
                         () -> org.mockito.Mockito.mock(com.lrj.platform.knowledge.ingest.job.IngestionSubmissionService.class))
                 .withBean(com.lrj.platform.knowledge.lifecycle.DocumentRegistry.class,

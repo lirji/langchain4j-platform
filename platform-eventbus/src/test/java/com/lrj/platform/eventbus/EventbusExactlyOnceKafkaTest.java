@@ -100,12 +100,7 @@ class EventbusExactlyOnceKafkaTest {
     @SpringBootConfiguration
     @EnableAutoConfiguration
     static class TestApp {
-        // 最小（无 web）应用没有自动装配的 ObjectMapper（真实服务由 starter-web 提供）；显式给一个（带 JavaTime）。
-        @Bean
-        ObjectMapper objectMapper() {
-            return new ObjectMapper().registerModule(new JavaTimeModule());
-        }
-
+        // 发布端使用 Boot 自动装配的 Jackson 3，消费端保留旧版读取器验证滚动升级。
         @Bean
         TestConsumer testConsumer(ProcessedEventStore store) {
             return new TestConsumer(store);
