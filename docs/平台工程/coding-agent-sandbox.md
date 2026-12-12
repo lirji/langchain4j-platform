@@ -2,7 +2,7 @@
 
 ## 目标与边界
 
-评测分为两层：Codex 候选在独立临时 Git worktree 中以 `workspace-write` 运行；候选结束后，Maven/Bash 验证在无网络 Docker 中重新执行。Docker 验证层不等于把 Codex 认证和模型连接搬进容器，两者必须分别记录。
+评测分为两层：Codex 候选在只含起始提交与文件树的独立临时 Git 仓库中以 `workspace-write` 运行；候选结束后，Maven/Bash 验证在无网络 Docker 中重新执行。Docker 验证层不等于把 Codex 认证和模型连接搬进容器，两者必须分别记录。
 
 沙箱保护的是宿主凭据、网络和共享写路径，不保证识别所有恶意内核利用。它只用于本地/CI 前的候选验证，不能承载生产密钥或 Docker socket。
 

@@ -235,7 +235,7 @@ async function main() {
     if (command === 'prepare') {
         assertOptions(options, ['case', 'manifest', 'repo', 'oracle'], ['case']);
         const dataset = await loadDataset(options.manifest ?? DEFAULT_MANIFEST);
-        const metadata = await prepareWorktree(options.repo ?? process.cwd(), findCase(dataset, options.case), options.oracle === true);
+        const metadata = await prepareWorktree(options.repo ?? process.cwd(), findCase(dataset, options.case), options.oracle === true, options.oracle !== true);
         await writeJson(null, metadata);
         return 0;
     }

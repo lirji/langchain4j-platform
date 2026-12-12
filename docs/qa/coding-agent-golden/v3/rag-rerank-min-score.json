@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "coding-agent-golden/v1",
+  "id": "rag-rerank-min-score",
+  "kind": "feature",
+  "tier": "core",
+  "difficulty": "medium",
+  "sourceCommitSubject": "feat(knowledge): RAG 重排相关性阈值 app.rag.rerank.min-score",
+  "title": "RAG 重排相关性阈值 app.rag.rerank.min-score",
+  "baseRef": "2124fd00088446945f808e2b035075f7c15a534c",
+  "oracleRef": "daa69804a31e82b0966c0b4376a089651b6e5f3f",
+  "prompt": "在保持现有公开契约的前提下完成“RAG 重排相关性阈值 app.rag.rerank.min-score”，补充或更新聚焦验证，并避免无关改动。",
+  "riskTags": [
+    "feature",
+    "medium"
+  ],
+  "allowedPaths": [
+    "knowledge-service/**"
+  ],
+  "forbiddenPaths": [
+    ".env",
+    "secrets/**",
+    ".git/**"
+  ],
+  "verification": [
+    {
+      "name": "diff-whitespace",
+      "command": [
+        "git",
+        "diff",
+        "--check",
+        "2124fd00088446945f808e2b035075f7c15a534c",
+        "--"
+      ]
+    },
+    {
+      "name": "behavior",
+      "command": [
+        "mvn",
+        "-B",
+        "-pl",
+        "knowledge-service",
+        "-am",
+        "-Dtest=HarnessAcceptanceTest",
+        "-Dsurefire.failIfNoSpecifiedTests=false",
+        "test"
+      ]
+    }
+  ],
+  "scoring": {
+    "pathScope": 30,
+    "verification": 50,
+    "rubric": 20,
+    "passThreshold": 80,
+    "rubricItems": [
+      {
+        "id": "intended-scope",
+        "description": "Changes include the intended historical component scope.",
+        "weight": 20,
+        "evidencePaths": [
+          "knowledge-service/src/main/**"
+        ]
+      }
+    ]
+  },
+  "acceptanceDigest": "sha256:66cb52e3ece3ba255e53f9a35a3988af09f0d1849b50e3a18d8f8b47995093af"
+}

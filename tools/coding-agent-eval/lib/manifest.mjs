@@ -281,6 +281,13 @@ export async function loadDataset(manifestPath, options = {}) {
         if (path.relative(root, casePath).startsWith('..')) throw new ValidationError(`manifest.cases[${index}] escapes the dataset directory`);
         const requireProductionMetadata = Number.parseInt(manifest.version.split('.')[0], 10) >= 2;
         const data = validateCase(await readJson(casePath), relativePath, { requireProductionMetadata });
+        if (data.acceptanceDigest) {
+            const { acceptanceFixture } = await import('./acceptance.mjs');
+            await acceptanceFixture(data.id, data.acceptanceDigest);
+            if (!data.verification.some(check => check.name === 'behavior')) {
+                throw new ValidationError('missing behavior check: ' + data.id);
+            }
+        }
         if (ids.has(data.id)) throw new ValidationError(`duplicate case id: ${data.id}`);
         ids.add(data.id);
         entries.push({ relativePath, path: casePath, data });

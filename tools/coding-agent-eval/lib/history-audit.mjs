@@ -13,7 +13,7 @@ export async function auditDatasetHistory(dataset, repository) {
         if (parent.exitCode !== 0 || parent.stdout.trim() !== data.baseRef) {
             errors.push(`${data.id}: baseRef is not the direct oracle parent`);
         }
-        const diff = await runCommand(['git', 'diff', '--name-only', '-z', data.baseRef, data.oracleRef, '--'], { cwd: root });
+        const diff = await runCommand(['git', 'diff', '--name-only', '-z', '--no-renames', data.baseRef, data.oracleRef, '--'], { cwd: root });
         if (diff.exitCode !== 0) {
             errors.push(`${data.id}: cannot inspect oracle diff`);
             continue;

@@ -72,6 +72,8 @@ jobs:
         run: |
           node tools/coding-agent-eval/cli.mjs validate
           node tools/coding-agent-eval/cli.mjs audit --repo .
+          node tools/coding-agent-eval/cli.mjs validate --manifest docs/qa/coding-agent-golden/manifest-v3.json
+          node tools/coding-agent-eval/cli.mjs audit --repo . --manifest docs/qa/coding-agent-golden/manifest-v3.json
 
       - name: Run evaluator tests
         run: node --test tools/coding-agent-eval/test/*.test.mjs

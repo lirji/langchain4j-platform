@@ -1,0 +1,28 @@
+package com.lrj.platform.order;
+
+import com.lrj.platform.security.TenantContext;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import static org.mockito.Mockito.*;
+
+/** 历史版本的 JDBC 参数契约。订单和客户关联均使用当前请求租户。 */
+class HarnessAcceptanceTest {
+    @Test
+    void bothTenantParametersFollowTheRequest() {
+        var jdbc = mock(JdbcTemplate.class);
+        var store = new JdbcOrderStore(jdbc, false);
+        try {
+            for (String tenant : Set.of("alpha", "beta")) {
+                TenantContext.set(new TenantContext.Tenant(tenant, "caller", Set.of()));
+                store.findByOrderNo("101");
+                verify(jdbc).query(argThat((String sql) -> sql.contains("c.tenant_id = ?")
+                        && sql.contains("o.tenant_id = ?")), any(RowMapper.class),
+                        eq(tenant), eq("101"), eq(tenant));
+            }
+        } finally {
+            TenantContext.clear();
+        }
+    }
+}

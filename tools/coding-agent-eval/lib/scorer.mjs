@@ -1,3 +1,4 @@
+import { verifyBehavior } from './acceptance.mjs';
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { changedFiles, repositoryRoot, runCommand } from './git.mjs';
@@ -38,7 +39,10 @@ export async function scoreCase(caseData, workspace, options = {}) {
             throw new ValidationError(`verification cwd escapes workspace: ${check.cwd}`);
         }
         const commandRunner = options.commandRunner ?? ((command, context) => runCommand(command, context));
-        const result = await commandRunner(check.command, { cwd, root, env: verificationEnvironment() });
+        const context = { cwd, root, env: verificationEnvironment() };
+        const result = check.name === 'behavior' && caseData.acceptanceDigest
+            ? await verifyBehavior(caseData, check.command, context, commandRunner)
+            : await commandRunner(check.command, context);
         checks.push({
             name: check.name,
             command: check.command,
@@ -47,7 +51,8 @@ export async function scoreCase(caseData, workspace, options = {}) {
             durationMs: result.durationMs,
             isolation: result.isolation ?? 'host',
             timedOut: result.timedOut === true,
-            passed: result.exitCode === 0,
+            passed: result.exitCode === 0 && result.behaviorVerified !== false,
+            behaviorVerified: result.behaviorVerified,
             stdout: trimOutput(result.stdout),
             stderr: trimOutput(result.stderr)
         });

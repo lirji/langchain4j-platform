@@ -24,11 +24,14 @@ export async function aggregateReports(inputDirectory, dataset) {
         seenCaseIds.add(report.caseId);
         reports.push(report);
     }
+    const versions = new Set(reports.map(report => report.scoringVersion ?? '1'));
+    if (versions.size > 1) throw new ValidationError('cannot combine different scoring versions');
     const passed = reports.filter((report) => report.verdict === 'pass').length;
     const totalScore = reports.reduce((sum, report) => sum + Number(report.scores?.total ?? 0), 0);
     return {
         schemaVersion: 'coding-agent-benchmark/v1',
         toolVersion: '1.0.0',
+        scoringVersion: [...versions][0],
         dataset: {
             id: dataset.manifest.datasetId,
             version: dataset.manifest.version,

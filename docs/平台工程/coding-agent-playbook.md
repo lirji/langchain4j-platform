@@ -82,6 +82,10 @@ node tools/coding-agent-eval/cli.mjs report \
   --output /tmp/coding-agent-benchmark.json
 ```
 
+`prepare` 和 Codex 基准使用只含起始版本的 Git 快照。该快照隔离 Git 历史，宿主文件、网络和模型执行仍需独立限制。评分规则版本 2 检查删除、移动两端和证据得分。旧计划只能查看历史报告，重跑须新建计划。不得混合两版得分。
+
+可选 `--manifest docs/qa/coding-agent-golden/manifest-v3.json` 在 v2 的 50 项任务基础上优先排列三个试点。为 plan、run 和 report 指定同一清单，plan 用 `--case-limit 3` 可限定试点。评分器在候选退出后复制工作区，排除 Git、构建产物和前端依赖，拒绝符号链接，按摘要加入独立 JUnit 测试。仅有 Maven 退出码 0 不足以通过，须有 HarnessAcceptanceTest 已执行且无跳过的 Surefire 摘要。详见[技术评审与校准边界](harness-implementation.md)。
+
 `prepare --oracle` 可创建参考 commit worktree，用于评分器校准。它不代表候选结果，也不得进入模型结果统计。
 
 ### 可恢复 Benchmark
@@ -123,7 +127,7 @@ node tools/coding-agent-eval/cli.mjs benchmark report --run-dir /tmp/codex-basel
 
 ## 6. 得分与报告解释
 
-默认 Case 由路径范围 30 分、验证命令 50 分、rubric 证据 20 分组成，阈值 80。即使总分达到阈值，只要出现越界/禁止路径或任一验证命令失败，最终仍是 `fail`。
+默认 Case 由路径范围 30 分、验证命令 50 分、rubric 证据 20 分组成，阈值 80。即使总分达到阈值，只要出现越界/禁止路径、要求 Rubric 却无任何得分证据或任一验证命令失败，最终仍是 `fail`。
 
 报告至少记录 dataset/tool/case 版本、digest、base/oracle ref、变更文件、每条命令的退出码与耗时、rubric 证据、总分和 verdict。命令输出会截断，避免把大日志或敏感信息写入报告。
 

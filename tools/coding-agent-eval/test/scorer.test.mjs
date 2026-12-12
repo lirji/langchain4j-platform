@@ -143,3 +143,23 @@ test('candidate snapshot contains only the base revision and no future objects',
         await cleanupWorktree(metadata);
     }
 });
+
+test('v3 behavior check requires a successful, executed test in a disposable copy', async () => {
+    const { loadDataset } = await import('../lib/manifest.mjs');
+    const dataset = await loadDataset('docs/qa/coding-agent-golden/manifest-v3.json');
+    const { root, baseRef } = await createRepository();
+    const data = dataset.cases[0].data;
+    const task = fixtureCase(baseRef, { id: data.id, acceptanceDigest: data.acceptanceDigest,
+        verification: [data.verification[1]] });
+    await writeFile(path.join(root, 'src', 'main.txt'), 'fix\n');
+    for (const skipped of [1, 0]) {
+        const report = await scoreCase(task, root, { commandRunner: async (_, context) => {
+            assert.notEqual(context.root, root);
+            return { exitCode: 0, stderr: '', stdout:
+                `Tests run: 1, Failures: 0, Errors: 0, Skipped: ${skipped}, Time elapsed: 1 s -- in com.lrj.platform.knowledge.rerank.HarnessAcceptanceTest` };
+        } });
+        assert.equal(report.verdict, skipped ? 'fail' : 'pass');
+    }
+    assert.deepEqual(await changedFiles(root, baseRef), ['src/main.txt']);
+    await assert.rejects(scoreCase({ ...task, acceptanceDigest: 'invalid' }, root), /digest mismatch/);
+});

@@ -1,0 +1,31 @@
+package com.lrj.platform.workflow;
+
+import com.lrj.platform.audit.AuditLogger;
+import com.lrj.platform.eventbus.EventPublisher;
+import com.lrj.platform.protocol.event.WorkflowTerminalMessage;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
+
+/** 模拟发送成功但未写回确认，重新领取同一行时事件身份必须稳定。 */
+class HarnessAcceptanceTest {
+    @Test
+    void replayPreservesEventIdentity() {
+        var outbox = mock(WorkflowTerminalEventOutbox.class);
+        var publisher = mock(EventPublisher.class);
+        var props = new WorkflowProperties();
+        props.getTerminalNotification().setMode("kafka");
+        var row = new WorkflowTerminalEventOutbox.Row("i-7", "acme", "u", "granted", "http://cb", 0);
+        when(outbox.claimDue(anyLong(), anyInt())).thenReturn(List.of(row));
+        var relay = new WorkflowTerminalEventRelay(outbox, mock(WorkflowReplyStore.class), publisher,
+                props, mock(AuditLogger.class));
+        relay.dispatch();
+        relay.dispatch();
+        var messages = ArgumentCaptor.forClass(WorkflowTerminalMessage.class);
+        verify(publisher, times(2)).publish(anyString(), eq("acme"), messages.capture());
+        assertThat(messages.getAllValues()).extracting(WorkflowTerminalMessage::eventId)
+                .containsExactly("workflow:i-7", "workflow:i-7");
+    }
+}

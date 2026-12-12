@@ -1,0 +1,18 @@
+package com.lrj.platform.knowledge.rerank;
+
+import com.lrj.platform.knowledge.KnowledgeQueryService.Hit;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 初始分高不能抵消重排分低，阈值边界应保留。 */
+class HarnessAcceptanceTest {
+    @Test
+    void thresholdUsesRerankedScore() {
+        var hits = List.of(new Hit("bad", 0.95, "doc", "a", null, "0", "bad", "vector", false),
+                new Hit("edge", 0.1, "doc", "b", null, "0", "edge", "vector", false));
+        var ranker = new LlmReranker((q, text) -> text.equals("edge") ? 0.5 : 0.49, 3, 0.5);
+        assertThat(ranker.rerank("query", hits, 5)).extracting(Hit::id).containsExactly("edge");
+        assertThat(new LlmReranker((q, text) -> 0.0, 3, 0.0).rerank("q", hits, 5)).hasSize(2);
+    }
+}
