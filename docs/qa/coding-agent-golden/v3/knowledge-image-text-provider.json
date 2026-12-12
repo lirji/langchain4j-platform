@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "coding-agent-golden/v1",
+  "id": "knowledge-image-text-provider",
+  "kind": "feature",
+  "tier": "core",
+  "difficulty": "medium",
+  "sourceCommitSubject": "feat(knowledge): add HTTP image text provider",
+  "title": "add HTTP image text provider",
+  "baseRef": "6855ce091b8bb7d5f7b6ee430cbfa31d0313e768",
+  "oracleRef": "2eeb78ffccfc7f8714e7176e54de9009b1aebbd9",
+  "prompt": "在保持现有公开契约的前提下完成“add HTTP image text provider”，补充或更新聚焦验证，并避免无关改动。",
+  "riskTags": [
+    "feature",
+    "medium"
+  ],
+  "allowedPaths": [
+    "README.md",
+    "docs/**",
+    "knowledge-service/**"
+  ],
+  "forbiddenPaths": [
+    ".env",
+    "secrets/**",
+    ".git/**"
+  ],
+  "verification": [
+    {
+      "name": "diff-whitespace",
+      "command": [
+        "git",
+        "diff",
+        "--check",
+        "6855ce091b8bb7d5f7b6ee430cbfa31d0313e768",
+        "--"
+      ]
+    },
+    {
+      "name": "behavior",
+      "command": [
+        "mvn",
+        "-B",
+        "-pl",
+        "knowledge-service",
+        "-am",
+        "-Dtest=HarnessAcceptanceTest",
+        "-Dsurefire.failIfNoSpecifiedTests=false",
+        "test"
+      ]
+    }
+  ],
+  "scoring": {
+    "pathScope": 30,
+    "verification": 50,
+    "rubric": 20,
+    "passThreshold": 80,
+    "rubricItems": [
+      {
+        "id": "intended-scope",
+        "description": "Changes include the intended historical component scope.",
+        "weight": 20,
+        "evidencePaths": [
+          "knowledge-service/src/main/**"
+        ]
+      }
+    ]
+  },
+  "acceptanceDigest": "sha256:dc6ed7edf163f813da09fa1e74faca135be84cb97efb77724b5d87b306c18c7a"
+}

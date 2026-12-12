@@ -1,0 +1,53 @@
+package com.lrj.platform.agent;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lrj.platform.gateway.GatewayChatModelFactory;
+import com.lrj.platform.gateway.GatewayClientProperties;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 从真实决策入口观察 HTTP 报文，同时验证普通聊天不受影响。 */
+class HarnessAcceptanceTest {
+    @Test
+    void onlyDecisionsRequestJsonObjects() throws Exception {
+        var mapper = new ObjectMapper();
+        var bodies = new ConcurrentLinkedQueue<byte[]>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        String thought = "使用 \"fixture\"";
+        String decision = mapper.writeValueAsString(Map.of("thought", thought, "action", "finish",
+                "actionInput", "", "note", "", "finalAnswer", "ok"));
+        byte[] response = mapper.writeValueAsBytes(Map.of("id", "fixture", "model", "fixture",
+                "object", "chat.completion", "created", 1, "choices", List.of(Map.of("index", 0,
+                "finish_reason", "stop", "message", Map.of("role", "assistant", "content", decision)))));
+        server.createContext("/v1/chat/completions", exchange -> {
+            try (exchange) {
+                bodies.add(exchange.getRequestBody().readAllBytes());
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            }
+        });
+        server.start();
+        try {
+            var props = new GatewayClientProperties();
+            props.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+            props.setApiKey("fixture");
+            var factory = new GatewayChatModelFactory(props, List.of());
+            var result = new AgentConfig().agentBrain(factory).decide("fixture", "finish", "", "");
+            assertThat(result.thought()).isEqualTo(thought);
+            assertThat(mapper.readTree(bodies.remove()).path("response_format").path("type").asText())
+                    .isEqualTo("json_object");
+            factory.build().chat("fixture");
+            assertThat(mapper.readTree(bodies.remove()).has("response_format")).isFalse();
+        } finally {
+            server.stop(0);
+        }
+    }
+}

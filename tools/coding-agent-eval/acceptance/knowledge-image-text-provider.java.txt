@@ -1,0 +1,35 @@
+package com.lrj.platform.knowledge.lifecycle;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestTemplate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
+
+/** 校验图片字节、说明和 OCR 文本的对应关系，以及上游失败时的空结果。 */
+class HarnessAcceptanceTest {
+    @Test
+    void sendsOriginalBytesAndKeepsCaptionSeparateFromOcr() {
+        var props = new ImageTextProviderProperties();
+        props.setEndpointUrl("http://127.0.0.1:1/image");
+        var http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        server.expect(requestTo(props.getEndpointUrl()))
+                .andExpect(content().json("""
+                        {"filename":"fixture.png","contentType":"image/png","imageBase64":"AP8B"}
+                        """))
+                .andRespond(withSuccess("""
+                        {"caption":"一张车票","ocrText":"A17"}
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(props.getEndpointUrl())).andRespond(withServerError());
+        var provider = new HttpImageTextProvider(http, props);
+        byte[] bytes = {0, -1, 1};
+        assertThat(provider.extract("fixture.png", "image/png", bytes))
+                .isEqualTo(new ImageTextExtraction("一张车票", "A17"));
+        assertThat(provider.extract("fixture.png", "image/png", bytes).isEmpty()).isTrue();
+        server.verify();
+    }
+}

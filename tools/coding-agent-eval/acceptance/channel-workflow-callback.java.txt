@@ -1,0 +1,27 @@
+package com.lrj.platform.channel;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 验证回调头、结果和元数据冲突时的路由优先级。 */
+class HarnessAcceptanceTest {
+    @Test
+    void callbackHeadersOverrideBodyAndNestedReplyReachesTarget() {
+        Map<String, Object> body = Map.of("instanceId", "body-id", "status", "pending",
+                "metadata", Map.of("channel", "fixture", "target", "fallback"),
+                "result", Map.of("reply", "已完成", "target", " room-9 "));
+        var event = ChannelCallbackMapper.fromPayload("workflow", body, "header-id", "completed");
+        assertThat(event.sourceId()).isEqualTo("header-id");
+        assertThat(event.status()).isEqualTo("completed");
+        assertThat(event.metadata()).containsEntry("sourceId", "header-id").containsEntry("payload", body);
+        assertThat(event.channel()).isEqualTo("fixture");
+        assertThat(event.target()).isEqualTo("room-9");
+        assertThat(event.message()).isEqualTo("已完成");
+        var fallback = ChannelCallbackMapper.fromPayload("workflow", body, " ", null);
+        assertThat(fallback.sourceId()).isEqualTo("body-id");
+        assertThat(fallback.status()).isEqualTo("pending");
+    }
+}
