@@ -29,3 +29,5 @@
 第二批从 5f7e63b 继续，分支 feat/harness-delivery-recovery。先验证 Kafka 出站在确认丢失、并发重放、租户冲突下的外部发送次数，使用隔离的本地测试资源。继续保留生产发布 HOLD。
 
 第二批已实现渠道 V4 登记、租户核对、门户 DAG 诊断与研发评测配对重跑。隔离 MySQL/Kafka 4 项通过，同一偏移量三次消费仅一次 HTTP 请求。Java 常规 201 项通过、2 项条件跳过，前端 611 项和评测工具 43 项通过。详见[技术评审与恢复边界](docs/平台工程/harness-implementation.md)。开关默认关闭，未改生产权限，未运行付费模型。第三方回执核查、获准样本的真实对照和跨服务取消/重规划联验仍待验证。提交与远程 CI 以任务分支和 main 实际状态为准。
+
+第三批从 67e91f1 继续，分支 feat/harness-judge-calibration。[技术评审](docs/平台工程/harness-implementation.md)记录 v3.1 六项行为验收、两个 Python 进程与 Java H2 的恢复和取消验证、Tomcat 10.1.63 补丁及 OpenAI 校准。全仓 1,724 项通过、30 项条件跳过，提示调整后 eval 及上游 239 项通过。仅 OpenAI，合成样本两轮 9/10、10/10，20 次授权已用完，不自动重跑。后续优先复核新 SBOM、补齐 44 项行为验收并联验 HTTP 取消传播。生产仍 HOLD，远程交付和 CI 状态按 main 实际提交核对。

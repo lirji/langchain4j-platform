@@ -154,3 +154,18 @@ AGENTSCOPE_TEST_PYTHON="$PWD/../agentscope-platform/.venv/bin/python" \
 在[父 POM](../../pom.xml)覆盖 Spring Boot 管理的 tomcat.version，统一采用 Maven 仓库可解析的 10.1.63，保持 10.1 系列。集中更新避免各服务独立指定造成 core、EL、WebSocket 混用，代价是需要自行跟踪后续 Boot BOM 和容器兼容性。已从测试类路径确认三个组件版本相同。执行 `mvn -B -fae test`，26 个模块构建成功，1,724 项通过，30 项条件跳过。供应链配置、可观测性和 MyBatis 边界检查通过。
 
 保留原 Trivy 门槛，实际剩余数量以新提交的聚合 SBOM 扫描为准。后续按依赖族分别验证 Bouncy Castle、Netty、Jackson 等升级。若容器不兼容，撤回版本覆盖后重建全部服务，旧版本已有扫描发现，生产继续 HOLD。
+
+### OpenAI 合成问答校准
+
+首轮严格 JSON 解析成功，但一个错误答案越过了 0.70 门槛。旧提示只定义分数两端，给了固定 85 分示例，缺少关键事实冲突的评分规则。[新提示](../../eval-service/src/main/java/com/lrj/platform/eval/LlmEvalJudge.java)去掉示例分，接受语义等价的改写，关键事实矛盾或违反明确禁令计零分。保留原分数范围、解析器、温度和阈值。这会影响所有启用该 Judge 的路由，切换前后应分别保存基线。
+
+[十个虚构样本](../../eval-service/src/test/java/com/lrj/platform/eval/JudgeCalibrationTest.java)覆盖时间、金额、无证据推断、否定和响应内指令、数量关系。正负各五个，标签仅用于本地统计。两轮实测均为 gpt-4o-mini-2024-07-18。
+
+| 提示 | 正确放行 | 正确拒绝 | 误放 | 误拒 | 未完成 | 总 Token |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 原版 | 5 | 4 | 1 | 0 | 0 | 1182 |
+| 修改后 | 5 | 5 | 0 | 0 | 0 | 1612 |
+
+首轮未通过全对断言且仅有汇总，无法追溯具体误放项。复测增加样本编号与分数记录，前五项均为 1，后五项均为 0。总用量增加约 36%。同一组小样本参与了调优，不能据此推断线上准确率、认定误放由示例分导致或证明模型优于其他供应商。下一步使用未参与调优的独立标注集，单列部分满足、拒答和跨语言样本。回滚时恢复原提示并重建评审基线。
+
+[一次性校准脚本](../../deploy/calibrate-judge.py)仅在另行授权后运行 `python3 deploy/calibrate-judge.py --allow-paid-synthetic`。每次最多十次请求，使用环境变量 OPENAI_API_KEY。Java 通过实际 GatewayChatModelFactory 和一次性回环代理访问 OpenAI，客户端重试为零，代理不跟随重定向，首个上游故障后停止外发。离线验证了令牌、限次和故障停止。常规 CI 不请求外部模型。本次只用 OpenAI，授权的 20 次已用完。未经过生产 LiteLLM、租户虚拟密钥或业务数据。修改后重跑 eval-service 及上游，239 项通过、5 项条件跳过。
