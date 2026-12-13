@@ -13,6 +13,8 @@ import com.lrj.platform.conversation.shadow.ConversationShadowObserver;
 import com.lrj.platform.protocol.conversation.ConversationGenerationRequest;
 import com.lrj.platform.protocol.conversation.ConversationHistoryMessage;
 import com.lrj.platform.security.TenantContext;
+import com.lrj.platform.security.RequestDeadlineContext;
+import org.springframework.web.server.ResponseStatusException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +39,7 @@ class ConversationControllerTest {
 
     @AfterEach
     void clearTenant() {
+        RequestDeadlineContext.clear();
         TenantContext.clear();
     }
 
@@ -48,6 +51,23 @@ class ConversationControllerTest {
     /** 默认全关的护栏（不拦截、不脱敏）——等价于原有 /chat 行为。 */
     private static ConversationGuardrail disabledGuardrail() {
         return new ConversationGuardrail(false, "block", false);
+    }
+
+    @Test
+    void expiredAfterRetrievalDoesNotStartGeneration() {
+        var assistant = mock(Assistant.class);
+        var augmenter = mock(RagPromptAugmenter.class);
+        when(augmenter.contextWithHits("hello", null)).thenAnswer(call -> {
+            RequestDeadlineContext.set(1L);
+            return new RagPromptAugmenter.RagContext("", List.of());
+        });
+        var controller = new ConversationController(assistant, augmenter, disabledCache(), disabledGuardrail(),
+                new NoopHistoryAwareQueryCompressor(), new NoopGroundingChecker(), STYLE);
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.chat("c1", Map.of("message", "hello")))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        ex -> assertThat(ex.getStatusCode().value()).isEqualTo(504));
+        org.mockito.Mockito.verifyNoInteractions(assistant);
     }
 
     @Test

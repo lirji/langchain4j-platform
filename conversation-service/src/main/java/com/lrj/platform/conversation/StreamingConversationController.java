@@ -1,5 +1,6 @@
 package com.lrj.platform.conversation;
 
+import com.lrj.platform.security.RequestDeadlineContext;
 import com.lrj.platform.conversation.memory.ConversationMemoryKey;
 import com.lrj.platform.conversation.grounding.GroundingChecker;
 import com.lrj.platform.conversation.grounding.GroundingResult;
@@ -82,8 +83,8 @@ public class StreamingConversationController {
         String message = body.getOrDefault("message", "");
         // 前置注入护栏：block 档命中即发一条 blocked 事件收尾，不进 LLM。
         ConversationGuardrail.InputDecision decision = guardrail.inspectInput(message);
-        SseEmitter emitter = createEmitter();
         if (decision.blocked()) {
+            SseEmitter emitter = createEmitter();
             try {
                 emitter.send(SseEmitter.event().name("blocked").data(decision.blockReply()));
                 emitter.send(SseEmitter.event().name("done").data(""));
@@ -98,14 +99,18 @@ public class StreamingConversationController {
         String category = body.get("category");
         String memoryKey = ConversationMemoryKey.of(tenant.tenantId(), tenant.userId(), chatId);
         // History-aware：追问经会话历史压缩为自包含检索 query（默认关时直通）；仅用于检索。
+        RequestDeadlineContext.requireActive();
         String retrievalQuery = historyCompressor.compress(memoryKey, effective);
+        RequestDeadlineContext.requireActive();
         RagPromptAugmenter.RagContext rag = ragPromptAugmenter.contextWithHits(retrievalQuery, category);
 
         // 累积逐 token 答案，结束时对 RAG 来源做 grounding 校验；token 已逐个发出无法回收，
         // 故 warn 以追加式 grounding-warning 事件补发（对齐单体）。默认关时 grounded → 不发。
         StringBuilder answer = new StringBuilder();
         StreamingPiiRedactor pii = new StreamingPiiRedactor(guardrail);
-        StreamControl control = new StreamControl();
+        // 检索完成后才计算 SSE 剩余时间，避免把检索耗时再次分配给流式生成。
+        SseEmitter emitter = createEmitter();
+        StreamControl control = new StreamControl(emitter::complete);
         emitter.onCompletion(() -> control.clientClosed("completion"));
         emitter.onTimeout(() -> {
             control.transportFailed("timeout");
@@ -123,9 +128,11 @@ public class StreamingConversationController {
         } catch (RuntimeException ignored) {
             log.warn("conversation stream shadow snapshot/submission failed");
         }
+        RequestDeadlineContext.requireActive();
         try {
             TokenStream stream = streamingAssistant.chat(memoryKey, style.getLanguage(), style.getTone(),
                     style.getCitationPolicy(), style.getExtra(), effective, rag.context());
+            if (control.expired()) return emitter;
             stream.onPartialResponseWithContext((partial, context) -> {
                     control.attach(context.streamingHandle());
                     control.callback(() -> {
@@ -160,8 +167,9 @@ public class StreamingConversationController {
         if (!control.running()) return;
         try {
             safeSend(emitter, pii.finish(), control);
-            if (control.closed()) return;
+            if (control.closed() || control.expired()) return;
             GroundingResult grounded = groundingChecker.verify(answer, rag.hits());
+            if (control.closed() || control.expired()) return;
             if (!grounded.grounded()) {
                 emitter.send(SseEmitter.event().name("grounding-warning")
                         .data(guardrail.redactOutput(String.join("；", grounded.warnings()))));
@@ -225,9 +233,18 @@ public class StreamingConversationController {
     }
 
     /** 单测可替换emitter验证发送失败; 生产仍使用原SseEmitter协议. */
-    protected SseEmitter createEmitter() { return new SseEmitter(SSE_TIMEOUT_MS); }
+    protected SseEmitter createEmitter() { return new SseEmitter(RequestDeadlineContext.remainingMillis(SSE_TIMEOUT_MS)); }
 
     static final class StreamControl {
+        private final Long deadline = RequestDeadlineContext.captureRaw();
+        private final Runnable finishOnExpiry;
+
+        StreamControl() { this(() -> {}); }
+
+        StreamControl(Runnable finishOnExpiry) {
+            this.finishOnExpiry = finishOnExpiry;
+        }
+
         private final AtomicBoolean closed = new AtomicBoolean(false);
         private final AtomicBoolean terminal = new AtomicBoolean(false);
         private final AtomicBoolean cancelRequested = new AtomicBoolean(false);
@@ -245,16 +262,27 @@ public class StreamingConversationController {
 
         /** SDK回调没有servlet ThreadLocal, 显式恢复grounding/预算所需身份并在回调后清理. */
         synchronized void callback(Runnable action) {
+            if (expired()) return;
+            Long previousDeadline = RequestDeadlineContext.captureRaw();
             var previous = TenantContext.captureRaw();
             var previousMdc = MDC.getCopyOfContextMap();
             try {
+                RequestDeadlineContext.restore(deadline);
                 if (tenant == null) TenantContext.clear(); else TenantContext.set(tenant);
                 if (mdc == null) MDC.clear(); else MDC.setContextMap(mdc);
                 action.run();
             } finally {
+                RequestDeadlineContext.restore(previousDeadline);
                 if (previous == null) TenantContext.clear(); else TenantContext.set(previous);
                 if (previousMdc == null) MDC.clear(); else MDC.setContextMap(previousMdc);
             }
+        }
+
+        // SDK 可能在容器超时通知前先回调。先停止模型与候选，再关闭已提交的 SSE。
+        boolean expired() {
+            if (deadline == null || deadline > System.currentTimeMillis()) return false;
+            if (!terminal.get() && transportFailed("deadline")) finishOnExpiry.run();
+            return true;
         }
 
         void prepareShadow(java.util.function.Supplier<ConversationStreamShadowObserver.Observation> factory) {
@@ -278,6 +306,8 @@ public class StreamingConversationController {
                 handle = current;
                 if (cancelRequested.get()) cancelUpstream();
             }
+            // 思考与工具调用也可能先于首个正文 token 到达。
+            expired();
         }
 
         void cancelUpstream() {
@@ -296,14 +326,16 @@ public class StreamingConversationController {
             if (!terminal.get()) transportFailed(reason);
         }
 
-        void transportFailed(String reason) {
+        boolean transportFailed(String reason) {
             if (closed.compareAndSet(false, true)) {
                 cancelUpstream();
                 try { shadow.cancel(); } catch (RuntimeException ignored) {
                     log.warn("conversation stream shadow cancellation failed");
                 }
                 log.info("chat stream downstream closed reason={} cancellationRequested=true", reason);
+                return true;
             }
+            return false;
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.lrj.platform.conversation;
 
+import com.lrj.platform.security.RequestDeadlineContext;
 import com.lrj.platform.observability.OutboundTraceForwarder;
 import com.lrj.platform.security.OutboundTenantForwarder;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,11 +29,28 @@ public class ConversationRagConfig {
                                        @Value("${app.conversation.rag.knowledge-base-url:http://localhost:8084}") String baseUrl,
                                        @Value("${app.conversation.rag.connect-timeout:1s}") Duration connectTimeout,
                                        @Value("${app.conversation.rag.read-timeout:3s}") Duration readTimeout) {
-        return builder
+        RestTemplate template = builder
                 .rootUri(baseUrl)
                 .additionalInterceptors(tenantForwarder, traceForwarder)
                 .connectTimeout(connectTimeout)
                 .readTimeout(readTimeout)
                 .build();
+        // 先缩短出站预算，再让平台拦截器写入统一的 deadline 头。不能缩短后续主模型的预算。
+        if (readTimeout.isPositive()) {
+            template.getInterceptors().add(0, (request, body, execution) -> {
+                Long parent = RequestDeadlineContext.captureRaw();
+                if (parent == null) return execution.execute(request, body);
+                RequestDeadlineContext.requireActive();
+                long now = System.currentTimeMillis();
+                long cap = Math.max(1L, readTimeout.toMillis());
+                try {
+                    if (parent - now > cap) RequestDeadlineContext.set(now + cap);
+                    return execution.execute(request, body);
+                } finally {
+                    RequestDeadlineContext.restore(parent);
+                }
+            });
+        }
+        return template;
     }
 }

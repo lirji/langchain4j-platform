@@ -6,6 +6,8 @@ import com.lrj.platform.conversation.guardrail.ConversationGuardrail;
 import com.lrj.platform.conversation.history.NoopHistoryAwareQueryCompressor;
 import com.lrj.platform.conversation.prompt.ResolvedAssistantStyle;
 import com.lrj.platform.security.TenantContext;
+import com.lrj.platform.security.RequestDeadlineContext;
+import org.springframework.web.server.ResponseStatusException;
 import dev.langchain4j.service.TokenStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -33,7 +35,18 @@ class StreamingConversationControllerTest {
 
     @AfterEach
     void clearTenant() {
+        RequestDeadlineContext.clear();
         TenantContext.clear();
+    }
+
+    @Test
+    void emitterCannotOutliveRemainingRequestBudget() {
+        var controller = new StreamingConversationController(mock(StreamingAssistant.class),
+                mock(RagPromptAugmenter.class), new ConversationGuardrail(false, "block", false),
+                new NoopHistoryAwareQueryCompressor(), new NoopGroundingChecker(), STYLE);
+        assertThat(controller.createEmitter().getTimeout()).isEqualTo(120_000L);
+        RequestDeadlineContext.set(System.currentTimeMillis() + 5000);
+        assertThat(controller.createEmitter().getTimeout()).isBetween(1L, 5000L);
     }
 
     @Test
@@ -114,6 +127,21 @@ class StreamingConversationControllerTest {
     }
 
     @Test
+    void expiredCallbackCancelsHandleAndFinishesOnlyOnce() {
+        var handle = mock(dev.langchain4j.model.chat.response.StreamingHandle.class);
+        var completed = new java.util.concurrent.atomic.AtomicInteger();
+        RequestDeadlineContext.set(1L);
+        var control = new StreamingConversationController.StreamControl(completed::incrementAndGet);
+        RequestDeadlineContext.clear();
+        control.attach(handle);
+        control.callback(() -> { throw new AssertionError("late model output"); });
+        control.callback(() -> { throw new AssertionError("late grounding"); });
+        verify(handle).cancel();
+        assertThat(completed.get()).isOne();
+        assertThat(control.running()).isFalse();
+    }
+
+    @Test
     void cancellationUsesSdkHandleAndAlsoCancelsLateHandle() {
         var first = mock(dev.langchain4j.model.chat.response.StreamingHandle.class);
         var late = mock(dev.langchain4j.model.chat.response.StreamingHandle.class);
@@ -133,11 +161,20 @@ class StreamingConversationControllerTest {
     void callbackIdentityIsCapturedAndRestoredWithoutLeakingAcrossThreads() throws Exception {
         var owner = new TenantContext.Tenant("acme", "alice", Set.of("chat"));
         TenantContext.set(owner);
+        long deadline = System.currentTimeMillis() + 60000;
+        RequestDeadlineContext.set(deadline);
         var control = new StreamingConversationController.StreamControl();
+        RequestDeadlineContext.clear();
         TenantContext.clear();
         try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
             executor.submit(() -> {
-                control.callback(() -> assertThat(TenantContext.current()).isEqualTo(owner));
+                RequestDeadlineContext.set(123L);
+                control.callback(() -> {
+                    assertThat(TenantContext.current()).isEqualTo(owner);
+                    assertThat(RequestDeadlineContext.captureRaw()).isEqualTo(deadline);
+                });
+                assertThat(RequestDeadlineContext.captureRaw()).isEqualTo(123L);
+                RequestDeadlineContext.clear();
                 assertThat(TenantContext.captureRaw()).isNull();
             }).get();
         }

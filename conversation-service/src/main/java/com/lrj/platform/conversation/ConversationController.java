@@ -1,5 +1,6 @@
 package com.lrj.platform.conversation;
 
+import com.lrj.platform.security.RequestDeadlineContext;
 import com.lrj.platform.conversation.memory.ConversationMemoryKey;
 import com.lrj.platform.conversation.cache.SemanticCache;
 import com.lrj.platform.conversation.grounding.GroundingChecker;
@@ -109,14 +110,20 @@ public class ConversationController {
         String memoryKey = ConversationMemoryKey.of(tenant.tenantId(), tenant.userId(), chatId);
         // History-aware：用会话历史把追问压缩为自包含检索 query（默认关时直通返回 effective）。
         // 仅用于检索；assistant.chat 仍传 effective，用户原始消息才进多轮记忆。
+        RequestDeadlineContext.requireActive();
         String retrievalQuery = historyCompressor.compress(memoryKey, effective);
         // 对话始终依赖用户历史和当前授权。即使旧缓存开关仍开启，也不读写租户级答案。
+        RequestDeadlineContext.requireActive();
         RagPromptAugmenter.RagContext rag = ragPromptAugmenter.contextWithHits(retrievalQuery, category);
+        RequestDeadlineContext.requireActive();
         var history = historyReader.snapshot(tenant.tenantId(), tenant.userId(), chatId);
+        RequestDeadlineContext.requireActive();
         String answer = assistant.chat(memoryKey, style.getLanguage(), style.getTone(),
                 style.getCitationPolicy(), style.getExtra(), effective, rag.context());
         // 候选在所有主模型调用结束后才执行, 不能抢占本请求的grounding预算.
+        RequestDeadlineContext.requireActive();
         GroundingResult grounded = groundingChecker.verify(answer, rag.hits());
+        RequestDeadlineContext.requireActive();
         try {
             shadowObserver.observe(
                     new ConversationGenerationRequest(
