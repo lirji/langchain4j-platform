@@ -110,12 +110,16 @@ curl -s -X POST 'http://localhost:8080/auth/login' \
 
 ### POST `/chat`
 
+- 可选请求头 `X-Request-Deadline-Ms` 使用绝对 Unix 毫秒。同步对话在生成、校验等阶段检查剩余时间，已过期时返回 504。仅知识检索超时且对话仍有预算时，沿用无检索上下文的降级行为。
+
 - 用途：普通聊天，可选 RAG 上下文增强。
 - 请求：`{ "message": "..." }`；可选 query `chatId=u1`。
 - 响应核心字段：`reply`、`chatId`、`tenantId`、`userId`。
 - 经网关：是。默认开启。RAG 增强**默认开启**（`CONVERSATION_RAG_ENABLED=true`，另配 `KNOWLEDGE_BASE_URL` 等；置 `false` 退回纯 LLM 直答）。
 
 ### POST `/chat/stream`
+
+- 同样接受 `X-Request-Deadline-Ms`。默认入站预算 30 秒，SSE 超时取检索后的剩余时间与 120 秒上限的较小值。流已开始时超过预算会关闭连接，调用方不能把缺少 `done` 的输出当作完整回答。
 
 - 用途：token 级 SSE 流式对话（与同步 `/chat` 同一套记忆键 `(tenantId, userId, chatId)`、RAG 增强、注入护栏）。流式不挂语义缓存。
 - 请求：`{ "message": "..." }`，可选 `category`；可选 query `chatId=u1`。
@@ -287,6 +291,8 @@ JSON 示例：
 - 经网关：是。**默认关闭**（需显式设置 `RAG_MULTIMODAL_ENABLED=true` 和可达多模态端点）。
 
 ### POST `/rag/query`（别名 `/knowledge/query`）
+
+- 召回排队和等待使用同一个绝对截止时间，超时返回 504，不返回部分召回结果。
 
 - 用途：RAG 查询，四路混排融合——vector / keyword（内存 BM25）/ es（Elasticsearch 真 BM25）/ 可选 graph；ES 参与时有效默认 RRF 融合。
 - 请求：`{ query, topK, minScore, category }`（`KnowledgeQueryRequest`）。

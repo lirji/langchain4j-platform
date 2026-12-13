@@ -240,6 +240,10 @@ confirmation 或 downstream key。issuer/audience/kid/header/TTL 由 Compose/Hel
 | `PLATFORM_SECURITY_HTTP_RESILIENCE_CIRCUIT_FAILURE_THRESHOLD` | `5` | 连续传输异常/5xx 后开启熔断 |
 | `PLATFORM_SECURITY_HTTP_RESILIENCE_CIRCUIT_RECOVERY` | `15s` | open 窗口；到期只允许一个 half-open 探针 |
 
+对话请求有剩余预算时，访问知识库还会按 `CONVERSATION_RAG_READ_TIMEOUT`（默认 `3s`）缩短传播给召回任务的截止时间。该子调用结束后恢复对话预算。并行召回超时会尝试中断执行中的任务并清理排队项。绝对时间依赖服务时钟同步，不能替代客户端的连接和读取超时。
+
+流式对话在检索后按剩余预算设置 SSE 超时，上限 120 秒。默认启用的入站过滤器在未给截止头时分配 30 秒，因此慢流可能比旧版提前关闭。需要更长时间的调用方可传明确的绝对截止时间，仍受服务端上限约束。观察 504、RAG 空上下文降级、流式连接提前关闭及下游实际在途数，确认模型客户端能响应取消。
+
 调用方仍必须配置比业务 deadline 更紧的 connect/read timeout；拦截器不重试请求。4xx 不计入熔断，
 传输异常与 5xx 计入。读取能力可返回明确 unavailable 或使用已有的空结果/原顺序降级（例如 rerank
 失败保留初始检索顺序）；退款、审批、回调等副作用不得因网络错误自动重放，也不得伪造成功。
