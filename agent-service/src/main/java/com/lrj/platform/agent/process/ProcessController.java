@@ -1,10 +1,13 @@
 package com.lrj.platform.agent.process;
 
+import com.lrj.platform.agent.RefundOperation;
 import com.lrj.platform.agent.async.AgentAsyncTaskService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import com.lrj.platform.agent.async.AgentTaskProgressSink;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
@@ -27,28 +30,31 @@ public class ProcessController {
     }
 
     @PostMapping("/agent/process/run")
-    public ResponseEntity<?> run(@RequestBody(required = false) Map<String, String> request) {
+    public ResponseEntity<?> run(@RequestBody(required = false) Map<String, String> request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String key) {
         String goal = request == null ? "" : request.getOrDefault("goal", "");
         if (goal == null || goal.isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "goal is required"));
         }
         try {
-            return ResponseEntity.ok(process.run(goal));
+            return ResponseEntity.ok(process.run(goal, AgentTaskProgressSink.noop(), RefundOperation.fromHeader(key)));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
         }
     }
 
     @PostMapping("/agent/process/run/async")
-    public ResponseEntity<?> runAsync(@RequestBody(required = false) Map<String, String> request) {
+    public ResponseEntity<?> runAsync(@RequestBody(required = false) Map<String, String> request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String key) {
         String goal = request == null ? "" : request.getOrDefault("goal", "");
         if (goal == null || goal.isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "goal is required"));
         }
+        var refund = RefundOperation.fromHeader(key);
         String webhookUrl = request == null ? null : request.get("webhookUrl");
         return ResponseEntity.accepted().body(tasks.submitWithProgress(
                 "AGENT_PROCESS",
                 AgentAsyncTaskService.input(Map.of("goal", goal), webhookUrl),
-                progress -> process.run(goal, progress)));
+                progress -> process.run(goal, progress, refund)));
     }
 }

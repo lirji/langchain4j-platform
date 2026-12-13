@@ -62,8 +62,13 @@ public class DeepAgentService {
     }
 
     public Run run(String goal) {
+        return run(goal, null);
+    }
+
+    /** 业务操作身份随本次调用和递归委派传递，不保存在共享服务或线程变量中。 */
+    public Run run(String goal, RefundOperation refund) {
         try {
-            return run(goal, 0);
+            return run(goal, 0, new RunBudget(refund));
         } finally {
             for (AgentAction action : actions.values()) {
                 if (action instanceof AgentRunListener listener) {
@@ -82,7 +87,10 @@ public class DeepAgentService {
     private final class RunBudget {
         private final long deadline = props.getMaxWallClockMs() > 0
                 ? clock.getAsLong() + props.getMaxWallClockMs() : Long.MAX_VALUE;
+        private final RefundOperation refund;
         private long used;
+
+        RunBudget(RefundOperation refund) { this.refund = refund; }
         private final Map<ActionKey, String> executed = new LinkedHashMap<>();
 
         String stopReason() {
@@ -94,7 +102,7 @@ public class DeepAgentService {
     }
 
     Run run(String goal, int depth) {
-        return run(goal, depth, new RunBudget());
+        return run(goal, depth, new RunBudget(null));
     }
 
     private Run run(String goal, int depth, RunBudget budget) {
@@ -211,13 +219,16 @@ public class DeepAgentService {
         }
         if (agentAction.oncePerRun()) {
             var key = new ActionKey(agentAction.name(), input.trim());
-            return budget.executed.computeIfAbsent(key, ignored -> invoke(agentAction, input));
+            return budget.executed.computeIfAbsent(key, ignored -> invoke(agentAction, input, budget.refund));
         }
-        return invoke(agentAction, input);
+        return invoke(agentAction, input, null);
     }
 
-    private String invoke(AgentAction agentAction, String input) {
+    private String invoke(AgentAction agentAction, String input, RefundOperation refund) {
         try {
+            if (refund != null && agentAction instanceof AgentAction.Keyed keyed) {
+                return safe(keyed.run(input, refund.dedupeId()));
+            }
             return safe(agentAction.run(input));
         } catch (BudgetLedger.Exceeded | BudgetLedger.Conflict | BudgetLedger.Unavailable denied) {
             throw denied;

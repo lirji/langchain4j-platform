@@ -1,5 +1,6 @@
 package com.lrj.platform.agent.process;
 
+import com.lrj.platform.agent.RefundOperation;
 import com.lrj.platform.agent.async.AgentTaskProgressSink;
 import com.lrj.platform.agent.dag.AgentDagPlan;
 import com.lrj.platform.agent.dag.AgentDagService;
@@ -34,6 +35,11 @@ public class ProcessService {
     }
 
     public AgentDagRunReply run(String goal, AgentTaskProgressSink progress) {
+        return run(goal, progress, null);
+    }
+
+    /** 同一业务请求的所有节点和重规划轮次复用调用方的退款键。 */
+    public AgentDagRunReply run(String goal, AgentTaskProgressSink progress, RefundOperation refund) {
         AgentDagPlan plan = planner.plan(goal);
         List<AgentDagTask> tasks = plan == null || plan.tasks().isEmpty()
                 ? List.of(new AgentDagTask("t1", goal, List.of()))
@@ -41,6 +47,6 @@ public class ProcessService {
                         .map(task -> new AgentDagTask(task.id(), task.description(), task.dependsOn()))
                         .toList();
         progress.emit("dag-planned", Map.of("goal", goal, "tasks", tasks));
-        return dag.run(new AgentDagRunRequest(goal, tasks), progress);
+        return dag.run(new AgentDagRunRequest(goal, tasks), progress, refund);
     }
 }

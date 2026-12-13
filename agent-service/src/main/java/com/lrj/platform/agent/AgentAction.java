@@ -30,6 +30,11 @@ public interface AgentAction {
      */
     String run(String input);
 
+    /** 支持业务幂等键的工具。键由入口显式传入，不允许模型通过 actionInput 指定。 */
+    interface Keyed extends AgentAction {
+        String run(String input, String operationKey);
+    }
+
     /** 有副作用的动作可选择在同一次 ReAct 运行内复用相同入参的第一次结果。 */
     default boolean oncePerRun() { return false; }
 }

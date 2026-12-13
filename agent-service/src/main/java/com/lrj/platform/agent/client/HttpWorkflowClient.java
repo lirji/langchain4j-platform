@@ -33,8 +33,14 @@ public class HttpWorkflowClient implements WorkflowClient {
 
     @Override
     public StartOutcome startRefund(String message) {
-        // 为这次写入生成独立业务键。响应不确定时只查同键回执，不重发写请求。
-        var request = Map.of("message", message, "dedupeId", java.util.UUID.randomUUID().toString());
+        return startRefund(message, java.util.UUID.randomUUID().toString());
+    }
+
+    /** 复用调用方的键，响应不确定时只查同键回执，不重发写请求。 */
+    @Override
+    public StartOutcome startRefund(String message, String dedupeId) {
+        if (dedupeId == null || dedupeId.isBlank()) return new StartOutcome(null, "missing refund key");
+        var request = Map.of("message", message, "dedupeId", dedupeId);
         try {
             var reply = restTemplate.postForObject("/workflow/refund/start", request, WorkflowStartReply.class);
             if (reply != null) return new StartOutcome(reply, null);

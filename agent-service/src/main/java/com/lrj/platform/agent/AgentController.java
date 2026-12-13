@@ -6,6 +6,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
@@ -25,12 +26,18 @@ public class AgentController {
         this.agent = agent;
     }
 
+    public ResponseEntity<?> run(AgentRunRequest request) {
+        return run(request, null);
+    }
+
+    /** 请求键只保护退款写入，不缓存整次模型回复。 */
     @PostMapping("/agent/run")
-    public ResponseEntity<?> run(@RequestBody AgentRunRequest request) {
+    public ResponseEntity<?> run(@RequestBody AgentRunRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String key) {
         if (request.goal() == null || request.goal().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "goal is required"));
         }
-        DeepAgentService.Run run = agent.run(request.goal());
+        DeepAgentService.Run run = agent.run(request.goal(), RefundOperation.fromHeader(key));
         return ResponseEntity.ok(AgentRunMapper.toReply(run));
     }
 }

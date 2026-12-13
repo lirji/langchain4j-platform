@@ -287,7 +287,10 @@ curl -s 'http://localhost:8080/analytics/schema/tables/orders' -H 'X-Api-Key: de
 
 **人在环治理（load-bearing）**：
 - 智能体只能**发起 / 查询 / 汇报**，**绝不自动审批**——不提供 `workflow_complete` 动作；approve/reject 由具备 `approve` scope 的人走 `POST /workflow/tasks/{taskId}/complete`。
-- 同一次 ReAct 运行及其递归委派中，`refund_start` 对去除首尾空白后相同的诉求复用首次结果。首次发起携带独立 `dedupeId`，遇到超时或服务端错误时，在请求预算允许的情况下只查一次同键回执。回执未确认时应人工核对，不能据此判断发起失败。新的独立运行、不同 DAG 节点或改写后的诉求不共享这份去重记录。
+- 同一次 ReAct 运行及其递归委派中，`refund_start` 对去除首尾空白后相同的诉求复用首次结果。发起超时或服务端出错时，在请求预算允许的情况下只查一次同键回执。回执未确认时应人工核对，不能据此判断发起失败。
+- Java `agent-service` 的 `/agent/run`、`/agent/process/run` 和 `/agent/process/run/async` 支持可选请求头 `Idempotency-Key`，格式为 `[A-Za-z0-9._:-]{1,128}`。例如首次请求和重试都传 `Idempotency-Key: refund-request-42`。每笔独立退款应换新键。未传时每次独立发起生成随机键，跨运行和跨 DAG 节点没有去重保证。
+- 指定键后，各节点、递归委派和汇总步骤共用由键摘要生成的 `dedupeId`。同一租户和会话中，同一用户以同键和相同退款诉求重试可复用审批实例。若模型改写了去除首尾空白后的工具输入，或用户身份发生变化，工作流接口会拒绝冲突请求（409），Agent 将其作为工具失败处理。异步提交仍可生成多个任务，模型也可能再次执行。
+- 以上请求头约定只适用于 Java 实现。网关默认的 `EDGE_AGENT_BASELINE_BACKEND=agentscope` 使用外部服务，接入时请单独确认目标路由的支持情况。
 - 高风险退款返回 `WAITING_APPROVAL`，`refund_start` 会如实标注「已转人工、尚未批准」；ProcessPlanner 的系统提示词硬性要求智能体不得声称已批准。
 - `refund_start` 经内部 JWT 透传调用方的租户与 `scope`，`workflow_tasks` 等审批相关调用天然受 `approve` 约束（无权限 → workflow-service 403 → 动作翻译成中文提示），智能体不越权。
 - 智能体只在**流程外**编排（发起/查询/汇报），不把推理塞进 Flowable 同步 ServiceTask（那会阻塞事务）；流程内的 assess/resolve LLM 决策由 workflow-service 自己承担。

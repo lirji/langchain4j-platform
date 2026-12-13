@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnProperty(name = {"app.agent.enabled", "app.agent.workflow.enabled"}, havingValue = "true")
-public class RefundStartAction implements AgentAction {
+public class RefundStartAction implements AgentAction.Keyed {
 
     private final WorkflowClient workflow;
 
@@ -37,10 +37,17 @@ public class RefundStartAction implements AgentAction {
 
     @Override
     public String run(String input) {
+        return run(input, null);
+    }
+
+    /** 只透传调用方已绑定的业务身份，实际请求冲突由工作流账本判断。 */
+    @Override
+    public String run(String input, String operation) {
         if (input == null || input.isBlank()) {
             return "诉求为空：actionInput 请填用户的退款诉求原文。";
         }
-        WorkflowClient.StartOutcome outcome = workflow.startRefund(input.trim());
+        WorkflowClient.StartOutcome outcome = operation == null ? workflow.startRefund(input.trim())
+                : workflow.startRefund(input.trim(), operation);
         if (outcome.error() != null) {
             if (WorkflowClient.UNKNOWN_START.equals(outcome.error())) {
                 return "退款流程发起结果尚未确认，请人工核对，不要重复发起。";

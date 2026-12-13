@@ -1,5 +1,6 @@
 package com.lrj.platform.agent.dag;
 
+import com.lrj.platform.agent.RefundOperation;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import com.lrj.platform.agent.AgentRunMapper;
@@ -91,10 +92,15 @@ public class AgentDagService {
     }
 
     public AgentDagRunReply run(AgentDagRunRequest request, AgentTaskProgressSink progress) {
+        return run(request, progress, null);
+    }
+
+    /** 在线程池边界显式传递退款操作身份，避免重规划和汇总重复提交同一审批。 */
+    public AgentDagRunReply run(AgentDagRunRequest request, AgentTaskProgressSink progress, RefundOperation refund) {
         String goal = request.goal() == null ? "" : request.goal().trim();
         List<AgentDagTask> tasks = validateAndNormalize(request.tasks());
         List<AgentDagAttempt> attempts = new ArrayList<>();
-        Execution execution = execute(goal, tasks, 1, progress);
+        Execution execution = execute(goal, tasks, 1, progress, refund);
         AgentDagAttempt attempt = scoreAttempt(goal, execution, 1);
         emitCritique(attempt, progress);
         attempts.add(attempt);
@@ -113,7 +119,7 @@ public class AgentDagService {
             n++;
             tasks = replan(goal, tasks, attempt);
             progress.emit("dag-replanned", Map.of("attempt", n, "tasks", tasks));
-            execution = execute(goal, tasks, n, progress);
+            execution = execute(goal, tasks, n, progress, refund);
             attempt = scoreAttempt(goal, execution, n);
             emitCritique(attempt, progress);
             attempts.add(attempt);
@@ -130,7 +136,7 @@ public class AgentDagService {
                 accepted);
     }
 
-    private Execution execute(String goal, List<AgentDagTask> tasks, int attempt, AgentTaskProgressSink progress) {
+    private Execution execute(String goal, List<AgentDagTask> tasks, int attempt, AgentTaskProgressSink progress, RefundOperation refund) {
         List<List<AgentDagTask>> levels = topologicalLevels(tasks);
         if (levels == null) {
             throw new IllegalArgumentException("task graph contains a cycle");
@@ -157,7 +163,7 @@ public class AgentDagService {
                                 "taskId", task.id(),
                                 "description", task.description(),
                                 "dependsOn", task.dependsOn()));
-                        return runOne(goal, task, byId);
+                        return runOne(goal, task, byId, refund);
                     }, executor))
                     .toList();
             for (CompletableFuture<AgentDagTaskResult> future : futures) {
@@ -175,7 +181,7 @@ public class AgentDagService {
         }
 
         progress.emit("dag-synthesis-start", Map.of("attempt", attempt));
-        AgentRunReply synthesis = AgentRunMapper.toReply(agent.run(synthesisGoal(goal, ordered)));
+        AgentRunReply synthesis = AgentRunMapper.toReply(agent.run(synthesisGoal(goal, ordered), refund));
         progress.emit("dag-synthesis-result", Map.of("attempt", attempt, "result", synthesis));
         return new Execution(levelIds, ordered, synthesis);
     }
@@ -274,9 +280,9 @@ public class AgentDagService {
 
     private AgentDagTaskResult runOne(String goal,
                                       AgentDagTask task,
-                                      Map<String, AgentDagTaskResult> upstreamResults) {
+                                      Map<String, AgentDagTaskResult> upstreamResults, RefundOperation refund) {
         String workerGoal = workerGoal(goal, task, upstreamResults);
-        AgentRunReply reply = AgentRunMapper.toReply(agent.run(workerGoal));
+        AgentRunReply reply = AgentRunMapper.toReply(agent.run(workerGoal, refund));
         return new AgentDagTaskResult(task.id(), task.description(), task.dependsOn(), reply);
     }
 

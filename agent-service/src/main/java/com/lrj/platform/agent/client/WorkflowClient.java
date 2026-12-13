@@ -21,6 +21,11 @@ public interface WorkflowClient {
     /** 发起退款审批流程；message 为用户诉求原文。 */
     StartOutcome startRefund(String message);
 
+    /** 不支持幂等键的适配器必须拒绝，禁止静默降级为无键写入。 */
+    default StartOutcome startRefund(String message, String dedupeId) {
+        return new StartOutcome(null, "keyed refund unavailable");
+    }
+
     /** 查询实例状态与最终答复；实例不存在时 error 非空。 */
     InstanceOutcome instance(String instanceId);
 
