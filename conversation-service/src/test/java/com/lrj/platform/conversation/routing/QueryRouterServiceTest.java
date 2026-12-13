@@ -29,7 +29,7 @@ class QueryRouterServiceTest {
         RagPromptAugmenter augmenter = mock(RagPromptAugmenter.class);
         OrderQueryRoute orderRoute = mock(OrderQueryRoute.class);
         when(classifier.classify("本项目用什么数据库")).thenReturn(new RouteDecision(RouteKind.RAG, "查文档"));
-        when(augmenter.contextFor("本项目用什么数据库")).thenReturn("ctx");
+        when(augmenter.contextWithHits("本项目用什么数据库")).thenReturn(new RagPromptAugmenter.RagContext("ctx", java.util.List.of()));
         when(assistant.chat(eq(KEY), any(), any(), any(), any(), eq("本项目用什么数据库"), eq("ctx")))
                 .thenReturn("MySQL");
         QueryRouterService svc = new QueryRouterService(classifier, assistant, augmenter, STYLE, orderRoute);
@@ -38,7 +38,7 @@ class QueryRouterServiceTest {
 
         assertThat(r.decision().kind()).isEqualTo(RouteKind.RAG);
         assertThat(r.reply()).isEqualTo("MySQL");
-        verify(augmenter).contextFor("本项目用什么数据库");
+        verify(augmenter).contextWithHits("本项目用什么数据库");
     }
 
     @Test
@@ -84,7 +84,7 @@ class QueryRouterServiceTest {
         RagPromptAugmenter augmenter = mock(RagPromptAugmenter.class);
         OrderQueryRoute orderRoute = mock(OrderQueryRoute.class);
         when(classifier.classify("x")).thenThrow(new RuntimeException("judge down"));
-        when(augmenter.contextFor("x")).thenReturn("ctx");
+        when(augmenter.contextWithHits("x")).thenReturn(new RagPromptAugmenter.RagContext("ctx", java.util.List.of()));
         when(assistant.chat(eq(KEY), any(), any(), any(), any(), eq("x"), eq("ctx"))).thenReturn("ans");
         QueryRouterService svc = new QueryRouterService(classifier, assistant, augmenter, STYLE, orderRoute);
 
@@ -92,7 +92,7 @@ class QueryRouterServiceTest {
 
         assertThat(r.decision().kind()).isEqualTo(RouteKind.RAG);
         assertThat(r.decision().reason()).contains("fallback");
-        verify(augmenter).contextFor("x");
+        verify(augmenter).contextWithHits("x");
     }
 
     @Test

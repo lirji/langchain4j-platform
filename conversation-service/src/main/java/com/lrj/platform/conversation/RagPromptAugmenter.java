@@ -4,6 +4,13 @@ import com.lrj.platform.protocol.knowledge.KnowledgeHit;
 import com.lrj.platform.protocol.knowledge.KnowledgeQueryReply;
 import com.lrj.platform.protocol.knowledge.KnowledgeQueryRequest;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import com.lrj.platform.conversation.grounding.GroundingRules;
 import org.springframework.stereotype.Component;
 
 import java.text.BreakIterator;
@@ -14,25 +21,40 @@ import java.util.Locale;
 /**
  * RAG 提示增强器：调用 {@link KnowledgeClient} 检索知识库命中，拼成 {@code [Knowledge sources]} 上下文块注入
  * 系统提示（受 {@code app.conversation.rag.*} 的开关、top-k、min-score、类目与最大上下文字符数控制，并支持
- * per-request 类目覆盖）。未开启 / 无命中 / 空问题时返回空上下文，使对话退化为无 RAG；同时带回真正进入上下文块的
+ * per-request 类目覆盖）。默认策略下无可用证据时返回空上下文，强制策略下阻止无依据的回答；同时带回真正进入上下文块的
  * 结构化命中 {@link RagContext} 供 grounding 事后核对。
  */
 @Component
 public class RagPromptAugmenter {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(RagPromptAugmenter.class);
     private final KnowledgeClient knowledgeClient;
     private final boolean enabled;
     private final int topK;
     private final Double minScore;
     private final String category;
     private final int maxContextChars;
+    private final Policy policy;
+
+    /** 配置枚举名和响应状态作为稳定协议值。 */
+    public enum Policy { OPTIONAL, REQUIRED, STRICT_CITATION }
+    public enum Status { HIT, DISABLED, NO_HITS, TIMEOUT, UNAVAILABLE, OVER_BUDGET }
+
+    public RagPromptAugmenter(KnowledgeClient client, boolean enabled, int topK, Double minScore,
+                              String category, int maxContextChars) {
+        this(client, enabled, topK, minScore, category, maxContextChars, Policy.OPTIONAL);
+    }
+
+    @Autowired
 
     public RagPromptAugmenter(KnowledgeClient knowledgeClient,
                               @Value("${app.conversation.rag.enabled:false}") boolean enabled,
                               @Value("${app.conversation.rag.top-k:5}") int topK,
                               @Value("${app.conversation.rag.min-score:0.0}") Double minScore,
                               @Value("${app.conversation.rag.category:}") String category,
-                              @Value("${app.conversation.rag.max-context-chars:4000}") int maxContextChars) {
+                              @Value("${app.conversation.rag.max-context-chars:4000}") int maxContextChars,
+                              @Value("${app.conversation.rag.policy:OPTIONAL}") Policy policy) {
+        this.policy = policy;
         this.knowledgeClient = knowledgeClient;
         this.enabled = enabled;
         this.topK = Math.max(1, topK);
@@ -76,16 +98,47 @@ public class RagPromptAugmenter {
      * 过滤，故此处只需把有效类目透传下去。
      */
     public RagContext contextWithHits(String message, String categoryOverride) {
-        if (!enabled || message == null || message.isBlank()) {
-            return RagContext.EMPTY;
+        RagContext result = retrieve(message, categoryOverride);
+        // 仅新增响应头，旧客户端仍按原来的 JSON 和 SSE 协议消费。
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes request
+                && request.getResponse() != null) {
+            request.getResponse().setHeader("X-Rag-Status", result.status().name());
         }
+        com.lrj.platform.security.RequestDeadlineContext.requireActive();
+        if (policy != Policy.OPTIONAL && result.status() != Status.HIT) {
+            HttpStatus code = switch (result.status()) {
+                case NO_HITS, OVER_BUDGET -> HttpStatus.UNPROCESSABLE_CONTENT;
+                default -> HttpStatus.SERVICE_UNAVAILABLE;
+            };
+            throw new ResponseStatusException(code, "RAG_" + result.status().name());
+        }
+        return result;
+    }
+
+    private RagContext retrieve(String message, String categoryOverride) {
+        if (!enabled) return unavailable(Status.DISABLED);
+        if (message == null || message.isBlank()) return unavailable(Status.NO_HITS);
         String effectiveCategory = categoryOverride == null || categoryOverride.isBlank() ? category : categoryOverride;
-        KnowledgeQueryReply reply = knowledgeClient.query(new KnowledgeQueryRequest(message, topK, minScore, effectiveCategory));
+        KnowledgeQueryReply reply;
+        try {
+            reply = knowledgeClient.query(new KnowledgeQueryRequest(message, topK, minScore, effectiveCategory));
+        } catch (RestClientException failure) {
+            // 不把下游响应正文、检索词或凭据写入日志。
+            Throwable cause = failure.getMostSpecificCause();
+            boolean timeout = cause instanceof java.net.SocketTimeoutException
+                    || cause instanceof java.net.http.HttpTimeoutException
+                    || cause instanceof java.util.concurrent.TimeoutException
+                    || failure instanceof org.springframework.web.client.RestClientResponseException response
+                        && (response.getStatusCode().value() == 504 || response.getStatusCode().value() == 408);
+            log.warn("knowledge query failed policy={} type={}", policy, cause.getClass().getSimpleName());
+            return unavailable(timeout ? Status.TIMEOUT : Status.UNAVAILABLE);
+        }
+        if (reply == null) return unavailable(Status.UNAVAILABLE);
         List<KnowledgeHit> hits = reply.hits().stream()
                 .filter(hit -> hit.text() != null && !hit.text().isBlank())
                 .toList();
         if (hits.isEmpty()) {
-            return RagContext.EMPTY;
+            return unavailable(Status.NO_HITS);
         }
         StringBuilder context = new StringBuilder();
         context.append("[Knowledge sources]\n");
@@ -115,7 +168,12 @@ public class RagPromptAugmenter {
             context.append(fallbackPrefix).append(fallback.text()).append(suffix);
             included.add(fallback);
         }
-        return included.isEmpty() ? RagContext.EMPTY : new RagContext(context.toString(), List.copyOf(included));
+        return included.isEmpty() ? unavailable(Status.OVER_BUDGET)
+                : new RagContext(context.toString(), List.copyOf(included), Status.HIT, policy);
+    }
+
+    private RagContext unavailable(Status status) {
+        return new RagContext("", List.of(), status, policy);
     }
 
     /** 尽量保留完整句子，单句超长时避免截断 UTF-16 代理对。 */
@@ -148,8 +206,19 @@ public class RagPromptAugmenter {
      * RAG 检索结果：注入系统提示的 {@code context} 文本块 + 真正进入该块的结构化命中 {@code hits}
      * （已按 {@code max-context-chars} 截断）。
      */
-    public record RagContext(String context, List<KnowledgeHit> hits) {
+    public record RagContext(String context, List<KnowledgeHit> hits, Status status, Policy policy) {
         public static final RagContext EMPTY = new RagContext("", List.of());
+
+        public RagContext(String context, List<KnowledgeHit> hits) {
+            this(context, hits, hits.isEmpty() ? Status.NO_HITS : Status.HIT, Policy.OPTIONAL);
+        }
+
+        /** 严格模式只允许返回至少带一个真实来源、且没有未知来源的回答。 */
+        public void verifyCitations(String answer) {
+            if (policy == Policy.STRICT_CITATION && !GroundingRules.hasOnlyKnownCitations(answer, hits)) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "RAG_INVALID_CITATION");
+            }
+        }
     }
 
     /** 来源 id：{@code displayName#index}（与注入上下文块里 {@code <source id=...>} 一致，供 grounding 引用核对复用）。 */

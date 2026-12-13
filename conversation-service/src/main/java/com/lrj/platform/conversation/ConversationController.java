@@ -142,6 +142,7 @@ public class ConversationController {
             log.warn("conversation shadow observation failed");
         }
         String reply = guardrail.redactOutput(grounded.answer());
+        rag.verifyCitations(reply);
         return Map.of(
                 "reply", reply,
                 "chatId", chatId,

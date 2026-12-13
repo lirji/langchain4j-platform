@@ -54,6 +54,19 @@ class ConversationControllerTest {
     }
 
     @Test
+    void requiredRetrievalFailureDoesNotCallTheAnswerModel() {
+        var assistant = mock(Assistant.class);
+        var augmenter = new RagPromptAugmenter(q -> null, true, 5, 0.0, "", 4000,
+                RagPromptAugmenter.Policy.REQUIRED);
+        var controller = new ConversationController(assistant, augmenter, disabledCache(), disabledGuardrail(),
+                new NoopHistoryAwareQueryCompressor(), new NoopGroundingChecker(), STYLE);
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.chat("c1", Map.of("message", "hi")))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("RAG_UNAVAILABLE");
+        org.mockito.Mockito.verifyNoInteractions(assistant);
+    }
+
+    @Test
     void expiredAfterRetrievalDoesNotStartGeneration() {
         var assistant = mock(Assistant.class);
         var augmenter = mock(RagPromptAugmenter.class);

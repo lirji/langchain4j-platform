@@ -56,9 +56,11 @@ public class QueryRouterService {
         if (orderIntent) {
             reply = orderQueryRoute.query(message);
         } else {
-            String context = decision.kind() == RouteKind.RAG ? ragPromptAugmenter.contextFor(message) : "";
+            var rag = decision.kind() == RouteKind.RAG
+                    ? ragPromptAugmenter.contextWithHits(message) : RagPromptAugmenter.RagContext.EMPTY;
             reply = assistant.chat(memoryKey, style.getLanguage(), style.getTone(),
-                    style.getCitationPolicy(), style.getExtra(), message, context);
+                    style.getCitationPolicy(), style.getExtra(), message, rag.context());
+            rag.verifyCitations(reply);
         }
         long answerMs = (System.nanoTime() - t1) / 1_000_000L;
 

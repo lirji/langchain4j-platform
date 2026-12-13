@@ -146,7 +146,10 @@ public class StreamingConversationController {
                             }
                             answer.append(token);
                         }
-                        safeSend(emitter, pii.accept(token), control);
+                        // 严格引用模式先在原有字符上限内缓存，验证完成前不下发正文。
+                        if (rag.policy() != RagPromptAugmenter.Policy.STRICT_CITATION) {
+                            safeSend(emitter, pii.accept(token), control);
+                        }
                     });
                 })
                     .onPartialThinkingWithContext((partial, context) -> control.attach(context.streamingHandle()))
@@ -166,10 +169,17 @@ public class StreamingConversationController {
                                        StreamControl control) {
         if (!control.running()) return;
         try {
-            safeSend(emitter, pii.finish(), control);
+            if (rag.policy() != RagPromptAugmenter.Policy.STRICT_CITATION) {
+                safeSend(emitter, pii.finish(), control);
+            }
             if (control.closed() || control.expired()) return;
             GroundingResult grounded = groundingChecker.verify(answer, rag.hits());
             if (control.closed() || control.expired()) return;
+            if (rag.policy() == RagPromptAugmenter.Policy.STRICT_CITATION) {
+                String reply = guardrail.redactOutput(answer);
+                rag.verifyCitations(reply);
+                safeSend(emitter, reply, control);
+            }
             if (!grounded.grounded()) {
                 emitter.send(SseEmitter.event().name("grounding-warning")
                         .data(guardrail.redactOutput(String.join("；", grounded.warnings()))));

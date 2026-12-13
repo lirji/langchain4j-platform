@@ -249,6 +249,41 @@ class StreamingConversationControllerTest {
         assertThat(recording.data.toString()).contains("done").doesNotContain("shadow unavailable", "CONVERSATION_STREAM_FAILED");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @SuppressWarnings("unchecked")
+    void strictModeDoesNotReleaseUnverifiedTokens(boolean valid) {
+        var assistant = mock(StreamingAssistant.class);
+        var hit = new com.lrj.platform.protocol.knowledge.KnowledgeHit(
+                "id", 1.0, "doc", "guide", null, "1", "source", "vector", "tenant");
+        var augmenter = new RagPromptAugmenter(q -> new com.lrj.platform.protocol.knowledge.KnowledgeQueryReply(
+                "hi", "acme", List.of(hit)), true, 5, 0.0, "", 4000, RagPromptAugmenter.Policy.STRICT_CITATION);
+        var stream = mock(TokenStream.class, Answers.RETURNS_SELF);
+        when(assistant.chat(ConversationMemoryKey.of("acme", "alice", "c1"), "中文", "简洁", "cite", "",
+                "hi", augmenter.contextFor("hi"))).thenReturn(stream);
+        var recording = new RecordingEmitter();
+        var controller = new StreamingConversationController(assistant, augmenter,
+                new ConversationGuardrail(false, "block", false), new NoopHistoryAwareQueryCompressor(),
+                new NoopGroundingChecker(), STYLE) {
+            @Override protected SseEmitter createEmitter() { return recording; }
+        };
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
+        controller.chatStream("c1", Map.of("message", "hi"));
+        var partial = org.mockito.ArgumentCaptor.forClass(java.util.function.BiConsumer.class);
+        var completed = org.mockito.ArgumentCaptor.forClass(java.util.function.Consumer.class);
+        verify(stream).onPartialResponseWithContext(partial.capture());
+        verify(stream).onCompleteResponse(completed.capture());
+        var handle = mock(dev.langchain4j.model.chat.response.StreamingHandle.class);
+        String answer = valid ? "verified [doc=guide#1]" : "invalid [doc=other#1]";
+        partial.getValue().accept(new dev.langchain4j.model.chat.response.PartialResponse(answer),
+                new dev.langchain4j.model.chat.response.PartialResponseContext(handle));
+        assertThat(recording.data).isEmpty();
+        completed.getValue().accept(null);
+        assertThat(recording.completed).isTrue();
+        if (valid) assertThat(recording.data.toString()).contains(answer, "done");
+        else assertThat(recording.data.toString()).doesNotContain(answer).contains("CONVERSATION_STREAM_FAILED");
+    }
+
     private static final class RecordingEmitter extends SseEmitter {
         private final List<Object> data = new ArrayList<>();
         private boolean completed;

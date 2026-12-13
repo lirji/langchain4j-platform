@@ -48,6 +48,22 @@ public final class GroundingRules {
         return List.copyOf(fabricated);
     }
 
+    /** 同时拒绝无引用、空引用、未闭合标记和不在实际上下文中的来源。 */
+    public static boolean hasOnlyKnownCitations(String answer, List<KnowledgeHit> hits) {
+        if (answer == null) return false;
+        var ids = sourceIds(hits);
+        var matcher = CITATION.matcher(answer);
+        int from = 0;
+        boolean found = false;
+        while (matcher.find()) {
+            if (answer.indexOf("[doc=", from) != matcher.start()
+                    || !ids.contains(matcher.group(1).trim())) return false;
+            found = true;
+            from = matcher.end();
+        }
+        return found && answer.indexOf("[doc=", from) < 0;
+    }
+
     /** 从命中列表算出来源 id 集合（与注入上下文块的 {@code <source id=...>} 一致）。 */
     public static Set<String> sourceIds(List<KnowledgeHit> sources) {
         Set<String> ids = new LinkedHashSet<>();

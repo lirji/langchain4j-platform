@@ -4,6 +4,15 @@ import com.lrj.platform.protocol.knowledge.KnowledgeHit;
 import com.lrj.platform.protocol.knowledge.KnowledgeQueryReply;
 import com.lrj.platform.protocol.knowledge.KnowledgeQueryRequest;
 import org.junit.jupiter.api.Test;
+import com.lrj.platform.conversation.RagPromptAugmenter.Policy;
+import com.lrj.platform.conversation.RagPromptAugmenter.Status;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 
@@ -110,6 +119,49 @@ class RagPromptAugmenterTest {
         assertThat(rag.context()).hasSizeLessThanOrEqualTo(256).endsWith("</source>\n");
         assertThat(rag.hits().getFirst().text()).matches("(😀)+");
         assertThat(context(256, hit("x".repeat(300), "text")).hits()).isEmpty();
+    }
+
+    @Test
+    void optionalDistinguishesTimeoutFromEmptyHitsAndPreservesWireFormat() {
+        KnowledgeClient timeout = q -> {
+            throw new ResourceAccessException("private details", new java.net.SocketTimeoutException());
+        };
+        var response = new MockHttpServletResponse();
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest(), response));
+        try {
+            assertThat(new RagPromptAugmenter(timeout, true, 5, 0.0, "", 4000)
+                    .contextWithHits("q").status()).isEqualTo(Status.TIMEOUT);
+            assertThat(response.getHeader("X-Rag-Status")).isEqualTo("TIMEOUT");
+            assertThat(context(4000).status()).isEqualTo(Status.NO_HITS);
+            assertThat(response.getHeader("X-Rag-Status")).isEqualTo("NO_HITS");
+            assertThat(context(256, hit("x".repeat(300), "a")).status()).isEqualTo(Status.OVER_BUDGET);
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
+    void requiredRejectsEmptyOrUnavailableEvidence() {
+        var empty = new RagPromptAugmenter(q -> new KnowledgeQueryReply("q", "t", List.of()),
+                true, 5, 0.0, "", 4000, Policy.REQUIRED);
+        assertThatThrownBy(() -> empty.contextWithHits("q")).isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("422").hasMessageContaining("RAG_NO_HITS");
+        var missing = new RagPromptAugmenter(q -> null, true, 5, 0.0, "", 4000, Policy.REQUIRED);
+        assertThatThrownBy(() -> missing.contextWithHits("q")).isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("503").hasMessageContaining("RAG_UNAVAILABLE");
+    }
+
+    @Test
+    void strictCitationsMustMatchTheActualEvidence() {
+        var strict = new RagPromptAugmenter(q -> new KnowledgeQueryReply("q", "t", List.of(
+                hit("oversized", "x".repeat(500)), hit("policy", "退款"))),
+                true, 5, 0.0, "", 256, Policy.STRICT_CITATION).contextWithHits("q");
+        strict.verifyCitations("退款 [doc=policy#1]");
+        for (String invalid : List.of("无引用", "[doc=oversized#1]", "[doc=policy#1] [doc=unknown#1]",
+                "[doc=policy#1] [doc=")) {
+            assertThatThrownBy(() -> strict.verifyCitations(invalid)).isInstanceOf(ResponseStatusException.class)
+                    .hasMessageContaining("RAG_INVALID_CITATION");
+        }
     }
 
     private static KnowledgeHit hit(String id, String text) {

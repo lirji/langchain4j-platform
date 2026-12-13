@@ -110,12 +110,22 @@ curl -s -X POST 'http://localhost:8080/auth/login' \
 
 ### POST `/chat`
 
-- 可选请求头 `X-Request-Deadline-Ms` 使用绝对 Unix 毫秒。同步对话在生成、校验等阶段检查剩余时间，已过期时返回 504。仅知识检索超时且对话仍有预算时，沿用无检索上下文的降级行为。
+对话服务通过 `CONVERSATION_RAG_POLICY` 控制检索降级。此配置也适用于 `/chat/stream` 和 `/chat/auto` 的 RAG 分支。执行检索策略后，响应头 `X-Rag-Status` 标记结果，取值为 `HIT`、`NO_HITS`、`OVER_BUDGET`、`TIMEOUT`、`UNAVAILABLE` 或 `DISABLED`。
+
+| 策略 | 无可用来源时 | 有可用来源时 |
+| --- | --- | --- |
+| `OPTIONAL`（默认） | 允许无知识上下文回答 | 使用已选来源 |
+| `REQUIRED` | 未命中或超预算返回 422，禁用、超时或不可用返回 503 | 使用已选来源 |
+| `STRICT_CITATION` | 同 `REQUIRED` | 至少一个 `[doc=文件名#片段号]`，且引用均须出现在本次上下文。无效引用返回 502，已开始的流发送标准错误事件 |
+
+严格模式验证引用标识，不能证明每个断言都受原文支持。流式严格模式先缓冲答案，校验通过后一次发送正文。回滚时将策略恢复为 `OPTIONAL` 并重启对话服务。
+
+- 可选请求头 `X-Request-Deadline-Ms` 使用绝对 Unix 毫秒。同步对话在生成、校验等阶段检查剩余时间，已过期时返回 504。默认策略下，仅知识检索超时且对话仍有预算时，允许无检索上下文回答。
 
 - 用途：普通聊天，可选 RAG 上下文增强。
 - 请求：`{ "message": "..." }`；可选 query `chatId=u1`。
 - 响应核心字段：`reply`、`chatId`、`tenantId`、`userId`。
-- 经网关：是。默认开启。RAG 增强**默认开启**（`CONVERSATION_RAG_ENABLED=true`，另配 `KNOWLEDGE_BASE_URL` 等；置 `false` 退回纯 LLM 直答）。
+- 经网关：是。默认开启。RAG 增强**默认开启**（`CONVERSATION_RAG_ENABLED=true`，另配 `KNOWLEDGE_BASE_URL` 等；默认策略下置 `false` 退回纯 LLM 直答）。
 
 ### POST `/chat/stream`
 
