@@ -2,6 +2,7 @@ package com.lrj.platform.agent.contract;
 
 import com.lrj.platform.agent.AgentController;
 import com.lrj.platform.agent.DeepAgentService;
+import com.lrj.platform.agent.RefundOperation;
 import com.lrj.platform.security.TenantContext;
 import io.restassured.module.mockmvc.RestAssuredMockMvc;
 import org.junit.jupiter.api.AfterEach;
@@ -10,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import java.util.List;
 import java.util.Set;
 
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -34,7 +34,11 @@ public abstract class AgentContractBase {
         var run = new DeepAgentService.Run(
                 "summarize refund policy", List.of(step),
                 "Refunds are issued within 7 days.", "DONE", 0);
-        when(agent.run(eq("summarize refund policy"))).thenReturn(run);
+        // 分别匹配未传键和指定业务键，避免宽泛匹配掩盖请求头丢失。
+        when(agent.run("summarize refund policy", null)).thenReturn(run);
+        when(agent.run("check refund status", RefundOperation.fromHeader("refund-v1:order-101-42")))
+                .thenReturn(new DeepAgentService.Run("check refund status", List.of(),
+                        "Waiting for approval.", "DONE", 0));
 
         TenantContext.set(new TenantContext.Tenant("acme", "user-1", Set.of()));
         RestAssuredMockMvc.standaloneSetup(new AgentController(agent));
