@@ -15,6 +15,9 @@ import java.util.List;
  */
 public interface WorkflowClient {
 
+    /** 发起响应丢失且只读回执尚不能确认结果。 */
+    String UNKNOWN_START = "WORKFLOW_START_UNCONFIRMED";
+
     /** 发起退款审批流程；message 为用户诉求原文。 */
     StartOutcome startRefund(String message);
 

@@ -29,4 +29,7 @@ public interface AgentAction {
      * @return
      */
     String run(String input);
+
+    /** 有副作用的动作可选择在同一次 ReAct 运行内复用相同入参的第一次结果。 */
+    default boolean oncePerRun() { return false; }
 }

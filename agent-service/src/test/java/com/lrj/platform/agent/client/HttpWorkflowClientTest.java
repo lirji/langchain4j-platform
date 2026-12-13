@@ -49,11 +49,46 @@ class HttpWorkflowClientTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.createServer(restTemplate);
         server.expect(requestTo("/workflow/refund/start")).andRespond(withServerError());
+        server.expect(requestTo("/workflow/refund/receipt")).andRespond(withStatus(HttpStatus.NOT_FOUND));
 
         WorkflowClient.StartOutcome outcome = new HttpWorkflowClient(restTemplate).startRefund("退款");
 
         assertThat(outcome.reply()).isNull();
-        assertThat(outcome.error()).isNotBlank();
+        assertThat(outcome.error()).isEqualTo(WorkflowClient.UNKNOWN_START);
+        server.verify();
+    }
+
+    @Test
+    void lostStartResponseOnlyReadsReceiptForTheSameKeyAndPayload() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.createServer(rest);
+        var body = new java.util.concurrent.atomic.AtomicReference<String>();
+        server.expect(requestTo("/workflow/refund/start"))
+                .andExpect(jsonPath("$.dedupeId").isNotEmpty())
+                .andExpect(request -> body.set(((org.springframework.mock.http.client.MockClientHttpRequest) request)
+                        .getBodyAsString()))
+                .andRespond(withServerError());
+        server.expect(requestTo("/workflow/refund/receipt"))
+                .andExpect(request -> assertThat(((org.springframework.mock.http.client.MockClientHttpRequest) request)
+                        .getBodyAsString()).isEqualTo(body.get()))
+                .andRespond(withSuccess("""
+                        {"instanceId":"existing","status":"WAITING_APPROVAL","deduplicated":true}
+                        """, APPLICATION_JSON));
+        var outcome = new HttpWorkflowClient(rest).startRefund("退款");
+        server.verify();
+        assertThat(outcome.reply().instanceId()).isEqualTo("existing");
+        assertThat(outcome.reply().deduplicated()).isTrue();
+    }
+
+    @Test
+    void rejectedWriteIsNotRetriedAndDoesNotExposeResponseBody() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.createServer(rest);
+        server.expect(requestTo("/workflow/refund/start"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN).body("private detail"));
+        var result = new HttpWorkflowClient(rest).startRefund("退款");
+        assertThat(result.error()).contains("403").doesNotContain("private detail");
+        server.verify();
     }
 
     @Test

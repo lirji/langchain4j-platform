@@ -137,6 +137,8 @@ curl -X POST http://localhost:8080/workflow/refund/start \
   不传 `dedupeId` 仍使用随机 UUID，明确不提供幂等保证。
 - 传 `webhookUrl` → 流程终态时把答复经 outbox **可靠回推**（见 A.6），否则客户端轮询 status 端点。
 
+发起结果不明时，可向 `POST /workflow/refund/receipt` 提交原请求的 `chatId`、`message`、`dedupeId` 和 `webhookUrl`，使用原租户与用户身份查询。404 表示尚未确认，409 表示请求与原记录不匹配。请勿更换幂等键重发。
+
 ### 工作流数据清理
 
 自有关系表使用 `DELETED=1`，正常读取和回调投递均排除这些记录。Flowable 自有运行/历史表仍由引擎负责清理。本接口不保证物理擦除正文；已删除的幂等键保持占用，旧请求返回冲突，明确重新发起须使用新键。
@@ -177,7 +179,11 @@ curl happy path 测不出这些——全是"挂起期间出意外 / 渠道重试
 
 无论哪种模式，`WorkflowTerminalEvent` 都在进程内发布——本地 `@EventListener`（如渠道回推监听器）可据此把 `feishu:` 前缀 chatId 的终态主动推回用户。
 
+HTTP 和 Kafka 每批领取都使用新的租约标识。发送前租约到期时停止投递，后续轮次可重新领取。回写和退避按实际调用结束时间计算。若接收端已处理但发送端未能记录成功，重投仍可能发生，接收方需按稳定的投递 ID 去重。HTTP 正文构造失败走重试和死信流程，不发送缺少答复字段的替代正文。
+
 ## A.7 ServiceTask 的 AI 来源：http vs local
+
+本地模型抛出预算不足、账本冲突或账本不可用异常时，直接使用原有保守降级结果，避免重复调用模型。
 
 ServiceTask 里"抽工单 / 生成答复"的 LLM 能力由 `app.workflow.ai-client.mode`（`WORKFLOW_AI_CLIENT_MODE`）决定：
 

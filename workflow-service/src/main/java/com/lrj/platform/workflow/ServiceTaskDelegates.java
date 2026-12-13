@@ -140,6 +140,12 @@ public class ServiceTaskDelegates {
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
                 return new Attempted<>(call.get(), false);
+            } catch (com.lrj.platform.metering.budget.BudgetLedger.Exceeded
+                     | com.lrj.platform.metering.budget.BudgetLedger.Conflict
+                     | com.lrj.platform.metering.budget.BudgetLedger.Unavailable denied) {
+                // 额度拒绝或结算结果未知，直接走原有保守兜底，避免再次调用模型或回滚人工审批。
+                last = denied;
+                break;
             } catch (RuntimeException e) {
                 last = e;
                 log.warn("workflow {} LLM 调用失败（第 {}/{} 次）：{}", label, attempt, maxAttempts, e.toString());

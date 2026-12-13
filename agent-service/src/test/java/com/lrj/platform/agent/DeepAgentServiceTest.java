@@ -75,6 +75,73 @@ class DeepAgentServiceTest {
         assertThat(run.steps().getFirst().observation()).contains("[sub-agent");
     }
 
+    @Test
+    void repeatedRefundInTheSameRunDoesNotResubmitAnUnknownWrite() {
+        var workflow = org.mockito.Mockito.mock(com.lrj.platform.agent.client.WorkflowClient.class);
+        org.mockito.Mockito.when(workflow.startRefund("refund")).thenReturn(
+                new com.lrj.platform.agent.client.WorkflowClient.StartOutcome(null,
+                        com.lrj.platform.agent.client.WorkflowClient.UNKNOWN_START));
+        var action = new com.lrj.platform.agent.actions.RefundStartAction(workflow);
+        var service = new DeepAgentService(new ScriptedBrain(
+                act("refund_start", "refund", ""), act("REFUND_START", " refund ", ""), finish("check"),
+                act("refund_start", "refund", ""), finish("check")), List.of(action), props());
+        var first = service.run("goal");
+        assertThat(first.steps()).hasSize(2).allSatisfy(step -> assertThat(step.observation()).contains("尚未确认"));
+        org.mockito.Mockito.verify(workflow).startRefund("refund");
+        service.run("independent goal");
+        org.mockito.Mockito.verify(workflow, org.mockito.Mockito.times(2)).startRefund("refund");
+    }
+
+    @Test
+    void lateModelDecisionCannotInvokeToolOrRetry() {
+        var props = props();
+        props.setMaxWallClockMs(10);
+        var now = new java.util.concurrent.atomic.AtomicLong();
+        var tool = org.mockito.Mockito.spy(new EchoAction());
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        AgentBrain brain = (goal, actions, notes, history) -> {
+            calls.incrementAndGet();
+            now.addAndGet(11);
+            if (goal.equals("retry")) throw new IllegalStateException("transient");
+            return act("echo", "late", "");
+        };
+        var service = new DeepAgentService(brain, List.of(tool), props, null, now::get, text -> 1);
+        assertThat(service.run("late").stopReason()).isEqualTo("TIMEOUT");
+        assertThat(service.run("retry").stopReason()).isEqualTo("TIMEOUT");
+        assertThat(calls.get()).isEqualTo(2);
+        org.mockito.Mockito.verify(tool, org.mockito.Mockito.never()).run("late");
+    }
+
+    @Test
+    void failedAttemptsAndDelegationShareOneTokenBudget() {
+        var props = props();
+        props.setMaxTokens(7);
+        for (String mode : List.of("delegate", "retry")) {
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            AgentBrain brain = (goal, actions, notes, history) -> {
+                calls.incrementAndGet();
+                if (mode.equals("retry")) throw new IllegalStateException("transient");
+                return act("delegate", "child", "");
+            };
+            var service = new DeepAgentService(brain, List.of(), props, null, () -> 0L, text -> 1);
+            assertThat(service.run("goal").stopReason()).isEqualTo("BUDGET");
+            assertThat(calls.get()).isOne();
+        }
+    }
+
+    @Test
+    void ledgerRejectionIsNeverRetriedOrConvertedToAgentOutput() {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        AgentBrain brain = (goal, actions, notes, history) -> {
+            calls.incrementAndGet();
+            throw new com.lrj.platform.metering.budget.BudgetLedger.Exceeded();
+        };
+        var service = new DeepAgentService(brain, List.of(), props());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.run("goal"))
+                .isInstanceOf(com.lrj.platform.metering.budget.BudgetLedger.Exceeded.class);
+        assertThat(calls.get()).isOne();
+    }
+
     private static AgentDecision act(String action, String input, String note) {
         return new AgentDecision("thought", action, input, note, "");
     }

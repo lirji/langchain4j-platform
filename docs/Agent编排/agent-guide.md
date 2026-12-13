@@ -75,12 +75,14 @@
 
 ### 关键调优开关（`app.agent.*`，均可用环境变量覆盖）
 
+每次决策尝试都计入输入估算，失败后重试也占用额度。收到决策后、执行工具前会重新检查取消状态、时间和额度。已发出的调用可能仍在执行。这里的估算用于控制 ReAct 循环，供应商实际用量由计量账本处理。
+
 | 属性 | 环境变量 | 默认 | 含义 |
 |---|---|---|---|
 | `max-steps` | `AGENT_MAX_STEPS` | `8` | ReAct 最大步数 |
-| `max-wall-clock-ms` | `AGENT_MAX_WALL_CLOCK_MS` | `0`（关） | 墙钟超时，`0` 不限 |
-| `max-tokens` | `AGENT_MAX_TOKENS` | `0`（关） | 估算 token 预算，`0` 不限 |
-| `brain-max-retries` | `AGENT_BRAIN_MAX_RETRIES` | `1` | brain 调用失败重试次数 |
+| `max-wall-clock-ms` | `AGENT_MAX_WALL_CLOCK_MS` | `0`（关） | 本轮和递归委派共享截止时间，`0` 不限 |
+| `max-tokens` | `AGENT_MAX_TOKENS` | `0`（关） | 本轮共享的估算 token 预算，`0` 不限。Compose 默认 24000 |
+| `brain-max-retries` | `AGENT_BRAIN_MAX_RETRIES` | `1` | 普通决策异常的重试次数。预算账本拒绝、冲突或不可用时不重试 |
 | `brain-retry-backoff-ms` | `AGENT_BRAIN_RETRY_BACKOFF_MS` | `0` | 重试退避 |
 | `max-repeats` | `AGENT_MAX_REPEATS` | `3` | 同一 `action|input` 在窗口内重复达此值即熔断 |
 | `loop-window` | `AGENT_LOOP_WINDOW` | `6` | 循环检测窗口 |
@@ -285,6 +287,7 @@ curl -s 'http://localhost:8080/analytics/schema/tables/orders' -H 'X-Api-Key: de
 
 **人在环治理（load-bearing）**：
 - 智能体只能**发起 / 查询 / 汇报**，**绝不自动审批**——不提供 `workflow_complete` 动作；approve/reject 由具备 `approve` scope 的人走 `POST /workflow/tasks/{taskId}/complete`。
+- 同一次 ReAct 运行及其递归委派中，`refund_start` 对去除首尾空白后相同的诉求复用首次结果。首次发起携带独立 `dedupeId`，遇到超时或服务端错误时，在请求预算允许的情况下只查一次同键回执。回执未确认时应人工核对，不能据此判断发起失败。新的独立运行、不同 DAG 节点或改写后的诉求不共享这份去重记录。
 - 高风险退款返回 `WAITING_APPROVAL`，`refund_start` 会如实标注「已转人工、尚未批准」；ProcessPlanner 的系统提示词硬性要求智能体不得声称已批准。
 - `refund_start` 经内部 JWT 透传调用方的租户与 `scope`，`workflow_tasks` 等审批相关调用天然受 `approve` 约束（无权限 → workflow-service 403 → 动作翻译成中文提示），智能体不越权。
 - 智能体只在**流程外**编排（发起/查询/汇报），不把推理塞进 Flowable 同步 ServiceTask（那会阻塞事务）；流程内的 assess/resolve LLM 决策由 workflow-service 自己承担。

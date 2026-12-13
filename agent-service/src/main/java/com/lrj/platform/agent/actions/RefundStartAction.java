@@ -31,6 +31,10 @@ public class RefundStartAction implements AgentAction {
                 + "WAITING_APPROVAL 表示高风险已转人工审批（尚未批准）。不要重复发起同一诉求。";
     }
 
+    /** 模型重复决策时不能再次发起同一笔审批。 */
+    @Override
+    public boolean oncePerRun() { return true; }
+
     @Override
     public String run(String input) {
         if (input == null || input.isBlank()) {
@@ -38,6 +42,9 @@ public class RefundStartAction implements AgentAction {
         }
         WorkflowClient.StartOutcome outcome = workflow.startRefund(input.trim());
         if (outcome.error() != null) {
+            if (WorkflowClient.UNKNOWN_START.equals(outcome.error())) {
+                return "退款流程发起结果尚未确认，请人工核对，不要重复发起。";
+            }
             return "发起失败：" + outcome.error();
         }
         WorkflowStartReply r = outcome.reply();

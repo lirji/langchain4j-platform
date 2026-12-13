@@ -1,5 +1,7 @@
 package com.lrj.platform.agent;
 
+import com.lrj.platform.metering.budget.BudgetLedger;
+import com.lrj.platform.security.RequestDeadlineContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -76,43 +78,70 @@ public class DeepAgentService {
         }
     }
 
+    /** 整次调用共享同一份预算。子任务不能通过递归重置截止时间或估算用量。 */
+    private final class RunBudget {
+        private final long deadline = props.getMaxWallClockMs() > 0
+                ? clock.getAsLong() + props.getMaxWallClockMs() : Long.MAX_VALUE;
+        private long used;
+        private final Map<ActionKey, String> executed = new LinkedHashMap<>();
+
+        String stopReason() {
+            if (Thread.currentThread().isInterrupted()) return "CANCELLED";
+            RequestDeadlineContext.requireActive();
+            if (clock.getAsLong() >= deadline) return "TIMEOUT";
+            return props.getMaxTokens() > 0 && used >= props.getMaxTokens() ? "BUDGET" : null;
+        }
+    }
+
     Run run(String goal, int depth) {
+        return run(goal, depth, new RunBudget());
+    }
+
+    private Run run(String goal, int depth, RunBudget budget) {
         List<Step> steps = new ArrayList<>();
         StringBuilder scratchpad = new StringBuilder();
         String actionsDesc = describeActions(depth);
         int loopWindow = Math.max(props.getLoopWindow(), props.getMaxRepeats());
         Deque<String> recentSigs = new ArrayDeque<>();
-        long deadline = props.getMaxWallClockMs() > 0 ? clock.getAsLong() + props.getMaxWallClockMs() : 0;
-        int tokensUsed = 0;
-
         for (int n = 1; n <= props.getMaxSteps(); n++) {
-            if (Thread.currentThread().isInterrupted()) {
-                return new Run(goal, steps, bestEffort(scratchpad), "CANCELLED", depth);
-            }
-            if (deadline > 0 && clock.getAsLong() >= deadline) {
-                return new Run(goal, steps, bestEffort(scratchpad), "TIMEOUT", depth);
-            }
-            if (props.getMaxTokens() > 0 && tokensUsed >= props.getMaxTokens()) {
-                return new Run(goal, steps, bestEffort(scratchpad), "BUDGET", depth);
-            }
+            String stop = budget.stopReason();
+            if (stop != null) return new Run(goal, steps, bestEffort(scratchpad), stop, depth);
 
             String scratch = scratchpadOrNone(scratchpad);
             String history = renderHistory(steps);
             AgentDecision decision = null;
             Exception lastError = null;
+            long inputTokens = (long) tokenEstimator.applyAsInt(goal) + tokenEstimator.applyAsInt(actionsDesc)
+                    + tokenEstimator.applyAsInt(scratch) + tokenEstimator.applyAsInt(history);
             int attempts = 1 + Math.max(0, props.getBrainMaxRetries());
             for (int attempt = 1; attempt <= attempts; attempt++) {
+                // 失败的模型请求也可能计费，每次尝试都计入本轮的输入估算。
+                if (attempt > 1) {
+                    stop = budget.stopReason();
+                    if (stop != null) return new Run(goal, steps, bestEffort(scratchpad), stop, depth);
+                }
+                if (props.getMaxTokens() > 0 && inputTokens > props.getMaxTokens() - budget.used) {
+                    return new Run(goal, steps, bestEffort(scratchpad), "BUDGET", depth);
+                }
+                budget.used += inputTokens;
                 try {
                     decision = brain.decide(goal, actionsDesc, scratch, history);
                     lastError = null;
                     break;
+                } catch (BudgetLedger.Exceeded | BudgetLedger.Conflict | BudgetLedger.Unavailable denied) {
+                    // 准入失败或结算未知时保留统一错误语义，不能另起一次模型调用。
+                    throw denied;
                 } catch (Exception ex) {
                     lastError = ex;
                     log.warn("agent brain failed at step {} attempt {}/{} depth={}: {}",
                             n, attempt, attempts, depth, ex.toString());
                     if (attempt < attempts && props.getBrainRetryBackoffMs() > 0) {
                         try {
-                            Thread.sleep(props.getBrainRetryBackoffMs());
+                            stop = budget.stopReason();
+                            if (stop != null) return new Run(goal, steps, bestEffort(scratchpad), stop, depth);
+                            long delay = Math.min(props.getBrainRetryBackoffMs(), budget.deadline - clock.getAsLong());
+                            if (delay <= 0) return new Run(goal, steps, bestEffort(scratchpad), "TIMEOUT", depth);
+                            Thread.sleep(RequestDeadlineContext.remainingMillis(delay));
                         } catch (InterruptedException interrupted) {
                             Thread.currentThread().interrupt();
                             return new Run(goal, steps, bestEffort(scratchpad), "CANCELLED", depth);
@@ -127,18 +156,17 @@ public class DeepAgentService {
                 return new Run(goal, steps, bestEffort(scratchpad), "ERROR", depth);
             }
 
-            tokensUsed += tokenEstimator.applyAsInt(goal)
-                    + tokenEstimator.applyAsInt(actionsDesc)
-                    + tokenEstimator.applyAsInt(scratch)
-                    + tokenEstimator.applyAsInt(history)
-                    + tokenEstimator.applyAsInt(decisionText(decision));
-
+            budget.used += tokenEstimator.applyAsInt(decisionText(decision));
+            // 模型返回期间可能已取消或超时，不能继续执行工具或触发摘要模型。
+            stop = budget.stopReason();
+            if (stop != null && !"BUDGET".equals(stop)) return new Run(goal, steps, bestEffort(scratchpad), stop, depth);
             String action = decision.action() == null ? "" : decision.action().trim();
-            appendNote(scratchpad, decision.note());
             if (action.equalsIgnoreCase(FINISH)) {
                 return new Run(goal, steps, safe(decision.finalAnswer()), "DONE", depth);
             }
 
+            if (stop != null) return new Run(goal, steps, bestEffort(scratchpad), stop, depth);
+            appendNote(scratchpad, decision.note());
             String sig = action.toLowerCase(Locale.ROOT) + "|" + safe(decision.actionInput());
             recentSigs.addLast(sig);
             while (recentSigs.size() > loopWindow) {
@@ -152,14 +180,18 @@ public class DeepAgentService {
                 return new Run(goal, steps, bestEffort(scratchpad), "LOOP", depth);
             }
 
-            String observation = dispatch(action, safe(decision.actionInput()), depth);
-            tokensUsed += tokenEstimator.applyAsInt(observation);
+            stop = budget.stopReason();
+            if (stop != null) return new Run(goal, steps, bestEffort(scratchpad), stop, depth);
+            String observation = dispatch(action, safe(decision.actionInput()), depth, budget);
+            budget.used += tokenEstimator.applyAsInt(observation);
             steps.add(new Step(n, safe(decision.thought()), action, safe(decision.actionInput()), observation));
         }
         return new Run(goal, steps, bestEffort(scratchpad), "MAX_STEPS", depth);
     }
 
-    private String dispatch(String action, String input, int depth) {
+    private record ActionKey(String action, String input) {}
+
+    private String dispatch(String action, String input, int depth, RunBudget budget) {
         if (action.isBlank()) {
             return "no action chosen; pick one from the available actions or finish";
         }
@@ -170,15 +202,25 @@ public class DeepAgentService {
             if (depth >= props.getMaxDepth()) {
                 return "delegation denied: max depth (" + props.getMaxDepth() + ") reached";
             }
-            Run sub = run(input, depth + 1);
+            Run sub = run(input, depth + 1, budget);
             return "[sub-agent " + sub.stopReason() + "] " + safe(sub.finalAnswer());
         }
         AgentAction agentAction = actions.get(action.toLowerCase(Locale.ROOT));
         if (agentAction == null) {
             return "unknown action '" + action + "'. choose from: " + String.join(", ", actionNames(depth));
         }
+        if (agentAction.oncePerRun()) {
+            var key = new ActionKey(agentAction.name(), input.trim());
+            return budget.executed.computeIfAbsent(key, ignored -> invoke(agentAction, input));
+        }
+        return invoke(agentAction, input);
+    }
+
+    private String invoke(AgentAction agentAction, String input) {
         try {
             return safe(agentAction.run(input));
+        } catch (BudgetLedger.Exceeded | BudgetLedger.Conflict | BudgetLedger.Unavailable denied) {
+            throw denied;
         } catch (Exception ex) {
             return "action error: " + ex.getMessage();
         }
@@ -264,6 +306,8 @@ public class DeepAgentService {
                 if (summary != null && !summary.isBlank()) {
                     result.append("- (早期结论摘要) ").append(summary.trim());
                 }
+            } catch (BudgetLedger.Exceeded | BudgetLedger.Conflict | BudgetLedger.Unavailable denied) {
+                throw denied;
             } catch (Exception ex) {
                 log.warn("scratchpad summarize failed, dropping oldest instead: {}", ex.toString());
             }

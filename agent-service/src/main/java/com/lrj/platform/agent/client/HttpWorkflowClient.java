@@ -33,15 +33,29 @@ public class HttpWorkflowClient implements WorkflowClient {
 
     @Override
     public StartOutcome startRefund(String message) {
+        // 为这次写入生成独立业务键。响应不确定时只查同键回执，不重发写请求。
+        var request = Map.of("message", message, "dedupeId", java.util.UUID.randomUUID().toString());
         try {
-            // 出站 body 只带 message：chatId 由 workflow-service 兜底 "default"，不传 dedupeId/webhookUrl。
-            WorkflowStartReply reply = restTemplate.postForObject(
-                    "/workflow/refund/start", Map.of("message", message), WorkflowStartReply.class);
-            return new StartOutcome(reply, reply == null ? "empty workflow response" : null);
-        } catch (RestClientException ex) {
-            log.warn("agent refund start failed: {}", ex.toString());
-            return new StartOutcome(null, ex.getMessage());
+            var reply = restTemplate.postForObject("/workflow/refund/start", request, WorkflowStartReply.class);
+            if (reply != null) return new StartOutcome(reply, null);
+        } catch (HttpClientErrorException refusal) {
+            if (refusal.getStatusCode().value() != 408) {
+                return new StartOutcome(null, "workflow rejected request (" + refusal.getStatusCode().value() + ")");
+            }
+        } catch (RestClientException failure) {
+            log.warn("refund start response unavailable type={}", failure.getClass().getSimpleName());
         }
+        Long deadline = com.lrj.platform.security.RequestDeadlineContext.captureRaw();
+        if (Thread.currentThread().isInterrupted() || deadline != null && deadline <= System.currentTimeMillis()) {
+            return new StartOutcome(null, UNKNOWN_START);
+        }
+        try {
+            var receipt = restTemplate.postForObject("/workflow/refund/receipt", request, WorkflowStartReply.class);
+            if (receipt != null) return new StartOutcome(receipt, null);
+        } catch (RestClientException failure) {
+            log.warn("refund receipt unavailable type={}", failure.getClass().getSimpleName());
+        }
+        return new StartOutcome(null, UNKNOWN_START);
     }
 
     @Override

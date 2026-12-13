@@ -38,6 +38,18 @@ class ServiceTaskDelegatesTest {
     }
 
     @Test
+    void budgetFailureFallsBackWithoutAnotherModelAttempt() {
+        var attempts = new AtomicInteger();
+        var result = delegateWith(3, 0).withRetry("resolve", () -> {
+            attempts.incrementAndGet();
+            throw new com.lrj.platform.metering.budget.BudgetLedger.Unavailable(new IllegalStateException());
+        }, () -> "fallback");
+        assertTrue(result.degraded());
+        assertEquals("fallback", result.value());
+        assertEquals(1, attempts.get());
+    }
+
+    @Test
     void withRetry_successFirstTry_noDegrade() {
         ServiceTaskDelegates d = delegateWith(2, 0);
         var r = d.withRetry("t", () -> "ok", () -> "fallback");
