@@ -30,6 +30,9 @@ platform:
 
 app:
   async-task:
+    sse:
+      max-connections: ${ASYNC_TASK_SSE_MAX_CONNECTIONS:128}
+      queue-capacity: ${ASYNC_TASK_SSE_QUEUE_CAPACITY:64}
     dispatch:
       enabled: ${ASYNC_TASK_DISPATCH_ENABLED:false}
       service-id: ${ASYNC_TASK_DISPATCH_SERVICE_ID:agentscope-platform}

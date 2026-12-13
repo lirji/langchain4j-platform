@@ -34,6 +34,7 @@ public class AsyncTaskSseService {
 
     private static final int HISTORY_LIMIT = 64;
 
+    private final TaskStreamCapacity capacity;
     private final AsyncTaskStore store;
     private final AsyncTaskEventJournal journal;
     private final PublicPayloadRedactor redactor;
@@ -48,11 +49,17 @@ public class AsyncTaskSseService {
                 PublicPayloadRedactor.standalone());
     }
 
-    @Autowired
+    /** 兼容手工装配，HTTP 容量采用单实例默认值。 */
     public AsyncTaskSseService(AsyncTaskStore store,
                                ObjectProvider<AsyncTaskEventJournal> journal,
                                PublicPayloadRedactor redactor) {
         this(store, journal == null ? null : journal.getIfAvailable(), redactor);
+    }
+
+    @Autowired
+    AsyncTaskSseService(AsyncTaskStore store, ObjectProvider<AsyncTaskEventJournal> journal,
+                        PublicPayloadRedactor redactor, TaskStreamCapacity capacity) {
+        this(store, journal == null ? null : journal.getIfAvailable(), redactor, capacity);
     }
 
     AsyncTaskSseService(AsyncTaskStore store, AsyncTaskEventJournal journal) {
@@ -62,9 +69,20 @@ public class AsyncTaskSseService {
     AsyncTaskSseService(AsyncTaskStore store,
                         AsyncTaskEventJournal journal,
                         PublicPayloadRedactor redactor) {
+        this(store, journal, redactor, new TaskStreamCapacity(
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), 128, 64));
+    }
+
+    AsyncTaskSseService(AsyncTaskStore store, AsyncTaskEventJournal journal,
+                        PublicPayloadRedactor redactor, TaskStreamCapacity capacity) {
+        this.capacity = capacity;
         this.store = store;
         this.journal = journal;
         this.redactor = redactor;
+    }
+
+    Optional<SseEmitter> openHttpStream() {
+        return capacity.open();
     }
 
     public Optional<SseEmitter> subscribe(String taskId) {
@@ -109,27 +127,31 @@ public class AsyncTaskSseService {
     }
 
     private Optional<SseEmitter> register(String taskId, String lastEventId, SseEmitter emitter) {
+        AsyncTask task;
         TaskLock lock = acquire(taskId);
         try {
             synchronized (lock) {
-                return subscribeLocked(taskId, lastEventId, emitter);
+                task = store.get(taskId).orElse(null);
+                if (task == null) return Optional.empty();
+                if (!task.status().isTerminal()) return initializeSubscription(task, lastEventId, emitter);
             }
         } finally {
             release(taskId);
         }
+        // 终态不再加入实时列表，补发最后一页时无需占用任务锁。
+        return initializeSubscription(task, lastEventId, emitter);
     }
 
-    private Optional<SseEmitter> subscribeLocked(String taskId, String lastEventId, SseEmitter emitter) {
-        Optional<AsyncTask> task = store.get(taskId);
-        if (task.isEmpty()) {
-            return Optional.empty();
-        }
+    private Optional<SseEmitter> initializeSubscription(AsyncTask task, String lastEventId, SseEmitter emitter) {
+        String taskId = task.taskId();
         try {
-            emitters.compute(taskId, (id, current) -> {
-                var subscribers = current == null ? new CopyOnWriteArrayList<SseEmitter>() : current;
-                subscribers.add(emitter);
-                return subscribers;
-            });
+            if (!task.status().isTerminal()) {
+                emitters.compute(taskId, (id, current) -> {
+                    var subscribers = current == null ? new CopyOnWriteArrayList<SseEmitter>() : current;
+                    subscribers.add(emitter);
+                    return subscribers;
+                });
+            }
             watermarks.put(
                     emitter,
                     lastEventId == null || lastEventId.isBlank()
@@ -138,16 +160,20 @@ public class AsyncTaskSseService {
             emitter.onCompletion(() -> remove(taskId, emitter));
             emitter.onTimeout(() -> remove(taskId, emitter));
             emitter.onError(ignored -> remove(taskId, emitter));
+            // 实时阶段只在锁内排队，水位表示已入队的序号，重连仍以客户端收到的 ID 为准。
+            if (!task.status().isTerminal() && emitter instanceof TaskStreamCapacity.Stream stream) {
+                stream.startLive();
+            }
             List<AsyncTaskSseEvent> replay = eventsAfter(taskId, lastEventId);
             if (journal != null) {
                 long after = parseSequence(lastEventId);
-                replayJournal(task.get(), after, emitter);
+                replayJournal(task, after, emitter);
             } else if (replay.isEmpty()) {
-                send(emitter, latestEvent(taskId).orElseGet(() -> snapshotEvent(task.get())));
+                send(emitter, latestEvent(taskId).orElseGet(() -> snapshotEvent(task)));
             } else {
                 replay.forEach(event -> send(emitter, event));
             }
-            if (task.get().status().isTerminal()) {
+            if (task.status().isTerminal()) {
                 emitter.complete();
                 remove(taskId, emitter);
             }
@@ -287,6 +313,7 @@ public class AsyncTaskSseService {
                     .data(publicTaskPayload(event.task())));
             watermarks.replace(emitter, sequence);
         } catch (IOException | IllegalStateException ex) {
+            remove(event.task().taskId(), emitter);
             emitter.complete();
         }
     }
@@ -299,6 +326,7 @@ public class AsyncTaskSseService {
             write(emitter, event);
             watermarks.replace(emitter, event.sequence());
         } catch (IOException | IllegalStateException ex) {
+            remove(event.taskId(), emitter);
             emitter.complete();
         }
     }

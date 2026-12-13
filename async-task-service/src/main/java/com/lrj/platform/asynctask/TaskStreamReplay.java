@@ -18,6 +18,16 @@ record TaskStreamReplay(AsyncTaskSseService service, String taskId, String curso
                 replay.start();
             }
         }
+
+        /** MVC 未能启动异步请求时没有容器完成回调，归还尚未接管的订阅名额。 */
+        @Override
+        public void afterCompletion(HttpServletRequest request, HttpServletResponse response,
+                                    Object handler, Exception ex) {
+            if (request.getAttribute(TaskStreamReplay.class.getName()) instanceof TaskStreamReplay replay) {
+                request.removeAttribute(TaskStreamReplay.class.getName());
+                replay.emitter().complete();
+            }
+        }
     }
 
     private void start() {

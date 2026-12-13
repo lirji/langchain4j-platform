@@ -365,7 +365,9 @@ public class AsyncTaskController {
                                              jakarta.servlet.http.HttpServletRequest request) {
         String lastEventId = blankToNull(lastEventIdParam) == null ? lastEventIdHeader : lastEventIdParam;
         if (ownerScoped(taskId).isEmpty()) return ResponseEntity.notFound().build();
-        var emitter = new SseEmitter(0L);
+        var admitted = sse.openHttpStream();
+        if (admitted.isEmpty()) return ResponseEntity.status(503).header("Retry-After", "3").build();
+        var emitter = admitted.get();
         request.setAttribute(TaskStreamReplay.class.getName(), new TaskStreamReplay(sse, taskId, lastEventId, emitter));
         return ResponseEntity.ok(emitter);
     }

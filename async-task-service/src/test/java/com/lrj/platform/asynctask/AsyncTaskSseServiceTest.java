@@ -2,7 +2,9 @@ package com.lrj.platform.asynctask;
 
 import com.lrj.platform.protocol.asynctask.AsyncTask;
 import com.lrj.platform.protocol.asynctask.AsyncTaskStatus;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -197,6 +199,55 @@ class AsyncTaskSseServiceTest {
         assertThat(entries(sse, "emitters")).isEmpty();
         assertThat(entries(sse, "watermarks")).isEmpty();
         assertThat(entries(sse, "taskLocks")).isEmpty();
+    }
+
+    @Test
+    void stalledHttpWriterDoesNotBlockTerminalDeliveryOrReleaseItsSlotEarly() throws Exception {
+        var meters = new SimpleMeterRegistry();
+        var capacity = new TaskStreamCapacity(meters, 2, 2);
+        var store = new AsyncTaskStore(Duration.ofHours(1));
+        store.put(task("one", AsyncTaskStatus.RUNNING));
+        var service = new AsyncTaskSseService(store, (AsyncTaskEventJournal) null,
+                com.lrj.platform.security.PublicPayloadRedactor.standalone(), capacity);
+        var slow = service.openHttpStream().orElseThrow();
+        var fast = service.openHttpStream().orElseThrow();
+        assertThat(service.openHttpStream()).isEmpty();
+        assertThat(meters.get("async_task_sse_rejected_total").counter().count()).isEqualTo(1);
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var blocked = org.mockito.Mockito.mock(SseEmitter.SseEventBuilder.class);
+        org.mockito.Mockito.when(blocked.build()).thenAnswer(call -> {
+            entered.countDown();
+            if (!release.await(10, TimeUnit.SECONDS)) throw new AssertionError("writer timed out");
+            return SseEmitter.event().data("blocked").build();
+        });
+        var active = meters.get("async_task_sse_active").gauge();
+        try {
+            service.subscribe("one", null, slow);
+            slow.send(blocked);
+            assertThat(entered.await(3, TimeUnit.SECONDS)).isTrue();
+            slow.send(SseEmitter.event().data("queued1"));
+            slow.send(SseEmitter.event().data("queued2"));
+            service.subscribe("one", null, fast);
+            service.onTaskEvent(new AsyncTaskEvent(task("one", AsyncTaskStatus.SUCCEEDED)));
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(3)).until(() -> active.value() == 1);
+            assertThat(meters.get("async_task_sse_overflow_total").counter().count()).isEqualTo(1);
+            var sent = (java.util.Set<?>) org.springframework.test.util.ReflectionTestUtils
+                    .getField(fast, "earlySendAttempts");
+            assertThat(sent.stream().map(item -> ((SseEmitter.DataWithMediaType) item).getData())
+                    .filter(String.class::isInstance).map(Object::toString).toList())
+                    .filteredOn(line -> line.contains("event:"))
+                    .satisfiesExactly(first -> assertThat(first).contains("RUNNING"),
+                            last -> assertThat(last).contains("SUCCEEDED"));
+            assertThat(entries(service, "watermarks")).isEmpty();
+        } finally {
+            release.countDown();
+        }
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(3)).until(() -> active.value() == 0);
+        var next = service.openHttpStream().orElseThrow();
+        next.complete();
+        next.complete();
+        assertThat(active.value()).isZero();
     }
 
     private static Map<?, ?> entries(AsyncTaskSseService service, String name) throws Exception {

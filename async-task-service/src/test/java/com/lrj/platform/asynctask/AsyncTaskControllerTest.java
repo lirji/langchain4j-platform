@@ -40,6 +40,58 @@ class AsyncTaskControllerTest {
     }
 
     @Test
+    void streamChecksOwnershipBeforeAdmissionAndReleasesUnstartedRequests() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("agent")));
+        var store = new AsyncTaskStore(Duration.ofHours(1));
+        Instant now = Instant.now();
+        store.put(new AsyncTask("owned", "acme", "alice", "agent.run", AsyncTaskStatus.RUNNING,
+                Map.of(), null, null, null, now, now, null));
+        var capacity = new TaskStreamCapacity(new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), 1, 2);
+        var sse = new AsyncTaskSseService(store, (AsyncTaskEventJournal) null,
+                com.lrj.platform.security.PublicPayloadRedactor.standalone(), capacity);
+        var controller = new AsyncTaskController(store, sse, mock(AuditLogger.class), mock(ApplicationEventPublisher.class));
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        assertThat(controller.stream("owned", null, null, request).getStatusCode().value()).isEqualTo(200);
+        assertThat(controller.stream("missing", null, null, request).getStatusCode().value()).isEqualTo(404);
+        var full = controller.stream("owned", null, null, request);
+        assertThat(full.getStatusCode().value()).isEqualTo(503);
+        assertThat(full.getHeaders().getFirst("Retry-After")).isEqualTo("3");
+        new TaskStreamReplay.Interceptor().afterCompletion(request, null, controller, null);
+        sse.openHttpStream().orElseThrow().complete();
+    }
+
+    @Test
+    void streamDrainsLiveEventsInOrderAndResumesFromClientCursor() throws Exception {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("agent")));
+        var store = new AsyncTaskStore(Duration.ofHours(1));
+        var journal = new InMemoryAsyncTaskEventJournal();
+        var sse = new AsyncTaskSseService(store, journal);
+        var controller = new AsyncTaskController(store, sse, mock(AuditLogger.class), mock(ApplicationEventPublisher.class));
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)
+                .addInterceptors(new TaskStreamReplay.Interceptor()).build();
+        Instant now = Instant.now();
+        var running = new AsyncTask("live", "acme", "alice", "agent.run", AsyncTaskStatus.RUNNING,
+                Map.of(), null, null, null, now, now, null);
+        store.put(running);
+        var first = journal.append("live", "one", "RUNNING", Map.of(), null, now);
+        String url = "/async/tasks/live/stream";
+        var result = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url)).andReturn();
+        sse.onTaskEvent(new AsyncTaskEvent(running, first));
+        sse.onTaskEvent(new AsyncTaskEvent(running, journal.append("live", "two", "RUNNING", Map.of(), null, now)));
+        var done = new AsyncTask("live", "acme", "alice", "agent.run", AsyncTaskStatus.SUCCEEDED,
+                Map.of(), null, null, null, now, now, now);
+        store.put(done);
+        sse.onTaskEvent(new AsyncTaskEvent(done, journal.append("live", "three", "SUCCEEDED", Map.of(), null, now)));
+        result.getAsyncResult(5000);
+        assertThat(result.getResponse().getContentAsString().lines().filter(line -> line.startsWith("id:")))
+                .containsExactly("id:1", "id:2", "id:3");
+        var resumed = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get(url).header("Last-Event-ID", "2")).andReturn();
+        assertThat(resumed.getResponse().getContentAsString().lines().filter(line -> line.startsWith("id:")))
+                .containsExactly("id:3");
+    }
+
+    @Test
     void streamFlushesTheFirstPageBeforeLoadingTheNextPage() throws Exception {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("agent")));
         var store = new AsyncTaskStore(Duration.ofHours(1));
