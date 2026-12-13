@@ -19,6 +19,15 @@ for attempt in {1..30}; do
     sleep 1
 done
 docker exec "$id" redis-cli ping | grep -q PONG
+# 独立测网关，避免文档造数与事件循环探针相互干扰。
+if [[ "${PERF_GATEWAY_ONLY:-0}" == 1 ]]; then
+    mvn -B -pl edge-gateway -am "$@" \
+        -Dtest=EdgeRedisRateLimitBenchmark -Dsurefire.failIfNoSpecifiedTests=false test | tee "$log"
+    grep -q '^GATEWAY mode=sync n=512 passed=512 ' "$log"
+    grep -q '^GATEWAY mode=reactive n=512 passed=512 ' "$log"
+    grep -q '^GATEWAY mode=reactive n=64 passed=5 ' "$log"
+    exit 0
+fi
 mvn -B -pl conversation-service,knowledge-service -am "$@" \
     -Dtest=RedisBaselineBenchmark,RedisDocumentPageTest -Dsurefire.failIfNoSpecifiedTests=false test | tee "$log"
 for scenario in semantic-scan documents-first-page documents-indexed-page; do

@@ -31,16 +31,16 @@ public class EdgeRateLimitFilter implements GlobalFilter, Ordered {
     static final String UNKNOWN_CLIENT = "unknown";
 
     private final RateLimitProperties props;
-    private final RateLimiterRegistry registry;
+    private final EdgeRateLimitDecisions decisions;
     private final InternalSecurityProperties securityProps;
     private final InternalToken tokens;
 
     public EdgeRateLimitFilter(RateLimitProperties props,
-                               RateLimiterRegistry registry,
+                               EdgeRateLimitDecisions decisions,
                                InternalSecurityProperties securityProps,
                                InternalToken tokens) {
         this.props = props;
-        this.registry = registry;
+        this.decisions = decisions;
         this.securityProps = securityProps;
         this.tokens = tokens;
     }
@@ -73,7 +73,13 @@ public class EdgeRateLimitFilter implements GlobalFilter, Ordered {
     /** 消费一次 (subject, family) 桶：放行则继续链，超限回 429 + Retry-After。 */
     private Mono<Void> consume(ServerWebExchange exchange, GatewayFilterChain chain,
                                String subject, String family) {
-        RateLimiterRegistry.Decision decision = registry.tryConsume(subject, family);
+        // 降级范围仅限 Redis 判定，避免下游异常导致请求被重复转发。
+        return decisions.consume(subject, family)
+                .flatMap(decision -> apply(exchange, chain, subject, family, decision));
+    }
+
+    private Mono<Void> apply(ServerWebExchange exchange, GatewayFilterChain chain, String subject,
+                             String family, RateLimiterRegistry.Decision decision) {
         HttpHeaders headers = exchange.getResponse().getHeaders();
         headers.set("X-RateLimit-Limit", String.valueOf(decision.limit()));
         headers.set("X-RateLimit-Remaining", String.valueOf(decision.remainingTokens()));

@@ -172,6 +172,7 @@ app:
   rate-limit:
     enabled: true
     store: ${RATE_LIMIT_STORE:redis}
+    redis-decision-timeout: ${EDGE_RATE_LIMIT_REDIS_TIMEOUT:1s}
     defaults:
       chat: 60
       agent: 20

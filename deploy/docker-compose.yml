@@ -1027,6 +1027,7 @@ services:
     build:
       context: ../edge-gateway
     environment:
+      EDGE_RATE_LIMIT_REDIS_TIMEOUT: ${EDGE_RATE_LIMIT_REDIS_TIMEOUT:-1s}
       CONVERSATION_URI: http://conversation-service:8081
       WORKFLOW_URI: http://workflow-service:8082
       ANALYTICS_URI: http://analytics-service:8083

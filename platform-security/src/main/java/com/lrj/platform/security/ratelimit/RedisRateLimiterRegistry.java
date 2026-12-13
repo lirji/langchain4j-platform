@@ -72,30 +72,48 @@ public class RedisRateLimiterRegistry implements RateLimiterRegistry {
         this.clock = clock;
     }
 
+    /** 两种 Redis 客户端共享桶键、时间戳、脚本参数与返回值契约。 */
+    public Bucket bucket(String tenantId, String family) {
+        int qpm = props.resolveQpm(tenantId, family);
+        return new Bucket(RateLimitKeys.bucketKey(keyPrefix, tenantId, family, qpm), qpm, clock.millis());
+    }
+
     @Override
     public Decision tryConsume(String tenantId, String family) {
-        int qpm = props.resolveQpm(tenantId, family);
-        String key = RateLimitKeys.bucketKey(keyPrefix, tenantId, family, qpm);
+        Bucket bucket = bucket(tenantId, family);
         try {
-            @SuppressWarnings("unchecked")
-            List<Long> res = redis.execute(BUCKET, List.of(key),
-                    Long.toString(clock.millis()), Integer.toString(qpm), Long.toString(WINDOW_MS));
-            if (res == null || res.size() < 3) {
-                return failOpen(qpm); // 结果异常按放行处理
-            }
-            boolean allowed = res.get(0) != null && res.get(0) == 1L;
-            long remaining = res.get(1) == null ? 0L : res.get(1);
-            long waitMs = res.get(2) == null ? 0L : res.get(2);
-            return new Decision(allowed, remaining,
-                    allowed ? 0L : RateLimitKeys.retryAfterSeconds(waitMs), qpm);
+            List<?> result = redis.execute(bucket.script(), List.of(bucket.key()), bucket.arguments().toArray());
+            return bucket.decode(result);
         } catch (Exception e) {
-            // Redis 抖动不该把流量全拒 —— fail-open 放行（限流是整形不是安全边界）
             log.warn("redis rate-limit failed tenant={} family={}: {}", tenantId, family, e.toString());
-            return failOpen(qpm);
+            return bucket.failOpen();
         }
     }
 
-    private Decision failOpen(int qpm) {
-        return new Decision(true, qpm, 0L, qpm);
+    /** 单次判定的不可变快照，避免响应式调用与同步调用分别维护令牌桶算法。 */
+    public record Bucket(String key, int qpm, long now) {
+        /** 原子补桶、扣减与过期操作。 */
+        public RedisScript<List> script() {
+            return BUCKET;
+        }
+
+        /** 参数顺序与 Lua 的 ARGV 对齐。 */
+        public List<String> arguments() {
+            return List.of(Long.toString(now), Integer.toString(qpm), Long.toString(WINDOW_MS));
+        }
+
+        /** 非法结果由调用边界按既有策略降级，不能再次执行扣减。 */
+        public Decision decode(List<?> result) {
+            if (result == null || result.size() < 3) throw new IllegalStateException("missing bucket result");
+            boolean allowed = Long.valueOf(1).equals(result.get(0));
+            long remaining = result.get(1) == null ? 0L : (Long) result.get(1);
+            long waitMs = result.get(2) == null ? 0L : (Long) result.get(2);
+            return new Decision(allowed, remaining, allowed ? 0L : RateLimitKeys.retryAfterSeconds(waitMs), qpm);
+        }
+
+        /** Redis 不可用时保留原放行策略和响应头。 */
+        public Decision failOpen() {
+            return new Decision(true, qpm, 0L, qpm);
+        }
     }
 }

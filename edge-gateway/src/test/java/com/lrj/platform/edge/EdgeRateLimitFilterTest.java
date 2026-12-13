@@ -45,7 +45,8 @@ class EdgeRateLimitFilterTest {
     }
 
     private EdgeRateLimitFilter filter(RateLimitProperties props) {
-        return new EdgeRateLimitFilter(props, new InMemoryRateLimiterRegistry(props), securityProps, tokens);
+        return new EdgeRateLimitFilter(props, new EdgeRateLimitDecisions(new InMemoryRateLimiterRegistry(props),
+                null, Duration.ofSeconds(1), new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), securityProps, tokens);
     }
 
     private static MockServerWebExchange request(String path, String clientIp, HttpHeaders extra) {
