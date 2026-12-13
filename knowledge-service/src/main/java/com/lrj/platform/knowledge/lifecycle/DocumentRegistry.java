@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Per-tenant 文档级元数据注册表：{@code tenantId -> docId -> DocumentInfo}。
@@ -35,6 +36,16 @@ public interface DocumentRegistry {
     }
 
     Optional<DocumentInfo> get(String tenantId, String docId);
+
+    /** 读取单个分区内已提交且未退役的版本。缺失项不进入结果，调用方不能放行。 */
+    default Map<String, Integer> committedVersions(String tenantId, Set<String> docIds) {
+        Map<String, Integer> versions = new java.util.HashMap<>();
+        for (String id : docIds) {
+            com.lrj.platform.security.RequestDeadlineContext.requireActive();
+            get(tenantId, id).filter(info -> !info.deleted()).ifPresent(info -> versions.put(id, info.version()));
+        }
+        return versions;
+    }
 
     List<DocumentInfo> list(String tenantId);
 

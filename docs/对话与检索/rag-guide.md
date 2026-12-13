@@ -485,9 +485,21 @@ CONVERSATION_RAG_CATEGORY=manual          # 留空则不限分类
 CONVERSATION_RAG_MAX_CONTEXT_CHARS=4000   # 拼接上下文的字符上限
 CONVERSATION_RAG_CONNECT_TIMEOUT=1s
 CONVERSATION_RAG_READ_TIMEOUT=3s
+CONVERSATION_RAG_MAX_INFLIGHT=32
+CONVERSATION_RAG_POLICY=OPTIONAL
 ```
 
-开启后用普通 `/chat` 即自动增强（命中会以 `<source id="...">` 块注入，无命中则原样透传）：
+每个对话实例默认最多同时发出 32 个知识库请求。达到上限时立即结束本次检索，记录 `UNAVAILABLE`，不排队、不重试。`OPTIONAL` 允许无检索上下文继续回答，`REQUIRED` 和 `STRICT_CITATION` 在下游不可用时返回 503，无命中或证据超出预算时返回 422。增加实例数时应按下游总容量调整单实例上限。
+
+在管理端口的 Prometheus 指标中，`rag_client_inflight` 显示当前调用数，`rag_client_rejected_total` 统计本地过载拒绝。`rag_context_seconds_bucket` 按策略和结果统计对话侧检索耗时，包含 HTTP 调用和上下文拼装。知识库按扩展、召回、融合、版本过滤、授权和重排记录耗时，可用下式查看各阶段最近五分钟的 P95。
+
+```promql
+histogram_quantile(0.95, sum by (le, stage) (rate(rag_query_stage_seconds_bucket[5m])))
+```
+
+启用版本校验时，私有库和公共库各自去重，Redis 每批最多读取 64 个文档，缺失或退役的版本不会作为有效证据。JDBC 图遍历在每一跳内按 32 个实体分批，优先返回先命中种子的边。检索指标只使用固定的阶段、策略和状态等标签。
+
+普通 `/chat` 命中后会以 `<source id="...">` 块注入上下文。
 
 ```bash
 curl -s -X POST 'http://localhost:8080/chat?chatId=u1' \

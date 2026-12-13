@@ -27,6 +27,37 @@ class RedisDocumentPageTest {
     }
 
     @Test
+    void versionReadsCrossBatchBoundaryWithoutExposingDeletedOrForeignRows() {
+        var factory = new LettuceConnectionFactory("127.0.0.1", Integer.parseInt(System.getenv("PERF_REDIS_PORT")));
+        factory.afterPropertiesSet();
+        try {
+            var redis = new StringRedisTemplate(factory);
+            var mapper = JsonMapper.builder().build();
+            var registry = new RedisDocumentRegistry(redis, mapper);
+            var ids = new java.util.LinkedHashSet<String>();
+            var expected = new java.util.HashMap<String, Integer>();
+            var fields = new java.util.HashMap<String, String>();
+            for (int i = 1; i <= 130; i++) {
+                String id = "doc-" + i;
+                ids.add(id);
+                if (i == 64) continue;
+                var info = doc(id, i, time);
+                if (i == 65) info = info.tombstone();
+                else expected.put(id, i);
+                fields.put(id, mapper.writeValueAsString(info));
+            }
+            redis.opsForHash().putAll("rag:docs:" + tenant, fields);
+            assertThat(registry.committedVersions(tenant, ids)).isEqualTo(expected);
+            assertThat(registry.committedVersions(tenant + "-other", ids)).isEmpty();
+            redis.opsForHash().put("rag:docs:" + tenant, "doc-1", fields.get("doc-2"));
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> registry.committedVersions(tenant, ids))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("identity mismatch");
+        } finally {
+            factory.destroy();
+        }
+    }
+
+    @Test
     void existingHashAndMutationsRespectVisibleOrderAndTotals() {
         var factory = new LettuceConnectionFactory("127.0.0.1", Integer.parseInt(System.getenv("PERF_REDIS_PORT")));
         factory.afterPropertiesSet();

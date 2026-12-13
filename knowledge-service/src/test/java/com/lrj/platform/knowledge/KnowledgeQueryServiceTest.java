@@ -234,6 +234,39 @@ class KnowledgeQueryServiceTest {
                 .doesNotContain("new");
     }
 
+    @Test
+    void versionCheckSeparatesPublicAndPrivateCandidatesAndDeduplicatesMissingIds() {
+        var versions = org.mockito.Mockito.mock(DocumentRegistry.class);
+        org.mockito.Mockito.when(versions.committedVersions("acme", Set.of("doc", "missing")))
+                .thenReturn(java.util.Map.of("doc", 1));
+        org.mockito.Mockito.when(versions.committedVersions("shared", Set.of("doc")))
+                .thenReturn(java.util.Map.of("doc", 2));
+        queries.setDocumentRegistry(versions);
+        queries.setPublicKb(true, "shared");
+        queries.setExtraSources(List.of(new RetrievalSource() {
+            public String name() { return "test"; }
+            public boolean enabled() { return true; }
+            public List<RetrievalHit> retrieve(com.lrj.platform.knowledge.search.RetrievalRequest request) {
+                return List.of(
+                        hit("missing-a", "missing", "1", false),
+                        hit("missing-b", "missing", "1", false),
+                        hit("private", "doc", "1", false),
+                        hit("private-next", "doc", "2", false),
+                        hit("public-old", "doc", "1", true),
+                        hit("public", "doc", "2", true));
+            }
+            private RetrievalHit hit(String id, String doc, String version, boolean shared) {
+                return new RetrievalHit(id, id, 0.9, doc, "guide", "manual", "0", version, id, "es", shared);
+            }
+        }));
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
+        assertThat(queries.query("guide", 10, 0.0, null).hits()).extracting(KnowledgeQueryService.Hit::id)
+                .containsExactly("private", "public");
+        org.mockito.Mockito.verify(versions).committedVersions("acme", Set.of("doc", "missing"));
+        org.mockito.Mockito.verify(versions).committedVersions("shared", Set.of("doc"));
+        org.mockito.Mockito.verifyNoMoreInteractions(versions);
+    }
+
     private static DocumentSplitterFactory splitterFactory() {
         return new DocumentSplitterFactory(
                 "recursive",

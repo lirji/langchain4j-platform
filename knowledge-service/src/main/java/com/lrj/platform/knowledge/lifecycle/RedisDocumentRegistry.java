@@ -125,6 +125,31 @@ public class RedisDocumentRegistry implements DocumentRegistry {
         return json == null ? Optional.empty() : Optional.of(fromJson(json.toString())).filter(info -> !info.deleted());
     }
 
+    /** 单租户 HMGET 分批读取，限制一次响应的元数据量。按返回位置对齐，空字段不能导致后续错位。 */
+    @Override
+    public Map<String, Integer> committedVersions(String tenantId, Set<String> docIds) {
+        var ids = List.copyOf(docIds);
+        var versions = new LinkedHashMap<String, Integer>();
+        final int batchSize = 64;
+        for (int start = 0; start < ids.size(); start += batchSize) {
+            com.lrj.platform.security.RequestDeadlineContext.requireActive();
+            var batch = ids.subList(start, Math.min(ids.size(), start + batchSize));
+            var values = redis.<String, String>opsForHash().multiGet(key(tenantId), batch);
+            if (values == null || values.size() != batch.size()) {
+                throw new IllegalStateException("incomplete registry version response");
+            }
+            for (int i = 0; i < batch.size(); i++) {
+                if (values.get(i) == null) continue;
+                var info = fromJson(values.get(i));
+                if (!tenantId.equals(info.tenantId()) || !batch.get(i).equals(info.docId())) {
+                    throw new IllegalStateException("registry document identity mismatch");
+                }
+                if (!info.deleted()) versions.put(info.docId(), info.version());
+            }
+        }
+        return versions;
+    }
+
     @Override
     public List<DocumentInfo> list(String tenantId) {
         List<Object> values = redis.opsForHash().values(key(tenantId));

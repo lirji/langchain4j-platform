@@ -46,6 +46,21 @@ class RedisBaselineBenchmark {
                 rows.put(id, mapper.writeValueAsString(info));
             }
             redis.opsForHash().putAll("rag:docs:" + tenant, rows);
+            if (count == 100) {
+                var ids = java.util.stream.IntStream.range(0, 64).mapToObj(i -> "policy-" + i)
+                        .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
+                measure("versions-serial", ids.size(), () -> {
+                    for (String id : ids) {
+                        if (registry.get(tenant, id).orElseThrow().version() != 1) throw new AssertionError(id);
+                    }
+                });
+                measure("versions-batch", ids.size(), () -> {
+                    var versions = registry.committedVersions(tenant, ids);
+                    if (!versions.keySet().equals(ids) || versions.values().stream().anyMatch(v -> v != 1)) {
+                        throw new AssertionError("版本批量查询结果错误");
+                    }
+                });
+            }
             Runnable firstPage = () -> {
                 var page = service.listPaged(false, 1, 20);
                 if (page.total() != count || page.items().size() != 20

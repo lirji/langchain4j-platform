@@ -22,6 +22,11 @@ class KnowledgeCommittedVersionTest {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
         try (var queries = new KnowledgeQueryService(store, model, mock(KeywordSearchService.class), 5, 0, false, 5)) {
             queries.setDocumentRegistry(registry);
+            var meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+            var observations = io.micrometer.observation.ObservationRegistry.create();
+            observations.observationConfig().observationHandler(
+                    new io.micrometer.core.instrument.observation.DefaultMeterObservationHandler(meters));
+            queries.setObservations(observations);
             for (int version : new int[]{1, 2}) {
                 var segment = TextSegment.from("guide version " + version);
                 segment.metadata().put("tenantId", "acme").put("docId", "doc")
@@ -34,6 +39,9 @@ class KnowledgeCommittedVersionTest {
             registry.commitVersion(info(2));
             assertThat(queries.query("guide", 5, 0.0, null).hits())
                     .extracting(KnowledgeQueryService.Hit::version).containsExactly("2");
+            for (String stage : Set.of("expand", "retrieve", "fusion", "versions", "authorize", "rerank")) {
+                assertThat(meters.get("rag.query.stage").tag("stage", stage).timer().count()).isEqualTo(2);
+            }
         } finally { TenantContext.clear(); }
     }
 

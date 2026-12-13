@@ -22,7 +22,6 @@ import com.lrj.platform.knowledge.authz.AuthzMode;
 import com.lrj.platform.knowledge.authz.KnowledgeAuthz;
 import com.lrj.platform.knowledge.authz.NoopKnowledgeAuthz;
 import com.lrj.platform.knowledge.authz.RagAuthzProperties;
-import com.lrj.platform.knowledge.lifecycle.DocumentInfo;
 import com.lrj.platform.knowledge.lifecycle.DocumentRegistry;
 import com.lrj.platform.security.TenantContext;
 import dev.langchain4j.data.segment.TextSegment;
@@ -36,6 +35,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -91,6 +92,19 @@ public class KnowledgeQueryService implements AutoCloseable {
     private RagAuthzProperties authzProps = new RagAuthzProperties();
     // split query role 使用 Registry 作为版本可见性提交点；null 保持旧 combined/单测兼容。
     private DocumentRegistry documentRegistry;
+    private ObservationRegistry observations = ObservationRegistry.NOOP;
+
+    @Autowired(required = false)
+    void setObservations(ObservationRegistry observations) {
+        this.observations = observations;
+    }
+
+    /** 在请求线程记录完整阶段耗时，包含并行召回排队，不把查询内容或租户写入标签。 */
+    private <T> T stage(String stage, java.util.function.Supplier<T> operation) {
+        return Observation.createNotStarted("rag.query.stage", observations)
+                .lowCardinalityKeyValue("stage", stage).observe(operation);
+    }
+
     private ParallelRetrievalExecutor retrievalExecutor = new ParallelRetrievalExecutor(16, 256);
 
     /** Spring 启动期配置独立召回执行器；直接构造的调用方使用相同默认值。 */
@@ -313,7 +327,7 @@ public class KnowledgeQueryService implements AutoCloseable {
         // 查询扩展：原 query + 若干变体；关闭时只有原 query，行为不变。
         List<String> variants = new ArrayList<>();
         RequestDeadlineContext.requireActive();
-        for (String variant : queryExpander.expand(query)) {
+        for (String variant : stage("expand", () -> queryExpander.expand(query))) {
             if (variant != null && !variant.isBlank()) {
                 variants.add(variant);
             }
@@ -343,14 +357,14 @@ public class KnowledgeQueryService implements AutoCloseable {
             sources.add(graphSource);
         }
 
-        List<List<RetrievalHit>> groups = retrievalExecutor.retrieve(sources, request);
-        List<Hit> candidates = fusion.fuse(groups, fusionStrategy, rrfK);
-        candidates = filterCommittedVersions(tenantId, candidates);
+        var groups = stage("retrieve", () -> retrievalExecutor.retrieve(sources, request));
+        var fused = stage("fusion", () -> fusion.fuse(groups, fusionStrategy, rrfK));
+        var committed = stage("versions", () -> filterCommittedVersions(tenantId, fused));
         // 细粒度读授权过滤（融合后、重排前；关闭时直通）。
         RequestDeadlineContext.requireActive();
-        candidates = filterReadable(tenantId, userId, candidates);
+        var candidates = stage("authorize", () -> filterReadable(tenantId, userId, committed));
         RequestDeadlineContext.requireActive();
-        List<Hit> hits = reranker.rerank(query, candidates, limit);
+        List<Hit> hits = stage("rerank", () -> reranker.rerank(query, candidates, limit));
         RequestDeadlineContext.requireActive();
         log.info("knowledge query tenant={} topK={} minScore={} category={} strategy={} variants={} -> {} hits",
                 tenantId, limit, floor, category, fusionStrategy, variants.size(), hits.size());
@@ -415,30 +429,29 @@ public class KnowledgeQueryService implements AutoCloseable {
         if (documentRegistry == null || candidates.isEmpty()) {
             return candidates;
         }
-        Map<String, DocumentInfo> registered = new HashMap<>();
-        return candidates.stream()
-                .filter(hit -> {
-                    if (hit.docId() == null || hit.version() == null) {
-                        return true;
-                    }
-                    String partition = hit.shared() ? publicKbTenantId : tenantId;
-                    String key = partition + '\u0000' + hit.docId();
-                    DocumentInfo info = registered.computeIfAbsent(
-                            key,
-                            ignored -> {
-                                RequestDeadlineContext.requireActive();
-                                return documentRegistry.get(partition, hit.docId()).orElse(null);
-                            });
-                    if (info == null) {
-                        return false;
-                    }
-                    try {
-                        return info.version() == Integer.parseInt(hit.version());
-                    } catch (NumberFormatException ex) {
-                        return false;
-                    }
-                })
-                .toList();
+        // 先按真实分区去重，再按原融合顺序过滤。同名公共文档和私有文档独立校验。
+        Map<String, Set<String>> ids = new HashMap<>();
+        for (Hit hit : candidates) {
+            if (hit.docId() != null && hit.version() != null) {
+                String partition = hit.shared() ? publicKbTenantId : tenantId;
+                ids.computeIfAbsent(partition, ignored -> new LinkedHashSet<>()).add(hit.docId());
+            }
+        }
+        Map<String, Map<String, Integer>> versions = new HashMap<>();
+        ids.forEach((partition, keys) -> {
+            RequestDeadlineContext.requireActive();
+            versions.put(partition, documentRegistry.committedVersions(partition, keys));
+        });
+        return candidates.stream().filter(hit -> {
+            if (hit.docId() == null || hit.version() == null) return true;
+            String partition = hit.shared() ? publicKbTenantId : tenantId;
+            Integer current = versions.get(partition).get(hit.docId());
+            try {
+                return current != null && current == Integer.parseInt(hit.version());
+            } catch (NumberFormatException ex) {
+                return false;
+            }
+        }).toList();
     }
 
     /** 测试注入自定义扩展器（生产由 Spring @Autowired 按开关装配）。 */
