@@ -6,7 +6,10 @@ import com.lrj.platform.protocol.knowledge.KnowledgeQueryRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.text.BreakIterator;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * RAG 提示增强器：调用 {@link KnowledgeClient} 检索知识库命中，拼成 {@code [Knowledge sources]} 上下文块注入
@@ -86,24 +89,51 @@ public class RagPromptAugmenter {
         }
         StringBuilder context = new StringBuilder();
         context.append("[Knowledge sources]\n");
-        List<KnowledgeHit> included = new java.util.ArrayList<>();
-        int used = 0;
+        List<KnowledgeHit> included = new ArrayList<>();
+        String suffix = "\n</source>\n";
+        KnowledgeHit fallback = null;
+        String fallbackPrefix = null;
         for (KnowledgeHit hit : hits) {
-            String sourceId = sourceId(hit);
-            String block = "<source id=\"" + sourceId + "\" type=\"" + hit.source() + "\">\n"
-                    + hit.text().trim()
-                    + "\n</source>\n";
-            if (used + block.length() > maxContextChars) {
-                break;
+            String prefix = "<source id=\"" + sourceId(hit) + "\" type=\"" + hit.source() + "\">\n";
+            int remaining = maxContextChars - context.length() - prefix.length() - suffix.length();
+            String text = hit.text().trim();
+            if (text.length() > remaining) {
+                // 优先保留完整证据。仅在没有任何完整命中时使用首个可容纳的摘录。
+                if (included.isEmpty() && fallback == null && remaining > 0) {
+                    String excerpt = excerpt(text, remaining);
+                    if (!excerpt.isBlank()) {
+                        fallback = withText(hit, excerpt);
+                        fallbackPrefix = prefix;
+                    }
+                }
+                continue;
             }
-            context.append(block);
-            included.add(hit);
-            used += block.length();
+            context.append(prefix).append(text).append(suffix);
+            included.add(withText(hit, text));
         }
-        if (used == 0) {
-            return RagContext.EMPTY;
+        if (included.isEmpty() && fallback != null) {
+            context.append(fallbackPrefix).append(fallback.text()).append(suffix);
+            included.add(fallback);
         }
-        return new RagContext(context.toString(), List.copyOf(included));
+        return included.isEmpty() ? RagContext.EMPTY : new RagContext(context.toString(), List.copyOf(included));
+    }
+
+    /** 尽量保留完整句子，单句超长时避免截断 UTF-16 代理对。 */
+    private static String excerpt(String text, int limit) {
+        var sentences = BreakIterator.getSentenceInstance(Locale.ROOT);
+        sentences.setText(text);
+        int end = sentences.preceding(limit + 1);
+        if (end <= 0) {
+            end = Character.isHighSurrogate(text.charAt(limit - 1)) ? limit - 1 : limit;
+        }
+        return text.substring(0, end).stripTrailing();
+    }
+
+    /** 引用核对只使用模型实际看到的正文，同时保留原始定位和版本。 */
+    private static KnowledgeHit withText(KnowledgeHit hit, String text) {
+        return hit.text().equals(text) ? hit : new KnowledgeHit(hit.id(), hit.score(), hit.docId(),
+                hit.displayName(), hit.category(), hit.index(), text, hit.source(), hit.visibility(),
+                hit.version(), hit.sourceMetadata());
     }
 
     /**

@@ -83,6 +83,45 @@ class RagPromptAugmenterTest {
         assertThat(client.request).isEqualTo(new KnowledgeQueryRequest("hi", 5, 0.0, "manual"));
     }
 
+    @Test
+    void skipsOversizedHitsWithoutLosingLaterEvidence() {
+        var longHit = hit("long", "x".repeat(4100));
+        var first = hit("first", "退款需要审批。");
+        var last = hit("last", "审批后到账。");
+        var rag = context(4000, longHit, first, longHit, last);
+        assertThat(rag.hits()).containsExactly(first, last);
+        assertThat(rag.context()).contains(first.text(), last.text()).doesNotContain("long#");
+    }
+
+    @Test
+    void whenNothingFitsOnlyGroundTheVisibleExcerpt() {
+        var original = hit("policy", "首句。" + "😀".repeat(200) + "尾句。");
+        var rag = context(256, original);
+        assertThat(rag.hits()).hasSize(1);
+        var excerpt = rag.hits().getFirst();
+        assertThat(excerpt.text()).isEqualTo("首句。");
+        assertThat(excerpt.sourceMetadata()).isEqualTo(original.sourceMetadata());
+        assertThat(rag.context()).contains(excerpt.text()).doesNotContain("尾句").hasSizeLessThanOrEqualTo(256);
+    }
+
+    @Test
+    void boundsEntireContextAndPreservesUnicodeAndSourceTags() {
+        var rag = context(256, hit("a", "😀".repeat(200)));
+        assertThat(rag.context()).hasSizeLessThanOrEqualTo(256).endsWith("</source>\n");
+        assertThat(rag.hits().getFirst().text()).matches("(😀)+");
+        assertThat(context(256, hit("x".repeat(300), "text")).hits()).isEmpty();
+    }
+
+    private static KnowledgeHit hit(String id, String text) {
+        return new KnowledgeHit(id, 1.0, id, id, "policy", "1", text, "vector", "tenant", "v1",
+                java.util.Map.of("page", "2"));
+    }
+
+    private static RagPromptAugmenter.RagContext context(int budget, KnowledgeHit... hits) {
+        KnowledgeClient client = q -> new KnowledgeQueryReply(q.query(), "acme", List.of(hits));
+        return new RagPromptAugmenter(client, true, 5, 0.0, "", budget).contextWithHits("退款");
+    }
+
     private static class CapturingKnowledgeClient implements KnowledgeClient {
         private KnowledgeQueryRequest request;
 
