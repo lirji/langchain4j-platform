@@ -98,6 +98,15 @@ curl -s -X DELETE 'http://localhost:8080/rag/documents/{docId}' \
   -H 'X-Api-Key: dev-key-acme-ingest'
 ```
 
+### 文档分页索引
+
+`GET /rag/documents?page=1&size=20` 可按需启用 Redis 排序索引。适合读多写少的知识库。公共分区沿用共享列表语义。普通租户只有在文档授权关闭时走索引，`shadow` 和 `enforce` 仍处理全集，保留审计和可见总数。不传页码的列表不变。
+
+1. 使用单机 Redis，确认应用可执行 Lua、ZSET、EXPIRE 和 UNLINK。多键脚本未适配 Redis Cluster。默认不配置代号，保持原路径。
+2. 所有写入方先升级，再暂停写入、排空旧实例。给所有读写实例设置相同且未使用过的 `RAG_DOCUMENT_PAGE_INDEX_GENERATION`，例如 `pages_01`。允许 1 至 64 个英文字母、数字、下划线或短横线。切换完成后再恢复写入。不要绕过注册表直接修改 Hash。
+3. 比对完整列表与首页、末页的文档 ID、顺序和总数。首次访问、写入后首次访问及一小时过期后的首次访问需要全量排序。观察冷请求耗时和 Redis 内存。
+4. 回滚时暂停写入并排空启用索引的实例，清空配置值后统一重启。原 Hash 无需迁移。重新开启时换新代号，不复用停用期间可能过时的索引。
+
 ### 文档注册表存储
 
 文档元数据（`DocumentRegistry`）默认持久化到 Redis（`RAG_REGISTRY_STORE=redis`，`docker compose` 已内置 redis）；单机无 redis 时切回内存：

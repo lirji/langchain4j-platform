@@ -55,3 +55,5 @@
 第十一批从 2ffd6cf 继续，分支 feat/harness-knowledge-json。第十批 main 三项工作流和 19 份扫描报告通过。0e1171f 完成知识服务最后 22 个生产文件的 Jackson 3 迁移，移除旧版 Boot 自动装配，保留 JWT 传递依赖。26 模块构建成功，1,753 项通过、31 项条件跳过。另验隔离 Redis、嵌入式 Kafka、17 个可执行包及 9 个服务启动。GoldenCase v3.8 独立验收达 26/50，三组修复版与缺陷版分别为 100 和 75 分。见[第十一批技术评审](docs/平台工程/harness-implementation.md#第十一批执行计划与技术评审)。下一步核对 main 扫描，继续补充剩余 24 项历史验收。未调用付费模型，未部署。
 
 2026-12-13 性能改造从 9db92cb 继续，分支 feat/harness-performance-isolation。5341672 建立独立 Redis 基线，ad7bcc5 隔离会话并停止复用租户答案，7a10926 复用请求内查询向量。两个服务与上游 938 项通过、22 项跳过，加强断言后 38 项通过。两轮组件实验、工程工具检查和跨仓契约通过。详见 docs/平台工程/harness-implementation.md。下一项是文档分页索引，需兼顾旧数据和授权后总数。共享 FAQ 版本协议待有明确复用场景再启用。
+
+2026-12-13 第十六批从 6bf966b 继续，分支 perf/redis-document-pages，代码 d2629f3。Redis 文档分页索引默认关闭，启用需统一代号并排空旧写入方。真实 Redis 验证万条文档取 20 条，原路径 P95 289.25 ms，索引就绪 P95 1.69 ms，首次构建 231.17 ms。知识服务与上游 769 项通过、16 项跳过。详见 docs/平台工程/harness-implementation.md。下一项为网关限流阻塞评估。

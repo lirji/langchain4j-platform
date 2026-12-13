@@ -424,6 +424,7 @@ confirmation 或 downstream key。issuer/audience/kid/header/TTL 由 Compose/Hel
 | `RAG_DORIS_METRIC` | `cosine` | 距离度量（`cosine` \| `l2`） |
 | `RAG_DORIS_CREATE_TABLE` / `_BUCKETS` | `true` / `4` | 是否自动建表及分桶数 |
 | `RAG_REGISTRY_STORE` | `redis` | 文档 registry：`redis`（默认，需可达 redis）或 `in-memory` |
+| `RAG_DOCUMENT_PAGE_INDEX_GENERATION` | 空 | 空值关闭 Redis 分页索引。仅单机 Redis，须统一所有读写实例的代号。[启停步骤](../对话与检索/rag-guide.md#文档分页索引) |
 
 ### 文档级授权（细粒度 ReBAC，接外部 auth-platform / SpiceDB，默认 `disabled`）
 
