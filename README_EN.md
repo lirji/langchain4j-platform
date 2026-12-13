@@ -9,7 +9,7 @@
   <a href="https://github.com/lirji/langchain4j-platform/actions/workflows/supply-chain.yml"><img alt="Java CI on main" src="https://img.shields.io/github/actions/workflow/status/lirji/langchain4j-platform/supply-chain.yml?branch=main&amp;label=Java%20CI"></a>
 </p>
 <p align="center">
-  <a href="#quick-start">Quick start</a> · <a href="#capabilities">Capabilities</a> · <a href="#architecture">Architecture</a> · <a href="#developer-guide">Developer guide</a>
+  <a href="#quick-start">Quick start</a> · <a href="#local-development">Local development</a> · <a href="#capabilities">Capabilities</a> · <a href="#architecture">Architecture</a> · <a href="#developer-guide">Developer guide</a>
 </p>
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
@@ -62,6 +62,19 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:18080/chat \
 ```
 
 Expect a healthy AgentScope response and **401** for anonymous chat. Use the ports printed by the launcher. Bare Compose maps the gateway to 8080 by default. Sign in to the [portal](http://localhost:8093), upload a non-sensitive document, wait for **READY**, then search for one sentence and check its source. HTTP 202 only acknowledges receipt.
+
+## Local development
+
+For Java development, clone the repositories and install the SDK as described in [Quick start](#quick-start), step 1. Open the root `pom.xml` in IntelliJ IDEA and use JDK 21 for both the project SDK and the Maven importer. Run these commands from the repository root.
+
+```bash
+mvn validate                       # Validate all module POMs
+mvn -DskipTests package            # Package all modules without running tests
+mvn -pl knowledge-service -am test # Test the knowledge service and its dependencies
+mvn -Pcontract validate            # Validate the contract profile without running tests
+```
+
+Use the default profile for everyday development. See [Contract tests and IDEA import](CONTRIBUTING.md#contract-tests-and-idea-import) to run Java contract tests or troubleshoot source root warnings.
 
 ## Capabilities
 

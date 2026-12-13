@@ -9,7 +9,7 @@
   <a href="https://github.com/lirji/langchain4j-platform/actions/workflows/supply-chain.yml"><img alt="Java CI on main" src="https://img.shields.io/github/actions/workflow/status/lirji/langchain4j-platform/supply-chain.yml?branch=main&amp;label=Java%20CI"></a>
 </p>
 <p align="center">
-  <a href="#快速开始">快速开始</a> · <a href="#核心能力">核心能力</a> · <a href="#系统架构">系统架构</a> · <a href="#开发文档">开发文档</a>
+  <a href="#快速开始">快速开始</a> · <a href="#本地开发">本地开发</a> · <a href="#核心能力">核心能力</a> · <a href="#系统架构">系统架构</a> · <a href="#开发文档">开发文档</a>
 </p>
 <p align="center"><strong>简体中文</strong> · <a href="README_EN.md">English</a></p>
 
@@ -62,6 +62,19 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:18080/chat \
 ```
 
 AgentScope 健康检查应成功，网关未认证请求应返回 **401**。以脚本实际输出端口为准，直接使用基础 Compose 的网关默认端口为 8080。打开 [Web 门户](http://localhost:8093)，登录后在知识库上传一份无敏感内容的文档，等到 **READY**，再检索其中一句话并核对来源。HTTP 202 仅表示接收成功。
+
+## 本地开发
+
+只开发 Java 模块时，先完成[快速开始](#快速开始)第 1 步的仓库准备和 SDK 安装。用 IntelliJ IDEA 打开根目录的 `pom.xml`，将项目 SDK 和 Maven 导入器设为 JDK 21。在仓库根目录执行以下命令。
+
+```bash
+mvn validate                       # 校验所有模块的 POM
+mvn -DskipTests package            # 打包所有模块，跳过测试执行
+mvn -pl knowledge-service -am test # 测试知识服务及其依赖模块
+mvn -Pcontract validate            # 仅校验启用契约测试后的项目配置
+```
+
+日常开发可使用默认配置。运行 Java 契约测试或排查 IDEA 源码目录警告，参见[契约测试与 IDEA 导入](CONTRIBUTING.md#契约测试与-idea-导入)。
 
 ## 核心能力
 
