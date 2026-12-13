@@ -27,7 +27,13 @@ import java.util.concurrent.Executor;
  */
 @Configuration
 @EnableScheduling
-public class AsyncTaskWebConfig {
+public class AsyncTaskWebConfig implements org.springframework.web.servlet.config.annotation.WebMvcConfigurer {
+
+    /** 等到 MVC 已绑定响应输出流后再分页读取，沿用请求线程和当前租户上下文。 */
+    @Override
+    public void addInterceptors(org.springframework.web.servlet.config.annotation.InterceptorRegistry registry) {
+        registry.addInterceptor(new TaskStreamReplay.Interceptor()).addPathPatterns("/async/tasks/*/stream");
+    }
 
     @Bean
     @ConfigurationProperties(prefix = "app.async-task.webhook")

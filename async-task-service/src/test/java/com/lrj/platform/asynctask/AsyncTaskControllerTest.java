@@ -40,6 +40,44 @@ class AsyncTaskControllerTest {
     }
 
     @Test
+    void streamFlushesTheFirstPageBeforeLoadingTheNextPage() throws Exception {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("agent")));
+        var store = new AsyncTaskStore(Duration.ofHours(1));
+        Instant now = Instant.now();
+        store.put(new AsyncTask("paged", "acme", "alice", "agent.run", AsyncTaskStatus.SUCCEEDED,
+                Map.of(), null, null, null, now, now, now));
+        var flushed = new java.util.concurrent.atomic.AtomicBoolean();
+        int last = AsyncTaskEventJournal.PAGE_SIZE + 2;
+        var journal = new InMemoryAsyncTaskEventJournal() {
+            @Override
+            public List<AsyncTaskStreamEvent> eventsAfter(String taskId, long cursor) {
+                if (cursor == 1) {
+                    // 快照已固定，模拟实时订阅接管前新写入的事件。
+                    append(taskId, "race", "SUCCEEDED", Map.of("step", last + 1), null, now);
+                } else if (cursor < last) {
+                    var attrs = (org.springframework.web.context.request.ServletRequestAttributes)
+                            org.springframework.web.context.request.RequestContextHolder.currentRequestAttributes();
+                    flushed.set(attrs.getResponse().isCommitted());
+                }
+                return super.eventsAfter(taskId, cursor);
+            }
+        };
+        for (int i = 1; i <= last; i++) {
+            journal.append("paged", "e" + i, "RUNNING", Map.of("step", i), null, now);
+        }
+        var controller = new AsyncTaskController(store, new AsyncTaskSseService(store, journal),
+                mock(AuditLogger.class), mock(ApplicationEventPublisher.class));
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)
+                .addInterceptors(new TaskStreamReplay.Interceptor()).build();
+        var result = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/async/tasks/paged/stream").header("Last-Event-ID", "1")).andReturn();
+        assertThat(flushed).isTrue();
+        assertThat(result.getResponse().getContentAsString().lines().filter(line -> line.startsWith("id:")))
+                .containsExactlyElementsOf(java.util.stream.IntStream.rangeClosed(2, last + 1)
+                        .mapToObj(i -> "id:" + i).toList());
+    }
+
+    @Test
     void createReturnsAcceptedTaskScopedToTenant() {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("agent")));
         AsyncTaskController controller = controller();
@@ -330,7 +368,7 @@ class AsyncTaskControllerTest {
 
         assertThat(controller.listMine()).isEmpty();
         assertThat(controller.get(created.taskId()).getStatusCode().value()).isEqualTo(404);
-        assertThat(controller.stream(created.taskId(), null, null).getStatusCode().value())
+        assertThat(controller.stream(created.taskId(), null, null, new org.springframework.mock.web.MockHttpServletRequest()).getStatusCode().value())
                 .isEqualTo(404);
         assertThat(controller.cancel(created.taskId()).getStatusCode().value()).isEqualTo(404);
 

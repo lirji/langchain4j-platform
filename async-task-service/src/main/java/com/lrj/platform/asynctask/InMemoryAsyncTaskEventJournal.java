@@ -5,7 +5,6 @@ import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,16 +44,29 @@ public class InMemoryAsyncTaskEventJournal implements AsyncTaskEventJournal {
     }
 
     @Override
+    public Optional<AsyncTaskStreamEvent> findByEventKey(String taskId, String eventKey) {
+        var taskEvents = events.get(taskId);
+        if (taskEvents == null) return Optional.empty();
+        synchronized (taskEvents) {
+            return taskEvents.stream().filter(item -> item.eventKey().equals(eventKey)).findFirst();
+        }
+    }
+
+    @Override
     public List<AsyncTaskStreamEvent> eventsAfter(String taskId, long sequence) {
         List<AsyncTaskStreamEvent> taskEvents = events.get(taskId);
         if (taskEvents == null) {
             return List.of();
         }
         synchronized (taskEvents) {
-            return taskEvents.stream()
-                    .filter(item -> item.sequence() > sequence)
-                    .sorted(Comparator.comparingLong(AsyncTaskStreamEvent::sequence))
-                    .toList();
+            // 追加列表天然有序，二分定位，清理后序号也不必连续。
+            int low = 0, high = taskEvents.size();
+            while (low < high) {
+                int mid = (low + high) >>> 1;
+                if (taskEvents.get(mid).sequence() <= sequence) low = mid + 1;
+                else high = mid;
+            }
+            return List.copyOf(taskEvents.subList(low, Math.min(low + PAGE_SIZE, taskEvents.size())));
         }
     }
 

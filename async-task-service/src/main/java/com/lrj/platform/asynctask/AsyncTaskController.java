@@ -336,9 +336,7 @@ public class AsyncTaskController {
                 request.workerId(),
                 request.leaseEpoch(),
                 () -> {
-                    Optional<AsyncTaskStreamEvent> duplicate = eventJournal.eventsAfter(taskId, 0).stream()
-                            .filter(item -> request.eventKey().trim().equals(item.eventKey()))
-                            .findFirst();
+                    Optional<AsyncTaskStreamEvent> duplicate = eventJournal.findByEventKey(taskId, request.eventKey().trim());
                     if (duplicate.isPresent()) {
                         return new EventAppendResult(duplicate.get(), true);
                     }
@@ -363,11 +361,13 @@ public class AsyncTaskController {
     @GetMapping(value = "/async/tasks/{taskId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> stream(@PathVariable String taskId,
                                              @RequestHeader(name = "Last-Event-ID", required = false) String lastEventIdHeader,
-                                             @RequestParam(name = "lastEventId", required = false) String lastEventIdParam) {
+                                             @RequestParam(name = "lastEventId", required = false) String lastEventIdParam,
+                                             jakarta.servlet.http.HttpServletRequest request) {
         String lastEventId = blankToNull(lastEventIdParam) == null ? lastEventIdHeader : lastEventIdParam;
-        return ownerScoped(taskId).flatMap(task -> sse.subscribe(task.taskId(), lastEventId))
-                .map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.notFound().build());
+        if (ownerScoped(taskId).isEmpty()) return ResponseEntity.notFound().build();
+        var emitter = new SseEmitter(0L);
+        request.setAttribute(TaskStreamReplay.class.getName(), new TaskStreamReplay(sse, taskId, lastEventId, emitter));
+        return ResponseEntity.ok(emitter);
     }
 
     /**

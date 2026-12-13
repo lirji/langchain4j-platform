@@ -120,6 +120,28 @@ class AsyncTaskSseServiceTest {
     }
 
     @Test
+    void reconnectReadsEveryPageAfterTheLastReceivedId() throws Exception {
+        var store = new AsyncTaskStore(Duration.ofHours(1));
+        store.put(task("one", AsyncTaskStatus.RUNNING));
+        var cursors = new java.util.ArrayList<Long>();
+        var journal = new InMemoryAsyncTaskEventJournal() {
+            @Override
+            public List<AsyncTaskStreamEvent> eventsAfter(String id, long cursor) {
+                cursors.add(cursor);
+                return super.eventsAfter(id, cursor);
+            }
+        };
+        int size = AsyncTaskEventJournal.PAGE_SIZE;
+        for (int i = 0; i < 2 * size + 4; i++) {
+            journal.append("one", "e" + i, "RUNNING", Map.of(), null, Instant.now());
+        }
+        var sse = new AsyncTaskSseService(store, journal);
+        var emitter = sse.subscribe("one", "3").orElseThrow();
+        assertThat(cursors).containsExactly(3L, 3L + size, 3L + 2 * size);
+        assertThat(entries(sse, "watermarks").get(emitter)).isEqualTo(2L * size + 4);
+    }
+
+    @Test
     void failedReplayReleasesSubscriptionAndLock() throws Exception {
         var store = new AsyncTaskStore(Duration.ofHours(1));
         store.put(task("one", AsyncTaskStatus.RUNNING));
@@ -129,6 +151,7 @@ class AsyncTaskSseServiceTest {
                 throw new IllegalStateException("journal unavailable");
             }
         };
+        journal.append("one", "started", "RUNNING", Map.of(), null, Instant.now());
         var sse = new AsyncTaskSseService(store, journal);
         assertThatThrownBy(() -> sse.subscribe("one")).hasMessage("journal unavailable");
         assertThat(entries(sse, "emitters")).isEmpty();
@@ -154,6 +177,7 @@ class AsyncTaskSseServiceTest {
                 return List.of();
             }
         };
+        journal.append("one", "started", "RUNNING", Map.of(), null, Instant.now());
         var sse = new AsyncTaskSseService(store, journal);
         store.put(task("one", AsyncTaskStatus.RUNNING));
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {

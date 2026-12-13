@@ -90,22 +90,40 @@ public class AsyncTaskSseService {
 
     /** 在同一把锁内读取任务状态并订阅，避免错过并发发布的终态。 */
     public Optional<SseEmitter> subscribe(String taskId, String lastEventId) {
+        return register(taskId, lastEventId, new SseEmitter(0L));
+    }
+
+    /** HTTP 入口传入已由 MVC 初始化的 emitter，避免所有历史页滞留在 earlySendAttempts。 */
+    Optional<SseEmitter> subscribe(String taskId, String lastEventId, SseEmitter emitter) throws IOException {
+        long cursor = parseSequence(lastEventId);
+        if (journal != null) {
+            // 首次快照内的历史独立发送，不阻塞发布者。尚未加入实时列表，无需共享水位。
+            long upper = journal.latest(taskId).map(AsyncTaskStreamEvent::sequence).orElse(0L);
+            if (upper > cursor) {
+                cursor = replayPages(taskId, cursor, upper, event -> write(emitter, event));
+                lastEventId = Long.toString(cursor);
+            }
+        }
+        // 在锁内重新读取任务状态和日志高水位，补齐快照之后的间隙。
+        return register(taskId, lastEventId, emitter);
+    }
+
+    private Optional<SseEmitter> register(String taskId, String lastEventId, SseEmitter emitter) {
         TaskLock lock = acquire(taskId);
         try {
             synchronized (lock) {
-                return subscribeLocked(taskId, lastEventId);
+                return subscribeLocked(taskId, lastEventId, emitter);
             }
         } finally {
             release(taskId);
         }
     }
 
-    private Optional<SseEmitter> subscribeLocked(String taskId, String lastEventId) {
+    private Optional<SseEmitter> subscribeLocked(String taskId, String lastEventId, SseEmitter emitter) {
         Optional<AsyncTask> task = store.get(taskId);
         if (task.isEmpty()) {
             return Optional.empty();
         }
-        SseEmitter emitter = new SseEmitter(0L);
         try {
             emitters.compute(taskId, (id, current) -> {
                 var subscribers = current == null ? new CopyOnWriteArrayList<SseEmitter>() : current;
@@ -123,14 +141,7 @@ public class AsyncTaskSseService {
             List<AsyncTaskSseEvent> replay = eventsAfter(taskId, lastEventId);
             if (journal != null) {
                 long after = parseSequence(lastEventId);
-                List<AsyncTaskStreamEvent> persisted = journal.eventsAfter(taskId, after);
-                if (persisted.isEmpty()) {
-                    journal.latest(taskId).ifPresentOrElse(
-                            event -> send(emitter, event),
-                            () -> send(emitter, snapshotStreamEvent(task.get())));
-                } else {
-                    persisted.forEach(event -> send(emitter, event));
-                }
+                replayJournal(task.get(), after, emitter);
             } else if (replay.isEmpty()) {
                 send(emitter, latestEvent(taskId).orElseGet(() -> snapshotEvent(task.get())));
             } else {
@@ -140,6 +151,9 @@ public class AsyncTaskSseService {
                 emitter.complete();
                 remove(taskId, emitter);
             }
+        } catch (IOException failure) {
+            remove(taskId, emitter);
+            emitter.completeWithError(failure);
         } catch (RuntimeException failure) {
             remove(taskId, emitter);
             throw failure;
@@ -147,6 +161,42 @@ public class AsyncTaskSseService {
         return Optional.of(emitter);
     }
 
+    /** 固定回放上界，后续发布由实时监听接管，避免持续写入导致回放永不结束。 */
+    private void replayJournal(AsyncTask task, long cursor, SseEmitter emitter) throws IOException {
+        var latest = journal.latest(task.taskId());
+        if (latest.isEmpty()) {
+            send(emitter, snapshotStreamEvent(task));
+            return;
+        }
+        replayPages(task.taskId(), cursor, latest.get().sequence(), event -> {
+            write(emitter, event);
+            watermarks.replace(emitter, event.sequence());
+        });
+    }
+
+    @FunctionalInterface
+    private interface EventWriter {
+        void send(AsyncTaskStreamEvent event) throws IOException;
+    }
+
+    /** 仅推进成功写出的游标。清理并发导致快照消失时中止连接，不能静默跳到后续实时事件。 */
+    private long replayPages(String taskId, long cursor, long upper, EventWriter writer) throws IOException {
+        while (cursor < upper) {
+            var page = journal.eventsAfter(taskId, cursor);
+            if (page.isEmpty()) throw new IOException("task event history expired");
+            for (var event : page) {
+                if (event.sequence() > upper || event.sequence() <= cursor) {
+                    throw new IOException("invalid task event cursor");
+                }
+                writer.send(event);
+                cursor = event.sequence();
+                if (cursor == upper) break;
+            }
+        }
+        return cursor;
+    }
+
+    /** 按任务串行发送实时事件。 */
     @EventListener
     public void onTaskEvent(AsyncTaskEvent event) {
         String taskId = event.task().taskId();
@@ -246,14 +296,18 @@ public class AsyncTaskSseService {
             return;
         }
         try {
-            emitter.send(SseEmitter.event()
-                    .id(String.valueOf(event.sequence()))
-                    .name(event.event())
-                    .data(redactor.redact(event.data())));
+            write(emitter, event);
             watermarks.replace(emitter, event.sequence());
         } catch (IOException | IllegalStateException ex) {
             emitter.complete();
         }
+    }
+
+    private void write(SseEmitter emitter, AsyncTaskStreamEvent event) throws IOException {
+        emitter.send(SseEmitter.event()
+                .id(String.valueOf(event.sequence()))
+                .name(event.event())
+                .data(redactor.redact(event.data())));
     }
 
     Object publicTaskPayload(AsyncTask task) {

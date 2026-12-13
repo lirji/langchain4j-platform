@@ -78,6 +78,30 @@ class AsyncTaskEventJournalTest {
         assertThat(jdbc.queryForObject("SELECT DELETED FROM ASYNC_TASK_EVENT WHERE TASK_ID='retained' AND SEQUENCE=1", Integer.class)).isEqualTo(1);
     }
 
+    @Test
+    void bothStoresPageInSequenceAndFindDuplicatesOutsideFirstPage() {
+        var source = AsyncTaskTestDatabase.migrated("event_pages");
+        var tx = new DataSourceTransactionManager(source);
+        var mapper = new ObjectMapper();
+        new JdbcAsyncTaskStore(source, mapper, Duration.ofHours(1), tx,
+                JdbcAsyncTaskStoreTest.provider(null)).put(task("paged"));
+        for (AsyncTaskEventJournal journal : java.util.List.of(new InMemoryAsyncTaskEventJournal(),
+                new JdbcAsyncTaskEventJournal(source, mapper, tx))) {
+            int size = AsyncTaskEventJournal.PAGE_SIZE;
+            for (int i = 1; i <= size * 2 + 1; i++) {
+                journal.append("paged", "e" + i, "RUNNING", Map.of(), null, Instant.now());
+            }
+            var first = journal.eventsAfter("paged", 0);
+            assertThat(first).hasSize(size);
+            var second = journal.eventsAfter("paged", first.getLast().sequence());
+            assertThat(second).hasSize(size);
+            assertThat(second.getFirst().sequence()).isEqualTo(size + 1);
+            var last = journal.eventsAfter("paged", second.getLast().sequence());
+            assertThat(last).hasSize(1);
+            assertThat(journal.findByEventKey("paged", "e" + (2 * size + 1))).contains(last.getFirst());
+        }
+    }
+
     private static AsyncTask task(String taskId) {
         Instant now = Instant.now();
         return new AsyncTask(

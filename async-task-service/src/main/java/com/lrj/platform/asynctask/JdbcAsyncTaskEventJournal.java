@@ -93,7 +93,7 @@ public class JdbcAsyncTaskEventJournal implements AsyncTaskEventJournal {
 
     @Override
     public List<AsyncTaskStreamEvent> eventsAfter(String taskId, long sequence) {
-        return Rows.map(db.readEventsAfter1(taskId, sequence), this::mapEvent);
+        return Rows.map(db.readEventsAfter1(taskId, sequence, PAGE_SIZE), this::mapEvent);
     }
 
     @Override
@@ -118,7 +118,8 @@ public class JdbcAsyncTaskEventJournal implements AsyncTaskEventJournal {
         this.retention = retention;
     }
 
-    private Optional<AsyncTaskStreamEvent> findByEventKey(String taskId, String eventKey) {
+    @Override
+    public Optional<AsyncTaskStreamEvent> findByEventKey(String taskId, String eventKey) {
         return Rows.map(db.readFindByEventKey1(taskId, eventKey), this::mapEvent).stream().findFirst();
     }
 

@@ -19,7 +19,7 @@
     </insert>
     <select id="readEventsAfter1" resultType="com.lrj.platform.asynctask.mapper.AsyncTaskEventJournalRow">
         SELECT * FROM ASYNC_TASK_EVENT
-        WHERE DELETED=0 AND (TASK_ID=#{taskId} AND SEQUENCE&gt;#{sequence}) ORDER BY SEQUENCE
+        WHERE DELETED=0 AND (TASK_ID=#{taskId} AND SEQUENCE&gt;#{sequence}) ORDER BY SEQUENCE LIMIT #{limit}
     </select>
     <select id="readLatest1" resultType="com.lrj.platform.asynctask.mapper.AsyncTaskEventJournalRow">
         SELECT * FROM ASYNC_TASK_EVENT

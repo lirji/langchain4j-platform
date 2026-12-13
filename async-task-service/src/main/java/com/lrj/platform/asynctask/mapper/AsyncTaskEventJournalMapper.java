@@ -21,7 +21,8 @@ public interface AsyncTaskEventJournalMapper {
         @Param("createdAt") Long createdAt,
         @Param("workerId") String workerId);
     /** 保留原readEventsAfter1操作的条件与影响行数契约。 */
-    List<AsyncTaskEventJournalRow> readEventsAfter1(@Param("taskId") String taskId, @Param("sequence") Long sequence);
+    List<AsyncTaskEventJournalRow> readEventsAfter1(@Param("taskId") String taskId, @Param("sequence") Long sequence,
+            @Param("limit") int limit);
     /** 保留原readLatest1操作的条件与影响行数契约。 */
     List<AsyncTaskEventJournalRow> readLatest1(@Param("taskId") String taskId);
     /** 保留原writeCleanupBefore1操作的条件与影响行数契约。 */

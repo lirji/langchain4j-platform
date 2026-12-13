@@ -552,7 +552,7 @@ HTTP/JSON/SSE 契约和内部 JWT。当前工具面只读；旧 Java 高风险/�
 ### GET `/async/tasks/{taskId}/stream`
 
 - 用途：SSE 状态流（`text/event-stream`），支持 `Last-Event-ID` header 或 `lastEventId` query
-  断点续订。负载递归脱敏，FAILED 原始详情替换为稳定错误码；断开订阅不取消权威任务。经网关：是。
+  断点续订。服务端按事件序号每页读取 32 条，单次连接连续回放至订阅时的高水位，再接收实时事件。负载递归脱敏，FAILED 原始详情替换为稳定错误码；断开订阅不取消权威任务。经网关：是。
 
 ### GET `/async/webhook-outbox/dead`
 
