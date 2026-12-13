@@ -59,6 +59,21 @@ class AsyncTaskLifecycleRelayTest {
     }
 
     @Test
+    void slowPublishUsesActualCompletionTimeAndStopsTheExpiredBatch() throws Exception {
+        var outbox = mock(AsyncTaskLifecycleOutbox.class);
+        var now = new java.util.concurrent.atomic.AtomicLong(1000L);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        EventPublisher publisher = (topic, key, payload) -> {
+            calls.incrementAndGet();
+            now.addAndGet(120_000L);
+        };
+        when(outbox.claimDue(anyLong(), anyInt(), anyString(), anyLong())).thenReturn(List.of(row(0), row(1)));
+        new AsyncTaskLifecycleRelay(outbox, publisher, mapper, props()).dispatch(now::get);
+        verify(outbox).markDelivered("asynctask:t1:SUCCEEDED", "owner-1", 121_000L);
+        org.assertj.core.api.Assertions.assertThat(calls.get()).isOne();
+    }
+
+    @Test
     void emptyDue_doesNothing() {
         AsyncTaskLifecycleOutbox outbox = mock(AsyncTaskLifecycleOutbox.class);
         EventPublisher publisher = mock(EventPublisher.class);

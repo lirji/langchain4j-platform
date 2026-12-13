@@ -49,6 +49,27 @@ class WorkflowTerminalEventRelayTest {
     }
 
     @Test
+    void expiredDuringReplyReadSkipsPublicationAndNextClaimUsesNewIdentity() {
+        var outbox = mock(WorkflowTerminalEventOutbox.class);
+        var replies = mock(WorkflowReplyStore.class);
+        var publisher = mock(EventPublisher.class);
+        var now = new java.util.concurrent.atomic.AtomicLong(1000L);
+        when(outbox.claimDue(anyLong(), anyInt(), anyString(), anyLong())).thenReturn(List.of(row(0)));
+        when(replies.find("inst-1")).thenAnswer(call -> {
+            now.addAndGet(120_000L);
+            return "ready";
+        });
+        var relay = relay(outbox, replies, publisher);
+        relay.dispatch(now::get);
+        relay.dispatch(now::get);
+        var owners = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(outbox, org.mockito.Mockito.times(2)).claimDue(anyLong(), anyInt(), owners.capture(), anyLong());
+        assertThat(owners.getAllValues()).doesNotHaveDuplicates();
+        verify(publisher, never()).publish(anyString(), anyString(), any());
+        verify(outbox, never()).markDelivered(anyString(), anyString(), anyLong());
+    }
+
+    @Test
     void dispatch_emptyDue_doesNothing() {
         WorkflowTerminalEventOutbox outbox = mock(WorkflowTerminalEventOutbox.class);
         EventPublisher publisher = mock(EventPublisher.class);

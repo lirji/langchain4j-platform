@@ -36,6 +36,23 @@ class WorkflowOutboxDispatcherTest {
             "test-workflow-webhook-signing-secret-with-at-least-32-bytes";
 
     @Test
+    void payloadFailureUsesFailureTimeAndDoesNotSendPartialCallback() throws Exception {
+        var now = new java.util.concurrent.atomic.AtomicLong(1000L);
+        var outbox = mock(WorkflowOutbox.class);
+        var replies = mock(WorkflowReplyStore.class);
+        String url = "http://127.0.0.1:8090/hook";
+        when(outbox.claimDue(anyLong(), eq(50), anyString(), anyLong()))
+                .thenReturn(List.of(new WorkflowOutbox.Row("wf", "acme", url, 0, "owner")));
+        when(replies.find("wf")).thenAnswer(call -> {
+            now.addAndGet(2500);
+            throw new IllegalStateException("read failed");
+        });
+        dispatcher(outbox, replies, url).dispatch(now::get);
+        verify(outbox).markRetry("wf", "owner", 1, 8500L, "PAYLOAD_ERROR", 3500L);
+        verify(outbox, never()).markDelivered(anyString(), anyString(), anyLong());
+    }
+
+    @Test
     void deliversExactBodyWithVersionedSignature() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         Map<String, String> headers = new ConcurrentHashMap<>();

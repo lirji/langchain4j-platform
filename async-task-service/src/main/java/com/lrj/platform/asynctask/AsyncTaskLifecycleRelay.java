@@ -8,9 +8,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 
-import java.time.Duration;
 import java.util.List;
-import java.util.UUID;
+import java.util.function.LongSupplier;
+import com.lrj.platform.eventbus.OutboxLease;
 
 /**
  * 生命周期事件 Kafka relay（A1）。定时扫 {@link AsyncTaskLifecycleOutbox} 里到期的 PENDING 行，
@@ -31,7 +31,6 @@ public class AsyncTaskLifecycleRelay {
     private final EventPublisher eventPublisher;
     private final ObjectMapper mapper;
     private final AsyncTaskWebhookProperties props;
-    private final String ownerId = "async-task-lifecycle-" + UUID.randomUUID();
 
     public AsyncTaskLifecycleRelay(AsyncTaskLifecycleOutbox outbox,
                                    EventPublisher eventPublisher,
@@ -45,19 +44,24 @@ public class AsyncTaskLifecycleRelay {
 
     @Scheduled(fixedDelayString = "${app.async-task.webhook.poll-interval-ms:30000}", initialDelay = 30_000)
     public void dispatch() {
-        long now = System.currentTimeMillis();
+        dispatch(System::currentTimeMillis);
+    }
+
+    void dispatch(LongSupplier clock) {
+        var lease = new OutboxLease("async-task-lifecycle-", props.getClaimTtl(), clock);
         List<AsyncTaskLifecycleOutbox.Row> due = outbox.claimDue(
-                now,
+                lease.start(),
                 Math.max(1, props.getBatchSize()),
-                ownerId,
-                claimTtlMillis());
+                lease.owner(),
+                lease.ttl());
         if (due.isEmpty()) {
             return;
         }
         int delivered = 0, dead = 0, retried = 0, stale = 0;
         for (AsyncTaskLifecycleOutbox.Row row : due) {
+            if (lease.expired() || Thread.currentThread().isInterrupted()) break;
             try {
-                switch (relayOne(row, now)) {
+                switch (relayOne(row, lease)) {
                     case DELIVERED -> delivered++;
                     case DEAD -> dead++;
                     case RETRY -> retried++;
@@ -71,14 +75,16 @@ public class AsyncTaskLifecycleRelay {
                 due.size(), delivered, retried, dead, stale);
     }
 
-    private Outcome relayOne(AsyncTaskLifecycleOutbox.Row row, long now) {
+    private Outcome relayOne(AsyncTaskLifecycleOutbox.Row row, OutboxLease lease) {
         try {
             AsyncTaskLifecycleMessage msg = mapper.readValue(row.payloadJson(), AsyncTaskLifecycleMessage.class);
+            if (lease.expired()) return Outcome.STALE;
             eventPublisher.publish(EventTopics.ASYNCTASK_LIFECYCLE, row.tenantId(), msg);
-            return outbox.markDelivered(row.eventId(), row.claimOwner(), now)
+            return outbox.markDelivered(row.eventId(), row.claimOwner(), lease.now())
                     ? Outcome.DELIVERED
                     : Outcome.STALE;
         } catch (Exception e) {
+            long now = lease.now();
             int attemptsAfter = row.attempts() + 1;
             AsyncTaskLifecycleOutbox.Decision d = AsyncTaskLifecycleOutbox.schedule(
                     attemptsAfter, Math.max(1, props.getMaxAttempts()), now, Math.max(0, props.getBackoff().toMillis()));
@@ -98,13 +104,6 @@ public class AsyncTaskLifecycleRelay {
                     ? Outcome.RETRY
                     : Outcome.STALE;
         }
-    }
-
-    private long claimTtlMillis() {
-        Duration ttl = props.getClaimTtl();
-        return ttl == null || ttl.isZero() || ttl.isNegative()
-                ? 120_000L
-                : Math.max(1_000L, ttl.toMillis());
     }
 
     private enum Outcome { DELIVERED, DEAD, RETRY, STALE }

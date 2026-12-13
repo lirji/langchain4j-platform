@@ -22,7 +22,8 @@ import java.time.Instant;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.function.LongSupplier;
+import com.lrj.platform.eventbus.OutboxLease;
 
 /**
  * JDBC 模式下的 webhook outbox 派发器（{@code app.async-task.store=jdbc}）。定时（{@code @Scheduled}）从
@@ -41,7 +42,6 @@ public class AsyncTaskWebhookOutboxDispatcher {
     private final RestTemplate restTemplate;
     private final AuditLogger audit;
     private final OutboundCallbackPolicy callbackPolicy;
-    private final String ownerId = "async-task-webhook-" + UUID.randomUUID();
 
     public AsyncTaskWebhookOutboxDispatcher(AsyncTaskWebhookOutbox outbox,
                                             AsyncTaskWebhookProperties properties,
@@ -60,27 +60,24 @@ public class AsyncTaskWebhookOutboxDispatcher {
 
     @Scheduled(fixedDelayString = "${app.async-task.webhook.poll-interval-ms:30000}", initialDelay = 30_000)
     public void dispatch() {
+        dispatch(System::currentTimeMillis);
+    }
+
+    void dispatch(LongSupplier clock) {
         if (!properties.isEnabled()) {
             return;
         }
-        long now = Instant.now().toEpochMilli();
-        purgeDelivered(now);
+        purgeDelivered(clock.getAsLong());
+        var lease = new OutboxLease("async-task-webhook-", properties.getClaimTtl(), clock);
         List<AsyncTaskWebhookOutbox.Row> due = outbox.claimDue(
-                now,
+                lease.start(),
                 Math.max(1, properties.getBatchSize()),
-                ownerId,
-                claimTtlMillis());
+                lease.owner(),
+                lease.ttl());
         for (AsyncTaskWebhookOutbox.Row row : due) {
-            deliver(row, now);
+            if (lease.expired() || Thread.currentThread().isInterrupted()) break;
+            deliver(row, lease);
         }
-    }
-
-    private long claimTtlMillis() {
-        Duration ttl = properties.getClaimTtl();
-        if (ttl == null || ttl.isZero() || ttl.isNegative()) {
-            return 120_000L;
-        }
-        return Math.max(1_000L, ttl.toMillis());
     }
 
     private void purgeDelivered(long now) {
@@ -91,8 +88,10 @@ public class AsyncTaskWebhookOutboxDispatcher {
         outbox.purgeDeliveredBefore(now - retention.toMillis());
     }
 
-    private void deliver(AsyncTaskWebhookOutbox.Row row, long now) {
-        DeliveryResult result = send(row);
+    private void deliver(AsyncTaskWebhookOutbox.Row row, OutboxLease lease) {
+        DeliveryResult result = send(row, lease);
+        if (result == DeliveryResult.STALE) return;
+        long now = lease.now();
         if (result == DeliveryResult.SUCCESS) {
             if (outbox.markDelivered(row.outboxId(), row.claimOwner(), now)) {
                 audit.record(AuditEventType.WEBHOOK_DELIVERED,
@@ -152,10 +151,11 @@ public class AsyncTaskWebhookOutboxDispatcher {
                 row.outboxId(), row.claimOwner());
     }
 
-    private DeliveryResult send(AsyncTaskWebhookOutbox.Row row) {
+    private DeliveryResult send(AsyncTaskWebhookOutbox.Row row, OutboxLease lease) {
         try {
             var target = callbackPolicy.requireAllowed(row.targetUrl());
             String deliveryId = row.outboxId();
+            if (lease.expired()) return DeliveryResult.STALE;
             ResponseEntity<Void> response = restTemplate.postForEntity(
                     target,
                     new HttpEntity<>(row.payloadJson(), headers(row, deliveryId)),
@@ -199,6 +199,7 @@ public class AsyncTaskWebhookOutboxDispatcher {
         CLIENT_ERROR,
         SERVER_ERROR,
         NETWORK_ERROR,
-        POLICY_ERROR
+        POLICY_ERROR,
+        STALE
     }
 }

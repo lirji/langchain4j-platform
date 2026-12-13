@@ -12,10 +12,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.function.LongSupplier;
+import com.lrj.platform.eventbus.OutboxLease;
 
 /**
  * 终态事件 Kafka relay（B1b 收口）。定时扫 {@link WorkflowTerminalEventOutbox} 里到期的 PENDING 行，
@@ -41,7 +41,6 @@ public class WorkflowTerminalEventRelay {
     private final EventPublisher eventPublisher;
     private final WorkflowProperties props;
     private final AuditLogger audit;
-    private final String ownerId = "workflow-terminal-event-" + UUID.randomUUID();
 
     public WorkflowTerminalEventRelay(WorkflowTerminalEventOutbox eventOutbox,
                                       WorkflowReplyStore replyStore,
@@ -57,17 +56,22 @@ public class WorkflowTerminalEventRelay {
 
     @Scheduled(fixedDelayString = "${app.workflow.outbox.poll-interval-ms:30000}", initialDelay = 30_000)
     public void dispatch() {
-        long now = System.currentTimeMillis();
+        dispatch(System::currentTimeMillis);
+    }
+
+    void dispatch(LongSupplier clock) {
         WorkflowProperties.Outbox cfg = props.getOutbox();
+        var lease = new OutboxLease("workflow-terminal-event-", cfg.getClaimTtl(), clock);
         List<WorkflowTerminalEventOutbox.Row> due = eventOutbox.claimDue(
-                now, cfg.getBatchSize(), ownerId, claimTtlMillis(cfg));
+                lease.start(), cfg.getBatchSize(), lease.owner(), lease.ttl());
         if (due.isEmpty()) {
             return;
         }
         int delivered = 0, dead = 0, retried = 0, stale = 0;
         for (WorkflowTerminalEventOutbox.Row row : due) {
+            if (lease.expired() || Thread.currentThread().isInterrupted()) break;
             try {
-                switch (relayOne(row, cfg, now)) {
+                switch (relayOne(row, cfg, lease)) {
                     case DELIVERED -> delivered++;
                     case DEAD -> dead++;
                     case RETRY -> retried++;
@@ -82,17 +86,19 @@ public class WorkflowTerminalEventRelay {
                 due.size(), delivered, retried, dead, stale);
     }
 
-    private Outcome relayOne(WorkflowTerminalEventOutbox.Row row, WorkflowProperties.Outbox cfg, long now) {
+    private Outcome relayOne(WorkflowTerminalEventOutbox.Row row, WorkflowProperties.Outbox cfg, OutboxLease lease) {
         try {
             WorkflowTerminalMessage message = message(row, replyStore.find(row.instanceId()));
+            if (lease.expired()) return Outcome.STALE;
             eventPublisher.publish(EventTopics.WORKFLOW_TERMINAL, row.tenantId(), message);
-            if (eventOutbox.markDelivered(row.instanceId(), row.claimOwner(), now)) {
+            if (eventOutbox.markDelivered(row.instanceId(), row.claimOwner(), lease.now())) {
                 audit.record(AuditEventType.WORKFLOW_PUSH_DELIVERED, Map.of(
                         "instanceId", row.instanceId(), "attempts", row.attempts() + 1, "transport", "kafka"));
                 return Outcome.DELIVERED;
             }
             return Outcome.STALE;
         } catch (Exception e) {
+            long now = lease.now();
             int attemptsAfter = row.attempts() + 1;
             WorkflowOutbox.Decision d = WorkflowOutbox.schedule(attemptsAfter, cfg.getMaxAttempts(), now, cfg.getBaseBackoffMs());
             if (d.dead()) {
@@ -134,13 +140,6 @@ public class WorkflowTerminalEventRelay {
                 reply,
                 Instant.now(),
                 null);
-    }
-
-    private static long claimTtlMillis(WorkflowProperties.Outbox cfg) {
-        Duration ttl = cfg.getClaimTtl();
-        return ttl == null || ttl.isZero() || ttl.isNegative()
-                ? 120_000L
-                : Math.max(1_000L, ttl.toMillis());
     }
 
     private enum Outcome { DELIVERED, DEAD, RETRY, STALE }

@@ -16,11 +16,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.function.LongSupplier;
+import com.lrj.platform.eventbus.OutboxLease;
 
 /**
  * 终态回推 outbox 的重投调度器（#8）。定时扫 {@link WorkflowOutbox} 里到期的 PENDING 行，逐条 HTTP 投递：
@@ -51,7 +51,6 @@ public class WorkflowOutboxDispatcher {
     private final ObjectMapper mapper;
     private final HttpClient http;
     private final OutboundCallbackPolicy callbackPolicy;
-    private final String ownerId = "workflow-http-outbox-" + UUID.randomUUID();
 
     public WorkflowOutboxDispatcher(WorkflowOutbox outbox,
                                     WorkflowReplyStore replyStore,
@@ -74,17 +73,22 @@ public class WorkflowOutboxDispatcher {
 
     @Scheduled(fixedDelayString = "${app.workflow.outbox.poll-interval-ms:30000}", initialDelay = 30_000)
     public void dispatch() {
-        long now = System.currentTimeMillis();
+        dispatch(System::currentTimeMillis);
+    }
+
+    void dispatch(LongSupplier clock) {
         WorkflowProperties.Outbox cfg = props.getOutbox();
+        var lease = new OutboxLease("workflow-http-outbox-", cfg.getClaimTtl(), clock);
         List<WorkflowOutbox.Row> due = outbox.claimDue(
-                now, cfg.getBatchSize(), ownerId, claimTtlMillis(cfg));
+                lease.start(), cfg.getBatchSize(), lease.owner(), lease.ttl());
         if (due.isEmpty()) {
             return;
         }
         int delivered = 0, dead = 0, retried = 0, stale = 0;
         for (WorkflowOutbox.Row row : due) {
+            if (lease.expired() || Thread.currentThread().isInterrupted()) break;
             try {
-                Outcome o = deliverOne(row, cfg, now);
+                Outcome o = deliverOne(row, cfg, lease);
                 switch (o) {
                     case DELIVERED -> delivered++;
                     case DEAD -> dead++;
@@ -100,9 +104,17 @@ public class WorkflowOutboxDispatcher {
                 due.size(), delivered, retried, dead, stale);
     }
 
-    private Outcome deliverOne(WorkflowOutbox.Row row, WorkflowProperties.Outbox cfg, long now) {
-        String body = payload(row);
-        DeliveryResult r = send(row.targetUrl(), body, "workflow:" + row.instanceId());
+    private Outcome deliverOne(WorkflowOutbox.Row row, WorkflowProperties.Outbox cfg, OutboxLease lease) {
+        DeliveryResult r;
+        try {
+            String body = payload(row);
+            r = send(row.targetUrl(), body, "workflow:" + row.instanceId(), lease);
+        } catch (RuntimeException failure) {
+            // 答复读取或序列化失败必须按原记录重试，不能发送残缺正文后标记成功。
+            r = DeliveryResult.PAYLOAD_ERROR;
+        }
+        if (r == DeliveryResult.STALE) return Outcome.STALE;
+        long now = lease.now();
         if (r == DeliveryResult.SUCCESS) {
             if (outbox.markDelivered(row.instanceId(), row.claimOwner(), now)) {
                 audit.record(AuditEventType.WORKFLOW_PUSH_DELIVERED, Map.of(
@@ -145,14 +157,10 @@ public class WorkflowOutboxDispatcher {
         m.put("tenantId", row.tenantId());
         m.put("status", WorkflowService.STATUS_COMPLETED);
         m.put("reply", replyStore.find(row.instanceId()));
-        try {
-            return mapper.writeValueAsString(m);
-        } catch (Exception e) {
-            return "{\"instanceId\":\"" + row.instanceId() + "\"}";
-        }
+        return mapper.writeValueAsString(m);
     }
 
-    private DeliveryResult send(String url, String body, String deliveryId) {
+    private DeliveryResult send(String url, String body, String deliveryId, OutboxLease lease) {
         try {
             URI target = callbackPolicy.requireAllowed(url);
             OutboundWebhookSigner.SignedHeaders signed = OutboundWebhookSigner.sign(
@@ -171,11 +179,15 @@ public class WorkflowOutboxDispatcher {
                     .header("X-Webhook-Timestamp", Long.toString(signed.timestamp()))
                     .POST(HttpRequest.BodyPublishers.ofString(body))
                     .build();
-            int code = http.send(req, HttpResponse.BodyHandlers.ofString()).statusCode();
+            if (lease.expired()) return DeliveryResult.STALE;
+            int code = http.send(req, HttpResponse.BodyHandlers.discarding()).statusCode();
             if (code >= 200 && code < 300) return DeliveryResult.SUCCESS;
             if (code >= 300 && code < 400) return DeliveryResult.POLICY_ERROR;
             if (code >= 400 && code < 500) return DeliveryResult.CLIENT_ERROR;
             return DeliveryResult.SERVER_ERROR;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return DeliveryResult.NETWORK_ERROR;
         } catch (OutboundCallbackPolicy.UnsafeCallbackException e) {
             return DeliveryResult.POLICY_ERROR;
         } catch (Exception e) {
@@ -183,14 +195,7 @@ public class WorkflowOutboxDispatcher {
         }
     }
 
-    private enum DeliveryResult { SUCCESS, CLIENT_ERROR, SERVER_ERROR, NETWORK_ERROR, POLICY_ERROR }
-
-    private static long claimTtlMillis(WorkflowProperties.Outbox cfg) {
-        Duration ttl = cfg.getClaimTtl();
-        return ttl == null || ttl.isZero() || ttl.isNegative()
-                ? 120_000L
-                : Math.max(1_000L, ttl.toMillis());
-    }
+    private enum DeliveryResult { SUCCESS, CLIENT_ERROR, SERVER_ERROR, NETWORK_ERROR, POLICY_ERROR, PAYLOAD_ERROR, STALE }
 
     private enum Outcome { DELIVERED, DEAD, RETRY, STALE }
 }

@@ -34,6 +34,23 @@ class AsyncTaskWebhookOutboxDispatcherTest {
             "test-async-webhook-signing-secret-with-at-least-32-bytes";
 
     @Test
+    void expiredBatchDoesNotStartAnotherWebhook() throws Exception {
+        String target = "http://callback.local:8080/hook";
+        var now = new java.util.concurrent.atomic.AtomicLong(1000L);
+        var outbox = mock(AsyncTaskWebhookOutbox.class);
+        var rest = mock(RestTemplate.class);
+        when(outbox.claimDue(anyLong(), anyInt(), anyString(), anyLong()))
+                .thenReturn(List.of(row(target), row(target)));
+        when(rest.postForEntity(any(URI.class), any(HttpEntity.class), eq(Void.class))).thenAnswer(call -> {
+            now.addAndGet(120_000L);
+            return ResponseEntity.noContent().build();
+        });
+        dispatcher(outbox, rest, target).dispatch(now::get);
+        verify(rest).postForEntity(any(URI.class), any(HttpEntity.class), eq(Void.class));
+        verify(outbox).markDelivered("outbox-1", "owner-1", 121_000L);
+    }
+
+    @Test
     void sendsVersionedSignatureOverExactPersistedBody() throws Exception {
         String target = "http://callback.local:8080/hook";
         AsyncTaskWebhookOutbox.Row row = row(target);
