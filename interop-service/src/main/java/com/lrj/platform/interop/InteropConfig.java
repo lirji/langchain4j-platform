@@ -9,6 +9,7 @@ import com.lrj.platform.interop.a2a.RedisA2aStateRepository;
 import com.lrj.platform.observability.OutboundTraceForwarder;
 import com.lrj.platform.security.OutboundTenantForwarder;
 import com.lrj.platform.security.TenantContext;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -121,9 +122,10 @@ public class InteropConfig {
     @Bean
     InteropToolRegistry interopToolRegistry(ObjectProvider<AgentCapabilityClient> discoveryClient,
                                             InteropProperties properties,
-                                            CapabilityRegistryStore capabilityRegistryStore) {
+                                            CapabilityRegistryStore capabilityRegistryStore,
+                                            ObjectProvider<MeterRegistry> meters) {
         return new InteropToolRegistry(discoveryClient.getIfAvailable(),
-                properties.getCapabilityTtl(), capabilityRegistryStore);
+                properties.getCapabilityTtl(), capabilityRegistryStore, meters.getIfAvailable());
     }
 
     @Bean

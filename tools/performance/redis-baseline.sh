@@ -19,6 +19,13 @@ for attempt in {1..30}; do
     sleep 1
 done
 docker exec "$id" redis-cli ping | grep -q PONG
+# 真实 Redis 共享目录，发现端为固定延迟测试桩。
+if [[ "${PERF_CAPABILITY_ONLY:-0}" == 1 ]]; then
+    mvn -B -pl interop-service -am "$@" \
+        -Dtest=CapabilityCacheBenchmark -Dsurefire.failIfNoSpecifiedTests=false test | tee "$log"
+    grep -q '^CAPABILITY cold=32 discovery=1 hot=1000 additional=0$' "$log"
+    exit 0
+fi
 # 独立测网关，避免文档造数与事件循环探针相互干扰。
 if [[ "${PERF_GATEWAY_ONLY:-0}" == 1 ]]; then
     mvn -B -pl edge-gateway -am "$@" \
