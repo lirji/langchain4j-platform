@@ -50,6 +50,34 @@ class JdbcGraphStoreTest {
     }
 
     @Test
+    void batchesOneHopInSeedOrderAndDeduplicatesEdgesAcrossBatches() {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var source = new org.springframework.jdbc.datasource.DelegatingDataSource(migratedSource()) {
+            @Override
+            public java.sql.Connection getConnection() throws java.sql.SQLException {
+                calls.incrementAndGet();
+                return super.getConnection();
+            }
+        };
+        var store = new JdbcGraphStore(source);
+        var seeds = new java.util.LinkedHashSet<String>();
+        var expected = new java.util.ArrayList<Triple>();
+        for (int i = 0; i < 65; i++) {
+            seeds.add("SEED" + i);
+            expected.add(new Triple("seed" + i, "uses", "leaf" + i, "doc" + i, "acme", "org"));
+        }
+        store.add(expected.reversed());
+        var bridge = new Triple("seed64", "joins", "seed0", "bridge", "acme", "org");
+        store.add(List.of(bridge, new Triple("seed0", "uses", "other", "x", "foreign", "org")));
+        calls.set(0);
+        var found = store.neighbors(seeds, 1, "acme", null);
+        assertThat(calls.get()).isEqualTo(3);
+        assertThat(found).containsOnlyOnce(bridge).hasSize(66);
+        assertThat(found.indexOf(bridge)).isLessThan(2);
+        assertThat(found).filteredOn(t -> !t.equals(bridge)).containsExactlyElementsOf(expected);
+    }
+
+    @Test
     void removeBySourcePrefixDeletesOnlyTenantDocumentTriples() {
         JdbcGraphStore store = store();
         store.add(List.of(

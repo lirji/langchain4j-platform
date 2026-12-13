@@ -27,15 +27,8 @@ public interface GraphStoreMapper {
     int writeRemoveBySourcePrefix1(@Param("tenantId") String tenantId, @Param("sourceId") String sourceId);
     /** 保留原readSize1操作的条件与影响行数契约。 */
     List<Integer> readSize1();
-    /** 保留原readTriplesForEntity1操作的条件与影响行数契约。 */
-    List<GraphStoreRow> readTriplesForEntity1(
-        @Param("tenantId") String tenantId,
-        @Param("subjectKey") String subjectKey,
-        @Param("objectKey") String objectKey);
-    /** 保留原readTriplesForEntity2操作的条件与影响行数契约。 */
-    List<GraphStoreRow> readTriplesForEntity2(
-        @Param("tenantId") String tenantId,
-        @Param("category") String category,
-        @Param("subjectKey") String subjectKey,
-        @Param("objectKey") String objectKey);
+    /** 按实体首次命中位置排序，跨多个种子命中的边只返回一次。 */
+    List<GraphStoreRow> readNeighbors(@Param("tenantId") String tenantId,
+                                      @Param("category") String category,
+                                      @Param("keys") List<String> keys);
 }

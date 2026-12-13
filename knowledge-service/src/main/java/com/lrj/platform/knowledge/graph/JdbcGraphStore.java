@@ -9,14 +9,13 @@ import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
-import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Queue;
 import java.util.Set;
 
 /**
@@ -68,27 +67,27 @@ public class JdbcGraphStore implements GraphStore {
         int hops = Math.max(1, maxHops);
         Set<String> visitedEntities = new HashSet<>();
         Set<Triple> visitedTriples = new LinkedHashSet<>();
-        Queue<Node> queue = new ArrayDeque<>();
+        var frontier = new ArrayList<String>();
         for (String seed : seedSurfaces) {
-            if (seed == null || seed.isBlank()) {
-                continue;
-            }
-            String normalized = normalize(seed);
-            if (visitedEntities.add(normalized)) {
-                queue.add(new Node(normalized, 0));
-            }
+            if (seed != null && !seed.isBlank()) enqueue(seed, visitedEntities, frontier);
         }
-        while (!queue.isEmpty()) {
-            Node node = queue.poll();
-            if (node.depth() >= hops) {
-                continue;
-            }
-            for (Triple triple : triplesForEntity(tenantId, node.entityKey(), category)) {
-                if (visitedTriples.add(triple)) {
-                    enqueue(triple.subject(), node.depth() + 1, visitedEntities, queue);
-                    enqueue(triple.object(), node.depth() + 1, visitedEntities, queue);
+        // 同一跳内每批至多 32 个实体。分批顺序和 SQL 的首个命中顺序共同保持原 BFS 顺序。
+        final int batchSize = 32;
+        String filter = category == null || category.isBlank() ? null : category;
+        for (int depth = 0; depth < hops && !frontier.isEmpty(); depth++) {
+            var next = new ArrayList<String>();
+            for (int start = 0; start < frontier.size(); start += batchSize) {
+                com.lrj.platform.security.RequestDeadlineContext.requireActive();
+                var batch = frontier.subList(start, Math.min(frontier.size(), start + batchSize));
+                var rows = db.readNeighbors(tenantId, filter, batch);
+                for (Triple triple : Rows.map(rows, this::mapTriple)) {
+                    if (visitedTriples.add(triple) && depth + 1 < hops) {
+                        enqueue(triple.subject(), visitedEntities, next);
+                        enqueue(triple.object(), visitedEntities, next);
+                    }
                 }
             }
+            frontier = next;
         }
         return List.copyOf(visitedTriples);
     }
@@ -126,13 +125,6 @@ public class JdbcGraphStore implements GraphStore {
         return count == null ? 0 : count;
     }
 
-    private List<Triple> triplesForEntity(String tenantId, String entityKey, String category) {
-        if (category == null || category.isBlank()) {
-            return Rows.map(db.readTriplesForEntity1(tenantId, entityKey, entityKey), this::mapTriple);
-        }
-        return Rows.map(db.readTriplesForEntity2(tenantId, category, entityKey, entityKey), this::mapTriple);
-    }
-
     private Triple mapTriple(GraphStoreRow rs, int rowNum) {
         return new Triple(
                 rs.subjectText,
@@ -143,10 +135,10 @@ public class JdbcGraphStore implements GraphStore {
                 rs.category);
     }
 
-    private static void enqueue(String surface, int depth, Set<String> visitedEntities, Queue<Node> queue) {
+    private static void enqueue(String surface, Set<String> visitedEntities, List<String> queue) {
         String normalized = normalize(surface);
         if (visitedEntities.add(normalized)) {
-            queue.add(new Node(normalized, depth));
+            queue.add(normalized);
         }
     }
 
@@ -174,8 +166,5 @@ public class JdbcGraphStore implements GraphStore {
 
     private static String normalize(String value) {
         return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private record Node(String entityKey, int depth) {
     }
 }

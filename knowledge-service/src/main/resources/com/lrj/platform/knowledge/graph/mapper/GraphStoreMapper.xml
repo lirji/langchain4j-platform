@@ -32,14 +32,24 @@
     <select id="readSize1" resultType="java.lang.Integer">
         SELECT COUNT(*) FROM RAG_GRAPH_TRIPLE WHERE DELETED=0
     </select>
-    <select id="readTriplesForEntity1" resultType="com.lrj.platform.knowledge.graph.mapper.GraphStoreRow">
+    <select id="readNeighbors" resultType="com.lrj.platform.knowledge.graph.mapper.GraphStoreRow">
         SELECT SUBJECT_TEXT, RELATION_TEXT, OBJECT_TEXT, SOURCE_ID, TENANT_ID, CATEGORY
         FROM RAG_GRAPH_TRIPLE
-        WHERE DELETED=0 AND (TENANT_ID=#{tenantId} AND (SUBJECT_KEY=#{subjectKey} OR OBJECT_KEY=#{objectKey})) ORDER BY CREATED_AT ASC, GRAPH_ID ASC
-    </select>
-    <select id="readTriplesForEntity2" resultType="com.lrj.platform.knowledge.graph.mapper.GraphStoreRow">
-        SELECT SUBJECT_TEXT, RELATION_TEXT, OBJECT_TEXT, SOURCE_ID, TENANT_ID, CATEGORY
-        FROM RAG_GRAPH_TRIPLE
-        WHERE DELETED=0 AND (TENANT_ID=#{tenantId} AND CATEGORY=#{category} AND (SUBJECT_KEY=#{subjectKey} OR OBJECT_KEY=#{objectKey})) ORDER BY CREATED_AT ASC, GRAPH_ID ASC
+        WHERE DELETED=0 AND TENANT_ID=#{tenantId}
+        <if test="category != null">AND CATEGORY=#{category}</if>
+        AND (SUBJECT_KEY IN
+            <foreach collection="keys" item="key" open="(" separator="," close=")">#{key}</foreach>
+            OR OBJECT_KEY IN
+            <foreach collection="keys" item="key" open="(" separator="," close=")">#{key}</foreach>
+        )
+        ORDER BY
+        <if test="keys.size() > 1">
+            CASE
+            <foreach collection="keys" item="key" index="position">
+                WHEN SUBJECT_KEY=#{key} OR OBJECT_KEY=#{key} THEN CAST(#{position} AS DECIMAL(3,0))
+            </foreach>
+            END,
+        </if>
+        CREATED_AT ASC, GRAPH_ID ASC
     </select>
 </mapper>
