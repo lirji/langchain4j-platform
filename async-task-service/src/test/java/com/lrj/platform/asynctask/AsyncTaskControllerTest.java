@@ -152,6 +152,37 @@ class AsyncTaskControllerTest {
     }
 
     @Test
+    void concurrentCreationOnlyPublishesTheWinningTask() throws Exception {
+        var store = new AsyncTaskStore(Duration.ofHours(1));
+        var events = mock(ApplicationEventPublisher.class);
+        var controller = new AsyncTaskController(store, new AsyncTaskSseService(store), mock(AuditLogger.class), events);
+        var start = new java.util.concurrent.CyclicBarrier(16);
+        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var calls = java.util.stream.IntStream.range(0, 16).mapToObj(i -> executor.submit(() -> {
+                TenantContext.set(new TenantContext.Tenant("acme", "user-" + i, Set.of("agent")));
+                try {
+                    start.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                    return controller.create(new AsyncTaskCreateRequest("same", "agent.run", Map.of("id", i), null));
+                } finally {
+                    TenantContext.clear();
+                }
+            })).toList();
+            int accepted = 0;
+            for (var call : calls) {
+                var response = call.get();
+                if (response.getStatusCode().value() == 202) {
+                    accepted++;
+                    assertThat(response.getBody()).isEqualTo(store.get("same").orElseThrow());
+                } else {
+                    assertThat(response.getStatusCode().value()).isEqualTo(409);
+                }
+            }
+            assertThat(accepted).isOne();
+            verify(events, times(1)).publishEvent(org.mockito.ArgumentMatchers.any(AsyncTaskEvent.class));
+        }
+    }
+
+    @Test
     void createCanUseCallerSuppliedTaskId() {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("agent")));
         AsyncTaskController controller = controller();
@@ -514,6 +545,10 @@ class AsyncTaskControllerTest {
                 worker("worker-1")).getStatusCode().value()).isEqualTo(400);
         assertThat(first.getStatusCode().value()).isEqualTo(200);
         assertThat(duplicate.getBody()).isEqualTo(first.getBody());
+        var changed = new AsyncTaskEventAppendRequest(event.eventKey(), eventName,
+                Map.of("taskId", "different"), "worker-1", leased.leaseEpoch());
+        assertThat(controller.appendEvent(task.taskId(), changed, worker("worker-1"))
+                .getStatusCode().value()).isEqualTo(409);
         assertThat(wrongWorker.getStatusCode().value()).isEqualTo(409);
         assertThat(journal.eventsAfter(task.taskId(), 0)).extracting(AsyncTaskStreamEvent::event)
                 .containsExactly("PENDING", "RUNNING", eventName);

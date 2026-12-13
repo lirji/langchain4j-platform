@@ -85,6 +85,17 @@ class JdbcAsyncTaskStoreTest {
     }
 
     @Test
+    void duplicateInsertPreservesTheActiveLease() {
+        var store = store("async_task_duplicate_insert");
+        var task = task("same", AsyncTaskStatus.PENDING, null, null);
+        store.insert(task);
+        store.lease("same", "first", Instant.now().plusSeconds(30)).orElseThrow();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.insert(task))
+                .isInstanceOf(AsyncTaskStore.TaskAlreadyExists.class);
+        assertThat(store.get("same").orElseThrow().leaseOwnerId()).isEqualTo("first");
+    }
+
+    @Test
     void leaseBlocksAnotherWorkerWhileLeaseIsActive() {
         JdbcAsyncTaskStore store = store("async_task_lease_active");
         store.put(task("task-1", AsyncTaskStatus.PENDING, null, null));

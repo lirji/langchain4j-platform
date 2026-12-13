@@ -76,7 +76,7 @@ public final class ReadOnlyTaskDispatch {
             Long tenantPending = Rows.one(db.readCreate3(task.tenantId()));
             if (pending != null && pending >= MAX_TOTAL_QUEUED || tenantPending != null && tenantPending >= MAX_TENANT_QUEUED)
                 throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS, "durable task queue capacity exhausted");
-            store.put(task);
+            store.insert(task);
             db.writeCreate1(task.taskId(), caller.department(), traceId, task.createdAt().toEpochMilli());
         });
     }

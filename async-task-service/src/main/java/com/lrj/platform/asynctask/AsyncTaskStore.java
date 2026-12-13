@@ -41,6 +41,14 @@ public class AsyncTaskStore {
         this.ttl = ttl;
     }
 
+    /** 创建时以任务 ID 原子占位，不允许覆盖既有任务或重置租约。 */
+    public void insert(AsyncTask task) {
+        if (tasks.putIfAbsent(task.taskId(), task) != null) throw new TaskAlreadyExists();
+    }
+
+    /** 仅表示任务主键冲突，不能把其他表的写入异常误报为重复创建。 */
+    static final class TaskAlreadyExists extends RuntimeException {}
+
     public void put(AsyncTask task) {
         tasks.put(task.taskId(), task);
     }

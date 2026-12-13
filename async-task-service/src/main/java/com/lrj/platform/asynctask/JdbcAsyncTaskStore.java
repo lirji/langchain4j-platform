@@ -91,27 +91,44 @@ public class JdbcAsyncTaskStore extends AsyncTaskStore {
         log.info("ASYNC_TASK schema verified");
     }
 
+    /** 主键由数据库裁决，冲突异常穿过事务边界后才由控制器转换为 409。 */
+    @Override
+    public void insert(AsyncTask task) {
+        txTemplate.executeWithoutResult(status -> {
+            try {
+                insertRow(task);
+            } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+                throw new TaskAlreadyExists();
+            }
+            appendLifecycle(task);
+        });
+    }
+
     @Override
     public void put(AsyncTask task) {
         txTemplate.executeWithoutResult(status -> {
-            db.writePut1(
-                    task.taskId(),
-                    task.tenantId(),
-                    task.userId(),
-                    task.kind(),
-                    task.status().name(),
-                    json(task.input()),
-                    json(task.result()),
-                    task.error(),
-                    task.webhookUrl(),
-                    millis(task.createdAt()),
-                    millis(task.updatedAt()),
-                    millis(task.finishedAt()),
-                    task.leaseOwnerId(),
-                    millis(task.leaseExpiresAt()),
-                    task.leaseEpoch());
+            insertRow(task);
             appendLifecycle(task);
         });
+    }
+
+    private void insertRow(AsyncTask task) {
+        db.writePut1(
+                task.taskId(),
+                task.tenantId(),
+                task.userId(),
+                task.kind(),
+                task.status().name(),
+                json(task.input()),
+                json(task.result()),
+                task.error(),
+                task.webhookUrl(),
+                millis(task.createdAt()),
+                millis(task.updatedAt()),
+                millis(task.finishedAt()),
+                task.leaseOwnerId(),
+                millis(task.leaseExpiresAt()),
+                task.leaseEpoch());
     }
 
     @Override

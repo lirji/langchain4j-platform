@@ -129,8 +129,6 @@ public class AsyncTaskController {
         String taskId = blankToNull(request.taskId());
         if (taskId == null) {
             taskId = UUID.randomUUID().toString();
-        } else if (store.get(taskId).isPresent()) {
-            return ResponseEntity.status(409).body(Map.of("error", "task already exists", "taskId", taskId));
         }
         String webhookUrl = blankToNull(request.webhookUrl());
         if (webhookUrl != null) {
@@ -157,13 +155,17 @@ public class AsyncTaskController {
                 now,
                 now,
                 null);
-        if (request.kind().startsWith("agent.readonly.")) {
-            if (dispatch == null) return ResponseEntity.status(503).body(Map.of("error", "durable worker is disabled"));
-            if (!ReadOnlyTaskDispatch.KINDS.contains(task.kind()) || !tenant.hasScope("agent"))
-                return ResponseEntity.status(403).body(Map.of("error", "read-only task permission required"));
-            dispatch.create(task, tenant, org.slf4j.MDC.get("traceId"));
-        } else {
-            store.put(task);
+        try {
+            if (task.kind().startsWith("agent.readonly.")) {
+                if (dispatch == null) return ResponseEntity.status(503).body(Map.of("error", "durable worker is disabled"));
+                if (!ReadOnlyTaskDispatch.KINDS.contains(task.kind()) || !tenant.hasScope("agent"))
+                    return ResponseEntity.status(403).body(Map.of("error", "read-only task permission required"));
+                dispatch.create(task, tenant, org.slf4j.MDC.get("traceId"));
+            } else {
+                store.insert(task);
+            }
+        } catch (AsyncTaskStore.TaskAlreadyExists conflict) {
+            return ResponseEntity.status(409).body(Map.of("error", "task already exists", "taskId", taskId));
         }
         publishLifecycle(task);
         audit.record(AuditEventType.ASYNC_TASK_SUBMITTED,
@@ -351,6 +353,11 @@ public class AsyncTaskController {
         if (!result.executed()) {
             return ResponseEntity.status(409)
                     .body(Map.of("error", "task lease is not owned by worker"));
+        }
+        // 同键重试只接受相同事件和数据。租约已在上方独立校验，换班不改变事件身份。
+        if (result.value().duplicate() && (!request.event().trim().equals(result.value().event().event())
+                || !java.util.Objects.equals(request.data(), result.value().event().data()))) {
+            return ResponseEntity.status(409).body(Map.of("error", "event key conflicts with existing progress"));
         }
         if (!result.value().duplicate()) {
             events.publishEvent(new AsyncTaskEvent(result.task(), result.value().event()));
