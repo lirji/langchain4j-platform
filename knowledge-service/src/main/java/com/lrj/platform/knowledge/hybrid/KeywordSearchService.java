@@ -5,11 +5,11 @@ import com.lrj.platform.security.TenantContext;
 import dev.langchain4j.data.segment.TextSegment;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * 混合检索中的关键词（词法）检索分支：在 {@link DocumentMirror} 的当前租户分区内，用 {@link KeywordTokenizer}
@@ -41,11 +41,11 @@ public class KeywordSearchService {
         }
         String tenantId = TenantContext.current().tenantId();
         // Strong isolation: read only the current tenant's partition, never the global list.
-        List<TextSegment> pool = new ArrayList<>(documentMirror.all(tenantId));
+        Stream<TextSegment> pool = documentMirror.all(tenantId).stream();
         if (publicTenantId != null && !publicTenantId.isBlank() && !publicTenantId.equals(tenantId)) {
-            pool.addAll(documentMirror.all(publicTenantId));
+            pool = Stream.concat(pool, documentMirror.all(publicTenantId).stream());
         }
-        return pool.stream()
+        return pool
                 .filter(segment -> matchesCategory(segment, category))
                 .map(segment -> toHit(segment, queryTokens))
                 .filter(hit -> hit.score() > 0.0)
