@@ -36,7 +36,7 @@ public class KnowledgeRuntimeBoundaryConfig {
                 return;
             }
             if (runtime.getRole() == KnowledgeRuntimeProperties.Role.QUERY) {
-                validateQueryDataPlane(environment);
+                validateQueryDataPlane(environment, runtime.isProduction());
                 return;
             }
             if (!"jdbc".equalsIgnoreCase(ingestion.getStore())) {
@@ -48,7 +48,7 @@ public class KnowledgeRuntimeBoundaryConfig {
                         "ingest roles require app.rag.source.store=s3");
             }
             if (runtime.isProduction() && runtime.getRole() != KnowledgeRuntimeProperties.Role.INGEST_API) {
-                validateQueryDataPlane(environment);
+                validateQueryDataPlane(environment, runtime.isProduction());
                 if (environment.getProperty("app.rag.es.enabled", Boolean.class, false)
                         && (!environment.getProperty("app.rag.es.index-enabled", Boolean.class, false)
                         || !environment.getProperty("app.rag.es.fail-fast", Boolean.class, false))) {
@@ -67,7 +67,7 @@ public class KnowledgeRuntimeBoundaryConfig {
         };
     }
 
-    private static void validateQueryDataPlane(Environment environment) {
+    private static void validateQueryDataPlane(Environment environment, boolean production) {
         String vectorStore = environment.getProperty(
                 "app.rag.vector-store.provider", "in-memory");
         String registryStore = environment.getProperty(
@@ -84,6 +84,14 @@ public class KnowledgeRuntimeBoundaryConfig {
                 || !"redis".equalsIgnoreCase(registryStore)) {
             throw new IllegalStateException(
                     "query role requires persistent vector and registry stores");
+        }
+        // 生产只接受 KnowledgeEmbeddingConfig 中已经装配的持久化实现。
+        if (production && java.util.stream.Stream.of("qdrant", "pgvector", "milvus", "chroma", "doris")
+                .noneMatch(vectorStore::equalsIgnoreCase)) {
+            throw new IllegalStateException("production requires a supported persistent app.rag.vector-store.provider");
+        }
+        if (production && graphEnabled && !"jdbc".equalsIgnoreCase(environment.getProperty("app.rag.graph.store"))) {
+            throw new IllegalStateException("production graph retrieval requires app.rag.graph.store=jdbc");
         }
         if (hybrid && (!esEnabled || !esQueryEnabled)) {
             throw new IllegalStateException(

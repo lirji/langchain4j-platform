@@ -91,6 +91,30 @@ class KnowledgeRuntimeBoundaryConfigTest {
         assertThatCode(check::afterPropertiesSet).doesNotThrowAnyException();
     }
 
+    @Test
+    void productionQueryChecksVectorProviderAndSharedGraphStorage() {
+        var runtime = new KnowledgeRuntimeProperties();
+        runtime.setRole(KnowledgeRuntimeProperties.Role.QUERY);
+        runtime.setProduction(true);
+        runtime.setLegacyWriteEnabled(false);
+        var env = new MockEnvironment().withProperty("app.rag.registry.store", "redis")
+                .withProperty("app.rag.hybrid.enabled", "false");
+        var check = config.knowledgeRuntimeBoundaryValidator(runtime, new DocumentSourceProperties(),
+                new IngestionJobProperties(), env);
+        for (String provider : java.util.List.of("", "unknown")) {
+            env.withProperty("app.rag.vector-store.provider", provider);
+            assertThatThrownBy(check::afterPropertiesSet).hasMessageContaining("vector-store.provider");
+        }
+        env.withProperty("app.rag.vector-store.provider", "pgvector")
+                .withProperty("app.rag.graph.enabled", "true")
+                .withProperty("app.rag.graph.require-provenance", "true");
+        assertThatThrownBy(check::afterPropertiesSet).hasMessageContaining("graph.store=jdbc");
+        env.withProperty("app.rag.graph.store", "in-memory");
+        assertThatThrownBy(check::afterPropertiesSet).hasMessageContaining("graph.store=jdbc");
+        env.withProperty("app.rag.graph.store", "jdbc");
+        assertThatCode(check::afterPropertiesSet).doesNotThrowAnyException();
+    }
+
     private InitializingBean validator(
             KnowledgeRuntimeProperties.Role role,
             String sourceStore,
