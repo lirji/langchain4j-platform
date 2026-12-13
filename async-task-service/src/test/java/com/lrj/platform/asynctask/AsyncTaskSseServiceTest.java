@@ -6,9 +6,14 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * AsyncTaskSseServiceTest：验证 {@link AsyncTaskSseService} 的历史重放语义——按 Last-Event-ID 只重放其后的事件、
@@ -88,6 +93,92 @@ class AsyncTaskSseServiceTest {
         assertThat(payload.toString())
                 .contains("[REDACTED-email]", "[REDACTED-phone]", "ASYNC_TASK_EXECUTION_FAILED")
                 .doesNotContain("alice@example.com", "13812345678", "provider-key");
+    }
+
+    @Test
+    void terminalEventsReleaseLocksEvenWithoutSubscribers() throws Exception {
+        var sse = new AsyncTaskSseService(new AsyncTaskStore(Duration.ofHours(1)));
+        for (int i = 0; i < 10_000; i++) {
+            var done = task("done-" + i, AsyncTaskStatus.SUCCEEDED);
+            var event = new AsyncTaskStreamEvent(done.taskId(), 1, "done", "SUCCEEDED", done, Instant.now(), null);
+            sse.onTaskEvent(new AsyncTaskEvent(done, event));
+        }
+        assertThat(entries(sse, "taskLocks").size()).isZero();
+    }
+
+    @Test
+    void terminalEventReleasesAllSubscribersBeforeContainerCallbacks() throws Exception {
+        var store = new AsyncTaskStore(Duration.ofHours(1));
+        store.put(task("one", AsyncTaskStatus.RUNNING));
+        var sse = new AsyncTaskSseService(store);
+        sse.subscribe("one").orElseThrow();
+        sse.subscribe("one").orElseThrow();
+        sse.onTaskEvent(new AsyncTaskEvent(task("one", AsyncTaskStatus.SUCCEEDED)));
+        assertThat(entries(sse, "emitters")).isEmpty();
+        assertThat(entries(sse, "watermarks")).isEmpty();
+        assertThat(entries(sse, "taskLocks")).isEmpty();
+    }
+
+    @Test
+    void failedReplayReleasesSubscriptionAndLock() throws Exception {
+        var store = new AsyncTaskStore(Duration.ofHours(1));
+        store.put(task("one", AsyncTaskStatus.RUNNING));
+        var journal = new InMemoryAsyncTaskEventJournal() {
+            @Override
+            public List<AsyncTaskStreamEvent> eventsAfter(String taskId, long sequence) {
+                throw new IllegalStateException("journal unavailable");
+            }
+        };
+        var sse = new AsyncTaskSseService(store, journal);
+        assertThatThrownBy(() -> sse.subscribe("one")).hasMessage("journal unavailable");
+        assertThat(entries(sse, "emitters")).isEmpty();
+        assertThat(entries(sse, "watermarks")).isEmpty();
+        assertThat(entries(sse, "taskLocks")).isEmpty();
+    }
+
+    @Test
+    void terminalPublicationDuringSubscriptionCannotLeaveAnOpenStream() throws Exception {
+        var store = new AsyncTaskStore(Duration.ofHours(1));
+        var started = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        var journal = new InMemoryAsyncTaskEventJournal() {
+            @Override
+            public List<AsyncTaskStreamEvent> eventsAfter(String taskId, long sequence) {
+                started.countDown();
+                try {
+                    assertThat(resume.await(5, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                }
+                return List.of();
+            }
+        };
+        var sse = new AsyncTaskSseService(store, journal);
+        store.put(task("one", AsyncTaskStatus.RUNNING));
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var subscribed = pool.submit(() -> sse.subscribe("one"));
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+            var done = task("one", AsyncTaskStatus.SUCCEEDED);
+            store.put(done);
+            var published = pool.submit(() -> sse.onTaskEvent(new AsyncTaskEvent(done)));
+            // 同一任务等待回放，其他任务仍可独立结束。
+            pool.submit(() -> sse.onTaskEvent(new AsyncTaskEvent(task("two", AsyncTaskStatus.SUCCEEDED))))
+                    .get(5, TimeUnit.SECONDS);
+            assertThat(published.isDone()).isFalse();
+            resume.countDown();
+            assertThat(subscribed.get(5, TimeUnit.SECONDS)).isPresent();
+            published.get(5, TimeUnit.SECONDS);
+        }
+        assertThat(entries(sse, "emitters")).isEmpty();
+        assertThat(entries(sse, "watermarks")).isEmpty();
+        assertThat(entries(sse, "taskLocks")).isEmpty();
+    }
+
+    private static Map<?, ?> entries(AsyncTaskSseService service, String name) throws Exception {
+        var field = AsyncTaskSseService.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return (Map<?, ?>) field.get(service);
     }
 
     private static AsyncTask task(String taskId, AsyncTaskStatus status) {

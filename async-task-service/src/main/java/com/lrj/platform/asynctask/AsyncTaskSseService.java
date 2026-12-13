@@ -39,7 +39,7 @@ public class AsyncTaskSseService {
     private final PublicPayloadRedactor redactor;
     private final ConcurrentMap<String, CopyOnWriteArrayList<SseEmitter>> emitters = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Deque<AsyncTaskSseEvent>> history = new ConcurrentHashMap<>();
-    private final ConcurrentMap<String, Object> taskLocks = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, TaskLock> taskLocks = new ConcurrentHashMap<>();
     private final ConcurrentMap<SseEmitter, Long> watermarks = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
 
@@ -71,15 +71,47 @@ public class AsyncTaskSseService {
         return subscribe(taskId, null);
     }
 
+    /** 同一任务的回放与实时推送串行，等待者也持有引用，避免清理时产生第二把锁。 */
+    private static final class TaskLock {
+        int users;
+    }
+
+    private TaskLock acquire(String taskId) {
+        return taskLocks.compute(taskId, (id, current) -> {
+            TaskLock lock = current == null ? new TaskLock() : current;
+            lock.users++;
+            return lock;
+        });
+    }
+
+    private void release(String taskId) {
+        taskLocks.compute(taskId, (id, lock) -> --lock.users == 0 ? null : lock);
+    }
+
+    /** 在同一把锁内读取任务状态并订阅，避免错过并发发布的终态。 */
     public Optional<SseEmitter> subscribe(String taskId, String lastEventId) {
+        TaskLock lock = acquire(taskId);
+        try {
+            synchronized (lock) {
+                return subscribeLocked(taskId, lastEventId);
+            }
+        } finally {
+            release(taskId);
+        }
+    }
+
+    private Optional<SseEmitter> subscribeLocked(String taskId, String lastEventId) {
         Optional<AsyncTask> task = store.get(taskId);
         if (task.isEmpty()) {
             return Optional.empty();
         }
         SseEmitter emitter = new SseEmitter(0L);
-        Object taskLock = taskLocks.computeIfAbsent(taskId, ignored -> new Object());
-        synchronized (taskLock) {
-            emitters.computeIfAbsent(taskId, ignored -> new CopyOnWriteArrayList<>()).add(emitter);
+        try {
+            emitters.compute(taskId, (id, current) -> {
+                var subscribers = current == null ? new CopyOnWriteArrayList<SseEmitter>() : current;
+                subscribers.add(emitter);
+                return subscribers;
+            });
             watermarks.put(
                     emitter,
                     lastEventId == null || lastEventId.isBlank()
@@ -108,6 +140,9 @@ public class AsyncTaskSseService {
                 emitter.complete();
                 remove(taskId, emitter);
             }
+        } catch (RuntimeException failure) {
+            remove(taskId, emitter);
+            throw failure;
         }
         return Optional.of(emitter);
     }
@@ -115,28 +150,31 @@ public class AsyncTaskSseService {
     @EventListener
     public void onTaskEvent(AsyncTaskEvent event) {
         String taskId = event.task().taskId();
-        Object taskLock = taskLocks.computeIfAbsent(taskId, ignored -> new Object());
-        synchronized (taskLock) {
-            if (event.streamEvent() != null) {
-                List<SseEmitter> persisted = emitters.get(taskId);
-                if (persisted != null) {
-                    for (SseEmitter emitter : persisted) {
-                        send(emitter, event.streamEvent());
-                    }
-                }
-                completeTerminal(event.task());
-                return;
+        TaskLock lock = acquire(taskId);
+        try {
+            synchronized (lock) {
+                publishLocked(taskId, event);
             }
-            AsyncTaskSseEvent sseEvent = appendHistory(event.task());
-            List<SseEmitter> current = emitters.get(taskId);
-            if (current == null) {
-                return;
-            }
-            for (SseEmitter emitter : current) {
-                send(emitter, sseEvent);
-            }
-            completeTerminal(event.task());
+        } finally {
+            release(taskId);
         }
+    }
+
+    private void publishLocked(String taskId, AsyncTaskEvent event) {
+        var persisted = event.streamEvent();
+        var local = persisted == null ? appendHistory(event.task()) : null;
+        var current = emitters.get(taskId);
+        if (current == null) {
+            return;
+        }
+        for (SseEmitter emitter : current) {
+            if (persisted != null) {
+                send(emitter, persisted);
+            } else {
+                send(emitter, local);
+            }
+        }
+        completeTerminal(event.task());
     }
 
     List<AsyncTaskSseEvent> eventsAfter(String taskId, String lastEventId) {
@@ -197,7 +235,7 @@ public class AsyncTaskSseService {
                     .id(event.id())
                     .name(event.task().status().name())
                     .data(publicTaskPayload(event.task())));
-            watermarks.put(emitter, sequence);
+            watermarks.replace(emitter, sequence);
         } catch (IOException | IllegalStateException ex) {
             emitter.complete();
         }
@@ -212,7 +250,7 @@ public class AsyncTaskSseService {
                     .id(String.valueOf(event.sequence()))
                     .name(event.event())
                     .data(redactor.redact(event.data())));
-            watermarks.put(emitter, event.sequence());
+            watermarks.replace(emitter, event.sequence());
         } catch (IOException | IllegalStateException ex) {
             emitter.complete();
         }
@@ -264,22 +302,21 @@ public class AsyncTaskSseService {
         if (!task.status().isTerminal()) {
             return;
         }
-        List<SseEmitter> current = emitters.get(task.taskId());
+        var current = emitters.remove(task.taskId());
         if (current != null) {
+            // 容器完成回调可能延后，终态时主动释放所有订阅水位。
+            current.forEach(watermarks::remove);
             current.forEach(SseEmitter::complete);
-            emitters.remove(task.taskId());
         }
     }
 
     private void remove(String taskId, SseEmitter emitter) {
         watermarks.remove(emitter);
-        List<SseEmitter> current = emitters.get(taskId);
-        if (current != null) {
+        // 容器回调不等待正在发送的线程，按任务原子地移除空列表。
+        emitters.computeIfPresent(taskId, (id, current) -> {
             current.remove(emitter);
-            if (current.isEmpty() && emitters.remove(taskId, current)) {
-                taskLocks.remove(taskId);
-            }
-        }
+            return current.isEmpty() ? null : current;
+        });
     }
 
     record AsyncTaskSseEvent(String id, AsyncTask task) {
