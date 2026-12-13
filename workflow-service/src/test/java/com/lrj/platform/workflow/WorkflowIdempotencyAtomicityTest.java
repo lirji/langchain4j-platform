@@ -107,6 +107,30 @@ class WorkflowIdempotencyAtomicityTest {
     }
 
     @Test
+    void rateLimitedModelRoutesToHumanAndReplayDoesNotReassess() {
+        var rest = new org.springframework.web.client.RestTemplate();
+        var model = org.springframework.test.web.client.MockRestServiceServer.createServer(rest);
+        model.expect(org.springframework.test.web.client.match.MockRestRequestMatchers
+                        .requestTo("/conversation/workflow/ticket"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        var properties = new WorkflowProperties();
+        properties.setLlmMaxAttempts(3);
+        delegates.live = new ServiceTaskDelegates(new HttpWorkflowAiClient(rest), mock(WorkflowReplyStore.class),
+                mock(AuditLogger.class), properties);
+        var original = start("acme", "alice", "default", "退款订单 101", "agent-refund-101");
+        var replay = start("acme", "alice", "default", "退款订单 101", "agent-refund-101");
+        model.verify();
+        assertThat(original.status()).isEqualTo("WAITING_APPROVAL");
+        assertThat(original.priority()).isEqualTo("HIGH");
+        assertThat(replay.instanceId()).isEqualTo(original.instanceId());
+        assertThat(replay.deduplicated()).isTrue();
+        assertThat(delegates.assessCalls).hasValue(1);
+        assertThat(engine.getTaskService().createTaskQuery().count()).isOne();
+        assertThat(ledgerCount()).isOne();
+    }
+
+    @Test
     void concurrentSameRequestCreatesExactlyOneProcess() throws Exception {
         delegates.blockFirstAssess();
 
@@ -297,6 +321,7 @@ class WorkflowIdempotencyAtomicityTest {
     }
 
     public static final class ControllableDelegates {
+        private ServiceTaskDelegates live;
         private final AtomicInteger assessCalls = new AtomicInteger();
         private volatile CountDownLatch firstAssessEntered = new CountDownLatch(0);
         private volatile CountDownLatch releaseFirstAssess = new CountDownLatch(0);
@@ -317,6 +342,10 @@ class WorkflowIdempotencyAtomicityTest {
 
         public void assess(DelegateExecution execution) {
             int call = assessCalls.incrementAndGet();
+            if (live != null) {
+                live.assess(execution);
+                return;
+            }
             if (failAssess) {
                 throw new IllegalStateException("simulated assess failure");
             }

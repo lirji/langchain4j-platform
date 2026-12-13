@@ -38,6 +38,35 @@ class ServiceTaskDelegatesTest {
     }
 
     @Test
+    void invalidModelResultsRequireHumanReviewAndNonBlankFallback() {
+        var workflow = org.mockito.Mockito.mock(org.flowable.engine.delegate.DelegateExecution.class);
+        org.mockito.Mockito.when(workflow.getProcessInstanceId()).thenReturn("wf");
+        var ai = org.mockito.Mockito.mock(WorkflowAiClient.class);
+        var replies = org.mockito.Mockito.mock(WorkflowReplyStore.class);
+        var props = new WorkflowProperties();
+        props.setLlmMaxAttempts(1);
+        var delegates = new ServiceTaskDelegates(ai, replies, org.mockito.Mockito.mock(
+                com.lrj.platform.audit.AuditLogger.class), props);
+        delegates.assess(workflow);
+        org.mockito.Mockito.verify(workflow).setVariable("priority", "HIGH");
+        delegates.resolve(workflow);
+        org.mockito.Mockito.verify(replies).save("wf", ServiceTaskDelegates.degradedResolveReply(), true);
+    }
+
+    @Test
+    void expiredRequestSkipsModelAndFallsBack() {
+        com.lrj.platform.security.RequestDeadlineContext.set(System.currentTimeMillis() - 1);
+        try {
+            var result = delegateWith(3, 0).withRetry("assess", () -> {
+                throw new AssertionError("expired request called model");
+            }, () -> "fallback");
+            assertTrue(result.degraded());
+        } finally {
+            com.lrj.platform.security.RequestDeadlineContext.clear();
+        }
+    }
+
+    @Test
     void budgetFailureFallsBackWithoutAnotherModelAttempt() {
         var attempts = new AtomicInteger();
         var result = delegateWith(3, 0).withRetry("resolve", () -> {

@@ -66,7 +66,13 @@ public class ServiceTaskDelegates {
             String instanceId = execution.getProcessInstanceId();
             // #3：抽取失败不让整条流程炸；降级成一张「强制转人工」的兜底工单（priority=HIGH）——
             // 抽不出风险时宁可多一道人工审，绝不默认 LOW 把潜在高风险退款自动放过。
-            Attempted<Ticket> a = withRetry("assess", () -> aiClient.extractTicket(message),
+            Attempted<Ticket> a = withRetry("assess", () -> {
+                Ticket result = aiClient.extractTicket(message);
+                if (result == null || result.priority() == null) {
+                    throw new IllegalStateException("missing ticket priority");
+                }
+                return result;
+            },
                     () -> degradedTicket(message));
             Ticket ticket = a.value();
             if (a.degraded()) {
@@ -90,7 +96,11 @@ public class ServiceTaskDelegates {
             String scopedChatId = TenantContext.current().tenantId() + ":" + chatId;
             // #3：LLM 失败不回滚已提交的人工审批决定；重试耗尽则写降级兜底答复，事务照常提交、用户总能收到终态回复。
             Attempted<String> a = withRetry("resolve",
-                    () -> aiClient.resolveReply(scopedChatId, message),
+                    () -> {
+                        String reply = aiClient.resolveReply(scopedChatId, message);
+                        if (reply == null || reply.isBlank()) throw new IllegalStateException("empty workflow reply");
+                        return reply;
+                    },
                     ServiceTaskDelegates::degradedResolveReply);
             replyStore.save(instanceId, a.value(), a.degraded());
             if (a.degraded()) {
@@ -138,6 +148,9 @@ public class ServiceTaskDelegates {
         long backoffMs = Math.max(0, props.getLlmRetryBackoffMs());
         RuntimeException last = null;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            // 父请求耗尽时不再发起昂贵调用，已提交的人工审批仍可走保守兜底。
+            Long deadline = com.lrj.platform.security.RequestDeadlineContext.captureRaw();
+            if (Thread.currentThread().isInterrupted() || deadline != null && deadline <= System.currentTimeMillis()) break;
             try {
                 return new Attempted<>(call.get(), false);
             } catch (com.lrj.platform.metering.budget.BudgetLedger.Exceeded
@@ -148,9 +161,14 @@ public class ServiceTaskDelegates {
                 break;
             } catch (RuntimeException e) {
                 last = e;
-                log.warn("workflow {} LLM 调用失败（第 {}/{} 次）：{}", label, attempt, maxAttempts, e.toString());
+                // 拒绝、限流等客户端错误不在流程事务内重试。不要把下游响应正文带入日志。
+                if (e instanceof org.springframework.web.client.RestClientResponseException response
+                        && response.getStatusCode().is4xxClientError()) break;
+                log.warn("workflow {} LLM 调用失败（第 {}/{} 次）类型 {}", label, attempt, maxAttempts,
+                        e.getClass().getSimpleName());
                 if (attempt < maxAttempts && backoffMs > 0) {
                     try {
+                        if (deadline != null && deadline - System.currentTimeMillis() <= backoffMs) break;
                         Thread.sleep(backoffMs);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
@@ -159,7 +177,8 @@ public class ServiceTaskDelegates {
                 }
             }
         }
-        log.error("workflow {} LLM 调用重试耗尽，降级兜底（最后错误：{}）", label, last == null ? "interrupted" : last.toString());
+        log.warn("workflow {} LLM 降级兜底，原因 {}", label,
+                last == null ? "deadline_or_interruption" : last.getClass().getSimpleName());
         return new Attempted<>(fallback.get(), true);
     }
 
