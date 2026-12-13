@@ -742,10 +742,16 @@ A2A push 的独立签名密钥是 `INTEROP_A2A_PUSH_HMAC_SECRET`。三个 HMAC k
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `AGENT_BASE_URL` | standalone `http://localhost:18085`；Compose/Helm `http://agentscope-orchestrator:8085` | interop 代理 AgentScope 的目标 |
-| `INTEROP_DISCOVERY_ENABLED` | `true` | live 能力发现（默认开）；关时用静态 registry（零下游依赖） |
-| `INTEROP_CAPABILITY_TTL` | `60s` | 能力缓存 TTL |
+| `INTEROP_DISCOVERY_ENABLED` | `true` | AgentScope 能力发现，关时仅保留本地 ping |
+| `INTEROP_CAPABILITY_TTL` | `60s` | 能力目录有效期，建议全部实例保持一致 |
+| `INTEROP_STATE_STORE` | `memory` | Compose 使用 `redis`，与 A2A 上下文共用此配置 |
+| `INTEROP_CAPABILITY_REGISTRY_KEY` | `platform:interop:capability-registry:v1` | 跨实例共享的最后有效目录，各环境使用独立键 |
 | `INTEROP_A2A_AGENT_NAME` / `_BASE_URL` / `_VERSION` | `langchain4j-platform` / `http://localhost:8080` / `0.1.0` | A2A agent-card 字段 |
 | `INTEROP_A2A_AUTH_MODE` | `only` | agent-card 鉴权声明：`only`=Bearer、`dual`=Bearer/API key、`legacy`=API key |
+
+Redis 模式保留原 JSON 键，不设过期。旁键记录内容指纹并按 TTL 过期。普通键 K 对应 `K:fresh:{K}`，带显式 Redis hash tag 的键对应 `K:fresh`。部署时确认 ACL 允许访问两键和执行 Lua、GET、SET、PTTL。旧实例改写不同内容后，新实例下次读取 Redis 时重新发现。不要为了停用目录缓存切换 A2A 状态存储。
+
+Micrometer 计数器 `interop.capability.lookups` 按 `source` 区分本地命中 `local`、共享命中 `shared`、实时发现 `live` 和降级 `fallback`。同一时间窗内用 local 与 shared 增量之和除以四类增量总和估算有效命中率。分母为零时无样本。计数单位是目录查询，单个 HTTP 请求可能查询多次。故障回退不计入命中。若 fallback 持续增加，检查 Redis 访问和 AgentScope 发现端点，确认最新目录能恢复发布。
 
 ### Eval（`app.eval.*`）
 

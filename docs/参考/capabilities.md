@@ -308,7 +308,7 @@ Java-only `refund_start`、code、browser、MCP-client 和 vision 工具尚未�
 - **A2A JSON-RPC**：`POST /interop/a2a` 单端点，真 task 协议，方法 `message/send`、`message/stream`（真 SSE：chat 代理 conversation `/chat/stream` token 流、research 代理 agent 任务流）、`tasks/get`、`tasks/cancel`、`tasks/pushNotificationConfig/set|get`；push 通知按 A2A Task 信封回推客户端（interop 侧中继，HMAC + `X-A2A-Notification-Token`）。`GET /.well-known/agent-card.json` A2A 生态 agent-card（edge-gateway 白名单放行）。
 - agent-card 的安全声明随 `INTEROP_A2A_AUTH_MODE` 对齐：整栈默认 `only` 时声明 OAuth2 Bearer；`dual` 同时声明 Bearer 与 API key；`legacy` 仅声明 API key。
 - **agent-card / MCP surface**：`GET /interop/agent-card`、`GET /interop/a2a/agent-card`、`GET /interop/mcp/tools`、`GET /interop/mcp/tools/{toolName}`、`POST /interop/mcp/call`。
-- **live discovery**（默认开，`INTEROP_DISCOVERY_ENABLED`）：agent-card skills / MCP tools 从向下游动态发现（懒加载 + TTL `INTEROP_CAPABILITY_TTL`），下游不可达确定性回退静态默认。
+- **live discovery** 默认开启。MCP 工具目录和平台 Agent Card 的 capabilities 来自 AgentScope。进程内缓存和 Redis 共享快照复用同一有效期，发现失败时沿用最近的有效目录。关闭发现或无可用快照时只提供本地 `platform.ping`。
 
 ### 9. 回归评测
 

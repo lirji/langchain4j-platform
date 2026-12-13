@@ -421,9 +421,11 @@ live discovery 影响的是 **MCP 工具目录**（`/interop/mcp/tools`、平台
   `GET /agent/capabilities/registry` 拉取 `agent-capability-registry.v1`。只有 schema、64 位
   SHA-256 revision、非空且无重名 descriptor 全部通过才更新缓存；生产 LKG 持久化到 Redis，
   因而进程重启且 AgentScope 暂不可达时仍可恢复。
+- 本地命中不访问 Redis。过期或重启后先检查 Redis 的内容指纹与剩余有效期。只有两者同时有效才直接复用，不能通过重启延长有效期。旧格式快照没有有效期证明，会尝试在线刷新。
+- 同实例串行刷新并复查缓存。多实例可以同时发起发现，较慢实例发布冲突时改读已发布的目录。正常情况下更新在本地 TTL 到期后的首次读取生效。刷新失败时继续使用最近一次有效目录，至多退避一秒再试。故障期间旧目录可以超过 TTL，不能将工具目录用作授权依据。
 - 置 `false` 关闭：只暴露 interop 本地 `platform.ping`，不复制 Java 静态 Agent 工具目录。
 
-内建工具 `platform.ping` 恒在；agent 工具（静态默认）：`platform.agent.run`、`platform.agent.run_async`、`platform.agent.dag.plan_run`、`platform.agent.dag.plan_run_async`。
+内建工具 `platform.ping` 恒在；AgentScope 工具示例包括 `platform.agent.run`、`platform.agent.run_async`、`platform.agent.dag.plan_run`、`platform.agent.dag.plan_run_async`。
 
 配置（`InteropProperties`，`app.interop.*`）：
 

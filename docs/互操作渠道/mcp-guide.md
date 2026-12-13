@@ -12,7 +12,7 @@
 
 两个方向相互独立。**方向 ① 不在 AgentScope 默认链路且仍默认关闭**（`AGENT_MCP_ENABLED=false`）；
 **方向 ② interop 的 MCP surface 恒在**，工具目录默认经 live discovery
-（`INTEROP_DISCOVERY_ENABLED=true`）从 AgentScope 动态发现，下游不可达即确定性回退静态目录。
+（`INTEROP_DISCOVERY_ENABLED=true`）从 AgentScope 动态发现，下游不可达时使用最近一次有效目录，没有快照时只提供 `platform.ping`。
 
 > 端点访问约定：业务端点建议走 `edge-gateway`（`http://localhost:18080`，带有效外部
 > 身份，网关内部换发内部 JWT）。服务直连端口仅用于本地调试：AgentScope
@@ -128,11 +128,11 @@ curl -s -X POST 'http://localhost:8080/agent/run' \
 | `platform.agent.dag.plan_run` | 自动规划并执行 DAG | `goal` |
 | `platform.agent.dag.plan_run_async` | 异步规划并执行 DAG | `goal`（可选 `webhookUrl`） |
 
-`platform.ping` 是 interop 本地内建工具（恒在）；四个 `platform.agent.*` 工具经 live
-capability discovery（`INTEROP_DISCOVERY_ENABLED`，**默认 true**）懒加载 + 按 TTL
-（`INTEROP_CAPABILITY_TTL`，默认 60s）从 AgentScope 拉取能力；下游不可达时确定性回退到
-last-known-good 或静态默认目录，永不因发现失败阻断目录读取。置
-`INTEROP_DISCOVERY_ENABLED=false` 则纯取静态目录。
+`platform.ping` 由 interop 本地提供。其余工具以 AgentScope 实际发布的目录为准。
+`INTEROP_DISCOVERY_ENABLED=true` 时先查进程内缓存，Redis 模式下还可复用其他实例发布的有效快照。
+默认有效期 `INTEROP_CAPABILITY_TTL=60s`。同一实例并发刷新只发起一次发现，其他请求等待时仍受自身截止时间约束。
+发现失败时回退最近一次有效目录，若无可用目录或关闭发现则只暴露 `platform.ping`。
+[跨实例与故障行为](a2a-guide.md)同样适用于 MCP 查询。
 
 ```bash
 curl -s 'http://localhost:8080/interop/mcp/tools' \
@@ -262,4 +262,4 @@ interop 侧配置前缀 `app.interop`（`InteropProperties`）：
 ## 小结
 
 - **方向一（agent 作 MCP client）**：`AGENT_MCP_ENABLED=true` + 选 `AGENT_MCP_TRANSPORT`（http/stdio），agent 大脑通过 `mcp_call` 自主调用外部 MCP server；默认关闭。
-- **方向二（interop 暴露 MCP surface）**：无需开关即可用 `/interop/mcp/tools`、`/interop/mcp/tools/{name}`、`/interop/mcp/call`，内建 `platform.ping` + 四个 `platform.agent.*` 工具；工具目录默认经 `INTEROP_DISCOVERY_ENABLED=true` 从 agent-service 动态发现并可回退静态（置 `false` 则纯静态）。
+- **方向二（interop 暴露 MCP surface）**：无需开关即可用 `/interop/mcp/tools`、`/interop/mcp/tools/{name}`、`/interop/mcp/call`，内建 `platform.ping`，默认从 AgentScope 动态发现其他工具。关闭发现只保留 ping。
