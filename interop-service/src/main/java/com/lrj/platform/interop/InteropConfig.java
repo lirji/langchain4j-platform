@@ -9,6 +9,13 @@ import com.lrj.platform.interop.a2a.RedisA2aStateRepository;
 import com.lrj.platform.observability.OutboundTraceForwarder;
 import com.lrj.platform.security.OutboundTenantForwarder;
 import com.lrj.platform.security.TenantContext;
+import com.lrj.platform.security.RequestDeadlineContext;
+import org.apache.hc.client5.http.config.Configurable;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.protocol.HttpClientContext;
+import org.apache.hc.core5.util.Timeout;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
@@ -34,16 +41,46 @@ import java.util.concurrent.Executor;
 @EnableConfigurationProperties(InteropProperties.class)
 public class InteropConfig {
 
+    /** AgentScope 独占连接池，容器关闭时由 Spring 销毁工厂并关闭客户端。 */
+    @Bean
+    HttpComponentsClientHttpRequestFactory agentRequestFactory(RestTemplateBuilder builder, InteropProperties properties) {
+        int size = properties.getAgentPoolSize();
+        long waitMs = properties.getAgentPoolAcquireTimeout().toMillis();
+        if (size < 1 || waitMs < 1) {
+            throw new IllegalArgumentException("Agent 连接数至少为 1，等待时间至少为 1ms");
+        }
+        var apache = ClientHttpRequestFactoryBuilder.httpComponents()
+                .withConnectionManagerCustomizer(pool -> pool.setMaxConnTotal(size).setMaxConnPerRoute(size))
+                .withHttpClientCustomizer(client -> client.disableCookieManagement().disableAutomaticRetries())
+                .withDefaultRequestConfigCustomizer(config -> config.setConnectionRequestTimeout(Timeout.ofMilliseconds(waitMs)));
+        var factory = (HttpComponentsClientHttpRequestFactory) builder.requestFactoryBuilder(apache)
+                .connectTimeout(properties.getConnectTimeout())
+                .readTimeout(properties.getReadTimeout())
+                .buildRequestFactory();
+        var defaults = ((Configurable) factory.getHttpClient()).getConfig();
+        // 只缩短本次租借等待，保留 Boot 配置的响应超时，不在共享连接上保存请求上下文。
+        factory.setHttpContextFactory((method, uri) -> {
+            var context = HttpClientContext.create();
+            long remaining = RequestDeadlineContext.remainingMillis(waitMs);
+            if (remaining < waitMs) {
+                context.setRequestConfig(RequestConfig.copy(defaults)
+                        .setConnectionRequestTimeout(Timeout.ofMilliseconds(remaining)).build());
+            }
+            return context;
+        });
+        return factory;
+    }
+
     @Bean
     RestTemplate interopAgentRestTemplate(RestTemplateBuilder builder,
                                           OutboundTenantForwarder tenantForwarder,
                                           OutboundTraceForwarder traceForwarder,
-                                          InteropProperties properties) {
+                                          InteropProperties properties,
+                                          HttpComponentsClientHttpRequestFactory agentRequestFactory) {
         return builder
                 .rootUri(properties.getAgentBaseUrl())
                 .additionalInterceptors(tenantForwarder, traceForwarder)
-                .connectTimeout(properties.getConnectTimeout())
-                .readTimeout(properties.getReadTimeout())
+                .requestFactory(() -> agentRequestFactory)
                 .build();
     }
 

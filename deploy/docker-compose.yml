@@ -819,6 +819,8 @@ services:
       SPRING_DATA_REDIS_PORT: ${REDIS_PORT:-6379}
       SPRING_DATA_REDIS_URL: redis://redis:6379/0
       INTEROP_STATE_STORE: redis
+      INTEROP_AGENT_POOL_SIZE: ${INTEROP_AGENT_POOL_SIZE:-16}
+      INTEROP_AGENT_POOL_ACQUIRE_TIMEOUT: ${INTEROP_AGENT_POOL_ACQUIRE_TIMEOUT:-1s}
       INTEROP_STATE_NAMESPACE: platform:interop:a2a
       INTEROP_CAPABILITY_REGISTRY_KEY: platform:interop:capability-registry:v1
       AGENT_BASE_URL: ${AGENT_BASE_URL:-http://agentscope-orchestrator:8085}

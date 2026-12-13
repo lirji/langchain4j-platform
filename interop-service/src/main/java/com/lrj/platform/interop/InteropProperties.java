@@ -15,6 +15,9 @@ public class InteropProperties {
 
     private String agentBaseUrl = "http://localhost:18085";
     private String conversationBaseUrl = "http://localhost:8081";
+    /** 单实例访问 AgentScope 的连接上限与排队上限。 */
+    private int agentPoolSize = 16;
+    private Duration agentPoolAcquireTimeout = Duration.ofSeconds(1);
     private Duration connectTimeout = Duration.ofSeconds(1);
     private Duration readTimeout = Duration.ofSeconds(30);
     /** conversation /chat/stream 代理的读超时；须大于 A2A 流式 emitter 超时，避免中途截断。 */
@@ -52,6 +55,22 @@ public class InteropProperties {
 
     public void setConversationBaseUrl(String conversationBaseUrl) {
         this.conversationBaseUrl = conversationBaseUrl;
+    }
+
+    public int getAgentPoolSize() {
+        return agentPoolSize;
+    }
+
+    public void setAgentPoolSize(int agentPoolSize) {
+        this.agentPoolSize = agentPoolSize;
+    }
+
+    public Duration getAgentPoolAcquireTimeout() {
+        return agentPoolAcquireTimeout;
+    }
+
+    public void setAgentPoolAcquireTimeout(Duration agentPoolAcquireTimeout) {
+        this.agentPoolAcquireTimeout = agentPoolAcquireTimeout;
     }
 
     public Duration getConnectTimeout() {
