@@ -45,6 +45,13 @@ class KnowledgeClientWiringTest {
                 });
     }
 
+    @Test
+    void rejectsNonPositiveCapacityAtStartup() {
+        runner.withUserConfiguration(StubRestTemplateConfig.class)
+                .withPropertyValues("app.conversation.rag.enabled=true", "app.conversation.rag.max-inflight=0")
+                .run(ctx -> assertThat(ctx.getStartupFailure()).hasRootCauseMessage("rag.max-inflight must be positive"));
+    }
+
     @Configuration
     static class StubRestTemplateConfig {
         @Bean

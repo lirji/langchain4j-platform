@@ -29,6 +29,10 @@ platform:
         scopes: [chat, approve]
 
 management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        "rag.context": true
   # actuator 走独立 management 端口（业务端口 +1000），只在内网暴露给 Prometheus 与探针。
   server:
     port: ${MANAGEMENT_PORT:9081}
@@ -60,6 +64,7 @@ app:
     rag:
       enabled: ${CONVERSATION_RAG_ENABLED:true}
       policy: ${CONVERSATION_RAG_POLICY:OPTIONAL} # OPTIONAL | REQUIRED | STRICT_CITATION
+      max-inflight: ${CONVERSATION_RAG_MAX_INFLIGHT:32}
       knowledge-base-url: ${KNOWLEDGE_BASE_URL:http://localhost:8084}
       top-k: ${CONVERSATION_RAG_TOP_K:5}
       min-score: ${CONVERSATION_RAG_MIN_SCORE:0.0}

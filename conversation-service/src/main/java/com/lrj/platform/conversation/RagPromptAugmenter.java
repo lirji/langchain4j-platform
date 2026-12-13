@@ -3,6 +3,8 @@ package com.lrj.platform.conversation;
 import com.lrj.platform.protocol.knowledge.KnowledgeHit;
 import com.lrj.platform.protocol.knowledge.KnowledgeQueryReply;
 import com.lrj.platform.protocol.knowledge.KnowledgeQueryRequest;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -35,6 +37,12 @@ public class RagPromptAugmenter {
     private final String category;
     private final int maxContextChars;
     private final Policy policy;
+    private ObservationRegistry observations = ObservationRegistry.NOOP;
+
+    @Autowired(required = false)
+    void setObservations(ObservationRegistry observations) {
+        this.observations = observations;
+    }
 
     /** 配置枚举名和响应状态作为稳定协议值。 */
     public enum Policy { OPTIONAL, REQUIRED, STRICT_CITATION }
@@ -98,7 +106,15 @@ public class RagPromptAugmenter {
      * 过滤，故此处只需把有效类目透传下去。
      */
     public RagContext contextWithHits(String message, String categoryOverride) {
-        RagContext result = retrieve(message, categoryOverride);
+        // 以统一状态标记可选降级和严格失败，避免请求文本、用户和文档 ID 进入指标。
+        var observation = Observation.createNotStarted("rag.context", observations)
+                .lowCardinalityKeyValue("policy", policy.name())
+                .lowCardinalityKeyValue("status", "ERROR");
+        RagContext result = observation.observe(() -> {
+            var context = retrieve(message, categoryOverride);
+            observation.lowCardinalityKeyValue("status", context.status().name());
+            return context;
+        });
         // 仅新增响应头，旧客户端仍按原来的 JSON 和 SSE 协议消费。
         if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes request
                 && request.getResponse() != null) {
