@@ -69,6 +69,7 @@
         <langchain4j-mcp.version>1.16.3-beta26</langchain4j-mcp.version>
         <playwright.version>1.47.0</playwright.version>
         <spring-cloud.version>2025.1.5</spring-cloud.version>
+        <spring-cloud-contract.version>5.0.2</spring-cloud-contract.version>
         <jjwt.version>0.12.6</jjwt.version>
         <json-schema-validator.version>1.5.1</json-schema-validator.version>
     </properties>
@@ -231,6 +232,24 @@
             </dependency>
         </dependencies>
     </dependencyManagement>
+
+    <!-- 当前 Spring Cloud BOM 未管理 Contract，仅在契约测试时引入其独立 BOM。 -->
+    <profiles>
+        <profile>
+            <id>contract</id>
+            <dependencyManagement>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.springframework.cloud</groupId>
+                        <artifactId>spring-cloud-contract-dependencies</artifactId>
+                        <version>${spring-cloud-contract.version}</version>
+                        <type>pom</type>
+                        <scope>import</scope>
+                    </dependency>
+                </dependencies>
+            </dependencyManagement>
+        </profile>
+    </profiles>
 
     <build>
         <pluginManagement>
