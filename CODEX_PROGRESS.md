@@ -57,3 +57,5 @@
 2026-12-13 性能改造从 9db92cb 继续，分支 feat/harness-performance-isolation。5341672 建立独立 Redis 基线，ad7bcc5 隔离会话并停止复用租户答案，7a10926 复用请求内查询向量。两个服务与上游 938 项通过、22 项跳过，加强断言后 38 项通过。两轮组件实验、工程工具检查和跨仓契约通过。详见 docs/平台工程/harness-implementation.md。下一项是文档分页索引，需兼顾旧数据和授权后总数。共享 FAQ 版本协议待有明确复用场景再启用。
 
 2026-12-13 第十六批从 6bf966b 继续，分支 perf/redis-document-pages，代码 d2629f3。Redis 文档分页索引默认关闭，启用需统一代号并排空旧写入方。真实 Redis 验证万条文档取 20 条，原路径 P95 289.25 ms，索引就绪 P95 1.69 ms，首次构建 231.17 ms。知识服务与上游 769 项通过、16 项跳过。详见 docs/平台工程/harness-implementation.md。下一项为网关限流阻塞评估。
+
+2026-12-13 第十七批从 1d3e48d 继续，分支 perf/gateway-reactive-limiter，代码 16a7d6a。网关复用 Lua 并切换响应式 Redis，默认判定超时 1 秒。三轮组件实验中位吞吐量从 549.7 到 4554.9 次/秒，均无故障放行。网关与共享库 145 项通过、2 项跳过，工程工具和配置校验通过。实验边界与回滚见 docs/平台工程/harness-implementation.md。下一项为请求截止时间与取消传播。

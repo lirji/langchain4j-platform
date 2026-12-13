@@ -247,6 +247,10 @@ confirmation 或 downstream key。issuer/audience/kid/header/TTL 由 Compose/Hel
 
 ### 网关限流（`edge-gateway` 的 `app.rate-limit`）
 
+Redis 模式由响应式客户端执行令牌桶 Lua。`EDGE_RATE_LIMIT_REDIS_TIMEOUT` 默认 `1s`，必须为正时长，仅限制等待限流判定的时间。超时、连接错误或缺失结果沿用故障放行策略，Micrometer 计数器 `edge.rate.limit.redis.fallback` 增加。限流超时不重试，服务端可能已扣减。下游错误不触发该降级。
+
+上线时同时观察降级计数增量、429 比例、Redis 延迟和网关尾延迟。持续降级意味着配额可能失效，特别要检查登录和回调入口。先排查连接与负载，再决定是否调整等待时长。回滚可恢复上一版网关及其配套共享库，复用原桶，无需清 Redis。
+
 默认开启（`enabled: true`，`store: redis`，`RATE_LIMIT_STORE=redis`；单机无 redis 时设 `in-memory`）。按 scope 每分钟配额：`chat=60`、`agent=20`、`stream=20`、`ingest=5`、`eval=5`、`default=120`；匿名请求乘以 `anonymous-multiplier=0.2`。
 
 **免鉴权入口也限流**（这些路径没有租户身份，早期被整体跳过，是公网上唯一无速率保护的面）：按**客户端 IP** 限桶。
