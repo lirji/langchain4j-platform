@@ -1,6 +1,8 @@
 package com.lrj.platform.knowledge.search;
 
 import com.lrj.platform.security.TenantContext;
+import com.lrj.platform.security.RequestDeadlineContext;
+import org.springframework.web.server.ResponseStatusException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,6 +27,7 @@ class ParallelRetrievalExecutorTest {
 
     @AfterEach
     void clearContext() {
+        RequestDeadlineContext.clear();
         TenantContext.clear();
         MDC.clear();
     }
@@ -47,6 +50,60 @@ class ParallelRetrievalExecutorTest {
             var fusion = new HybridFusionService();
             assertThat(fusion.fuse(groups, strategy, 60))
                     .isEqualTo(fusion.fuse(List.of(vector, es), strategy, 60));
+        }
+    }
+
+    @Test
+    void workerInheritsDeadlineAndClearsItBeforeReuse() {
+        try (var executor = new ParallelRetrievalExecutor(1, 4)) {
+            long deadline = System.currentTimeMillis() + 60_000;
+            RequestDeadlineContext.set(deadline);
+            executor.retrieve(List.of(source(r -> {
+                assertThat(RequestDeadlineContext.captureRaw()).isEqualTo(deadline);
+                return List.of();
+            })), request);
+            assertThat(RequestDeadlineContext.captureRaw()).isEqualTo(deadline);
+            RequestDeadlineContext.clear();
+            executor.retrieve(List.of(source(r -> {
+                assertThat(RequestDeadlineContext.captureRaw()).isNull();
+                return List.of();
+            })), request);
+        }
+    }
+
+    @Test
+    void expiryInterruptsRunningTaskAndDiscardsQueuedTask() throws Exception {
+        var interrupted = new CountDownLatch(1);
+        var queuedStarted = new AtomicBoolean();
+        try (var executor = new ParallelRetrievalExecutor(1, 1)) {
+            RequestDeadlineContext.set(System.currentTimeMillis() + 500);
+            assertThatThrownBy(() -> executor.retrieve(List.of(source(r -> {
+                try {
+                    Thread.sleep(3000);
+                } catch (InterruptedException ex) {
+                    interrupted.countDown();
+                    Thread.currentThread().interrupt();
+                }
+                return List.of();
+            }), source(r -> {
+                queuedStarted.set(true);
+                return List.of();
+            })), request)).isInstanceOfSatisfying(ResponseStatusException.class,
+                    ex -> assertThat(ex.getStatusCode().value()).isEqualTo(504));
+            assertThat(interrupted.await(2, TimeUnit.SECONDS)).isTrue();
+            RequestDeadlineContext.clear();
+            assertThat(executor.retrieve(List.of(source(r -> List.of())), request)).hasSize(1);
+            assertThat(queuedStarted).isFalse();
+        }
+    }
+
+    @Test
+    void expiredBeforeSubmissionCannotLaunchSource() {
+        try (var executor = new ParallelRetrievalExecutor(1, 1)) {
+            RequestDeadlineContext.set(1L);
+            assertThatThrownBy(() -> executor.retrieve(List.of(source(r -> {
+                throw new AssertionError("expired work launched");
+            })), request)).isInstanceOf(ResponseStatusException.class);
         }
     }
 

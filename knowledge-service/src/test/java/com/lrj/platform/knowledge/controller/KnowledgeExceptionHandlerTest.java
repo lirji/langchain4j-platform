@@ -64,8 +64,19 @@ class KnowledgeExceptionHandlerTest {
                 .andExpect(jsonPath("$.error").value("not_found"));
     }
 
+    @Test
+    void exhaustedBudgetPreservesGatewayTimeout() throws Exception {
+        mvc.perform(get("/t/expired")).andExpect(status().isGatewayTimeout())
+                .andExpect(jsonPath("$.message").value("request deadline exceeded"));
+    }
+
     @RestController
     static class ThrowingController {
+        @GetMapping("/t/expired")
+        String expired() {
+            throw com.lrj.platform.security.RequestDeadlineContext.exceeded();
+        }
+
         @GetMapping("/t/forbidden")
         String forbidden() {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "ingest scope required");

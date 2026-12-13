@@ -1,5 +1,6 @@
 package com.lrj.platform.knowledge.search;
 
+import com.lrj.platform.security.RequestDeadlineContext;
 import com.lrj.platform.security.TenantContext;
 import org.slf4j.MDC;
 
@@ -41,6 +42,7 @@ public final class ParallelRetrievalExecutor implements AutoCloseable {
      * 队列饱和直接拒绝，避免把下游过载转成无界排队或占用请求线程执行召回。
      */
     public List<List<RetrievalHit>> retrieve(List<RetrievalSource> sources, RetrievalRequest request) {
+        Long deadline = RequestDeadlineContext.captureRaw();
         var tenant = TenantContext.captureRaw();
         Map<String, String> mdc = MDC.getCopyOfContextMap();
         var completed = new LinkedBlockingQueue<FutureTask<IndexedHits>>();
@@ -48,10 +50,14 @@ public final class ParallelRetrievalExecutor implements AutoCloseable {
         List<List<RetrievalHit>> groups = new ArrayList<>(Collections.nCopies(sources.size(), null));
         try {
             for (int i = 0; i < sources.size(); i++) {
+                RequestDeadlineContext.requireActive();
                 int index = i;
                 RetrievalSource source = sources.get(i);
                 var task = new FutureTask<IndexedHits>(() -> {
                     try {
+                        // 排队时间也消耗预算，出队后再检查一次。
+                        RequestDeadlineContext.restore(deadline);
+                        RequestDeadlineContext.requireActive();
                         if (tenant == null) {
                             TenantContext.clear();
                         } else {
@@ -64,6 +70,7 @@ public final class ParallelRetrievalExecutor implements AutoCloseable {
                         }
                         return new IndexedHits(index, source.retrieve(request));
                     } finally {
+                        RequestDeadlineContext.clear();
                         TenantContext.clear();
                         MDC.clear();
                     }
@@ -77,7 +84,12 @@ public final class ParallelRetrievalExecutor implements AutoCloseable {
                 executor.execute(task);
             }
             for (int i = 0; i < sources.size(); i++) {
-                IndexedHits result = completed.take().get();
+                // 使用同一绝对截止时间，先完成的召回不能给剩余任务重新分配完整超时。
+                var finished = deadline == null ? completed.take()
+                        : completed.poll(RequestDeadlineContext.remainingMillis(Long.MAX_VALUE), TimeUnit.MILLISECONDS);
+                if (finished == null) throw RequestDeadlineContext.exceeded();
+                RequestDeadlineContext.requireActive();
+                IndexedHits result = finished.get();
                 groups.set(result.index(), result.hits());
             }
             return groups;

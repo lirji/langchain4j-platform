@@ -1,5 +1,6 @@
 package com.lrj.platform.knowledge;
 
+import com.lrj.platform.security.RequestDeadlineContext;
 import com.lrj.platform.knowledge.hybrid.KeywordSearchService;
 import com.lrj.platform.knowledge.graph.GraphSearchService;
 import com.lrj.platform.knowledge.query.NoopQueryExpander;
@@ -311,6 +312,7 @@ public class KnowledgeQueryService implements AutoCloseable {
 
         // 查询扩展：原 query + 若干变体；关闭时只有原 query，行为不变。
         List<String> variants = new ArrayList<>();
+        RequestDeadlineContext.requireActive();
         for (String variant : queryExpander.expand(query)) {
             if (variant != null && !variant.isBlank()) {
                 variants.add(variant);
@@ -345,8 +347,11 @@ public class KnowledgeQueryService implements AutoCloseable {
         List<Hit> candidates = fusion.fuse(groups, fusionStrategy, rrfK);
         candidates = filterCommittedVersions(tenantId, candidates);
         // 细粒度读授权过滤（融合后、重排前；关闭时直通）。
+        RequestDeadlineContext.requireActive();
         candidates = filterReadable(tenantId, userId, candidates);
+        RequestDeadlineContext.requireActive();
         List<Hit> hits = reranker.rerank(query, candidates, limit);
+        RequestDeadlineContext.requireActive();
         log.info("knowledge query tenant={} topK={} minScore={} category={} strategy={} variants={} -> {} hits",
                 tenantId, limit, floor, category, fusionStrategy, variants.size(), hits.size());
         return new QueryResult(query, tenantId, hits);
@@ -420,7 +425,10 @@ public class KnowledgeQueryService implements AutoCloseable {
                     String key = partition + '\u0000' + hit.docId();
                     DocumentInfo info = registered.computeIfAbsent(
                             key,
-                            ignored -> documentRegistry.get(partition, hit.docId()).orElse(null));
+                            ignored -> {
+                                RequestDeadlineContext.requireActive();
+                                return documentRegistry.get(partition, hit.docId()).orElse(null);
+                            });
                     if (info == null) {
                         return false;
                     }

@@ -1,5 +1,6 @@
 package com.lrj.platform.knowledge.search;
 
+import com.lrj.platform.security.RequestDeadlineContext;
 import com.lrj.platform.knowledge.store.EmbeddingStoreRouter;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
@@ -65,6 +66,7 @@ public class VectorRetrievalSource implements RetrievalSource {
             if (variant == null || variant.isBlank()) {
                 continue;
             }
+            RequestDeadlineContext.requireActive();
             Embedding queryEmbedding = vectors.computeIfAbsent(variant, text -> embeddingModel.embed(text).content());
             EmbeddingSearchRequest searchRequest = EmbeddingSearchRequest.builder()
                     .queryEmbedding(queryEmbedding)
@@ -72,6 +74,7 @@ public class VectorRetrievalSource implements RetrievalSource {
                     .minScore(request.minScore())
                     .filter(filter)
                     .build();
+            RequestDeadlineContext.requireActive();
             List<EmbeddingMatch<TextSegment>> matches = storeRouter
                     .forTenant(tenantId, embeddingModel.dimension())
                     .search(searchRequest)

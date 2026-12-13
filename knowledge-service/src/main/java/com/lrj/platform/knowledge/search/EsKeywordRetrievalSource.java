@@ -1,5 +1,6 @@
 package com.lrj.platform.knowledge.search;
 
+import com.lrj.platform.security.RequestDeadlineContext;
 import com.lrj.platform.knowledge.es.EsGateway;
 import com.lrj.platform.knowledge.es.EsRagProperties;
 import com.lrj.platform.knowledge.es.EsSearchHit;
@@ -50,9 +51,11 @@ public class EsKeywordRetrievalSource implements RetrievalSource {
         try {
             tenantHits.addAll(gateway.search(request.tenantId(), request.category(), request.query(), limit));
             if (request.publicTenantId() != null && !request.publicTenantId().isBlank()) {
+                RequestDeadlineContext.requireActive();
                 publicHits.addAll(gateway.search(request.publicTenantId(), request.category(), request.query(), limit));
             }
         } catch (RuntimeException e) {
+            RequestDeadlineContext.requireActive();
             log.warn("ES search failed, degrade to no ES hits: {}", e.toString());
             return List.of();
         }
