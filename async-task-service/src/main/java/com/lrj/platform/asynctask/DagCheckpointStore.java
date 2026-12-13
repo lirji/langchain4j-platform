@@ -60,7 +60,9 @@ public final class DagCheckpointStore {
             validate(request.state(), previous);
             String encoded = encode(request.state());
             if (encoded.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 2_097_152) throw error(HttpStatus.PAYLOAD_TOO_LARGE);
+            validateOperations(request.state(), previous);
             long now = Instant.now().toEpochMilli();
+            if (task.leaseExpiresAt <= now) throw error(HttpStatus.CONFLICT);
             int changed = row == null ? db.insert(id, encoded, now) : db.update(id, revision, encoded, now);
             if (changed != 1) throw error(HttpStatus.CONFLICT);
             journal.append(id, "checkpoint:" + (revision+1), "dag-checkpoint", Map.of("revision", revision+1), actor.workerId(), Instant.ofEpochMilli(now));
@@ -77,6 +79,45 @@ public final class DagCheckpointStore {
                 || number(state,"modelCalls") < number(old,"modelCalls")
                 || number(state,"reservedTokens") < number(old,"reservedTokens"))) throw error(HttpStatus.CONFLICT);
     }
+    /** 只允许已持久化的 RUNNING 提交对应结果。接管或输入变化时先用新版本登记重做。 */
+    private static void validateOperations(Map<String, Object> state, Map<String, Object> previous) {
+        var operations = (Map<?, ?>) state.get("operations");
+        Map<?, ?> prior = previous == null ? Map.of() : (Map<?, ?>) previous.get("operations");
+        if (!operations.keySet().containsAll(prior.keySet())) throw error(HttpStatus.CONFLICT);
+        for (var entry : operations.entrySet()) {
+            if (!(entry.getValue() instanceof Map<?, ?> op)
+                    || !(op.get("fingerprint") instanceof String digest) || !digest.matches("[0-9a-f]{64}")
+                    || !(op.get("version") instanceof String version) || version.isBlank()
+                    || !(op.get("status") instanceof String status)
+                    || (op.containsKey("reusable") && !(op.get("reusable") instanceof Boolean))
+                    || !Set.of("fingerprint", "version", "status", "reusable", "result").containsAll(op.keySet())) {
+                throw error(HttpStatus.BAD_REQUEST);
+            }
+            // 与 worker 的默认值一致，未声明可复用时按 false 处理。
+            boolean reusable = Boolean.TRUE.equals(op.get("reusable"));
+            if (reusable && op.get("result") == null) throw error(HttpStatus.BAD_REQUEST);
+            Object existing = prior.get(entry.getKey());
+            if (op.equals(existing)) continue;
+            Map<?, ?> before = existing instanceof Map<?, ?> old ? old : Map.of();
+            boolean sameInput = digest.equals(before.get("fingerprint"));
+            boolean sameVersion = version.equals(before.get("version"));
+            switch (status) {
+                case "RUNNING" -> {
+                    if (reusable || op.get("result") != null) throw error(HttpStatus.BAD_REQUEST);
+                    if (sameVersion || sameInput && Boolean.TRUE.equals(before.get("reusable"))) {
+                        throw error(HttpStatus.CONFLICT);
+                    }
+                }
+                case "DONE" -> {
+                    if (!sameInput || !sameVersion || !"RUNNING".equals(before.get("status"))) {
+                        throw error(HttpStatus.CONFLICT);
+                    }
+                }
+                default -> throw error(HttpStatus.BAD_REQUEST);
+            }
+        }
+    }
+
     private static long number(Map<String,Object> state, String key) {
         Object value = state.get(key);
         if (!(value instanceof Integer || value instanceof Long)) throw error(HttpStatus.BAD_REQUEST);

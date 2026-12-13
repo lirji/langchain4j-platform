@@ -39,6 +39,8 @@ class DagCheckpointTest {
         SchemaMigrationRunner.migrate(ds, SchemaName.ASYNC_TASK);
         dataSource = ds;
         jdbc = new JdbcTemplate(ds);
+        // MySQL 用例共用临时库，事件表独立保留，复用任务 ID 前需清除上个用例的事件。
+        jdbc.update("DELETE FROM ASYNC_TASK_EVENT WHERE TASK_ID='test'");
         jdbc.update("DELETE FROM ASYNC_TASK");
         var tx = new DataSourceTransactionManager(ds);
         tasks = new JdbcAsyncTaskStore(ds, new ObjectMapper(), Duration.ofHours(24), tx,
@@ -119,6 +121,43 @@ class DagCheckpointTest {
         assertThatThrownBy(() -> access(worker, task.leaseEpoch(), null, null)).hasMessageContaining("404");
         assertThat(jdbc.queryForObject("SELECT DELETED FROM ASYNC_TASK_DAG_CHECKPOINT WHERE TASK_ID='test'", Integer.class)).isEqualTo(1);
     }
+    private Map<String, Object> snapshot(String digest, String version, String status, boolean reusable, Object result) {
+        var op = new java.util.HashMap<String, Object>();
+        op.put("fingerprint", digest.repeat(64));
+        op.put("version", version);
+        op.put("status", status);
+        op.put("reusable", reusable);
+        op.put("result", result);
+        var snapshot = new java.util.HashMap<>(state(1));
+        snapshot.put("operations", Map.of("node", op));
+        return snapshot;
+    }
+
+    @Test void onlyRunningVersionCanCompleteAndCommittedResultsCannotDisappear() {
+        long epoch = task.leaseEpoch();
+        var running = new java.util.HashMap<>(state(1));
+        running.put("operations", Map.of("node", Map.of("fingerprint", "a".repeat(64), "version", "v1", "status", "RUNNING")));
+        var done = snapshot("a", "v1", "DONE", true, Map.of("answer", "ok"));
+        assertThatThrownBy(() -> access(worker, epoch, 0L, done)).hasMessageContaining("409");
+        assertThatThrownBy(() -> access(worker, epoch, 0L, snapshot("a", "v1", "RUNNING", true, null)))
+                .hasMessageContaining("400");
+        access(worker, epoch, 0L, running);
+        assertThatThrownBy(() -> access(worker, epoch, 1L, snapshot("a", "v2", "DONE", true, "wrong")))
+                .hasMessageContaining("409");
+        assertThatThrownBy(() -> access(worker, epoch, 1L, snapshot("a", "v1", "DONE", true, null)))
+                .hasMessageContaining("400");
+        access(worker, epoch, 1L, done);
+        assertThatThrownBy(() -> access(worker, epoch, 2L, state(1))).hasMessageContaining("409");
+        assertThatThrownBy(() -> access(worker, epoch, 2L, snapshot("a", "v1", "DONE", true, "changed")))
+                .hasMessageContaining("409");
+        assertThatThrownBy(() -> access(worker, epoch, 2L, snapshot("a", "v2", "RUNNING", false, null)))
+                .hasMessageContaining("409");
+        assertThat(access(worker, epoch, null, null).state()).isEqualTo(done);
+        access(worker, epoch, 2L, snapshot("b", "v2", "RUNNING", false, null));
+        access(worker, epoch, 3L, snapshot("b", "v3", "RUNNING", false, null));
+        assertThat(access(worker, epoch, 4L, snapshot("b", "v3", "DONE", false, "new")).revision()).isEqualTo(5);
+    }
+
     @Test void invalidVersionAndOversizedSnapshotAreRejected() {
         var wrong = new java.util.HashMap<String,Object>(state(0));
         wrong.put("schemaVersion", 2);
