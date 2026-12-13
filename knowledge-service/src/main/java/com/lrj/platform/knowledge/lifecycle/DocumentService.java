@@ -12,6 +12,7 @@ import com.lrj.platform.knowledge.es.SegmentIndexer;
 import com.lrj.platform.knowledge.ingest.ContextualEnricher;
 import com.lrj.platform.knowledge.ingest.NoopContextualEnricher;
 import com.lrj.platform.knowledge.store.EmbeddingStoreRouter;
+import com.lrj.platform.knowledge.ingest.job.KnowledgeVersionGarbageCollector;
 import com.lrj.platform.knowledge.store.SingleEmbeddingStoreRouter;
 import com.lrj.platform.knowledge.PublicKb;
 import com.lrj.platform.knowledge.authz.KnowledgeAuthz;
@@ -61,6 +62,8 @@ public class DocumentService {
 
     private static final Logger log = LoggerFactory.getLogger(DocumentService.class);
 
+    // 旧同步接口限单实例使用，同一文档的覆盖与删除不可交错。
+    private final Set<String> activeWrites = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final EmbeddingStoreRouter storeRouter;
     private final EmbeddingModel embeddingModel;
     private final DocumentMirror documentMirror;
@@ -237,6 +240,17 @@ public class DocumentService {
         String tenantId = shared ? PublicKb.TENANT_ID : TenantContext.current().tenantId();
         String docId = computeDocId(tenantId, displayName);
 
+        if (!activeWrites.add(docId)) throw new ResponseStatusException(HttpStatus.CONFLICT, "document write in progress");
+        try {
+            return publishDocument(tenantId, docId, displayName, contentType, text, category, sourceSizeBytes, shared, parsed);
+        } finally {
+            activeWrites.remove(docId);
+        }
+    }
+
+    private DocumentInfo publishDocument(String tenantId, String docId, String displayName, String contentType,
+                                         String text, String category, long sourceSizeBytes, boolean shared,
+                                         ParsedDocument parsed) {
         Optional<DocumentInfo> existing = registry.get(tenantId, docId);
         // 同名覆盖 = 对已存在文档的写：非公共库须有 edit 权，否则拒绝——防只有 ingest 的用户覆盖内容/夺取他人文档。
         // 默认 Noop 恒放行；enforce 时无 edit 抛 403。
@@ -292,26 +306,35 @@ public class DocumentService {
                     category == null || category.isBlank() ? null : category);
             var prepared = new com.lrj.platform.knowledge.ingest.job.PreparedIngestionDocument(info, segments, embeddings);
             var batches = batcher.sinkBatches(prepared);
-            // 先完成可拒绝的模型/容量检查再替换旧版本；同步兼容路径仍不具备可靠任务的原子可见性。
-            existing.ifPresent(previous->deleteInternal(previous,store));
-            for (var batch : batches) {
-                var part = segments.subList(batch.from(), batch.to());
-                store.addAll(embeddings.subList(batch.from(), batch.to()), part);
-                documentMirror.add(part);
-                segmentIndexer.index(part);
-                if (graphIngestor != null) { graphIngestor.ingest(part); }
+            boolean createOwner = !shared && existing.isEmpty();
+            String department = createOwner ? TenantContext.current().department() : null;
+            if (createOwner && knowledgeAuthz.mode() == AuthzMode.ENFORCE && (department == null || department.isBlank())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "cannot determine uploader's home department; refusing document creation under enforce");
             }
-            registry.put(info);
-            // 双写授权关系：仅【新建】文档写 owner + home_dept（上传人部门）；同名覆盖保留原 owner（不夺权）。默认 Noop。
-            if (!shared && existing.isEmpty()) {
-                String department = TenantContext.current().department();
-                // enforce 下无法确定上传人部门 → 拒绝新建（不写无归属的孤儿文档，只有 owner 能看）；disabled/shadow 不拦。
-                if (knowledgeAuthz.mode() == AuthzMode.ENFORCE && (department == null || department.isBlank())) {
-                    throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                            "cannot determine uploader's home department; refusing document creation under enforce");
+            // 注册表仍指向旧版本。所有必要写入完成后才允许切换可见性。
+            try {
+                for (var batch : batches) {
+                    var part = segments.subList(batch.from(), batch.to());
+                    store.addAll(embeddings.subList(batch.from(), batch.to()), part);
+                    segmentIndexer.index(part);
+                    if (graphIngestor != null) graphIngestor.ingestSynchronously(part, () -> { });
                 }
-                knowledgeAuthz.onDocumentCreated(tenantId, docId, TenantContext.current().userId(), department);
+                documentMirror.add(segments);
+                if (createOwner) {
+                    knowledgeAuthz.onDocumentCreated(tenantId, docId, TenantContext.current().userId(), department);
+                }
+            } catch (RuntimeException failure) {
+                KnowledgeVersionGarbageCollector.purgeVersion(info, nextVersion, () -> store,
+                        documentMirror, segmentIndexer, graphIngestor);
+                throw failure;
             }
+            // 提交超时可能已经生效，不能在异常分支删除候选版本。
+            if (!registry.commitVersion(info)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "document version changed");
+            }
+            existing.ifPresent(previous -> KnowledgeVersionGarbageCollector.purgeVersion(
+                    previous, previous.version(), () -> store, documentMirror, segmentIndexer, graphIngestor));
             audit.record(AuditEventType.DOCUMENT_UPLOADED, Map.of(
                     "docId", docId,
                     "displayName", displayName,
@@ -406,6 +429,15 @@ public class DocumentService {
 
     /** @param shared true 时删共享库保留分区文档（各 sink 从该 tenantId 派生）；scope 关口由 controller 把守。 */
     public boolean delete(String docId, boolean shared) {
+        if (!activeWrites.add(docId)) throw new ResponseStatusException(HttpStatus.CONFLICT, "document write in progress");
+        try {
+            return deleteExclusive(docId, shared);
+        } finally {
+            activeWrites.remove(docId);
+        }
+    }
+
+    private boolean deleteExclusive(String docId, boolean shared) {
         String tenantId = partition(shared);
         Optional<DocumentInfo> info = registry.get(tenantId, docId);
         if (info.isEmpty()) {
@@ -444,11 +476,6 @@ public class DocumentService {
     }
 
     private void deleteInternal(DocumentInfo info) {
-        deleteInternal(info,null);
-    }
-
-    /** 覆盖上传复用已通过当前模型维度守卫的 store，避免清理旧版时额外探测模型。 */
-    private void deleteInternal(DocumentInfo info,EmbeddingStore<TextSegment> validatedStore) {
         // 物理痕迹清理（向量库 / 词法镜像 / ES / 图谱）一律【尽力而为】：以 registry 元数据删除为逻辑删除的准绳，
         // 任一物理 sink 失败都不得让整个删除返回 500——单条清理失败只记 WARN（残留孤儿向量/边由运维对账），
         // 保证文档仍能从用户工作区消失。
@@ -461,7 +488,7 @@ public class DocumentService {
             Filter filter = Filter.and(
                     metadataKey("tenantId").isEqualTo(info.tenantId()),
                     metadataKey("docId").isEqualTo(info.docId()));
-            var target=validatedStore!=null?validatedStore:storeRouter.forTenant(info.tenantId(),embeddingModel.dimension());
+            var target = storeRouter.forTenant(info.tenantId(), embeddingModel.dimension());
             target.removeAll(filter);
         } catch (RuntimeException ex) {
             log.warn("vector store delete failed (best-effort; leaving orphaned vectors) tenant={} docId={}: {}",

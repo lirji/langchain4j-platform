@@ -85,6 +85,78 @@ class DocumentServiceTest {
     }
 
     @Test
+    void failedOverwriteRetainsPublishedSegmentsAndRetryCanPublish() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
+        var v1 = service.upload("guide.md", "text/plain", "old text", null);
+        var indexer = mock(com.lrj.platform.knowledge.es.SegmentIndexer.class);
+        service.setSegmentIndexer(indexer);
+        org.mockito.Mockito.doThrow(new IllegalStateException("index failed")).doNothing()
+                .when(indexer).index(org.mockito.ArgumentMatchers.anyList());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                service.upload("guide.md", "text/plain", "failed candidate", null))
+                .hasMessage("index failed");
+        assertThat(service.get(v1.docId())).contains(v1);
+        assertThat(mirror.all("acme")).extracting(TextSegment::text).containsExactly("old text");
+        org.mockito.Mockito.verify(indexer).deleteByDocVersion("acme", v1.docId(), 2);
+        var v2 = service.upload("guide.md", "text/plain", "published", null);
+        assertThat(v2.version()).isEqualTo(2);
+        assertThat(mirror.all("acme")).extracting(TextSegment::text).containsExactly("published");
+        org.mockito.Mockito.verify(indexer).deleteByDocVersion("acme", v1.docId(), 1);
+    }
+
+    @Test
+    void unknownCommitOutcomeNeverRemovesPublishedCandidate() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
+        var ambiguous = new InMemoryDocumentRegistry() {
+            @Override
+            public boolean commitVersion(DocumentInfo info) {
+                super.commitVersion(info);
+                throw new IllegalStateException("response lost");
+            }
+        };
+        var svc = new DocumentService(new InMemoryEmbeddingStore<>(), new KnowledgeEmbeddingConfig.HashEmbeddingModel(),
+                mirror, splitterFactory(), ambiguous, mock(AuditLogger.class));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> svc.upload("guide", "text/plain", "published", null))
+                .hasMessage("response lost");
+        assertThat(svc.list()).hasSize(1);
+        assertThat(mirror.all("acme")).extracting(TextSegment::text).containsExactly("published");
+    }
+
+    @Test
+    void concurrentDeleteAndOverwriteAreRejectedDuringPublication() throws Exception {
+        var tenant = new TenantContext.Tenant("acme", "alice", Set.of("ingest"));
+        TenantContext.set(tenant);
+        var original = service.upload("guide", "text/plain", "old", null);
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var resume = new java.util.concurrent.CountDownLatch(1);
+        var indexer = mock(com.lrj.platform.knowledge.es.SegmentIndexer.class);
+        service.setSegmentIndexer(indexer);
+        org.mockito.Mockito.doAnswer(call -> {
+            started.countDown();
+            assertThat(resume.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            return null;
+        }).when(indexer).index(org.mockito.ArgumentMatchers.anyList());
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var writing = pool.submit(() -> {
+                TenantContext.set(tenant);
+                try { return service.upload("guide", "text/plain", "new", null); }
+                finally { TenantContext.clear(); }
+            });
+            try {
+                assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                assertThat(service.get(original.docId())).contains(original);
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.delete(original.docId()))
+                        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class).hasMessageContaining("409");
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.upload("guide", "text/plain", "other", null))
+                        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class).hasMessageContaining("409");
+            } finally {
+                resume.countDown();
+            }
+            assertThat(writing.get(5, java.util.concurrent.TimeUnit.SECONDS).version()).isEqualTo(2);
+        }
+    }
+
+    @Test
     void reuploadSameDisplayName_replacesOldVersion() {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
 

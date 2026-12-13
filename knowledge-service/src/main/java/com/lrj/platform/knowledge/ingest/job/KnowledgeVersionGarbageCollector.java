@@ -8,6 +8,9 @@ import com.lrj.platform.knowledge.lifecycle.DocumentInfo;
 import com.lrj.platform.knowledge.lifecycle.DocumentRegistry;
 import com.lrj.platform.knowledge.store.EmbeddingStoreRouter;
 import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.store.embedding.EmbeddingStore;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -96,9 +99,16 @@ public class KnowledgeVersionGarbageCollector {
     }
 
     private int purgeVersion(DocumentInfo current, long version) {
+        return purgeVersion(current, version, () -> stores.forTenant(current.tenantId(), embeddingModel.dimension()),
+                mirror, segmentIndexer, graphIngestor);
+    }
+
+    /** 仅清理调用方已确认不可见的指定版本。同步上传复用已校验维度的向量库。 */
+    public static int purgeVersion(DocumentInfo current, long version, Supplier<EmbeddingStore<TextSegment>> store,
+                                   DocumentMirror mirror, SegmentIndexer segmentIndexer, GraphIngestor graphIngestor) {
         int failures = 0;
         try {
-            stores.forTenant(current.tenantId(), embeddingModel.dimension()).removeAll(
+            store.get().removeAll(
                     dev.langchain4j.store.embedding.filter.Filter.and(
                             dev.langchain4j.store.embedding.filter.Filter.and(
                                     metadataKey("tenantId").isEqualTo(current.tenantId()),
