@@ -249,6 +249,7 @@ app:
         model-name: ${RAG_EMBEDDING_OLLAMA_MODEL:nomic-embed-text}
     registry:
       store: ${RAG_REGISTRY_STORE:redis}
+      page-index-generation: ${RAG_DOCUMENT_PAGE_INDEX_GENERATION:}
     # 文档 upload/delete 成功后，尽力而为地失效 conversation 侧 L1 语义缓存（做到「更新即新鲜」）。
     # 默认开；置 false 时用 Noop 实现、对 ingest 零影响。需 conversation 已开语义缓存才有意义。
     cache-invalidation:

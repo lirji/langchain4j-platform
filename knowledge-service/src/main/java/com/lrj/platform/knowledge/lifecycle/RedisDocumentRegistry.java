@@ -37,10 +37,37 @@ public class RedisDocumentRegistry implements DocumentRegistry {
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
 
+    private final RedisDocumentPageIndex pages;
+    private String generation = "";
+
+    /** 空值保留原有单键操作。所有读写实例须使用相同代号，回滚后重启索引需换代。 */
+    @org.springframework.beans.factory.annotation.Value("${app.rag.registry.page-index-generation:}")
+    void setPageIndexGeneration(String value) {
+        if (!value.matches("[A-Za-z0-9_-]{0,64}")) throw new IllegalArgumentException("invalid page index generation");
+        generation = value;
+    }
+
     public RedisDocumentRegistry(StringRedisTemplate redis, ObjectMapper mapper) {
         this.redis = redis;
+        this.pages = new RedisDocumentPageIndex(redis);
         this.mapper = mapper;
         log.info("DocumentRegistry: redis (key prefix={})", KEY_PREFIX);
+    }
+
+    private String pageKey(String tenant) {
+        return projectPrefix + "rag:doc-pages:" + generation + ":" + tenant;
+    }
+
+    private List<String> writeKeys(String tenant) {
+        return generation.isEmpty() ? List.of(key(tenant)) : List.of(key(tenant), pageKey(tenant));
+    }
+
+    /** 使用独立键空间，避免索引被文档维护任务当成 Hash 扫描。 */
+    @Override
+    public Optional<PagedDocuments> indexedPage(String tenant, int page, int size) {
+        if (generation.isEmpty()) return Optional.empty();
+        return Optional.of(pages.page(key(tenant), pageKey(tenant), page, size,
+                () -> list(tenant), this::fromJson));
     }
 
     @Override
@@ -48,9 +75,10 @@ public class RedisDocumentRegistry implements DocumentRegistry {
         var script = new org.springframework.data.redis.core.script.DefaultRedisScript<Long>("""
                 local raw = redis.call('HGET', KEYS[1], ARGV[1])
                 if raw and cjson.decode(raw).deleted == true then return 0 end
+                if KEYS[2] then redis.call('UNLINK', KEYS[2]) end
                 redis.call('HSET', KEYS[1], ARGV[1], ARGV[2]); return 1
                 """, Long.class);
-        if (!Long.valueOf(1).equals(redis.execute(script, List.of(key(info.tenantId())), info.docId(), toJson(info))))
+        if (!Long.valueOf(1).equals(redis.execute(script, writeKeys(info.tenantId()), info.docId(), toJson(info))))
             throw new IllegalStateException("document retired");
     }
 
@@ -68,10 +96,11 @@ public class RedisDocumentRegistry implements DocumentRegistry {
                 local incoming = tonumber(ARGV[2])
                 if version == incoming then return 1 end
                 if version + 1 ~= incoming then return 0 end
+                if KEYS[2] then redis.call('UNLINK', KEYS[2]) end
                 redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
                 return 1
                 """, Long.class);
-        return Long.valueOf(1).equals(redis.execute(script, List.of(key(info.tenantId())),
+        return Long.valueOf(1).equals(redis.execute(script, writeKeys(info.tenantId()),
                 info.docId(), Integer.toString(info.version()), toJson(info)));
     }
 
@@ -84,9 +113,10 @@ public class RedisDocumentRegistry implements DocumentRegistry {
                 local current = cjson.decode(raw)
                 if tonumber(current.version) ~= tonumber(ARGV[2]) then return 0 end
                 current.deleted = true
+                if KEYS[2] then redis.call('UNLINK', KEYS[2]) end
                 redis.call('HSET', KEYS[1], ARGV[1], cjson.encode(current)); return 1
                 """, Long.class);
-        return Long.valueOf(1).equals(redis.execute(script, List.of(key(tenantId)), docId, Long.toString(expectedVersion)));
+        return Long.valueOf(1).equals(redis.execute(script, writeKeys(tenantId), docId, Long.toString(expectedVersion)));
     }
 
     @Override
@@ -114,8 +144,10 @@ public class RedisDocumentRegistry implements DocumentRegistry {
             redis.execute(new org.springframework.data.redis.core.script.DefaultRedisScript<Long>(
                     "local raw = redis.call('HGET', KEYS[1], ARGV[1]); "
                     + "if raw and cjson.decode(raw).deleted == true then return 0 end; "
+                    + "if KEYS[3] then redis.call('UNLINK', KEYS[3]) end; "
                     + "redis.call('HDEL', KEYS[1], ARGV[1]); redis.call('HDEL', KEYS[2], ARGV[1]); return 1", Long.class),
-                    List.of(key(tenantId), gcKey(tenantId)), docId);
+                    generation.isEmpty() ? List.of(key(tenantId), gcKey(tenantId))
+                            : List.of(key(tenantId), gcKey(tenantId), pageKey(tenantId)), docId);
         }
         return existing;
     }

@@ -46,13 +46,24 @@ class RedisBaselineBenchmark {
                 rows.put(id, mapper.writeValueAsString(info));
             }
             redis.opsForHash().putAll("rag:docs:" + tenant, rows);
-            measure("documents-first-page", count, () -> {
+            Runnable firstPage = () -> {
                 var page = service.listPaged(false, 1, 20);
                 if (page.total() != count || page.items().size() != 20
                         || !page.items().getFirst().docId().equals("policy-" + (count - 1))) {
                     throw new AssertionError("分页结果不符合预期");
                 }
-            });
+            };
+            registry.setPageIndexGeneration("");
+            measure("documents-first-page", count, firstPage);
+            registry.setPageIndexGeneration("benchmark");
+            long start = System.nanoTime();
+            firstPage.run();
+            System.out.printf(Locale.ROOT, "COLD entries=%d ms=%.2f%n", count, (System.nanoTime() - start) / 1e6);
+            measure("documents-indexed-page", count, firstPage);
+            var last = service.listPaged(false, Integer.MAX_VALUE, 20);
+            if (!last.items().getLast().docId().equals("policy-0") || last.page() != count / 20) {
+                throw new AssertionError("跨批次末页不符合预期");
+            }
         }
     }
 

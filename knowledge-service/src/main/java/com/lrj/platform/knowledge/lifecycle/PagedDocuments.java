@@ -1,5 +1,6 @@
 package com.lrj.platform.knowledge.lifecycle;
 
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -19,4 +20,27 @@ public record PagedDocuments(
         int size,
         long total,
         int totalPages) {
+
+    static PagedDocuments slice(List<DocumentInfo> all, int page, int safeSize) {
+        long total = all.size();
+        int totalPages = total == 0 ? 1 : (int) ((total + safeSize - 1) / safeSize);
+        int safePage = Math.min(Math.max(page, 1), totalPages);
+        int from = (safePage - 1) * safeSize;
+        int to = (int) Math.min((long) from + safeSize, total);
+        List<DocumentInfo> items = from >= total ? List.of() : List.copyOf(all.subList(from, to));
+        return new PagedDocuments(items, safePage, safeSize, total, totalPages);
+    }
+
+    /**
+     * 稳定排序：最近上传优先（{@code uploadedAt} 降序），同刻以 {@code docId} 升序兜底。
+     * registry 底层（内存 map / Redis HVALS）迭代序不确定，分页翻页必须有确定序，否则同一文档可能在多页重复/漏出。
+     */
+    static List<DocumentInfo> sorted(List<DocumentInfo> docs) {
+        return docs.stream()
+                .sorted(Comparator
+                        .comparing(DocumentInfo::uploadedAt,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(DocumentInfo::docId))
+                .toList();
+    }
 }

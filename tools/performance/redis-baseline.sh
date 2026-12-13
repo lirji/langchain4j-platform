@@ -20,8 +20,8 @@ for attempt in {1..30}; do
 done
 docker exec "$id" redis-cli ping | grep -q PONG
 mvn -B -pl conversation-service,knowledge-service -am "$@" \
-    -Dtest=RedisBaselineBenchmark -Dsurefire.failIfNoSpecifiedTests=false test | tee "$log"
-for scenario in semantic-scan documents-first-page; do
+    -Dtest=RedisBaselineBenchmark,RedisDocumentPageTest -Dsurefire.failIfNoSpecifiedTests=false test | tee "$log"
+for scenario in semantic-scan documents-first-page documents-indexed-page; do
     [[ $(grep -c "^PERF scenario=$scenario " "$log") == 3 ]] || {
         echo "缺少 $scenario 基线结果" >&2
         exit 1

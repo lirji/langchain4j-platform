@@ -455,6 +455,7 @@ services:
       QDRANT_PORT: 6334
       QDRANT_COLLECTION_NAME: ${QDRANT_COLLECTION_NAME:-knowledge_segments_bailian_v4}
       RAG_REGISTRY_STORE: ${RAG_REGISTRY_STORE:-redis}
+      RAG_DOCUMENT_PAGE_INDEX_GENERATION: ${RAG_DOCUMENT_PAGE_INDEX_GENERATION:-}
       # 公共/共享知识库（默认开启）：查询在隔离查各自租户基础上并入 __public__ 公共分区。回滚设 RAG_PUBLIC_ENABLED=false。
       RAG_PUBLIC_ENABLED: ${RAG_PUBLIC_ENABLED:-true}
       # ── 细粒度授权（接 auth-platform / SpiceDB ReBAC）。默认 disabled（与接入前逐字一致）──

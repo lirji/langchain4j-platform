@@ -38,6 +38,11 @@ public interface DocumentRegistry {
 
     List<DocumentInfo> list(String tenantId);
 
+    /** 仅供无需逐文档判权的分区使用。未启用索引时交由服务走原路径。 */
+    default Optional<PagedDocuments> indexedPage(String tenantId, int page, int size) {
+        return Optional.empty();
+    }
+
     Optional<DocumentInfo> remove(String tenantId, String docId);
 
     /** 维护扫描按页推进；空页不代表结束，游标不持有连接，可跨调度轮次使用。 */
