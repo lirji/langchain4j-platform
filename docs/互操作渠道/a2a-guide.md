@@ -432,6 +432,8 @@ live discovery 影响的是 **MCP 工具目录**（`/interop/mcp/tools`、平台
 | 属性 | 环境变量 | 默认值 | 说明 |
 |---|---|---|---|
 | `app.interop.discovery-enabled` | `INTEROP_DISCOVERY_ENABLED` | `true` | live discovery 总开关（**默认开**） |
+| `app.interop.agent-pool-size` | `INTEROP_AGENT_POOL_SIZE` | `16` | 单个 interop 实例到 AgentScope 的总连接数及每路由上限，至少 1 |
+| `app.interop.agent-pool-acquire-timeout` | `INTEROP_AGENT_POOL_ACQUIRE_TIMEOUT` | `1s` | 等待空闲连接的上限，至少 1ms，受父请求剩余时间约束。连接与读取超时独立计时 |
 | `app.interop.capability-ttl` | `INTEROP_CAPABILITY_TTL` | `60s` | discovery 缓存 TTL，过期触发懒刷新 |
 | `app.interop.state-store` | `INTEROP_STATE_STORE` | `memory` | 本地 memory；生产必须为 redis |
 | `app.interop.state-namespace` | `INTEROP_STATE_NAMESPACE` | `platform:interop:a2a` | A2A context Redis namespace |

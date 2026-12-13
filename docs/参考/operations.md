@@ -743,6 +743,8 @@ A2A push 的独立签名密钥是 `INTEROP_A2A_PUSH_HMAC_SECRET`。三个 HMAC k
 |---|---|---|
 | `AGENT_BASE_URL` | standalone `http://localhost:18085`；Compose/Helm `http://agentscope-orchestrator:8085` | interop 代理 AgentScope 的目标 |
 | `INTEROP_DISCOVERY_ENABLED` | `true` | AgentScope 能力发现，关时仅保留本地 ping |
+| `INTEROP_AGENT_POOL_SIZE` | `16` | 单个 interop 实例到 AgentScope 的总连接数及每路由上限，至少 1 |
+| `INTEROP_AGENT_POOL_ACQUIRE_TIMEOUT` | `1s` | 等待空闲连接的上限，至少 1ms，受父请求剩余时间约束。连接与读取超时独立计时 |
 | `INTEROP_CAPABILITY_TTL` | `60s` | 能力目录有效期，建议全部实例保持一致 |
 | `INTEROP_STATE_STORE` | `memory` | Compose 使用 `redis`，与 A2A 上下文共用此配置 |
 | `INTEROP_CAPABILITY_REGISTRY_KEY` | `platform:interop:capability-registry:v1` | 跨实例共享的最后有效目录，各环境使用独立键 |
