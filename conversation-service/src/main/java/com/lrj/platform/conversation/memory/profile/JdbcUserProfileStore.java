@@ -60,7 +60,11 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
             Owner state = lockOwner(owner, tenant, user);
             if (!state.enabled() || (expectedGeneration != null && expectedGeneration != state.generation())) return false;
             List<Entry> existing = read(owner, true);
-            if (existing.stream().anyMatch(row -> ProfileMemoryText.overlaps(row.text(), item.text()))) return false;
+            // “喜欢”和“不喜欢”可能互为子串，候选仅去掉归一化后相同的内容。
+            String normalized = ProfileMemoryText.normalize(item.text());
+            if (normalized.isBlank() || existing.stream().anyMatch(row -> expectedGeneration == null
+                    ? ProfileMemoryText.overlaps(row.text(), item.text())
+                    : normalized.equals(ProfileMemoryText.normalize(row.text())))) return false;
             if (existing.size() >= maxItems) {
                 // 模型候选不能淘汰用户已确认的事实，固定条目也不参与容量回收。
                 var victim = existing.stream().filter(row -> !row.pinned())
@@ -127,12 +131,23 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
         String owner = ownerKey(tenant, user);
         transactions.executeWithoutResult(status -> {
             lockOwner(owner, tenant, user);
-            Entry row = read(owner, true).stream().filter(e -> e.recordId() == recordId).findFirst()
+            List<Entry> rows = read(owner, true);
+            Entry row = rows.stream().filter(e -> e.recordId() == recordId).findFirst()
                     .orElseThrow(() -> new MemoryGovernanceException("not_found", "memory not found"));
             if (row.version() != decision.expectedVersion()) throw conflict();
             Action action = decision.action();
             if ((action == Action.APPROVE || action == Action.REJECT) && !"PENDING".equals(row.state())) throw conflict();
             if ((action == Action.PIN || action == Action.UNPIN) && !"ACTIVE".equals(row.state())) throw conflict();
+            // 替换必须是本人显式选择的两条记录。旧条目、审核与代次在同一事务内提交。
+            if (action == Action.REPLACE) {
+                if (!"PENDING".equals(row.state()) || decision.targetId() == null
+                        || decision.targetVersion() == null) throw conflict();
+                Entry previous = rows.stream().filter(e -> e.recordId() == decision.targetId()
+                        && "ACTIVE".equals(e.state()) && e.version() == decision.targetVersion())
+                        .findFirst().orElseThrow(JdbcUserProfileStore::conflict);
+                delete(owner, previous, "SUPERSEDED");
+                bump(owner);
+            }
             if (action == Action.FORGET || action == Action.REJECT) {
                 delete(owner, row, action.name());
                 bump(owner);
@@ -141,6 +156,10 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
             String text = action == Action.UPDATE ? decision.text() : row.text();
             String type = action == Action.UPDATE ? decision.type() : row.type();
             validateText(text, type);
+            if (action == Action.UPDATE && rows.stream().anyMatch(other -> other.recordId() != recordId
+                    && ProfileMemoryText.normalize(other.text()).equals(ProfileMemoryText.normalize(text)))) {
+                throw conflict();
+            }
             Long expires = action == Action.UPDATE ? decision.expiresAtEpochMs() : row.expiresAtEpochMs();
             if (expires != null && expires < 0) throw new IllegalArgumentException("expiry must be a non-negative UTC epoch value");
             boolean pinned = action == Action.PIN || (action != Action.UNPIN && row.pinned());

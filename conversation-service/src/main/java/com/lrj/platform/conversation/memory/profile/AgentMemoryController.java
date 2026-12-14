@@ -27,9 +27,21 @@ public class AgentMemoryController {
     public Recall recall() {
         var owner = owner();
         var snapshot = store().snapshot(owner.tenantId(), owner.userId());
-        var facts = snapshot.activeItems().stream().map(MemoryItem::text).toList();
+        var facts = snapshot.ranked().stream().limit(limit).map(GovernedProfileStore.Entry::text)
+                .toList().reversed();
         return new Recall(owner.tenantId(), owner.userId(), snapshot.enabled(), snapshot.generation(),
-                facts.subList(Math.max(0, facts.size() - limit), facts.size()));
+                facts);
+    }
+
+    /** 仅向已授权的内部调用提供有界重排集合，不发送待审核内容、审计或其他用户的标识。 */
+    @GetMapping("/pool")
+    public Pool pool() {
+        var owner = owner();
+        var snapshot = store().snapshot(owner.tenantId(), owner.userId());
+        var rows = snapshot.ranked().stream().limit(50).toList();
+        return new Pool(owner.tenantId(), owner.userId(), snapshot.enabled(), snapshot.generation(),
+                rows.stream().map(GovernedProfileStore.Entry::text).toList(),
+                (int) rows.stream().filter(GovernedProfileStore.Entry::pinned).count(), limit);
     }
 
     /** 只写入待确认候选。用户在生成期间停用或遗忘时由存储层原子拒绝旧代次。 */
@@ -61,6 +73,8 @@ public class AgentMemoryController {
     }
 
     public record Recall(String tenantId, String userId, boolean enabled, long generation, List<String> facts) {}
+    public record Pool(String tenantId, String userId, boolean enabled, long generation,
+                       List<String> facts, int pinnedCount, int recallLimit) {}
     public record Candidate(String chatId, String text, Long generation) {}
     public record Proposal(boolean pending) {}
 }

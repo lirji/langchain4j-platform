@@ -45,7 +45,9 @@ public class UserProfileService {
 
     /** 渲染最近 recallLimit 条为项目符号块，供对话前缀注入；无记忆返回空串。 */
     public String recall(String tenant, String user) {
-        List<MemoryItem> all = store.list(tenant, user);
+        List<MemoryItem> all = store instanceof GovernedProfileStore governed
+                ? governed.snapshot(tenant, user).ranked().reversed().stream().map(GovernedProfileStore.Entry::legacy).toList()
+                : store.list(tenant, user);
         if (all.isEmpty()) {
             return "";
         }

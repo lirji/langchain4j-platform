@@ -62,6 +62,44 @@ class JdbcUserProfileStoreTest {
     }
 
     @Test
+    void candidateReplacementRequiresBothVersionsAndInvalidatesOlderProposals() throws Exception {
+        var store = new JdbcUserProfileStore(source, 50);
+        var beans = new StaticListableBeanFactory();
+        beans.addBean("profiles", store);
+        var provider = beans.getBeanProvider(UserProfileStore.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new AgentMemoryController(provider, 1),
+                new MemoryGovernanceController(provider)).build();
+        TenantContext.set(new TenantContext.Tenant(tenant, "alice", Set.of("agent", "chat")));
+        store.add(tenant, "alice", item("a", "喜欢咖啡", 1));
+        store.add(tenant, "alice", item("b", "主要写 Java", 2));
+        long generation = store.generation(tenant, "alice");
+        assertThat(store.offer(tenant, "alice", item("c", "喜欢 咖啡。", 3), generation)).isFalse();
+        assertThat(store.offer(tenant, "alice", item("d", "不喜欢咖啡", 4), generation)).isTrue();
+        var rows = store.snapshot(tenant, "alice").items();
+        long old = rows.getFirst().recordId();
+        long candidate = rows.getLast().recordId();
+        store.decide(tenant, "alice", old, new GovernedProfileStore.Decision(
+                0L, GovernedProfileStore.Action.PIN, null, null, null));
+        mvc.perform(get("/internal/agent-memory/pool")).andExpect(jsonPath("$.facts.length()").value(2))
+                .andExpect(jsonPath("$.facts[0]").value("喜欢咖啡")).andExpect(jsonPath("$.pinnedCount").value(1));
+        mvc.perform(get("/internal/agent-memory")).andExpect(jsonPath("$.facts[0]").value("喜欢咖啡"));
+        String path = "/memory/governance/" + candidate + "/decision";
+        String json = """
+                {"action":"REPLACE","expectedVersion":0,"targetId":%d,"targetVersion":%d}
+                """;
+        mvc.perform(post(path).contentType("application/json").content(json.formatted(old, 0)))
+                .andExpect(status().isConflict());
+        assertThat(store.snapshot(tenant, "alice").items()).hasSize(3);
+        mvc.perform(post(path).contentType("application/json").content(json.formatted(old, 1)))
+                .andExpect(status().isNoContent());
+        assertThat(store.list(tenant, "alice")).extracting(MemoryItem::text)
+                .containsExactly("主要写 Java", "不喜欢咖啡");
+        assertThat(store.offer(tenant, "alice", item("e", "过时偏好", 5), generation)).isFalse();
+        mvc.perform(post(path).contentType("application/json").content(json.formatted(old, 1)))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void agentMemoryRequiresBothScopesAndNeverRecallsUnapprovedOrStaleFacts() throws Exception {
         var store = new JdbcUserProfileStore(source, 50);
         var beans = new StaticListableBeanFactory();

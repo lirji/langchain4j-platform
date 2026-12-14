@@ -17,16 +17,31 @@ public interface GovernedProfileStore extends UserProfileStore {
     /** 稳定游标分页；身份来自调用上下文，不能从客户端覆盖。 */
     List<Audit> audit(String tenant, String user, long beforeId, int limit);
 
-    enum Action { APPROVE, REJECT, FORGET, UPDATE, PIN, UNPIN }
-    record Decision(Long expectedVersion, Action action, String text, String type, Long expiresAtEpochMs) {}
+    enum Action { APPROVE, REJECT, FORGET, UPDATE, PIN, UNPIN, REPLACE }
+    record Decision(Long expectedVersion, Action action, String text, String type, Long expiresAtEpochMs,
+                    Long targetId, Long targetVersion) {
+        public Decision(Long expectedVersion, Action action, String text, String type, Long expiresAtEpochMs) {
+            this(expectedVersion, action, text, type, expiresAtEpochMs, null, null);
+        }
+    }
     record Snapshot(boolean enabled, long generation, List<Entry> items) {
         /** 所有召回入口统一排除待确认、已过期及已停用的记忆。 */
         List<MemoryItem> activeItems() {
+            return activeEntries().stream().map(Entry::legacy).toList();
+        }
+
+        /** 固定优先，同组按最新记录优先。排序不改变管理列表的原有顺序。 */
+        List<Entry> ranked() {
+            return activeEntries().stream().sorted(java.util.Comparator.comparing(Entry::pinned)
+                    .thenComparingLong(Entry::recordId).reversed()).toList();
+        }
+
+        private List<Entry> activeEntries() {
             if (!enabled) return List.of();
             long now = System.currentTimeMillis();
             return items.stream().filter(row -> "ACTIVE".equals(row.state()))
                     .filter(row -> row.expiresAtEpochMs() == null || row.expiresAtEpochMs() > now)
-                    .map(Entry::legacy).toList();
+                    .toList();
         }
     }
     record Entry(long recordId, String id, String text, String type, long createdAtEpochMs,
