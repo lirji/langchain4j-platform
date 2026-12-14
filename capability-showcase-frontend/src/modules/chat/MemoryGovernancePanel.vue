@@ -114,6 +114,7 @@ async function loadAudit() {
 }
 const actionNames: Record<string, string> = { REPLACE: '替换生效', SUPERSEDED: '已被替换', PROPOSE: '新增候选', APPROVE: '确认', REJECT: '拒绝', FORGET: '遗忘',
   UPDATE: '修改', PIN: '固定', UNPIN: '取消固定', CLEAR: '清空', ENABLE: '启用', DISABLE: '停用', ADD: '新增', EVICT: '容量回收' }
+defineExpose({ refresh: () => run() })
 </script>
 <template>
   <section class="memory-governance" aria-label="记忆治理">

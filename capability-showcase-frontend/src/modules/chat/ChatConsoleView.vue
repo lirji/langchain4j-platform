@@ -89,6 +89,7 @@ interface ChatMsg {
   mode?: string
   elapsedMs?: number
   traceId?: string | null
+  memoryNotice?: string
   src?: FormValues
 }
 const messages = ref<ChatMsg[]>([])
@@ -109,6 +110,7 @@ const chatId = ref(newChatId())
 const category = ref('')
 const showParams = ref(false)
 
+const tools = ref<InstanceType<typeof ChatToolsPanel>>()
 const transcriptEl = ref<HTMLElement | null>(null)
 
 /** 自动滚动守卫：用户上滑离底超过此阈值即暂停跟随（防流式/软键盘弹出时强拽回底部）。 */
@@ -198,6 +200,9 @@ function finalizeIfTerminal(phase: RunPhase): void {
           run.result.value?.text ||
           (data ? JSON.stringify(data, null, 2) : '')
         m.text = String(reply)
+        if (data?.preferenceStatus === 'pending') m.memoryNotice = '新记忆待确认，确认后才能跨会话使用。'
+        if (data?.preferenceStatus === 'declined') m.memoryNotice = '本轮未新增记忆，可查看已有记录和记忆设置。'
+        if (data?.preferenceStatus === 'unknown') m.memoryNotice = '保存结果暂时未知，请先核对记忆列表。'
       }
       m.html = renderMarkdown(m.text)
     }
@@ -415,6 +420,7 @@ onUnmounted(() => run.abort())
 
       <p v-if="activeCap" class="chat__hint">
         <code>{{ activeCap.method }} {{ activeCap.path }}</code>
+        <button v-if="modeId === 'chat.memory' && memGetCap" type="button" class="btn btn--sm" @click="tools?.openMemory()">管理记忆</button>
         <span class="chat__hint-desc">{{ activeCap.description }}</span>
       </p>
     </div>
@@ -473,6 +479,11 @@ onUnmounted(() => run.abort())
           >▋</span>
         </div>
 
+        <div v-if="m.memoryNotice" class="chat__hint">
+          {{ m.memoryNotice }}
+          <button type="button" class="btn btn--sm" @click="tools?.openMemory()">查看记忆</button>
+        </div>
+
         <!-- 助手气泡消息级操作（hover 显现） -->
         <div v-if="m.role === 'assistant' && !m.streaming && m.text" class="msg__actions">
           <CopyButton :text="m.text" compact label="复制" />
@@ -499,6 +510,7 @@ onUnmounted(() => run.abort())
     </div>
 
     <ChatToolsPanel
+      ref="tools"
       :chat-id="chatId"
       :session-epoch="sessionEpoch"
       :extract-cap="extractCap"

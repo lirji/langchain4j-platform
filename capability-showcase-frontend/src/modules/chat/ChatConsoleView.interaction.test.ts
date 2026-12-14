@@ -157,7 +157,7 @@ describe('ChatConsoleView interaction', () => {
     for (const [label, path] of [
       ['意图路由', '/chat/auto'],
       ['级联降级', '/chat/cascade'],
-      ['长期记忆', '/chat/memory'],
+      ['长期记忆', '/agent/chat'],
     ] as const) {
       await mode(wrapper, label).trigger('click')
       await wrapper.get('.chat__textarea').setValue(label)
@@ -167,8 +167,30 @@ describe('ChatConsoleView interaction', () => {
       expect(url.startsWith(path)).toBe(true)
       const body = JSON.parse(String(init.body)) as Record<string, unknown>
       expect(body.message).toBe(label)
+      if (path === '/agent/chat') {
+        expect(url).toBe(path)
+        expect(body).toEqual({ chatId: 'web-12345678', message: label })
+      }
       if (path === '/chat/cascade') expect(Object.keys(body)).toEqual(['message'])
     }
+    wrapper.unmount()
+  })
+
+  it('记忆候选显示待确认状态，可直接展开治理面板核对', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ reply: '好', preferenceStatus: 'pending' }))
+      .mockResolvedValueOnce(jsonResponse({ enabled: true, generation: 0, items: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mount(ChatConsoleView, { props: { moduleId: 'chat', capId: 'chat.memory' } })
+    await wrapper.get('.chat__textarea').setValue('我喜欢喝茶')
+    await buttonByText(wrapper, '发送').trigger('click')
+    await settle()
+    expect(wrapper.get('.msg--assistant').text()).toContain('待确认')
+    await wrapper.get('.chat__hint button').trigger('click')
+    await settle()
+    expect(fetchMock.mock.calls[1][0]).toBe('/memory/governance')
+    expect(wrapper.get('.memory-governance').isVisible()).toBe(true)
+    expect(wrapper.get('.memory-governance').text()).toContain('记忆已启用')
     wrapper.unmount()
   })
 

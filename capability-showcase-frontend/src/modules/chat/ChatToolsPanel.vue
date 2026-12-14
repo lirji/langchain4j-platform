@@ -3,7 +3,7 @@
  * 对话工作台侧工具：抽取工单 / 长期画像 / 清语义缓存。
  * 留在会话里执行，不再把用户丢进通用 CapabilityRunner。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useAbortable } from '../../composables/useAbortable'
 import { useSessionStore } from '../../stores/session'
 import { runCapability } from '../../api/client'
@@ -230,6 +230,15 @@ watch(
     cacheBusy.value = false
   },
 )
+const governance = ref<InstanceType<typeof MemoryGovernancePanel>>()
+async function openMemory() {
+  showTools.value = true
+  showMemory.value = true
+  await nextTick()
+  await governance.value?.refresh()
+  governance.value?.$el.scrollIntoView?.({ block: 'nearest' })
+}
+defineExpose({ openMemory })
 </script>
 
 <template>
@@ -326,7 +335,7 @@ watch(
           </div>
           <InfoNote v-if="memError" tone="danger" role="alert" data-mem-error>{{ memError }}</InfoNote>
           <pre v-if="memProfile" class="chat__memory-pre">{{ memProfile }}</pre>
-          <MemoryGovernancePanel :key="`${chatId}:${sessionEpoch}:${memProfile}`" />
+          <MemoryGovernancePanel ref="governance" :key="`${chatId}:${sessionEpoch}:${memProfile}`" />
         </div>
       </section>
 
@@ -378,6 +387,8 @@ watch(
   padding-top: var(--space-2);
 }
 .chat__tools-body {
+  max-height: 40dvh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);

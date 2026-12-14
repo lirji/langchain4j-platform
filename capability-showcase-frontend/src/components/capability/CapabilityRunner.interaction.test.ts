@@ -21,7 +21,7 @@ const EXPECTED: Record<string, Contract> = {
   'chat.auto': ['POST', '/chat/auto', 'json', 'ready'],
   'chat.cascade': ['POST', '/chat/cascade', 'json', 'ready'],
   'chat.mcp': ['POST', '/chat/mcp', 'json', 'flag-off'],
-  'chat.memory': ['POST', '/chat/memory', 'json', 'ready'],
+  'chat.memory': ['POST', '/agent/chat', 'json', 'scope-required'],
   'memory.profile.get': ['GET', '/memory/profile', 'none', 'ready'],
   'memory.profile.clear': ['DELETE', '/memory/profile', 'none', 'ready'],
   'chat.cache.clear': ['DELETE', '/chat/cache', 'none', 'ready'],

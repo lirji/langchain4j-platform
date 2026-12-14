@@ -169,27 +169,27 @@ modules:
       - id: chat.memory
         module: chat
         title: 长期记忆对话
-        description: "POST /chat/memory，带长期用户画像的对话。需开启 app.conversation.memory.profile.enabled。"
+        description: "AgentScope 跨会话召回已确认的偏好。新提取的记忆需本人确认。"
         method: POST
-        path: /chat/memory
+        path: /agent/chat
         requestKind: json
         responseKind: json
         params:
-          - { name: chatId, in: query, type: string, required: false, label: 会话ID, defaultValue: "default" }
+          - { name: chatId, in: body, type: string, required: true, label: 会话ID, defaultValue: "default" }
           - { name: message, in: body, type: text, required: true, label: 消息, placeholder: "记住我喜欢简洁的回答" }
-        example: '{"message":"记住我喜欢简洁的回答"}'
+        example: '{"chatId":"demo","message":"记住我喜欢简洁的回答"}'
         examples:
           - label: "记住偏好"
-            body: '{"message":"记住我喜欢简洁的回答"}'
+            body: '{"chatId":"demo","message":"记住我喜欢简洁的回答"}'
           - label: "陈述身份"
-            body: '{"message":"我是华东区的销售负责人，平时偏好用邮件联系"}'
+            body: '{"chatId":"demo","message":"我是华东区的销售负责人，平时偏好用邮件联系"}'
           - label: "唤起记忆"
-            body: '{"message":"根据你对我的了解，推荐一个适合我的沟通方式"}'
-        requiredScopes: []
-        featureFlag: app.conversation.memory.profile.enabled
+            body: '{"chatId":"demo","message":"现在有什么记忆吗？"}'
+        requiredScopes: [agent, chat]
+        featureFlag: MEMORY_CHAT_ENABLED
         featureFlagDefault: true
         riskLevel: safe
-        state: ready
+        state: scope-required
         executableByDefault: true
       - id: memory.profile.get
         module: chat
