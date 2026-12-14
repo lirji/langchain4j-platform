@@ -7,6 +7,10 @@ import {
   setupCatalog,
   RouterLinkStub,
 } from '../../test/interactionHarness'
+import Governance from './Governance.vue'
+import OperationsReport from './OperationsReport.vue'
+import { useAuthStore } from '../../stores/auth'
+import { useSessionStore } from '../../stores/session'
 import ResultTable from '../_shared/ResultTable.vue'
 import ReleasePreview from './ReleasePreview.vue'
 import type { Asset } from './assets'
@@ -24,6 +28,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   cleanup()
+})
+it('小数费用按数值排序', async () => {
+  const view = mount(ResultTable, { props: { rows: [{ 费用: 0.2 }, { 费用: 0.12 }] } })
+  await view.get('th button').trigger('click')
+  expect(view.get('td').text()).toBe('0.12')
+  view.unmount()
 })
 it('结果表格数值排序和当前结果筛选', async () => {
   const view = mount(ResultTable, { props: { rows: [{ 值: 11 }, { 值: 2 }] } })
@@ -258,4 +268,58 @@ it('模型失败率与失败次数均达到阈值才告警', () => {
   expect(inAlarm({ label: 'demo', calls: 2, failures: 2 })).toBe(false)
   expect(inAlarm({ label: 'demo', calls: 16, failures: 3 })).toBe(false)
   expect(inAlarm({ label: 'demo', calls: 15, failures: 3 })).toBe(true)
+})
+it('普通成员可查看个人配额，未授权时不读取租户报表和明细', async () => {
+  useSessionStore().setApiKey('')
+  useAuthStore().accessToken = 'member'
+  const calls = vi.fn(async (_url: string) => jsonResponse({}))
+  vi.stubGlobal('fetch', calls)
+  const view = mount(Governance, { global })
+  await flushPromises()
+  expect(view.text()).toContain('usage.read')
+  expect(view.text()).toContain('每日请求配额')
+  expect(calls.mock.calls.some(([url]) => /summary|events|traces/.test(url))).toBe(false)
+  view.unmount()
+})
+it('切换分组拒收旧响应，刷新失败清空旧数据，重试可显示空窗口', async () => {
+  let release!: (res: Response) => void
+  const pending = new Promise<Response>((resolve) => {
+    release = resolve
+  })
+  const row = {
+    label: 'demo',
+    calls: 4,
+    failures: 0,
+    elapsed: 120,
+    measured: 0,
+    priced: 0,
+    tokens: 0,
+    usd: 0,
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse([row]))
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(jsonResponse([{ ...row, label: 'new-app' }]))
+      .mockResolvedValueOnce(jsonResponse({}, 503))
+      .mockResolvedValueOnce(jsonResponse([])),
+  )
+  const view = mount(OperationsReport)
+  await flushPromises()
+  await buttonByText(view, '按模型').trigger('click')
+  await buttonByText(view, '按应用').trigger('click')
+  await flushPromises()
+  release(jsonResponse([{ ...row, label: 'old-model' }]))
+  await flushPromises()
+  expect(view.get('.bar').text()).toContain('new-app')
+  await buttonByText(view, '刷新报表').trigger('click')
+  await flushPromises()
+  expect(view.find('.bar').exists()).toBe(false)
+  expect(view.find('.problem').exists()).toBe(true)
+  await buttonByText(view, '刷新报表').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('尚无模型调用')
+  view.unmount()
 })

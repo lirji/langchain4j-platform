@@ -45,7 +45,12 @@ const results = computed(() => {
   const k = sort.value
   return !k
     ? rows
-    : rows.sort((a, b) => direction.value * fmt(a[k]).localeCompare(fmt(b[k]), 'zh-CN', { numeric: true }))
+    : rows.sort((a, b) => {
+        const left = a[k],
+          right = b[k]
+        if (typeof left === 'number' && typeof right === 'number') return direction.value * (left - right)
+        return direction.value * fmt(left).localeCompare(fmt(right), 'zh-CN', { numeric: true })
+      })
 })
 function download() {
   const output = results.value.map((row) => Object.fromEntries(cols.value.map((c) => [c, row[c]])))

@@ -44,7 +44,10 @@ const calls = computed(() =>
       <button v-if="allowed" class="btn btn--ghost" :disabled="busy" @click="load">刷新用量</button>
     </div>
     <section class="box stack">
-      <h2>租户日用量</h2>
+      <div class="line">
+        <h2>租户日用量</h2>
+        <RouterLink to="/work/operations">查看模型趋势与费用排行 →</RouterLink>
+      </div>
       <p v-if="!allowed">当前账号缺少 usage.read 权限，请联系组织管理员。</p>
       <p v-else-if="error" class="problem">{{ error }}</p>
       <p v-else-if="busy">正在查询计量服务…</p>
@@ -54,7 +57,7 @@ const calls = computed(() =>
           <strong>已用 Token</strong><span>{{ data.used?.toLocaleString() ?? '未启用计量' }}</span>
         </div>
         <progress
-          v-if="data.used != null"
+          v-if="data.used != null && data.budget > 0"
           style="width: 100%"
           :max="data.budget"
           :value="data.used"
@@ -64,16 +67,26 @@ const calls = computed(() =>
           <span>每日预算 · {{ data.enforced ? '超额拦截' : '未启用拦截' }}</span
           ><strong>{{ data.budget.toLocaleString() }} Token</strong>
         </div>
+        <p v-if="data.used != null" role="status">
+          {{
+            data.used >= data.budget
+              ? '已达到每日预算'
+              : '剩余 ' + (data.budget - data.used).toLocaleString() + ' Token'
+          }}
+          <span v-if="data.budget > 0"> · 已使用 {{ Math.floor((data.used * 100) / data.budget) }}%</span>
+        </p>
         <div class="line divider">
           <span>按配置价格估算</span
           ><strong>{{
             data.usd == null
               ? '未启用成本计量或未配置单价'
-              : data.usd.toLocaleString('zh-CN', { maximumSignificantDigits: 8 }) + ' ' + (data.currency || 'USD')
+              : data.usd.toLocaleString('zh-CN', { maximumSignificantDigits: 8 }) +
+                ' ' +
+                (data.currency || 'USD')
           }}</strong>
         </div>
         <p class="muted">
-          Token 统计范围为{{
+          当日计数与运营账本范围不同，请勿相加。Token 统计范围为{{
             data.tokenStore === 'redis' ? '共用此 Redis 计数器的服务' : '当前服务实例'
           }}。
           <template v-if="data.usd != null">
@@ -88,7 +101,7 @@ const calls = computed(() =>
         <h2>本次会话的调试记录</h2>
         <label><input type="checkbox" v-model="failed" /> 只看未成功</label>
       </div>
-      <p class="muted">仅保留通用调试器最近 50 次调用。刷新或切换身份后清空。</p>
+      <p class="muted">仅当前浏览器保留通用调试器最近 50 次调用。刷新或切换身份后清空。</p>
       <ResultTable v-if="calls.length" :rows="calls" />
       <p v-else class="empty">没有匹配的调用记录</p>
     </section>

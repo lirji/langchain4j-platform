@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import OperationsReport from './OperationsReport.vue'
+import { useAuthStore } from '../../stores/auth'
 import DepartmentBudget from './DepartmentBudget.vue'
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, nextTick } from 'vue'
 import { governanceJson } from '../../api/governanceTransport'
 import { humanizeError } from '../../api/errors'
 import { useSessionStore } from '../../stores/session'
@@ -34,7 +36,7 @@ interface Quota {
   userUsed: number
   admin: boolean
 }
-const mode = ref('趋势'),
+const mode = ref('调用记录'),
   session = useSessionStore(),
   request = useAbortable()
 const offset = ref(0),
@@ -42,40 +44,24 @@ const offset = ref(0),
   edit = ref(0),
   note = ref(''),
   saving = ref(false)
-const events = useRead((ctx) => rows<Event>(root + '/events?offset=' + offset.value, ctx))
+const auth = useAuthStore()
+const allowed =
+  session.credentialMode !== 'bearer' || auth.hasScope('usage.read') || auth.hasScope('role-admin')
+const events = useRead((ctx) => rows<Event>(root + '/events?offset=' + offset.value, ctx), allowed)
+const logPanel = ref<HTMLElement>()
+const windowDays = ref(1)
+const cutoff = ref(0)
+async function showFailures(days: number) {
+  windowDays.value = days
+  mode.value = '模型失败'
+  turn(0)
+  await nextTick()
+  logPanel.value?.focus()
+  logPanel.value?.scrollIntoView({ block: 'start' })
+}
 const quota = useRead((ctx) =>
   governanceJson<Quota>(root + '/quota?user=' + encodeURIComponent(user.value.trim()), ctx),
 )
-const by = ref('日期')
-const grouping: Record<string, string> = { 日期: 'date', 用户: 'user', 模型: 'model', 应用: 'app' }
-const period = ref(30)
-interface Summary {
-  label: string
-  calls: number
-  failures: number
-  tokens: number
-  measured: number
-  priced: number
-  usd: number
-  elapsed: number
-}
-const summary = useRead((ctx) =>
-  rows<Summary>(root + '/summary?group=' + grouping[by.value] + '&days=' + period.value, ctx),
-)
-const stats = computed(() =>
-  (summary.data.value || []).map((v) => ({
-    分组: v.label,
-    次数: v.calls,
-    失败: v.failures,
-    成功率: ((1 - v.failures / v.calls) * 100).toFixed(1) + '%',
-    平均毫秒: Math.round(v.elapsed / v.calls),
-    Token: v.measured ? v.tokens : '未上报',
-    计量记录: v.measured,
-    计费记录: v.priced,
-    估算美元: v.priced ? v.usd.toFixed(8) : '未计价',
-  })),
-)
-const maximum = computed(() => Math.max(1, ...stats.value.map((v) => v.次数)))
 const traceInput = ref(''),
   trace = ref('')
 const chain = useRead((ctx) => rows<Event>(root + '/traces/' + trace.value, ctx), false)
@@ -85,6 +71,10 @@ function findTrace() {
 }
 const records = computed(() =>
   (events.data.value || [])
+    .filter(
+      (e) =>
+        mode.value !== '模型失败' || (e.operation === 'MODEL' && e.status >= 400 && e.at >= cutoff.value),
+    )
     .filter((e) => (mode.value === '操作审计' ? e.operation !== 'MODEL' && e.operation !== 'GET' : true))
     .map((e) => ({
       时间: knowledgeDate(e.at),
@@ -95,8 +85,8 @@ const records = computed(() =>
       毫秒: e.elapsed,
       模型: e.model,
       应用: e.app,
-      Token: e.tokens,
-      估算美元: e.usd,
+      Token: e.tokens ?? (e.operation === 'MODEL' ? '未上报' : '—'),
+      估算美元: e.usd ?? (e.operation === 'MODEL' ? '未计价' : '—'),
       请求标识: e.trace,
     })),
 )
@@ -132,17 +122,14 @@ async function update(isTenant: boolean) {
     saving.value = false
   }
 }
+function selectMode(tab: string) {
+  mode.value = tab
+  turn(0)
+}
 function turn(n: number) {
+  if (!n) cutoff.value = Date.now() - windowDays.value * 86400000
   offset.value = n
   void events.load()
-}
-function refreshAll() {
-  turn(0)
-  void summary.load()
-}
-function groupBy(k: string) {
-  by.value = k
-  void summary.load()
 }
 </script>
 <template>
@@ -151,6 +138,77 @@ function groupBy(k: string) {
       <h1>运营与审计</h1>
       <RouterLink to="/work/usage">当日预算</RouterLink>
     </header>
+    <OperationsReport v-if="allowed" @failures="showFailures" />
+    <p v-else class="box">查看租户报表和调用记录需要 usage.read 权限或管理员角色。仍可在下方查看个人配额。</p>
+    <template v-if="allowed">
+      <section ref="logPanel" tabindex="-1" class="box stack">
+        <div class="line">
+          <div class="row">
+            <button
+              v-for="t in ['调用记录', '模型失败', '操作审计']"
+              :key="t"
+              class="btn"
+              :class="mode === t ? 'btn--primary' : 'btn--ghost'"
+              @click="selectMode(t)"
+            >
+              {{ t }}
+            </button>
+          </div>
+          <button class="link" @click="turn(0)">刷新</button>
+        </div>
+        <small
+          >已认证网关访问与对话服务模型调用，最多保留最近 30 天的 1 万条记录，每页 500
+          条。筛选仅作用于当前页。可将请求标识粘贴到下方查询调用链。</small
+        >
+        <label v-if="mode === '模型失败'"
+          >失败范围
+          <select v-model.number="windowDays" @change="turn(0)">
+            <option :value="1">近 24 小时</option>
+            <option :value="7">近 7 天</option>
+            <option :value="30">近 30 天</option>
+          </select>
+          · 仅看状态码 ≥ 400 的模型调用</label
+        >
+        <p v-if="events.error.value" class="problem">{{ events.error.value }}</p>
+        <p v-else-if="events.busy.value">正在读取…</p>
+        <ResultTable v-else-if="records.length" :key="mode + offset + windowDays" :rows="records" />
+        <p v-else>本页没有匹配的记录</p>
+        <div v-if="events.data.value" class="row">
+          <button class="link" :disabled="!offset" @click="turn(offset - 500)">上一页</button
+          >{{ offset / 500 + 1
+          }}<button
+            class="link"
+            :disabled="events.data.value?.length !== 500 || offset >= 9500"
+            @click="turn(offset + 500)"
+          >
+            下一页
+          </button>
+        </div>
+      </section>
+      <section class="box stack">
+        <h2>模型调用追踪</h2>
+        <form class="row" @submit.prevent="findTrace">
+          <input
+            v-model="traceInput"
+            placeholder="粘贴调试记录中的调用标识"
+            required
+            maxlength="36"
+            pattern="[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+            aria-label="调用标识"
+          />
+          <button class="btn btn--ghost" :disabled="chain.busy.value">查询调用链</button>
+        </form>
+        <p class="problem" v-if="chain.error.value">{{ chain.error.value }}</p>
+        <small v-if="chain.data.value">调用 {{ trace }} · 按完成时间排列，仅显示账本保留的模型记录</small>
+        <p v-if="chain.data.value?.length === 0">没有匹配记录，请核对调用标识和保留期限。</p>
+        <ol v-if="chain.data.value?.length">
+          <li v-for="(e, i) in chain.data.value" :key="i">
+            {{ knowledgeDate(e.at) }} · {{ e.model || '未标记' }} · {{ e.status }} · {{ e.elapsed }} ms ·
+            {{ e.tokens ?? '未上报' }} Token
+          </li>
+        </ol>
+      </section>
+    </template>
     <section id="quota" tabindex="-1" class="box stack">
       <h2>每日请求配额</h2>
       <p v-if="quota.error.value" class="problem">{{ quota.error.value }}</p>
@@ -185,101 +243,5 @@ function groupBy(k: string) {
       <p role="status">{{ note }}</p>
     </section>
     <DepartmentBudget id="department" tabindex="-1" />
-    <section class="box stack">
-      <h2>模型调用追踪</h2>
-      <form class="row" @submit.prevent="findTrace">
-        <input
-          v-model="traceInput"
-          placeholder="粘贴调试记录中的调用标识"
-          required
-          maxlength="36"
-          pattern="[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
-          aria-label="调用标识"
-        />
-        <button class="btn btn--ghost" :disabled="chain.busy.value">查询调用链</button>
-      </form>
-      <p class="problem" v-if="chain.error.value">{{ chain.error.value }}</p>
-      <small v-if="chain.data.value">调用 {{ trace }} · 按完成时间排列，仅显示账本保留的模型记录</small>
-      <p v-if="chain.data.value?.length === 0">没有匹配记录，请核对调用标识和保留期限。</p>
-      <ol v-if="chain.data.value?.length">
-        <li v-for="(e, i) in chain.data.value" :key="i">
-          {{ knowledgeDate(e.at) }} · {{ e.model || '未标记' }} · {{ e.status }} · {{ e.elapsed }} ms ·
-          {{ e.tokens ?? '未上报' }} Token
-        </li>
-      </ol>
-    </section>
-    <section class="box stack">
-      <div class="line">
-        <div class="row">
-          <button
-            v-for="t in ['趋势', '调用记录', '操作审计']"
-            :key="t"
-            class="btn"
-            :class="mode === t ? 'btn--primary' : 'btn--ghost'"
-            @click="mode = t"
-          >
-            {{ t }}
-          </button>
-        </div>
-        <button class="link" @click="refreshAll">刷新</button>
-      </div>
-      <small
-        >已认证网关访问与对话服务模型调用，最多保留最近 30 天的 1 万条记录，每页 500
-        条。趋势按保留范围内所有模型请求汇总，按北京时间分日。费用仅含已计价记录。</small
-      >
-      <p v-if="events.error.value" class="problem">{{ events.error.value }}</p>
-      <p v-else-if="events.busy.value">正在读取…</p>
-      <template v-else-if="mode === '趋势'"
-        ><div class="row">
-          <button
-            v-for="k in ['日期', '模型', '应用', '用户']"
-            :key="k"
-            class="btn"
-            :class="by === k ? 'btn--primary' : 'btn--ghost'"
-            @click="groupBy(k)"
-          >
-            按{{ k }}
-          </button>
-        </div>
-        <label
-          >统计范围<select v-model.number="period" @change="summary.load()">
-            <option v-for="d in [1, 7, 30]" :key="d" :value="d">近 {{ d }} 天</option>
-          </select></label
-        >
-        <p v-if="summary.error.value" class="problem">{{ summary.error.value }}</p>
-        <p v-else-if="summary.busy.value">正在汇总…</p>
-        <div v-for="r in stats.slice(0, 30)" :key="r.分组" class="bar">
-          <span>{{ r.分组 }}</span
-          ><progress :max="maximum" :value="r.次数" /><b>{{ r.次数 }} 次</b>
-        </div>
-        <ResultTable v-if="stats.length" :rows="stats" />
-        <p v-else-if="summary.data.value">所选范围尚无模型调用</p></template
-      >
-      <ResultTable v-else-if="records.length" :key="mode" :rows="records" />
-      <p v-else>本页没有匹配的记录</p>
-      <div v-if="mode !== '趋势'" class="row">
-        <button class="link" :disabled="!offset" @click="turn(offset - 500)">上一页</button
-        >{{ offset / 500 + 1
-        }}<button
-          class="link"
-          :disabled="events.data.value?.length !== 500 || offset >= 9500"
-          @click="turn(offset + 500)"
-        >
-          下一页
-        </button>
-      </div>
-    </section>
   </div>
 </template>
-<style scoped>
-.bar {
-  display: grid;
-  grid-template-columns: 30% 1fr 65px;
-  align-items: center;
-  gap: 10px;
-}
-.bar progress {
-  width: 100%;
-  accent-color: var(--primary);
-}
-</style>

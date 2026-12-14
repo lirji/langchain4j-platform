@@ -139,10 +139,51 @@ try {
       return reply([
         { taskId: 'qa-1', kind: 'agent.readonly', status: 'FAILED', updatedAt: new Date().toISOString() },
       ])
+    if (path.endsWith('/chat/usage'))
+      return reply({
+        tenant: 'demo',
+        day: '2026-12-15',
+        timezone: 'Asia/Shanghai',
+        used: 7400,
+        budget: 10000,
+        enforced: true,
+        tokenStore: 'redis',
+        usd: 0.51,
+        costStore: 'redis',
+        currency: 'USD',
+      })
+    if (path.endsWith('/events'))
+      return reply([
+        { at: Date.now(), operation: 'MODEL', model: 'failed-model', status: 503, elapsed: 10 },
+        { at: Date.now(), operation: 'GET', status: 500, resource: 'gateway-error' },
+        { at: Date.now() - 90000000, operation: 'MODEL', model: 'older-model', status: 500 },
+      ])
+    if (path.endsWith('/summary') && url.searchParams.get('group') === 'date')
+      return reply(
+        ['2026-12-13', '2026-12-14', '2026-12-15'].map((label, i) => ({
+          label,
+          calls: [120, 322, 205][i],
+          elapsed: 23000,
+          failures: i,
+          tokens: 78000,
+          measured: 100,
+          priced: 80,
+          usd: 3.62,
+        })),
+      )
     if (path.endsWith('/summary'))
       return reply([
-        { label: 'demo', calls: 4, failures: 1, elapsed: 100 },
-        { label: 'beta', calls: 4, failures: 3, elapsed: 100 },
+        {
+          label: 'demo',
+          measured: 3,
+          priced: 2,
+          tokens: 4300,
+          usd: 0.31,
+          calls: 4,
+          failures: 1,
+          elapsed: 100,
+        },
+        { label: 'beta', measured: 0, priced: 0, tokens: 0, usd: 0, calls: 4, failures: 3, elapsed: 100 },
       ])
     return reply([])
   })
@@ -270,6 +311,27 @@ try {
   await page.getByText('检索结果 · 退款政策').waitFor()
   await page.getByLabel('检索查询').fill('新问题')
   await page.getByText(/输入已更改/).waitFor()
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await open('usage')
+    await page.getByText(/剩余 2,600/).waitFor()
+    await page.getByText(/查看模型趋势/).click()
+    await page.getByText('647', { exact: true }).waitFor()
+    if (process.env.REPORT_SHOTS)
+      await page.screenshot({ path: process.env.REPORT_SHOTS + '/' + width + '.png' })
+    await page.getByRole('button', { name: '按模型' }).click()
+    await page.getByLabel('分析指标').selectOption('usd')
+    await page.locator('.bar').getByText('未计价').waitFor()
+    assert.equal(await page.locator('.bar span').first().innerText(), 'demo')
+    await page.locator('.report summary').click()
+    await page.locator('.report input[type=search]').fill('beta')
+    assert.equal(await page.locator('.report tbody tr').count(), 1)
+    await page.getByLabel('统计范围').selectOption('1')
+    await page.getByText('排查 4 次失败 →').click()
+    await page.getByText('failed-model').waitFor()
+    assert.equal(await page.getByText(/gateway-error|older-model/).count(), 0)
+    assert(await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2))
+  }
   await open('operations')
   await page.getByRole('button', { name: '刷新', exact: true }).last().click()
   await page.getByRole('button', { name: '按模型' }).click()

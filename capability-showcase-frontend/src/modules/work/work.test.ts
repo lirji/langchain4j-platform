@@ -67,7 +67,7 @@ describe('业务工作台', () => {
         )
         .mockResolvedValueOnce(jsonResponse({}, 503)),
     )
-    const wrapper = mount(Usage)
+    const wrapper = mount(Usage, { global: { stubs: { RouterLink: true } } })
     await flushPromises()
     expect(wrapper.get('progress').attributes('value')).toBe('0')
     expect(wrapper.text()).toContain('未配置单价')
