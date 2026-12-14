@@ -85,7 +85,16 @@ try {
     if (path.includes('/traces/'))
       return reply([{ at: Date.now(), model: 'route-alpha', tokens: 3, status: 200, elapsed: 57 }])
     if (path.endsWith('/quota')) return reply({ userUsed: 9, userLimit: 10 })
-    if (path.endsWith('/documents')) return reply({ items: [], total: 0, totalPages: 0 })
+    if (path.endsWith('/documents')) {
+      const items =
+        url.searchParams.get('size') === '20'
+          ? [
+              { docId: 'doc-1', displayName: '员工手册', version: 2, category: '制度' },
+              { docId: 'doc-2', displayName: '报销须知', version: 1, category: '财务' },
+            ]
+          : []
+      return reply({ items, page: 1, total: items.length, totalPages: items.length ? 1 : 0 })
+    }
     if (path.endsWith('/async/tasks'))
       return reply([
         { taskId: 'qa-1', kind: 'agent.readonly', status: 'FAILED', updatedAt: new Date().toISOString() },
@@ -97,10 +106,10 @@ try {
       ])
     return reply([])
   })
-  async function open(path) {
-    await page.goto('http://127.0.0.1:5187/work/' + path)
+  async function open(path, prefix = '/work/') {
+    await page.goto('http://127.0.0.1:5187' + prefix + path)
     await page
-      .locator('.work h1')
+      .locator('.work h1, .rag h1')
       .waitFor()
       .catch(async (e) => {
         console.log(
@@ -148,6 +157,9 @@ try {
   await page.getByRole('button', { name: '新建集合' }).click()
   await page.getByText('清空跨页选择').waitFor()
   await page.getByRole('button', { name: /验收集合/ }).click()
+  await page.getByText('全选本页').click()
+  await page.getByRole('button', { name: '批量加入 (1)' }).waitFor()
+  await page.getByRole('button', { name: '批量移出 (1)' }).waitFor()
   await page.getByPlaceholder('测试问题').fill('未命中测试')
   await page.getByRole('button', { name: '运行对比' }).click()
   await page.getByText(/检索问题 · 未命中测试/).waitFor()
@@ -158,6 +170,29 @@ try {
     await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
     'libraries overflow',
   )
+  await page.getByPlaceholder('测试问题').fill('新问题')
+  assert.equal(await page.getByText(/检索问题 · 未命中测试/).count(), 0)
+  await page.getByRole('button', { name: '新建集合' }).click()
+  await page.getByText('请先将文档加入集合', { exact: false }).waitFor()
+  assert.equal(await page.getByRole('button', { name: '运行对比' }).count(), 0)
+  await open('rag.documents.list', '/m/rag/')
+  await page.getByText('上传第一份文档 →').click()
+  const drop = page.locator('.ki-field .dropzone')
+  await drop.waitFor()
+  assert(
+    await drop.evaluate(
+      (el) =>
+        el.getBoundingClientRect().right <= el.closest('.wb-sec').getBoundingClientRect().right &&
+        el.scrollWidth <= el.clientWidth + 2,
+    ),
+    'upload overflow',
+  )
+  await page.locator('.rag__nav').getByText('知识检索').click()
+  await page.getByLabel('检索查询').fill('退款政策')
+  await page.getByRole('button', { name: '检索', exact: true }).click()
+  await page.getByText('检索结果 · 退款政策').waitFor()
+  await page.getByLabel('检索查询').fill('新问题')
+  await page.getByText(/输入已更改/).waitFor()
   await open('operations')
   await page.getByRole('button', { name: '刷新', exact: true }).last().click()
   await page.getByRole('button', { name: '按模型' }).click()

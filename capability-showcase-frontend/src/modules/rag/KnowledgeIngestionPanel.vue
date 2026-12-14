@@ -191,9 +191,14 @@ onBeforeUnmount(() => {
 <template>
   <WorkbenchSection v-if="showUpload" title="文档入库" subtitle="上传到当前租户知识库。先接收文件，再在后台解析与索引；任务显示“已可检索”后才完成。">
     <InfoNote v-if="!gate.allowed" tone="warning">{{ gate.reason }}</InfoNote>
-    <p class="ki-hint">{{ DOCUMENT_FORMAT_HINT }}</p>
-    <p class="ki-hint">{{ OCR_HINT }}</p>
-    <p class="ki-hint">{{ INGESTION_DEDUP_HINT }}</p>
+    <ol class="ki-steps" aria-label="入库流程">
+      <li>选择文件</li><li>提交入库</li><li>在任务中确认可检索</li>
+    </ol>
+    <details class="ki-help"><summary>支持的格式、扫描件识别与重复文件处理</summary>
+      <p class="ki-hint">{{ DOCUMENT_FORMAT_HINT }}</p>
+      <p class="ki-hint">{{ OCR_HINT }}</p>
+      <p class="ki-hint">{{ INGESTION_DEDUP_HINT }}</p>
+    </details>
     <form class="ki-form" @submit.prevent="submit">
       <fieldset :disabled="state.locked" class="ki-fields">
         <div class="ki-field ki-wide"><label for="ingestion-file">文件（必填）</label><FileField field-id="ingestion-file" v-model="state.file" :accept="DOCUMENT_ACCEPT" /></div>
@@ -249,6 +254,7 @@ onBeforeUnmount(() => {
       <div v-if="Object.keys(selected.sinks || {}).length" class="ki-table"><table><caption>索引与文档写入进度</caption><thead><tr><th>步骤</th><th>状态</th></tr></thead><tbody><tr v-for="(value, key) in selected.sinks" :key="key"><td>{{ stageLabel(key) }}</td><td>{{ sinkLabel(value) }}</td></tr></tbody></table></div>
       <template v-if="mayRetry(selected)"><p class="ki-hint">请先处理上述原因。重试会沿用原文件与已完成结果；需要更换原文件时，请联系管理员核对该文档版本，不能用重试替换文件。</p><InfoNote v-if="state.uncertainRetries.includes(selected.jobId)" tone="warning">重试结果尚未确认，请先刷新任务状态。</InfoNote><button class="btn btn--primary" :disabled="!gate.allowed || busyIds.includes(selected.jobId) || state.uncertainRetries.includes(selected.jobId)" @click="retry(selected)">已处理原因，重试原任务</button><p v-if="!gate.allowed" class="ki-hint">{{ gate.reason }}</p></template>
       <button v-if="selected.status === IngestionStatus.Ready" class="btn btn--primary" @click="emit('openDocument', selected)">查看已入库文档</button>
+      <RouterLink v-if="selected.status === IngestionStatus.Ready" class="ki-test" to="/m/rag/rag.query">去知识检索验证 →</RouterLink>
       <details v-if="selected.traceId || selected.contentHash" class="ki-receipt"><summary>排障信息</summary><dl class="ki-facts"><dt v-if="selected.traceId">追踪号</dt><dd v-if="selected.traceId">{{ selected.traceId }}</dd><dt v-if="selected.contentHash">内容摘要</dt><dd v-if="selected.contentHash">{{ selected.contentHash }}</dd></dl></details>
     </article>
   </WorkbenchSection>
@@ -257,7 +263,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .ki-form,.ki-detail { display:grid; gap:var(--space-4); margin-top:var(--space-4); }
 .ki-fields { border:0; padding:0; margin:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-4); min-width:0; }
-.ki-field { display:grid; gap:var(--space-2); align-content:start; min-width:0; }
+.ki-field { display:grid; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; gap:var(--space-2); align-content:start; min-width:0; }
 .ki-wide { grid-column:1/-1; }
 .ki-field label,.ki-track label { font-weight:600; font-size:var(--fs-sm); }
 .ki-field small,.ki-hint { color:var(--text-muted); font-size:var(--fs-sm); line-height:1.6; overflow-wrap:anywhere; }
@@ -283,4 +289,14 @@ caption { text-align:left; padding-bottom:var(--space-2); color:var(--text-muted
 .ki-receipt { font-size:var(--fs-sm); }.ki-receipt summary { cursor:pointer; color:var(--text-muted); }
 fieldset:disabled { opacity:.8; pointer-events:none; }
 @media(max-width:600px) { .ki-fields { grid-template-columns:1fr; }.ki-facts { grid-template-columns:1fr; gap:var(--space-2); }.ki-track { align-items:stretch; flex-direction:column; } }
+
+.ki-form,.ki-detail {grid-template-columns:minmax(0,1fr)}
+.ki-field :deep(.dropzone > *){max-width:100%;overflow-wrap:anywhere}
+.ki-table[aria-label] :is(th,td):last-child{position:sticky;right:0;background:var(--surface);min-width:104px}
+.ki-steps{display:flex;gap:12px;flex-wrap:wrap;list-style:none;counter-reset:phase;padding:12px;margin:0;border-radius:10px;background:var(--primary-soft);font-size:var(--fs-sm)}
+.ki-steps li{display:flex;gap:8px;align-items:center}
+.ki-steps li::before{counter-increment:phase;content:counter(phase);background:var(--primary);color:white;border-radius:50%;width:21px;line-height:21px;text-align:center;font-size:12px}
+.ki-help{font-size:var(--fs-sm);color:var(--text-muted);margin:12px 0}
+.ki-help summary{cursor:pointer}
+.ki-test{display:inline-block;margin:8px;color:var(--primary)}
 </style>

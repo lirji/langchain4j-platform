@@ -61,6 +61,24 @@ describe('RagWorkspaceView interaction', () => {
     cleanup()
   })
 
+  it('文档列表自动加载，搜索无匹配不会引导重复上传', async () => {
+    const calls = vi.fn(async (url: string) => {
+      if (url === '/rag/config') return jsonResponse(config())
+      return jsonResponse({ items: [], page: 1, size: 10, total: 0, totalPages: 0 })
+    })
+    vi.stubGlobal('fetch', calls)
+    const wrapper = mount(RagWorkspaceView, { props: { moduleId: 'rag', capId: 'rag.documents.list' }, ...opts })
+    await settle()
+    expect(calls.mock.calls.filter(([url]) => url.startsWith('/rag/documents'))).toHaveLength(1)
+    expect(wrapper.text()).toContain('上传第一份文档')
+    await wrapper.get('input[type="search"]').setValue('不存在')
+    await wrapper.get('.rag__lookup').trigger('submit')
+    await settle()
+    expect(wrapper.text()).toContain('未找到匹配文档')
+    expect(wrapper.text()).not.toContain('上传第一份文档')
+    wrapper.unmount()
+  })
+
   it('检索 trim 参数、按 score 排序、展示服务端 visibility 与命中高亮', async () => {
     const fetchMock = vi.fn().mockImplementation((url: string) => {
       if (url === '/rag/config') return Promise.resolve(jsonResponse(config()))
@@ -268,6 +286,8 @@ describe('RagWorkspaceView interaction', () => {
     result.resolve(jsonResponse({ hits: [{ text: '退款政策', score: 1 }] }))
     await settle()
     expect(wrapper.get('.rag__mark').text()).toBe('退款')
+    expect(wrapper.get('.rag__snapshot').text()).toContain('检索结果 · 退款')
+    expect(wrapper.get('.rag__snapshot').text()).toContain('输入已更改')
     wrapper.unmount()
   })
 
@@ -326,6 +346,7 @@ describe('RagWorkspaceView interaction', () => {
     expect(fetchMock.mock.calls.some(([url]) => url === '/rag/ingestions/job-9')).toBe(true)
     expect(wrapper.text()).toContain('已可检索')
     expect(wrapper.text()).toContain('doc-9')
+    expect(wrapper.text()).toContain('去知识检索验证')
     wrapper.unmount()
   })
 

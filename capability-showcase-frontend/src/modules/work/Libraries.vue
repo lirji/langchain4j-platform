@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import RetrievalFeedback from './RetrievalFeedback.vue'
 import ReleaseImpact from './ReleaseImpact.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { listDocumentsPaged } from '../../api/knowledge'
 import { useSessionStore } from '../../stores/session'
 import { governanceJson } from '../../api/governanceTransport'
@@ -20,7 +20,11 @@ const page = ref(1),
   current = ref<Asset>(),
   msg = ref(''),
   busy = ref(false)
+const filter = ref('')
 const libs = useRead((ctx) => list('library', ctx, offset.value))
+const matches = computed(() =>
+  (libs.data.value || []).filter((l) => l.title.toLowerCase().includes(filter.value.trim().toLowerCase())),
+)
 const docs = useRead((ctx) => listDocumentsPaged('tenant', page.value, 20, ctx, term.value))
 const snapshots = useRead((ctx) => history(current.value!.id, ctx), false)
 const baseline = ref(0)
@@ -36,13 +40,25 @@ const delta = computed(() => {
   }
 })
 const checked = ref<string[]>([])
+const changes = computed(() => ({
+  add: checked.value.filter((id) => !ids.value.includes(id)).length,
+  remove: checked.value.filter((id) => ids.value.includes(id)).length,
+}))
 const query = ref(''),
   a = ref(3),
   b = ref(8),
   threshold = ref(0)
 const review = ref<{ question: string; documents: { id: string; name: string }[] }>()
 const results = ref<Record<string, unknown>[]>([])
+const comparison = ref('')
+watch([query, a, b, threshold], () => {
+  results.value = []
+  review.value = undefined
+  comparison.value = ''
+})
 function select(item?: Asset) {
+  if (current.value?.id !== item?.id) query.value = ''
+  comparison.value = ''
   current.value = item
     ? JSON.parse(JSON.stringify(item))
     : {
@@ -61,6 +77,10 @@ function select(item?: Asset) {
   msg.value = ''
   results.value = []
   review.value = undefined
+}
+function resetSearch() {
+  text.value = ''
+  browse(1, true)
 }
 function browse(n: number, search = false) {
   if (search) term.value = text.value
@@ -115,10 +135,10 @@ interface Hit {
   text: string
 }
 async function compare() {
-  if (busy.value || !query.value.trim()) return
+  if (busy.value || !ids.value.length || !query.value.trim()) return
   const { signal } = request.fresh()
   busy.value = true
-  msg.value = ''
+  comparison.value = ''
   results.value = []
   review.value = undefined
   const question = query.value.trim()
@@ -140,7 +160,7 @@ async function compare() {
     ]
     const unique = new Map(hits.map((h) => [h.docId, h.displayName]))
     review.value = { question, documents: Array.from(unique, ([id, name]) => ({ id, name })) }
-    msg.value = hits.length
+    comparison.value = hits.length
       ? '候选覆盖 ' +
         unique.size +
         ' / ' +
@@ -150,7 +170,7 @@ async function compare() {
         ' 条片段（可重复）。'
       : '集合内无授权命中，请核对入库状态、文档权限和问题表述。'
   } catch (e) {
-    if (!signal.aborted) msg.value = humanizeError(e)
+    if (!signal.aborted) comparison.value = humanizeError(e)
   } finally {
     busy.value = false
   }
@@ -163,31 +183,69 @@ function loadVersions() {
 <template>
   <div class="work">
     <header class="line">
-      <h1>知识库管理</h1>
-      <RouterLink to="/work/review">文档版本对比与回滚</RouterLink>
+      <div>
+        <h1>知识库管理</h1>
+        <p class="muted">将相关文档整理为集合，测试检索效果后再共享给团队。</p>
+      </div>
+      <div class="row">
+        <RouterLink to="/work/review">文档版本对比与回滚</RouterLink
+        ><RouterLink to="/m/rag/rag.documents.list">文档管理</RouterLink
+        ><RouterLink class="btn btn--primary" to="/m/rag/rag.upload.file">上传文档</RouterLink>
+      </div>
     </header>
     <section class="box stack">
-      <div class="row">
-        <button class="btn btn--primary" :disabled="busy" @click="select()">新建集合</button
-        ><button class="link" @click="libs.load">刷新</button>
+      <div class="line">
+        <h2>文档集合</h2>
+        <div class="row">
+          <input
+            v-if="(libs.data.value?.length || 0) > 5 || filter"
+            type="search"
+            v-model="filter"
+            placeholder="筛选本页集合"
+            aria-label="筛选本页集合"
+          />
+          <button class="link" :disabled="libs.busy.value" @click="libs.load">刷新</button>
+          <button class="btn btn--primary" :disabled="busy" @click="select()">新建集合</button>
+        </div>
+      </div>
+      <p v-if="libs.busy.value" role="status">正在读取集合…</p>
+      <p v-else-if="libs.error.value" class="problem">{{ libs.error.value }}</p>
+      <p v-else-if="!matches.length" class="muted">
+        {{
+          filter
+            ? '没有匹配的集合，请调整筛选词。'
+            : offset
+              ? '已到末页，请返回上一页。'
+              : '还没有集合。点击「新建集合」，命名后从下方选择文档。'
+        }}
+      </p>
+      <div v-else class="collections">
         <button
-          v-for="l in libs.data.value"
+          v-for="l in matches"
           :key="l.id"
-          class="btn btn--ghost"
           :disabled="busy"
+          :aria-pressed="current?.id === l.id"
           @click="select(l)"
         >
-          {{ l.title }} · {{ states[l.state] }}
+          <b>{{ l.title }}</b
+          ><span
+            >{{ states[l.state] }} · {{ l.config.documents?.length || 0 }} 份文档 ·
+            {{ l.mine ? '可维护' : '只读' }}</span
+          >
         </button>
-        <button v-if="offset" class="link" @click="turn(offset - 50)">上一页</button
-        ><button v-if="libs.data.value?.length === 50" class="link" @click="turn(offset + 50)">下一页</button>
       </div>
-      <p class="muted">
-        集合按租户文档 ID 组织，加入或移出不会改动原文档。共享后仅可检索本人有权查看的内容。维护需 ingest
-        权限。
-      </p>
-      <p class="problem" v-if="libs.error.value">{{ libs.error.value }}</p>
-      <div v-if="current" class="row">
+      <div v-if="offset || libs.data.value?.length === 50" class="row">
+        <button v-if="offset" class="link" @click="turn(offset - 50)">上一页</button>
+        <button v-if="libs.data.value?.length === 50" class="link" @click="turn(offset + 50)">下一页</button>
+      </div>
+      <p class="muted">集合只引用原文档。共享后，成员仍只能检索有权查看的内容。维护集合需要文档入库权限。</p>
+    </section>
+    <section v-if="current" class="box stack">
+      <div class="line">
+        <h2>{{ current.revision ? '集合设置' : '新建集合' }}</h2>
+        <span class="muted">{{ current.mine ? '可维护' : '只读' }}</span>
+      </div>
+      <div class="row">
         <input
           aria-label="集合名称"
           placeholder="集合名称"
@@ -204,7 +262,7 @@ function loadVersions() {
             :disabled="busy || !current.title.trim()"
             @click="update(state)"
           >
-            {{ states[state] }}
+            {{ state === 'PERSONAL' ? '保存为个人集合' : state === 'TEAM' ? '共享给团队' : '停用集合' }}
           </button></template
         >
       </div>
@@ -213,7 +271,7 @@ function loadVersions() {
         :key="current.id + current.revision"
         :id="current.id"
       />
-      <p role="status">{{ msg }}</p>
+      <p v-if="msg" role="status">{{ msg }}</p>
     </section>
     <section v-if="current" class="box stack">
       <details v-if="current.mine && current.revision">
@@ -237,15 +295,23 @@ function loadVersions() {
           </details>
         </div>
       </details>
+      <div class="line">
+        <h2>选择文档</h2>
+        <span class="muted">租户文档 · 已选 {{ checked.length }} 份</span>
+      </div>
       <form class="row" @submit.prevent="browse(1, true)">
-        <input v-model="text" type="search" placeholder="名称、分类或 ID" /><button class="btn btn--ghost">
-          检索文档
-        </button>
+        <input
+          v-model="text"
+          aria-label="搜索租户文档"
+          maxlength="128"
+          type="search"
+          placeholder="名称、分类或 ID"
+        /><button class="btn btn--ghost">检索文档</button>
         <template v-if="current.mine"
           ><button
             type="button"
             class="link"
-            :disabled="busy"
+            :disabled="busy || !docs.data.value?.items.length"
             @click="
               checked = [...new Set([...checked, ...(docs.data.value?.items.map((d) => d.docId) || [])])]
             "
@@ -254,24 +320,56 @@ function loadVersions() {
           ><button type="button" class="link" :disabled="busy" @click="checked = []">清空跨页选择</button>
           <button
             type="button"
-            v-for="action in ['add', 'remove']"
+            v-for="(count, action) in changes"
             :key="action"
             class="btn btn--ghost"
-            :disabled="busy || !checked.length || !current.title.trim()"
+            :disabled="busy || !count || !current.title.trim()"
             @click="update(current.revision ? current.state : 'PERSONAL', action)"
           >
-            {{ action === 'add' ? '批量加入' : '批量移出' }} ({{ checked.length }})
+            {{ action === 'add' ? '批量加入' : '批量移出' }} ({{ count }})
           </button></template
         >
       </form>
       <p class="problem" v-if="docs.error.value">{{ docs.error.value }}</p>
-      <label class="line divider" v-for="d in docs.data.value?.items" :key="d.docId"
-        ><span
-          ><input v-if="current.mine" type="checkbox" :disabled="busy" v-model="checked" :value="d.docId" />
-          {{ d.displayName }} · v{{ d.version }}</span
-        ><span v-if="ids.includes(d.docId)" class="state">已加入</span></label
-      >
-      <div class="row">
+
+      <p v-else-if="docs.busy.value" role="status">正在读取文档…</p>
+      <div v-else-if="!docs.data.value?.items.length" class="row">
+        <span>{{ term ? '没有匹配的文档' : '暂无可选文档' }}</span>
+        <button v-if="term" class="link" @click="resetSearch">重置搜索</button>
+        <RouterLink v-else to="/m/rag/rag.upload.file">上传第一份文档 →</RouterLink>
+      </div>
+      <div v-else class="scroll" tabindex="0" role="region" aria-label="可选文档">
+        <table>
+          <thead>
+            <tr>
+              <th>文档名称</th>
+              <th>类目</th>
+              <th>版本</th>
+              <th>集合状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="d in docs.data.value.items" :key="d.docId">
+              <td>
+                <label
+                  ><input
+                    v-if="current.mine"
+                    type="checkbox"
+                    :disabled="busy"
+                    v-model="checked"
+                    :value="d.docId"
+                  />
+                  {{ d.displayName }}</label
+                >
+              </td>
+              <td>{{ d.category || '未分类' }}</td>
+              <td>v{{ d.version }}</td>
+              <td>{{ ids.includes(d.docId) ? '已加入' : '未加入' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div v-if="(docs.data.value?.totalPages || 0) > 1" class="row">
         <button class="link" :disabled="!docs.data.value || page <= 1" @click="browse(page - 1)">
           上一页</button
         >{{ page }} / {{ docs.data.value?.totalPages
@@ -283,20 +381,91 @@ function loadVersions() {
           下一页
         </button>
       </div>
-      <h2>检索对比</h2>
-      <small
-        >在当前集合内使用向量及已启用的关键词、Elasticsearch 和图谱检索（最多 50
-        条），比较不同数量和评分阈值。</small
-      >
-      <form class="row" @submit.prevent="compare">
-        <input v-model="query" maxlength="2000" :disabled="busy" required placeholder="测试问题" /><label
-          >A 条数 <input type="number" min="1" max="50" v-model.number="a" /></label
-        ><label>B 条数 <input type="number" min="1" max="50" v-model.number="b" /></label
-        ><label>B 最低分 <input type="number" min="0" max="1" step="0.01" v-model.number="threshold" /></label
-        ><button class="btn btn--primary" :disabled="busy || !ids.length">运行对比</button>
-      </form>
-      <ResultTable v-if="results.length" :rows="results" />
-      <RetrievalFeedback v-if="review" v-bind="review" />
+    </section>
+    <section v-if="current" class="box stack">
+      <div class="line">
+        <h2>检索对比</h2>
+        <RouterLink to="/m/rag/rag.query">常规知识检索 →</RouterLink>
+      </div>
+      <p class="muted" v-if="!ids.length">请先将文档加入集合，再输入问题测试检索效果。</p>
+      <template v-else>
+        <p>
+          仅检索「{{ current.title }}」中的 {{ ids.length }} 份文档。最多取 50 条候选片段，方案 A
+          按顺序取前几条，方案 B 先按最低分筛选。
+        </p>
+        <form class="row" @submit.prevent="compare">
+          <input
+            aria-label="测试问题"
+            class="question"
+            v-model="query"
+            maxlength="2000"
+            :disabled="busy"
+            required
+            placeholder="测试问题"
+          /><label
+            >A 条数
+            <input type="number" required :disabled="busy" min="1" max="50" v-model.number="a" /></label
+          ><label
+            >B 条数
+            <input type="number" required :disabled="busy" min="1" max="50" v-model.number="b" /></label
+          ><label
+            >B 最低分
+            <input
+              type="number"
+              required
+              :disabled="busy"
+              min="0"
+              max="1"
+              step="0.01"
+              v-model.number="threshold" /></label
+          ><button class="btn btn--primary" :disabled="busy || !ids.length">运行对比</button>
+        </form>
+        <p v-if="comparison" role="status">{{ comparison }}</p>
+        <ResultTable v-if="results.length" :rows="results" />
+        <RetrievalFeedback v-if="review" v-bind="review"
+      /></template>
     </section>
   </div>
 </template>
+
+<style scoped>
+.collections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  max-height: 290px;
+  overflow: auto;
+}
+.collections button {
+  display: grid;
+  text-align: left;
+  gap: 6px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.collections button:hover,
+.collections [aria-pressed='true'] {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+.collections span {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.work .question {
+  width: 100%;
+}
+.work a.btn--primary {
+  color: white;
+}
+.work td:first-child {
+  min-width: 180px;
+}
+</style>

@@ -91,7 +91,7 @@ function clear(): void {
         <!-- 触屏无拖拽：按 hover 能力切换提示文案（CSS 控制显隐） -->
         <span class="dropzone__hint dropzone__hint--pointer">点击或拖拽文件到此处上传</span>
         <span class="dropzone__hint dropzone__hint--touch">点击选择文件上传</span>
-        <span v-if="accept" class="dropzone__meta">接受：{{ accept }}</span>
+        <span v-if="accept" class="dropzone__meta">支持 {{ accept.split(',').join('、') }}</span>
       </template>
     </div>
     <!-- 缩略图 / 音频播放器预览（首期仅文件上传，不做录音采集） -->

@@ -389,6 +389,11 @@ interface Hit {
 const query = ref('')
 /** 提交时的查询快照（issue-12）：命中高亮只跟随本批结果对应的查询，请求期间改输入不影响已回结果。 */
 const submittedQuery = ref('')
+const submittedOptions = ref('')
+const optionSummary = computed(() =>
+  [category.value.trim() || '全部类目', topK.value ? '最多 ' + topK.value + ' 条' : '默认条数',
+    minScore.value === null || String(minScore.value) === '' ? '默认最低分' : '最低分 ' + minScore.value].join(' · '),
+)
 const topK = ref<number | null>(5)
 const minScore = ref<number | null>(null)
 const category = ref('')
@@ -464,6 +469,8 @@ async function runSearch(): Promise<void> {
   if (!canSearch.value) return
   const trimmed = query.value.trim()
   submittedQuery.value = trimmed
+  submittedOptions.value = optionSummary.value
+  searched.value = false
   searchBusy.value = true
   searchError.value = null
   searchResult.value = null
@@ -505,6 +512,7 @@ watch(identity, () => {
   docsError.value = null; docsNote.value = null; detailDocId.value = null; detailData.value = null
   detailBusy.value = false; detailError.value = null; busyKey.value = null; pendingDelete.value = null
   page.value = 1; total.value = 0; totalPages.value = 1; visibility.value = 'tenant'
+  keyword.value = ''; searchText.value = ''; category.value = ''; submittedOptions.value = ''
   query.value = ''; submittedQuery.value = ''; searchResult.value = null; searchError.value = null
   searchBusy.value = false; searched.value = false; typedDocumentId.value = ''; uploadRequested.value = false
   if (session.hasCredential) void probeRagConfig()
@@ -513,6 +521,10 @@ watch(() => props.capId, () => {
   detailSeq += 1; detailAbort.abort(); detailDocId.value = null; detailData.value = null
   detailBusy.value = false; uploadRequested.value = false
 })
+// 仅进入文档列表时自动加载，身份切换后沿用清空和中止机制。
+watch([() => props.capId, identity], ([cap]) => {
+  if (cap === 'rag.documents.list' && session.hasCredential) void loadDocs()
+}, { immediate: true })
 // 异步文件入口固定当前租户；共享文件由独立兼容入口承载，不随文档列表 tab 改变。
 </script>
 
@@ -534,12 +546,12 @@ watch(() => props.capId, () => {
   />
 
   <!-- 按上传、任务、文档和检索组织；深链只展示对应任务。 -->
-  <div v-else class="rag">
+  <div v-else class="rag" :class="{ dedicated: capId }">
     <ModuleHeader v-if="!capId" :module-id="moduleId" />
     <header v-else class="rag__page-heading"><h1>{{ PAGE_TITLES[capId] }}</h1><p>{{ PAGE_HINTS[capId] }}</p></header>
 
     <nav class="rag__nav" aria-label="知识库功能">
-      <RouterLink to="/m/rag">知识库总览</RouterLink>
+      <RouterLink to="/work/libraries">文档集合</RouterLink>
       <RouterLink to="/m/rag/rag.upload.file">上传文档</RouterLink>
       <RouterLink to="/m/rag/rag.ingestions.get">入库任务</RouterLink>
       <RouterLink to="/m/rag/rag.documents.list">文档库</RouterLink>
@@ -547,6 +559,7 @@ watch(() => props.capId, () => {
       <RouterLink to="/work/sources">数据源同步</RouterLink>
       <RouterLink to="/work/review">审核与发布</RouterLink>
       <RouterLink to="/work/quality">质量评测</RouterLink>
+      <RouterLink to="/m/rag">知识库总览</RouterLink>
     </nav>
     <div v-if="!capId || capId === 'rag.upload.file' || capId === 'rag.ingestions.get' || uploadRequested" ref="uploadAnchor" data-rag-section="ingestion">
       <KnowledgeIngestionPanel :show-upload="capId !== 'rag.ingestions.get' || uploadRequested" @ready="onReady" @open-document="openIngestedDocument" />
@@ -556,7 +569,7 @@ watch(() => props.capId, () => {
       <div v-if="showDocs" class="rag__col" data-rag-section="docs">
         <WorkbenchSection
           v-if="listCap"
-          title="文档库"
+          :title="capId === 'rag.documents.list' ? '已发布文档' : '文档库'"
           subtitle="查看已发布的文档版本。上传的新版本完成处理后才出现在这里。"
         >
           <template #actions>
@@ -574,7 +587,7 @@ watch(() => props.capId, () => {
               请先登录 才能加载文档库。
             </InfoNote>
             <InfoNote v-if="docsError" tone="danger" role="alert">{{ docsError }}</InfoNote>
-            <InfoNote v-else-if="docsNote" tone="success">{{ docsNote }}</InfoNote>
+            <InfoNote v-else-if="docsNote && total > 0" tone="success">{{ docsNote }}</InfoNote>
           </template>
 
           <form v-if="capId === 'rag.documents.get'" class="rag__lookup" @submit.prevent="viewDetail(typedDocumentId.trim())">
@@ -616,7 +629,8 @@ watch(() => props.capId, () => {
             共享知识库当前未开放（服务端 <code>publicEnabled=false</code>），仅显示当前租户文档。
           </InfoNote>
 
-          <div v-if="docs.length" class="rag__table-scroll" tabindex="0" aria-label="文档列表"><table class="rag__doctable"><thead><tr><th>文档名称</th><th>文档 ID</th><th>范围</th><th>类目</th><th>版本</th><th>片段数</th><th>文件大小</th><th>上传时间（北京时间）</th><th>操作</th></tr></thead><tbody>
+          <div v-if="docsBusy" role="status">正在加载文档…</div>
+          <div v-else-if="docs.length && !docsError" class="rag__table-scroll" tabindex="0" aria-label="文档列表"><table class="rag__doctable"><thead><tr><th>文档名称</th><th>文档 ID</th><th>范围</th><th>类目</th><th>版本</th><th>片段数</th><th>文件大小</th><th>上传时间（北京时间）</th><th>操作</th></tr></thead><tbody>
             <tr v-for="d in docs" :key="d.docId" class="rag__doc">
               <td><strong class="rag__doc-title">{{ d.displayName || '(无标题)' }}</strong></td>
               <td><code class="rag__id">{{ d.docId }}</code></td>
@@ -667,8 +681,8 @@ watch(() => props.capId, () => {
             v-else-if="docsLoaded && !docsError"
             variant="empty"
             icon="∅"
-            title="没有文档"
-            :description="visibility === 'public' ? '共享知识库暂无文档。具备共享入库权限时，可使用共享文档上传入口。' : '当前租户下暂无文档。通过上方「上传文档」入口入库后再检索。'"
+            :title="keyword ? '未找到匹配文档' : '没有文档'"
+            :description="docsNote || '请刷新文档列表。'"
           />
           <EmptyState
             v-else-if="!docsLoaded"
@@ -678,8 +692,9 @@ watch(() => props.capId, () => {
             description="点击右上「刷新文档」拉取当前租户文档。"
           />
 
+          <RouterLink v-if="docsLoaded && !docsError && !docsBusy && !total && !keyword && visibility==='tenant'" class="rag__first" to="/m/rag/rag.upload.file">上传第一份文档 →</RouterLink>
           <!-- 分页控件（仅当前 tab 有文档时出现；页码 / 总数服务端权威） -->
-          <nav v-if="docsLoaded && total > 0" class="rag__pager" aria-label="文档分页">
+          <nav v-if="docsLoaded && !docsError && !docsBusy && total > 0" class="rag__pager" aria-label="文档分页">
             <button
               type="button"
               class="btn btn--ghost btn--sm"
@@ -735,12 +750,12 @@ watch(() => props.capId, () => {
         <WorkbenchSection
           v-if="queryCap"
           title="检索台"
-          subtitle="输入查询，结果按相关度分数排序展示（命中词高亮）。"
+          subtitle="检索当前账号可访问的已发布内容，按相关度排序。要限定文档范围，请到文档集合运行检索对比。"
         >
           <template #notice>
             <!-- 语义就绪：如实展示当前后端实际形态（技术 provider / 模型 + 混排开关）。 -->
             <InfoNote v-if="ragRuntime?.semantic" tone="success">
-              <strong>语义就绪：</strong>embedding <code>{{ ragRuntime.embeddingModel }}</code>（<code>{{
+              <details><summary>语义就绪 · 查看检索配置</summary>向量模型 <code>{{ ragRuntime.embeddingModel }}</code>（<code>{{
                 ragRuntime.embeddingProvider
               }}</code>）· 向量库 <code>{{ ragRuntime.vectorStoreProvider }}</code>。
               <br />
@@ -748,12 +763,12 @@ watch(() => props.capId, () => {
               <strong>{{ onOff(ragRuntime.keywordHybridEnabled) }}</strong> · GraphRAG
               <strong>{{ onOff(ragRuntime.graphEnabled) }}</strong> · 多模态
               <strong>{{ onOff(ragRuntime.multimodalEnabled) }}</strong> · 融合
-              <code>{{ ragRuntime.fusionStrategy }}</code>。
+              <code>{{ ragRuntime.fusionStrategy }}</code>。</details>
             </InfoNote>
             <!-- 降级 或 未探测到运行时：诚实回退到 HashEmbedding 提示（安全默认）。 -->
             <InfoNote v-else tone="warning">
-              <strong>就绪·降级：</strong>默认 <code>HashEmbedding</code> 内存库（确定性降级，<strong>非真实语义</strong>）。
-              接生产语义需配置 <code>qdrant</code> + <code>nomic</code> 等真实向量库 / embedding。
+              <strong>{{ ragRuntime ? '语义检索未就绪' : '暂时无法确认语义检索状态' }}</strong>。建议使用原文中的关键词，并核对来源。
+              <details><summary>查看配置说明</summary>默认降级模式 HashEmbedding 提供非真实语义匹配。管理员可核对向量库（如 qdrant）和向量模型配置。</details>
             </InfoNote>
             <InfoNote v-if="!queryGate.allowed && queryGate.reason" tone="warning">
               {{ queryGate.reason }}
@@ -762,7 +777,7 @@ watch(() => props.capId, () => {
 
           <div class="rag__search">
             <label class="rag__field rag__field--wide">
-              查询
+              你想查找什么？
               <textarea
                 v-model="query"
                 class="form-control"
@@ -773,11 +788,11 @@ watch(() => props.capId, () => {
             </label>
             <div class="rag__params">
               <label class="rag__field">
-                TopK
+                最多返回条数（TopK）
                 <input v-model.number="topK" class="form-control" type="number" min="1" max="50" />
               </label>
               <label class="rag__field">
-                最低分
+                最低相关分（0 到 1）
                 <input
                   v-model.number="minScore"
                   class="form-control"
@@ -812,6 +827,11 @@ watch(() => props.capId, () => {
 
             <InfoNote v-if="searchError" tone="danger" role="alert">{{ searchError }}</InfoNote>
 
+            <div v-if="searched && !searchError && !searchBusy" class="rag__snapshot" role="status">
+              <strong>检索结果 · {{ submittedQuery }}</strong>
+              <span>{{ submittedOptions }}</span>
+              <span v-if="submittedQuery !== query.trim() || optionSummary !== submittedOptions">输入已更改，请重新检索以更新结果。</span>
+            </div>
             <!-- 结果卡（分数排序） -->
             <ul v-if="hits && hits.length" class="rag__hits" aria-live="polite">
               <li v-for="(h, i) in hits" :key="i" class="rag__hit">
@@ -856,7 +876,7 @@ watch(() => props.capId, () => {
               <ResponseViewer phase="success" :data="searchResult" />
             </div>
             <EmptyState
-              v-else-if="!searched"
+              v-else-if="!searched && !searchBusy"
               variant="empty"
               icon="🔎"
               title="尚未检索"
@@ -1272,4 +1292,20 @@ watch(() => props.capId, () => {
 .rag__doctable th:last-child,.rag__doctable td:last-child { position:sticky; right:0; background:var(--surface); min-width:150px; }
 .rag__hit-facts { display:grid; grid-template-columns:auto 1fr; gap:var(--space-2) var(--space-3); font-size:var(--fs-sm); }
 .rag__hit-facts dt { color:var(--text-muted); }.rag__hit-facts dd { margin:0; overflow-wrap:anywhere; }
+
+.dedicated {max-width:1260px;padding:clamp(16px,2.5vw,36px)}
+.dedicated :deep(.wb-sec) {background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:clamp(14px,2vw,24px);min-width:0;margin:0}
+.dedicated :deep(.wb-sec::before){display:none}
+.dedicated [data-rag-section="ingestion"]{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.rag__nav{gap:4px;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.rag__nav a{border:0;text-decoration:none;color:var(--text-muted);font-weight:550}
+.rag__nav a:hover,.rag__nav .router-link-exact-active{background:var(--primary-soft);color:var(--primary)}
+.rag__first{display:block;text-align:center;color:var(--primary);font-size:var(--fs-sm)}
+.rag__snapshot{display:grid;gap:4px;background:var(--primary-soft);padding:14px;border-radius:10px;overflow-wrap:anywhere;font-size:var(--fs-sm)}
+.rag__lookup label{flex:1;min-width:min(200px,100%);max-width:500px}
+@media(max-width:600px){
+ .rag__nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center}
+ .rag__nav a{padding:9px 2px;font-size:13px}
+ .dedicated :deep(.wb-sec__head){flex-wrap:wrap}
+}
 </style>
