@@ -241,6 +241,26 @@ WORKFLOW_ENABLED=true WORKFLOW_DB_PASSWORD=root \
 
 ---
 
+## A.11 已确认退款的持久调度
+
+从 workflow V5 开始可选启用。先执行迁移，再给 workflow-service 和 AgentScope 注入相同的独立 `REFUND_DISPATCH_SECRET`（至少 32 字节）。打开 `WORKFLOW_REFUND_DISPATCH_ENABLED=true`，最后在 AgentScope 打开 `AGENT_REFUND_DISPATCH_ENABLED=true`。只对已启用 `refund_start` 且使用 `refund-v1:` 前缀的请求生效。只读 Worker 保持原权限。
+
+`POST /workflow/refund/dispatch` 接收 AgentScope 在消费一次性确认后签发的 `message`、`dedupeId`、`expiresAt` 和 `proof`，响应字段与 `/workflow/refund/start` 相同。服务必须验证内部身份、agent scope 和短时签名。租户、用户和部门从认证上下文读取。授权在原 JWT、确认或五分钟窗口中最早的截止点失效。接管时校验保存的独立签名和原始字段，不保存 JWT、确认令牌或请求签名，不实时回查外部 IAM。
+
+- `PENDING` 表示已持久受理。先提交意图，再锁定该行执行。服务每 5 秒至多取 8 条候选。数据库连接中断会释放行锁并回滚未提交的执行事务。
+- `COMMITTED` 与 Flowable 实例、幂等账本同事务提交，仅表示流程已发起。重放查询已有回执。等待人工审批时保持 `WAITING_APPROVAL`。
+- `REVIEW` 表示授权过期、校验不通过、请求被拒或累计三次执行失败，停止自动执行。两次退避分别为 5 秒与 10 秒。两种终态均清空调度表诉求正文。
+- 收到超时或 503 时，按原身份和参数查 `/workflow/refund/receipt`。404 不证明未提交。运维可按租户和摘要键检查 `WF_REFUND_DISPATCH` 状态、次数与截止时间，并核对 `WF_IDEMPOTENCY` 和审批记录。人工核对前禁止换键补发。冲突返回 409。
+
+恢复边界从意图提交开始。此前中断需原用户核对回执后重新确认。模型评估可能在事务回滚后再次执行，外部支付不在此事务内。回滚时先暂停新发起，保留 Java 调度器至待执行记录排空，核对 REVIEW 后再停用，保留迁移与账本。密钥轮换前也需排空，否则原授权会转人工。
+
+隔离 MySQL 验证使用本机 dev_infra 和独立临时库。第二项还需同级 AgentScope 的虚拟环境。
+
+```bash
+python3 deploy/test-workflow-receipt-mysql.py --case dispatch
+AGENTSCOPE_TEST_PYTHON="$PWD/../agentscope-platform/.venv/bin/python" python3 deploy/test-workflow-receipt-mysql.py --case dispatch-http
+```
+
 # B. LLM 编排模式（Anthropic《Building Effective Agents》光谱）
 
 **一句话定位**：Anthropic 把 LLM 系统分成 **workflow**（预定义代码路径编排 LLM 调用）与 **agent**（LLM 自己决定流程）。本平台把该文的 **5 种 workflow 模式 + agent** 全部落地，主要在 `agent-service`（:8085），路由落在 `conversation-service`（:8081）。编排端点在 `AGENT_ENABLED=true`（默认 true）时即挂载。

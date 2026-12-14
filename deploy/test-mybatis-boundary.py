@@ -32,9 +32,9 @@ for path in ROOT.glob("*/src/main/java/**/*.java"):
             errors.append(f"Mapper must use named typed parameters and reviewed XML: {relative}")
 
 xmls = list(ROOT.glob("*/src/main/resources/com/**/*Mapper.xml"))
-# 渠道出站登记新增一个持久化Mapper，清单总数随实际新增同步。
-if len(xmls) != 26:
-    errors.append(f"expected 26 owned Mapper XMLs; update inventory when adding one, found {len(xmls)}")
+# 退款调度新增一个持久化Mapper，清单总数随实际新增同步。
+if len(xmls) != 27:
+    errors.append(f"expected 27 owned Mapper XMLs; update inventory when adding one, found {len(xmls)}")
 for path in xmls:
     text = path.read_text()
     relative = path.relative_to(ROOT).as_posix()

@@ -122,7 +122,9 @@ class SchemaMigrationRunnerTest {
         DataSource dataSource = h2("flowable_schema");
         SchemaMigrationRunner.Result result = SchemaMigrationRunner.migrate(dataSource, SchemaName.WORKFLOW);
 
-        assertEquals("4", result.targetVersion());
+        assertEquals("5", result.targetVersion());
+        assertEquals(1, count(dataSource,
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='WF_REFUND_DISPATCH'"));
         assertEquals(1, count(dataSource,
                 "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='ACT_RE_PROCDEF'"));
         assertEquals(1, count(dataSource,

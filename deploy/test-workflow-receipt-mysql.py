@@ -12,8 +12,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--container", default="dev-infra-mysql84-1")
     parser.add_argument("--port", type=int, default=43306)
-    parser.add_argument("--case", choices=["receipt", "concurrency", "logical-delete"], default="receipt")
+    parser.add_argument("--case", choices=["receipt", "concurrency", "logical-delete", "dispatch", "dispatch-http"], default="receipt")
     args = parser.parse_args()
+    if args.case == "dispatch-http" and not os.environ.get("AGENTSCOPE_TEST_PYTHON"):
+        parser.error("AGENTSCOPE_TEST_PYTHON is required for dispatch-http")
     repository = Path(__file__).resolve().parents[1]
     details = json.loads(subprocess.check_output(["docker", "inspect", args.container], text=True))[0]
     configuration = dict(item.split("=", 1) for item in details["Config"]["Env"] if "=" in item)
@@ -31,6 +33,8 @@ def main() -> int:
     log = repository / "workflow-service" / "target" / ("workflow-" + args.case + "-mysql.log")
     log.parent.mkdir(parents=True, exist_ok=True)
     tests = {
+        "dispatch": "WorkflowIdempotencyAtomicityTest#dispatchRecoveryCompetesWithReplayAfterCrash",
+        "dispatch-http": "WorkflowIdempotencyAtomicityTest#dispatchAcrossAgentScopeHttpAndFlowable",
         "receipt": "WorkflowIdempotencyAtomicityTest#lostStartResponseCanReadReceiptWithoutAnotherCreation",
         "concurrency": "WorkflowIdempotencyAtomicityTest#concurrentSameRequestCreatesExactlyOneProcess",
         "logical-delete": "WorkflowLogicalDeleteTest",

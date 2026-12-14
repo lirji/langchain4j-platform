@@ -35,6 +35,9 @@ platform:
 app:
   workflow:
     enabled: ${WORKFLOW_ENABLED:true}
+    refund-dispatch:
+      enabled: ${WORKFLOW_REFUND_DISPATCH_ENABLED:false}
+      secret: ${REFUND_DISPATCH_SECRET:}
     datasource:
       url: ${WORKFLOW_DB_URL:jdbc:mysql://localhost:3306/flowable?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&nullCatalogMeansCurrent=true}
       username: ${WORKFLOW_DB_USER:workflow_app}

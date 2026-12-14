@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lrj.platform.workflow.mapper.RefundDispatchMapper">
+    <insert id="enqueue">
+        INSERT INTO WF_REFUND_DISPATCH
+            (DISPATCH_ID,TENANT_ID,USER_ID,DEPARTMENT,DEDUPE_ID,REQUEST_HASH,SEAL,MESSAGE_TEXT,EXPIRES_AT,
+             STATUS,NEXT_ATTEMPT_AT,CREATED_AT,UPDATED_AT)
+        VALUES (#{row.dispatchId},#{row.tenantId},#{row.userId},#{row.department},#{row.dedupeId},
+                #{row.requestHash},#{row.seal},#{row.messageText},#{row.expiresAt},'PENDING',#{now},#{now},#{now})
+        ON DUPLICATE KEY UPDATE DISPATCH_ID=DISPATCH_ID
+    </insert>
+    <select id="due" resultType="string">
+        SELECT DISPATCH_ID FROM WF_REFUND_DISPATCH
+        WHERE DELETED=0 AND STATUS='PENDING' AND NEXT_ATTEMPT_AT &lt;= #{now}
+        ORDER BY NEXT_ATTEMPT_AT,DISPATCH_ID LIMIT 8
+    </select>
+    <select id="lock" resultType="com.lrj.platform.workflow.mapper.RefundDispatchMapper$Intent">
+        SELECT DISPATCH_ID AS dispatchId,TENANT_ID AS tenantId,USER_ID AS userId,DEPARTMENT,
+               DEDUPE_ID AS dedupeId,REQUEST_HASH AS requestHash,SEAL,MESSAGE_TEXT AS messageText,
+               EXPIRES_AT AS expiresAt,STATUS,ATTEMPTS,NEXT_ATTEMPT_AT AS nextAttemptAt
+        FROM WF_REFUND_DISPATCH WHERE DELETED=0 AND DISPATCH_ID=#{id} FOR UPDATE
+    </select>
+    <update id="finish">
+        UPDATE WF_REFUND_DISPATCH SET STATUS=#{status}, MESSAGE_TEXT=NULL, UPDATED_AT=#{now}
+        WHERE DELETED=0 AND DISPATCH_ID=#{id} AND STATUS='PENDING'
+    </update>
+    <update id="retry">
+        UPDATE WF_REFUND_DISPATCH SET ATTEMPTS=ATTEMPTS+1, NEXT_ATTEMPT_AT=#{due}, UPDATED_AT=#{now}
+        <if test="review">, STATUS='REVIEW', MESSAGE_TEXT=NULL</if>
+        WHERE DELETED=0 AND DISPATCH_ID=#{id} AND STATUS='PENDING' AND ATTEMPTS=#{attempts}
+    </update>
+</mapper>

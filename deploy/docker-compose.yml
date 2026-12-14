@@ -332,6 +332,8 @@ services:
       APP_TOKEN_BUDGET_STORE: ${TOKEN_BUDGET_STORE:-redis}
       APP_TOKEN_BUDGET_TIMEZONE: ${TOKEN_BUDGET_TIMEZONE:-Asia/Shanghai}
       WORKFLOW_ENABLED: "true"
+      WORKFLOW_REFUND_DISPATCH_ENABLED: ${WORKFLOW_REFUND_DISPATCH_ENABLED:-false}
+      REFUND_DISPATCH_SECRET: ${REFUND_DISPATCH_SECRET:-}
       WORKFLOW_DB_URL: jdbc:mysql://mysql:3306/flowable?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       WORKFLOW_DB_USER: workflow_app
       WORKFLOW_DB_PASSWORD: workflow-app-dev

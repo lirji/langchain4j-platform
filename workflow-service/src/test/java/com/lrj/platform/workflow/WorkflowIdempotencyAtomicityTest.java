@@ -1,6 +1,9 @@
 package com.lrj.platform.workflow;
 
 import com.lrj.platform.audit.AuditLogger;
+import com.lrj.platform.protocol.workflow.RefundDispatchRequest;
+import com.lrj.platform.security.OutboundWebhookSigner;
+import java.time.Instant;
 import com.lrj.platform.security.OutboundCallbackPolicy;
 import com.lrj.platform.security.TenantContext;
 import org.flowable.engine.ProcessEngine;
@@ -93,6 +96,185 @@ class WorkflowIdempotencyAtomicityTest {
                 store,
                 transactionManager);
         executor = Executors.newFixedThreadPool(2);
+    }
+
+    private static final String SECRET = "test-only-dispatch-secret-at-least-32-bytes";
+    private static final String KEY = "agent-refund-" + "a".repeat(64);
+
+    private RefundDispatch dispatch() {
+        var ds = jdbc.getDataSource();
+        return new RefundDispatch(ds, new DataSourceTransactionManager(ds), service, SECRET);
+    }
+
+    private RefundDispatchRequest signedRequest() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("agent"), "sales"));
+        var expires = Instant.now().plusSeconds(90);
+        var proof = OutboundWebhookSigner.sign(SECRET, "refund.dispatch.v1", KEY, expires,
+                WorkflowService.sha256("acme", "alice", "sales", "退款订单 101"));
+        return new RefundDispatchRequest("退款订单 101", KEY, proof.timestamp(), proof.signature());
+    }
+
+    @Test
+    void dispatchRecoveryCompetesWithReplayAfterCrash() throws Exception {
+        var request = signedRequest();
+        // 进程在意图提交后停止。两个新执行器使用独立连接竞争恢复。
+        dispatch().accept(request);
+        assertThat(ledgerCount()).isZero();
+        var worker = dispatch();
+        var other = dispatch();
+        delegates.blockFirstAssess();
+        var first = executor.submit(worker::recover);
+        try {
+            assertThat(delegates.awaitFirstAssess()).isTrue();
+            var second = executor.submit(other::recover);
+            delegates.releaseFirstAssess();
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+        } finally {
+            delegates.releaseFirstAssess();
+        }
+        var result = other.submit(request);
+        assertThat(result.deduplicated()).isTrue();
+        assertThat(service.refundReceipt("default", request.message(), KEY, null).instanceId())
+                .isEqualTo(result.instanceId());
+        assertThat(delegates.assessCalls).hasValue(1);
+        assertThat(ledgerCount()).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM WF_REFUND_DISPATCH WHERE STATUS='COMMITTED' AND MESSAGE_TEXT IS NULL", Integer.class)).isOne();
+    }
+
+    @Test
+    void dispatchRejectsChangedAuthorityAndStopsExpiredWork() {
+        var request = signedRequest();
+        var worker = dispatch();
+        worker.accept(request);
+        for (var caller : java.util.List.of(
+                new TenantContext.Tenant("acme", "alice", Set.of(), "sales"),
+                new TenantContext.Tenant("acme", "bob", Set.of("agent"), "sales"),
+                new TenantContext.Tenant("acme", "alice", Set.of("agent"), "other"),
+                new TenantContext.Tenant("other", "alice", Set.of("agent"), "sales"))) {
+            TenantContext.set(caller);
+            assertThatThrownBy(() -> worker.submit(request)).isInstanceOf(ResponseStatusException.class)
+                    .hasMessageContaining("403");
+        }
+        signedRequest();
+        assertThatThrownBy(() -> worker.submit(new RefundDispatchRequest("changed", KEY,
+                request.expiresAt(), request.proof()))).hasMessageContaining("403");
+        jdbc.update("UPDATE WF_REFUND_DISPATCH SET EXPIRES_AT=1");
+        worker.recover();
+        assertThat(jdbc.queryForObject("SELECT STATUS FROM WF_REFUND_DISPATCH", String.class)).isEqualTo("REVIEW");
+        assertThat(ledgerCount()).isZero();
+        assertThat(TenantContext.current().department()).isEqualTo("sales");
+    }
+
+    @Test
+    void dispatchRollsBackAndRecoversAfterTransientFailure() {
+        var request = signedRequest();
+        var worker = dispatch();
+        delegates.failAssess = true;
+        assertThatThrownBy(() -> worker.submit(request)).isInstanceOf(RuntimeException.class);
+        assertThat(ledgerCount()).isZero();
+        assertThat(jdbc.queryForObject("SELECT ATTEMPTS FROM WF_REFUND_DISPATCH", Integer.class)).isOne();
+        delegates.failAssess = false;
+        jdbc.update("UPDATE WF_REFUND_DISPATCH SET NEXT_ATTEMPT_AT=0");
+        dispatch().recover();
+        assertThat(ledgerCount()).isOne();
+        assertThat(worker.submit(request).deduplicated()).isTrue();
+    }
+
+    @Test
+    void dispatchCannotCommitApprovalWithoutCompletionMarker() {
+        var request = signedRequest();
+        var worker = dispatch();
+        jdbc.execute("ALTER TABLE WF_REFUND_DISPATCH ADD CONSTRAINT TEST_FAIL_MARKER CHECK (STATUS <> 'COMMITTED')");
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            jdbc.update("UPDATE WF_REFUND_DISPATCH SET NEXT_ATTEMPT_AT=0");
+            assertThatThrownBy(() -> worker.submit(request)).hasMessageContaining("503");
+            assertThat(ledgerCount()).isZero();
+            assertThat(processCount()).isZero();
+            assertThat(engine.getTaskService().createTaskQuery().count()).isZero();
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM WF_REFUND_DISPATCH WHERE STATUS='REVIEW' AND ATTEMPTS=3 AND MESSAGE_TEXT IS NULL", Integer.class)).isOne();
+        jdbc.execute("ALTER TABLE WF_REFUND_DISPATCH DROP CONSTRAINT TEST_FAIL_MARKER");
+        worker.recover();
+        assertThatThrownBy(() -> worker.submit(request)).hasMessageContaining("503");
+        assertThat(ledgerCount()).isZero();
+        assertThat(delegates.assessCalls).hasValue(3);
+    }
+
+    @Test
+    void dispatchDetectsConflictingSignedPayloadAndTamperedIntent() {
+        var request = signedRequest();
+        var worker = dispatch();
+        worker.accept(request);
+        var proof = OutboundWebhookSigner.sign(SECRET, "refund.dispatch.v1", KEY,
+                Instant.ofEpochSecond(request.expiresAt()), WorkflowService.sha256("acme", "alice", "sales", "另一笔退款"));
+        assertThatThrownBy(() -> worker.submit(new RefundDispatchRequest("另一笔退款", KEY, proof.timestamp(), proof.signature())))
+                .hasMessageContaining("409");
+        jdbc.update("UPDATE WF_REFUND_DISPATCH SET MESSAGE_TEXT='changed'");
+        worker.recover();
+        assertThat(jdbc.queryForObject("SELECT STATUS FROM WF_REFUND_DISPATCH", String.class)).isEqualTo("REVIEW");
+        assertThat(ledgerCount()).isZero();
+    }
+
+    /** Java 发出临时身份，Python 消费一次授权。模拟首个进程只提交意图就退出。 */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "AGENTSCOPE_TEST_PYTHON", matches = ".+")
+    void dispatchAcrossAgentScopeHttpAndFlowable() throws Exception {
+        String secret = "test-only-internal-jwt-secret-at-least-32-bytes";
+        var tokens = new com.lrj.platform.security.InternalToken(secret, java.time.Duration.ofMinutes(3));
+        var owner = new TenantContext.Tenant("acme", "alice", Set.of("agent"), "sales");
+        var json = new tools.jackson.databind.ObjectMapper();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var calls = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        var problems = new java.util.concurrent.CopyOnWriteArrayList<Throwable>();
+        server.createContext("/workflow/refund/", exchange -> {
+            try (exchange) {
+                String path = exchange.getRequestURI().getPath();
+                calls.add(path);
+                TenantContext.set(tokens.verify(exchange.getRequestHeaders().getFirst("X-Internal-Token")));
+                assertThat(TenantContext.current()).isEqualTo(owner);
+                if (path.endsWith("/dispatch")) {
+                    dispatch().accept(json.readValue(exchange.getRequestBody(), RefundDispatchRequest.class));
+                    // 第二个执行器接管并提交，首次 HTTP 响应丢失。
+                    dispatch().recover();
+                    exchange.sendResponseHeaders(503, -1);
+                    return;
+                }
+                var receipt = json.readValue(exchange.getRequestBody(),
+                        com.lrj.platform.protocol.workflow.RefundReceiptRequest.class);
+                var result = service.refundReceipt(receipt.chatId(), receipt.message(), receipt.dedupeId(), null);
+                byte[] body = json.writeValueAsBytes(result);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            } catch (Throwable problem) {
+                problems.add(problem);
+            } finally {
+                TenantContext.clear();
+            }
+        });
+        server.start();
+        try {
+            var builder = new ProcessBuilder(System.getenv("AGENTSCOPE_TEST_PYTHON"), "-I", "-B",
+                    "src/test/resources/refund_dispatch_probe.py", Integer.toString(server.getAddress().getPort()));
+            builder.environment().clear();
+            builder.environment().put("TEST_INTERNAL_SECRET", secret);
+            builder.environment().put("TEST_INTERNAL_TOKEN", tokens.mint(owner));
+            builder.environment().put("TEST_DISPATCH_SECRET", SECRET);
+            var process = builder.inheritIO().start();
+            try {
+                assertThat(process.waitFor(40, TimeUnit.SECONDS)).isTrue();
+                assertThat(problems).isEmpty();
+                assertThat(calls).containsExactly("/workflow/refund/dispatch", "/workflow/refund/receipt");
+                assertThat(process.exitValue()).isZero();
+            } finally {
+                if (process.isAlive()) process.destroyForcibly();
+            }
+            assertThat(ledgerCount()).isOne();
+            assertThat(delegates.assessCalls).hasValue(1);
+        } finally {
+            server.stop(0);
+        }
     }
 
     @AfterEach
