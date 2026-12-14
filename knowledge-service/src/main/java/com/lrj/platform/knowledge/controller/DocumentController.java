@@ -137,17 +137,17 @@ public class DocumentController {
      * {@code total} 即调用方可见文档总数。{@code page} 1-based；{@code size} 缺省 {@code 10}、上限 {@code 100}
      * （越界由 service clamp）。不带 {@code page} 的旧调用仍走上面的完整数组入口（向后兼容）。
      */
-    @GetMapping(params = {"page", "!keyword"})
+    @GetMapping(params = "page")
     public PagedDocuments listPaged(@RequestParam(required = false) String visibility,
                                     @RequestParam(defaultValue = "1") int page,
                                     @RequestParam(required = false) Integer size) {
         return documents.listPaged(isPublic(visibility), page, size == null ? 0 : size);
     }
 
-    /** 只在授权可见的元数据中搜索，不读取文档正文。 */
+    /** 同时带 page 和 keyword 时，Spring 优先匹配此更具体的映射，只搜索已授权元数据。 */
     @GetMapping(params = {"page", "keyword"})
     public PagedDocuments search(@RequestParam(required = false) String visibility,
-                                 @RequestParam int page, @RequestParam(defaultValue = "0") int size,
+                                 @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "0") int size,
                                  @RequestParam String keyword) {
         if (keyword.length() > 128) {
             throw new org.springframework.web.server.ResponseStatusException(
