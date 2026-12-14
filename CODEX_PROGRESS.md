@@ -88,3 +88,9 @@
 - AgentScope 82db5d1 和本仓库 feat/memory-v2-extraction 完成多条候选、八类分类、模型自评、原文核验、批次幂等与逐条版本审核。部署前先运行 V5。Compose 默认启用多条，现有 Docker 栈未变更。见[实施方案](docs/design/memory-knowledge-operations/MEMORY_V2_IMPLEMENTATION.md)。
 - Java 全仓 1871 项，32 项按环境跳过，零错误与失败。隔离 MySQL 22 项通过。前端类型检查、621 项测试、构建和 Chrome 联调通过。AgentScope 726 项和 8 个 shadow 样本通过。仅使用模型替身，未验证真实模型准确率。
 - 下阶段 M4 从精确与语义去重、冲突建议和用户确认开始。注意否定与并存事实，禁止自动覆盖已确认记忆。
+
+### M4–M7 生命周期、授权、管理中心和验收
+
+- AgentScope cf315f9 与本仓库 feat/memory-v2-lifecycle 完成合并、版本擦除、动态排序、作用域和检查点权限复核、独立管理中心及合成样本验收。先迁移 conversation V6，再升级服务。授权生效后禁止直接回退到忽略作用域的旧 Java。
+- Maven 全仓 1873 项含 32 个环境跳过，失败和错误为零。隔离 MySQL 24 项通过。前端类型检查、623 项用例、构建及 Chrome 桌面和移动端通过。AgentScope 752 项和追加冻结响应后的 25 项生命周期测试通过。27 次合成模型请求，混合召回 22/22，提取 16/16，关系分类 20/20。详细口径、失败样本、开关和回退见[实施方案](docs/design/memory-knowledge-operations/MEMORY_V2_IMPLEMENTATION.md)。
+- 使用本机独立 Docker 依赖与测试身份。未修改既有整栈，未部署生产。真实用户向量回填、生产备份恢复、真实 SSO 与多实例灾备演练未执行。合成样本外发授权仅用于本次验收。
