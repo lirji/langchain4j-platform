@@ -8,6 +8,30 @@ try {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   const calls = []
+  const writes = []
+  const agent = {
+    id: 'a1',
+    kind: 'agent',
+    title: '售后助手',
+    revision: 3,
+    mine: true,
+    state: 'TEAM',
+    config: { prompt: '核对政策', model: 'r1', library: 'library-1', tool: 'none' },
+  }
+  const application = {
+    id: 'app1',
+    kind: 'app',
+    title: '客服工作台',
+    revision: 2,
+    mine: true,
+    state: 'OFF',
+    config: { model: 'a1' },
+  }
+  const liveAssets = {
+    a1: agent,
+    r1: { id: 'r1', kind: 'route', title: '演示路由1', revision: 2, state: 'TEAM' },
+    'library-1': { id: 'library-1', kind: 'library', title: '验收集合', revision: 1, state: 'PERSONAL' },
+  }
   await page.route('**/*', (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -31,8 +55,24 @@ try {
     if (request.method() === 'OPTIONS') return reply({})
     if (path.startsWith('/auth/')) return route.fulfill({ status: 401, json: {} })
     if (path.endsWith('/catalog')) return reply({ admin: true, models: ['demo'], rag: true, mcp: false })
+    if (request.method() === 'PUT' && path.includes('/workspace/assets/')) {
+      const data = request.postDataJSON()
+      writes.push(data)
+      const saved = { ...data, id: path.split('/').at(-1), revision: data.expected + 1, mine: true }
+      if (data.state === 'PERSONAL') liveAssets[saved.id] = saved
+      return reply(saved)
+    }
+    if (path.endsWith('/assets/app1')) return route.fulfill({ status: 404, json: {} })
+    if (path.includes('/workspace/assets/') && liveAssets[path.split('/').at(-1)])
+      return reply(liveAssets[path.split('/').at(-1)])
+    if (path.endsWith('/test/a1')) return reply({ reply: '已核对政策', model: 'demo', elapsed: 25 })
     if (path.endsWith('/assets')) {
       const kind = url.searchParams.get('kind')
+      if (kind === 'agent')
+        return reply([
+          url.searchParams.get('live') === 'true' ? agent : { ...agent, state: 'DRAFT', revision: 4 },
+        ])
+      if (kind === 'app') return reply([application])
       if (kind === 'library')
         return reply([
           {
@@ -153,6 +193,43 @@ try {
     await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
     'studio overflow',
   )
+  await open('studio')
+  await page.locator('.card').filter({ hasText: '售后助手' }).click()
+  await page.getByText('当前生效 · v3 · 租户共享').waitFor()
+  await page.getByText('v4 · 草稿', { exact: true }).waitFor()
+  await page.locator('.steps').getByText('调试效果').click()
+  await page.getByLabel('本次测试问题').fill('能否退款')
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await page.getByText('测试已保存版本').click()
+  assert(!calls.some((u) => u.pathname.endsWith('/test/a1')))
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByText('测试已保存版本').click()
+  await page.getByText('本次调试记录').waitFor()
+  await page.getByLabel('本次测试问题').fill('新问题')
+  await page.getByText(/本次提问 · 能否退款/).waitFor()
+  await open('applications')
+  await page.locator('.card').filter({ hasText: '客服工作台' }).click()
+  await page.locator('.steps').getByText('发布设置').click()
+  await page.getByText(/含个人发布的资源/).waitFor()
+  assert(await page.getByRole('button', { name: '共享给租户' }).isDisabled())
+  await page.locator('.steps').getByText('调用与密钥').click()
+  await page.getByText('暂无可访问的发布版').waitFor()
+  assert.equal(await page.getByText('生成或轮换密钥').count(), 0)
+  await page.getByText('撤销密钥').waitFor()
+  assert(!calls.some((u) => u.pathname.includes('/keys/')))
+  await page.getByRole('button', { name: '新建', exact: true }).click()
+  await page.getByPlaceholder('例如，客服工作台').fill('测试应用')
+  await page.getByRole('combobox', { name: '发布的智能体' }).selectOption('a1')
+  await page.getByText('保存草稿', { exact: true }).click()
+  await page.getByText(/含个人发布的资源/).waitFor()
+  assert.equal(writes[0].state, 'DRAFT')
+  assert.equal(writes[0].config.model, 'a1')
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: '个人发布' }).click()
+  await page.getByText('调用说明 · 生效版 v2').waitFor()
+  assert.equal(writes[1].expected, 1)
+  assert.equal(writes[1].state, 'PERSONAL')
+  assert(!calls.some((u) => u.pathname.includes('/keys/')))
   await open('libraries')
   await page.getByRole('button', { name: '新建集合' }).click()
   await page.getByText('清空跨页选择').waitFor()

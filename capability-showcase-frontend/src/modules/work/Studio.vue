@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import ReleasePreview from './ReleasePreview.vue'
 import ReleaseImpact from './ReleaseImpact.vue'
 import AssetPicker from './AssetPicker.vue'
-import { computed, ref } from 'vue'
+import Icon from '../../components/layout/navigation/NavModuleIcon.vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useSessionStore } from '../../stores/session'
 import { governanceJson } from '../../api/governanceTransport'
 import { ApiError, humanizeError } from '../../api/errors'
@@ -12,6 +14,12 @@ import { useRead } from './read'
 import { root, list, history, save, type Asset, states } from './assets'
 import { onBeforeRouteLeave } from 'vue-router'
 const props = defineProps<{ kind: string; title: string }>()
+const guided = ['agent', 'app'].includes(props.kind)
+const noun = props.kind === 'agent' ? '智能体' : '应用'
+const steps =
+  props.kind === 'agent' ? ['基础配置', '调试效果', '发布设置'] : ['绑定智能体', '发布设置', '调用与密钥']
+const tab = ref(steps[0])
+const editor = ref<HTMLElement>()
 const session = useSessionStore(),
   request = useAbortable(),
   offset = ref(0)
@@ -74,12 +82,62 @@ const valid = computed(
         ? draft.value.config.model
         : draft.value.config.prompt?.trim() && draft.value.config.model),
 )
+const missing = computed(() => {
+  const v = draft.value
+  if (!v) return []
+  const fields = []
+  if (!v.title.trim()) fields.push('名称')
+  if (props.kind === 'agent' && !v.config.prompt?.trim()) fields.push('目标提示词')
+  if (!v.config.model) fields.push(props.kind === 'agent' ? '模型路由' : '已发布的智能体')
+  return fields
+})
+// 草稿与生效版本独立，按服务端返回值展示。每次切换时取消旧查询。
+const liveRequest = useAbortable()
+const live = ref<Asset>()
+const liveMessage = ref('')
+async function refreshLive() {
+  const v = draft.value
+  liveRequest.abort()
+  live.value = undefined
+  liveMessage.value = ''
+  if (!guided || !v?.revision) return
+  const { signal } = liveRequest.fresh()
+  liveMessage.value = '正在核对发布状态…'
+  try {
+    const result = await governanceJson<Asset>(root + '/assets/' + v.id, session.runContext(signal))
+    if (signal.aborted) return
+    if (result?.id !== v.id || result.kind !== props.kind || !['TEAM', 'PERSONAL'].includes(result.state))
+      throw new Error('无法确认发布状态')
+    live.value = result
+    liveMessage.value = ''
+  } catch (e) {
+    if (!signal.aborted)
+      liveMessage.value =
+        e instanceof ApiError && e.status === 404
+          ? '暂无可访问的发布版'
+          : '发布状态未确认 · ' + humanizeError(e)
+  }
+}
+watch(draft, refreshLive, { flush: 'sync' })
+function focusEditor() {
+  void nextTick(() => {
+    if (window.matchMedia?.('(max-width: 800px)').matches) editor.value?.scrollIntoView?.({ block: 'start' })
+  })
+}
+function switchStep(step: string) {
+  if (step !== '调用与密钥') secret.value = ''
+  tab.value = step
+  if (step !== steps[0]) void refreshLive()
+  focusEditor()
+}
 function leave() {
   return !(busy.value || dirty.value) || confirm('有未保存内容或请求正在处理，仍要离开？')
 }
 onBeforeRouteLeave(leave)
 function choose(v?: Asset) {
-  if (!leave()) return
+  if (busy.value || !leave()) return
+  tab.value = steps[0]
+  focusEditor()
   draft.value = v
     ? JSON.parse(JSON.stringify(v))
     : {
@@ -109,6 +167,9 @@ function restore(v: Asset) {
   draft.value.config = JSON.parse(JSON.stringify(v.config))
   draft.value.title = v.title
   dirty.value = true
+  tab.value = steps[0]
+  secret.value = ''
+  output.value = ''
   note.value = '已载入 v' + v.revision + '，保存后生成新版本'
 }
 function turn(n: number) {
@@ -133,19 +194,23 @@ const stages: Record<string, string> = {
   MODEL: '模型调用',
   FALLBACK: '备用模型',
 }
-const runs = ref<{ label: string; reply: Reply }[]>([])
+const runs = ref<{ label: string; reply: Reply; inputQuestion: string }[]>([])
 function remember(label: string, reply: Reply) {
-  runs.value = [{ label, reply }, ...runs.value].slice(0, 6)
+  runs.value = [
+    { label, reply, inputQuestion: props.kind === 'route' ? '' : question.value.trim() },
+    ...runs.value,
+  ].slice(0, 6)
 }
 function usePrompt(item: Asset) {
   if (draft.value) {
+    if (draft.value.config.prompt?.trim() && !confirm('用所选模板替换当前提示词？')) return
     draft.value.config.prompt = item.config.prompt
     dirty.value = true
   }
 }
 async function manageKey(revoke: boolean, bound = false) {
   const user = member.value.trim()
-  if (bound && !user) return
+  if ((!revoke && !live.value) || (bound && !user)) return
   const v = draft.value
   if (
     !v ||
@@ -181,9 +246,21 @@ async function manageKey(revoke: boolean, bound = false) {
 async function act(action: string) {
   const v = draft.value
   if (!v || busy.value) return
+  if (guided && action === 'run' && (dirty.value || !live.value)) return
   if (
     ['TEAM', 'PERSONAL', 'OFF'].includes(action) &&
-    !confirm('确认将「' + v.title + '」更新至' + states[action] + '？共享会公开当前配置及提示词给租户成员。')
+    !confirm(
+      '确认将「' +
+        v.title +
+        '」更新至' +
+        states[action] +
+        '？' +
+        (action === 'TEAM'
+          ? '当前配置及提示词将对租户成员可见。'
+          : action === 'OFF'
+            ? '现有调用将无法继续使用此发布版。'
+            : '仅本人可访问，其他成员将失去访问权限。'),
+    )
   )
     return
   if (
@@ -221,6 +298,11 @@ async function act(action: string) {
       dirty.value = false
       versions.value = []
       market.value = false
+      if (guided) {
+        tab.value =
+          action === 'DRAFT' ? steps[1] : props.kind === 'app' && action !== 'OFF' ? '调用与密钥' : '发布设置'
+        focusEditor()
+      }
       note.value = '已保存 v' + updated.revision + ' · ' + states[updated.state]
       turn(0)
     } else {
@@ -232,7 +314,7 @@ async function act(action: string) {
         { question: probing ? v.config.model : question.value },
       )
       if (signal.aborted) return
-      remember(probing ? '模型探测' : action === 'run' ? '发布版' : '保存版 v' + v.revision, answer)
+      remember(probing ? '模型探测' : action === 'run' ? '发布版' : '最新保存版', answer)
       output.value = answer.reply
       note.value =
         answer.model +
@@ -265,6 +347,7 @@ function clearRuns() {
   <div class="work">
     <header class="line">
       <h1>{{ title }}</h1>
+      <RouterLink v-if="kind === 'app'" to="/work/studio">配置智能体 →</RouterLink>
       <RouterLink v-if="kind === 'agent'" to="/work/models">管理模型路由 →</RouterLink>
     </header>
     <p class="muted" v-if="kind === 'route'">
@@ -282,53 +365,122 @@ function clearRuns() {
       {{ catalog.error.value || items.error.value || plugins.error.value }}
     </p>
     <div class="columns">
-      <section class="box stack">
+      <section class="box stack sidebar">
         <div class="line">
           <button v-if="permitted" class="btn btn--primary" :disabled="busy" @click="choose()">新建</button
           ><span v-else>管理员可维护</span><button class="link" @click="items.load">刷新</button>
         </div>
-        <input
-          type="search"
-          v-model="search"
-          maxlength="120"
-          placeholder="按名称跨页搜索"
-          @keydown.enter.prevent="searchAll"
-        /><button class="link" @click="searchAll">搜索全部</button>
-        <label v-if="kind === 'app'"
+        <div class="finder">
+          <input
+            aria-label="按名称跨页搜索"
+            type="search"
+            v-model="search"
+            maxlength="120"
+            placeholder="按名称跨页搜索"
+            @keydown.enter.prevent="searchAll"
+          /><button class="link" @click="searchAll">搜索</button>
+        </div>
+        <label class="market" v-if="kind === 'app'"
           ><input type="checkbox" v-model="market" @change="turn(0)" /> 应用市场 · 仅看生效发布版</label
         >
-        <button
-          class="card"
-          v-for="v in filtered"
-          :key="v.id"
-          :aria-pressed="v.id === draft?.id"
-          :disabled="busy"
-          @click="choose(v)"
-        >
-          <b>{{ v.title }}</b
-          ><small>v{{ v.revision }} · {{ states[v.state] }} · {{ v.mine ? '本人' : '来自组织' }}</small>
-        </button>
-        <p v-if="!filtered?.length" class="muted">
+        <div v-if="filtered?.length" class="cards">
+          <button
+            class="card"
+            v-for="v in filtered"
+            :key="v.id"
+            :aria-pressed="v.id === draft?.id"
+            :disabled="busy"
+            @click="choose(v)"
+          >
+            <b>{{ v.title }}</b
+            ><small>v{{ v.revision }} · {{ states[v.state] }} · {{ v.mine ? '本人' : '来自组织' }}</small>
+          </button>
+        </div>
+        <p v-if="!filtered?.length && !items.error.value" class="muted">
           {{ items.busy.value ? '正在加载…' : '本页暂无匹配配置' }}
         </p>
-        <div class="row">
+        <div class="row" v-if="offset || filtered?.length === 50">
           <button class="link" :disabled="offset === 0" @click="turn(offset - 50)">上一页</button
           ><button class="link" :disabled="items.data.value?.length !== 50" @click="turn(offset + 50)">
             下一页
           </button>
         </div>
       </section>
-      <section class="box stack">
-        <p v-if="!draft" class="empty">选择已有配置或新建{{ title }}。</p>
+
+      <section class="box stack editor" ref="editor">
+        <div v-if="!draft && guided" class="guide">
+          <Icon :name="kind === 'agent' ? 'agent' : 'upload'" />
+          <h2>{{ kind === 'agent' ? '创建一个能完成具体任务的智能体' : '把智能体发布为可调用的应用' }}</h2>
+          <p class="muted">从列表选择已有{{ noun }}，或从第一步开始。</p>
+          <ol>
+            <li v-for="(step, i) in steps" :key="step">
+              <b>{{ step }}</b>
+              <p>
+                {{
+                  (kind === 'agent'
+                    ? [
+                        '说明工作目标，选择已发布的模型路由。',
+                        '保存草稿，用真实业务问题检查回答。',
+                        '决定仅自己使用或共享给租户成员。',
+                      ]
+                    : [
+                        '选择已发布的智能体，填写应用名称。',
+                        '核对可见范围和依赖版本。',
+                        '发布后配置调用密钥，查看接入示例。',
+                      ])[i]
+                }}
+              </p>
+            </li>
+          </ol>
+          <button class="btn btn--primary" @click="choose()">新建{{ noun }}</button>
+        </div>
+        <p v-else-if="!draft" class="empty">选择已有配置或新建{{ title }}。</p>
         <template v-else>
-          <h2>{{ draft.title || '新建配置' }} · v{{ draft.revision }}{{ dirty ? ' · 未保存' : '' }}</h2>
+          <div class="line">
+            <h2>{{ draft.title || (guided ? '新建' + noun : '新建配置') }}</h2>
+            <span class="state"
+              >{{ draft.revision ? 'v' + draft.revision + ' · ' + states[draft.state] : '尚未保存'
+              }}{{ dirty ? ' · 未保存' : '' }}</span
+            >
+          </div>
+          <template v-if="guided">
+            <div v-if="draft.revision" class="line">
+              <small>{{
+                live ? '当前生效 · v' + live.revision + ' · ' + states[live.state] : liveMessage
+              }}</small
+              ><button class="link" :disabled="busy" @click="refreshLive">核对发布状态</button>
+            </div>
+            <nav class="steps" aria-label="操作步骤">
+              <button
+                v-for="(step, i) in steps"
+                :key="step"
+                :aria-pressed="tab === step"
+                :disabled="busy"
+                @click="switchStep(step)"
+              >
+                <span>{{ i + 1 }}</span
+                >{{ step }}
+              </button>
+            </nav>
+          </template>
+          <p class="problem" v-if="error" role="alert">{{ error }}</p>
+          <p v-if="busy || note" role="status">{{ busy ? '正在处理…' : note }}</p>
           <fieldset
+            v-show="!guided || tab === steps[0]"
+            :key="draft.id"
             :disabled="busy || !draft.mine || !permitted"
             class="stack"
             @input="dirty = true"
             @change="dirty = true"
           >
-            <label>名称<input maxlength="120" v-model="draft.title" /></label>
+            <label
+              >名称<input
+                :placeholder="
+                  kind === 'agent' ? '例如，售后政策助手' : kind === 'app' ? '例如，客服工作台' : '请输入名称'
+                "
+                maxlength="120"
+                v-model="draft.title"
+            /></label>
             <template v-if="kind === 'route'">
               <label>供应商显示名称<input maxlength="80" v-model="draft.config.provider" /></label>
               <label
@@ -361,18 +513,12 @@ function clearRuns() {
               @update:model-value="dirty = true"
             />
             <template v-else>
-              <AssetPicker
-                v-if="kind === 'agent'"
-                kind="prompt"
-                label="从 Prompt 中心复制"
-                empty="选择模板"
-                @pick="usePrompt"
-              />
               <label
                 >目标提示词<textarea
                   class="form-control"
                   v-model="draft.config.prompt"
-                  rows="6"
+                  placeholder="说明角色、任务和回答边界。例如，根据已发布的售后政策回答问题，缺少依据时请说明并建议转人工。"
+                  rows="5"
                   maxlength="8000"
                 />
               </label>
@@ -383,25 +529,52 @@ function clearRuns() {
                 v-model="draft.config.model"
                 @update:model-value="dirty = true"
               />
-              <AssetPicker
-                v-if="kind === 'agent'"
-                kind="library"
-                label="知识集合"
-                empty="不使用知识库"
-                v-model="draft.config.library"
-                @update:model-value="dirty = true"
-              />
-              <label v-if="kind === 'agent'"
-                >工具<select v-model="draft.config.tool">
-                  <option value="none">不使用工具</option>
-                  <option value="clock" :disabled="!available('clock')">北京时间</option>
-                  <option value="mcp" :disabled="!available('mcp')">
-                    MCP 工具组{{ available('mcp') ? '' : '（请检查插件市场）' }}
-                  </option>
-                </select></label
-              >
+              <details v-if="kind === 'agent'" class="extras">
+                <summary>可选配置 · 提示词模板、知识集合与工具</summary>
+                <AssetPicker
+                  v-if="kind === 'agent'"
+                  kind="prompt"
+                  label="从 Prompt 中心复制"
+                  empty="选择模板"
+                  @pick="usePrompt"
+                />
+                <AssetPicker
+                  v-if="kind === 'agent'"
+                  kind="library"
+                  label="知识集合"
+                  empty="不使用知识库"
+                  v-model="draft.config.library"
+                  @update:model-value="dirty = true"
+                />
+                <label v-if="kind === 'agent'"
+                  >工具<select v-model="draft.config.tool">
+                    <option value="none">不使用工具</option>
+                    <option value="clock" :disabled="!available('clock')">北京时间</option>
+                    <option value="mcp" :disabled="!available('mcp')">
+                      MCP 工具组{{ available('mcp') ? '' : '（请检查插件市场）' }}
+                    </option>
+                  </select></label
+                >
+              </details>
             </template>
-            <div class="row" v-if="draft.mine && permitted">
+            <div v-if="guided && draft.mine" class="stack">
+              <small>{{
+                missing.length
+                  ? '还需填写或选择' + missing.join('、')
+                  : '必填项已完成。保存草稿不会替换已发布版本。'
+              }}</small>
+              <div class="row">
+                <button
+                  class="btn btn--primary"
+                  :disabled="!valid || (!dirty && draft.state === 'DRAFT')"
+                  @click="act('DRAFT')"
+                >
+                  保存草稿
+                </button>
+                <button class="btn btn--ghost" @click="switchStep(steps[1])">下一步 · {{ steps[1] }}</button>
+              </div>
+            </div>
+            <div class="row" v-if="!guided && draft.mine && permitted">
               <button
                 v-for="state in ['DRAFT', 'PERSONAL', 'TEAM', 'OFF']"
                 :key="state"
@@ -414,7 +587,54 @@ function clearRuns() {
               </button>
             </div>
           </fieldset>
-          <div class="row">
+          <template v-if="guided && tab === '发布设置'">
+            <h2>发布前核对</h2>
+            <p v-if="missing.length">请返回第一步补齐{{ missing.join('、') }}。</p>
+            <template v-else>
+              <p v-if="dirty || !draft.revision">将直接发布当前编辑内容，包括尚未保存的修改。</p>
+              <ReleasePreview
+                :key="draft.id + ':' + draft.revision"
+                :asset="draft"
+                v-slot="{ personal, checking }"
+              >
+                <template v-if="draft.mine">
+                  <p class="muted">
+                    个人发布仅自己可用。共享给租户后，成员可以查看配置，引用的资源也需要对租户共享。
+                  </p>
+                  <div class="row">
+                    <button
+                      v-for="state in ['PERSONAL', 'TEAM']"
+                      :key="state"
+                      class="btn"
+                      :class="state === 'PERSONAL' ? 'btn--primary' : 'btn--ghost'"
+                      :disabled="
+                        busy ||
+                        checking ||
+                        (state === 'TEAM' && !!personal) ||
+                        !valid ||
+                        (!dirty && draft.state === state && kind !== 'app')
+                      "
+                      @click="act(state)"
+                    >
+                      {{ state === 'TEAM' ? '共享给租户' : '个人发布' }}
+                    </button>
+                  </div>
+                </template>
+              </ReleasePreview>
+            </template>
+            <div v-if="draft.mine" class="row">
+              <button
+                v-if="live || (draft.revision && ['TEAM', 'PERSONAL'].includes(draft.state))"
+                class="link"
+                :disabled="busy || dirty"
+                @click="act('OFF')"
+              >
+                停用发布版
+              </button>
+            </div>
+            <RouterLink v-if="kind === 'agent' && live" to="/work/applications">去发布应用 →</RouterLink>
+          </template>
+          <div class="row" v-if="!guided || tab === steps[0]">
             <button class="link" v-if="draft.mine && draft.revision" :disabled="busy" @click="act('history')">
               {{ versions.length ? '更早版本' : '版本历史' }}
             </button>
@@ -423,11 +643,13 @@ function clearRuns() {
             </button>
           </div>
           <ReleaseImpact
-            v-if="draft.mine && draft.revision && ['agent', 'route'].includes(kind)"
+            v-if="
+              draft.mine && draft.revision && (kind === 'route' || (kind === 'agent' && tab === '发布设置'))
+            "
             :key="draft.id + draft.revision"
             :id="draft.id"
           />
-          <details v-for="v in versions" :key="v.revision">
+          <details v-for="v in versions" v-show="!guided || tab === steps[0]" :key="v.revision">
             <summary>v{{ v.revision }} · {{ states[v.state] }} · {{ knowledgeDate(v.createdAt) }}</summary>
             <div class="comparison" v-if="v.config.prompt">
               <section>
@@ -445,36 +667,40 @@ function clearRuns() {
             </details>
             <button class="link" :disabled="busy" @click="restore(v)">恢复到编辑区</button>
           </details>
-          <section class="stack" v-if="kind === 'app' && draft.revision">
-            <h2>调用说明</h2>
-            <details v-if="draft.config.pins">
-              <summary>发布依赖版本</summary>
-              <p v-for="(rev, id) in draft.config.pins" :key="id">{{ id }} · v{{ rev }}</p>
-            </details>
-            <small v-else-if="['TEAM', 'PERSONAL'].includes(draft.state)"
-              >旧版应用跟随最新依赖，重新发布后锁定。</small
-            >
-            <p>使用网关地址和具有 agent 权限的登录令牌，应用密钥由应用所有者生成。请通过密钥管理服务传递。</p>
-            <pre>
+          <section class="stack" v-if="kind === 'app' && tab === '调用与密钥'">
+            <p v-if="!live">应用发布生效后可查看调用示例并生成密钥。</p>
+            <template v-else>
+              <h2>调用说明 · 生效版 v{{ live.revision }}</h2>
+              <details v-if="live.config.pins">
+                <summary>发布依赖版本</summary>
+                <p v-for="(rev, id) in live.config.pins" :key="id">{{ id }} · v{{ rev }}</p>
+              </details>
+              <small v-else>旧版应用跟随最新依赖，重新发布后锁定。</small>
+              <p>
+                使用网关地址和具有 agent 权限的登录令牌，应用密钥由应用所有者生成。请通过密钥管理服务传递。
+              </p>
+              <pre>
 POST /chat/workspace/invoke/{{ draft.id }}
 Authorization: Bearer &lt;平台令牌&gt;
 X-Application-Key: &lt;应用密钥&gt;
 Content-Type: application/json
 
 {"question":"输入问题"}</pre
-            >
-            <p>
-              响应字段包括 reply、model、elapsed（毫秒）及 fallback。403 表示权限或密钥无效，404
-              表示资源未发布或已停用，409 表示依赖已变更，429 表示超过限额。
-            </p>
-            <a href="/workspace-client.mjs" download>下载 JavaScript 调用客户端</a>
-            <div class="row" v-if="draft.mine">
+              >
+              <p>
+                响应字段包括 reply、model、elapsed（毫秒）及 fallback。403 表示权限或密钥无效，404
+                表示资源未发布或已停用，409 表示依赖已变更，429 表示超过限额。
+              </p>
+              <a href="/workspace-client.mjs" download>下载 JavaScript 调用客户端</a>
+            </template>
+            <div class="row" v-if="draft.mine && draft.revision">
               <button class="link" :disabled="busy" @click="checkKey">查询密钥有效期</button>
               <span role="status">{{ keyState }}</span>
-              <button class="btn btn--ghost" :disabled="busy" @click="manageKey(false)">生成或轮换密钥</button
+              <button v-if="live" class="btn btn--ghost" :disabled="busy" @click="manageKey(false)">
+                生成或轮换密钥</button
               ><button class="btn btn--ghost" :disabled="busy" @click="manageKey(true)">撤销密钥</button>
             </div>
-            <template v-if="draft.mine">
+            <template v-if="draft.mine && live">
               <small
                 >每个应用仅一把密钥。绑定后仅指定用户可调用，仍需平台登录、应用访问权限及 agent 权限。</small
               >
@@ -490,10 +716,18 @@ Content-Type: application/json
               </div>
             </template>
             <div v-if="secret">
+              <p>请立即安全保存。切换步骤或关闭显示后无法再次查看。</p>
               <code>{{ secret }}</code> <button class="link" @click="secret = ''">关闭显示</button>
             </div>
           </section>
-          <template v-if="(kind === 'agent' || kind === 'prompt') && draft.revision">
+          <p v-if="kind === 'agent' && tab === '调试效果'" class="muted">
+            {{
+              !draft.revision || dirty
+                ? '请先在基础配置中保存草稿，再测试修改。'
+                : '测试会读取服务器最新保存版。运行发布版使用当前生效的配置，可能与草稿不同。两种方式均可能产生费用。'
+            }}
+          </p>
+          <template v-if="((kind === 'agent' && tab === '调试效果') || kind === 'prompt') && draft.revision">
             <div class="row" v-if="kind === 'prompt' && draft.mine">
               <select v-model.number="sample">
                 <option :value="0">先加载版本历史，再选择基准</option>
@@ -513,7 +747,14 @@ Content-Type: application/json
                 与本版比较（调用两次）
               </button>
             </div>
-            <textarea class="form-control" v-model="question" maxlength="4000" placeholder="本次测试问题" />
+            <textarea
+              class="form-control"
+              :disabled="busy"
+              aria-label="本次测试问题"
+              v-model="question"
+              maxlength="4000"
+              placeholder="本次测试问题"
+            />
             <div class="row">
               <button
                 class="btn btn--ghost"
@@ -522,36 +763,44 @@ Content-Type: application/json
                 @click="act('test')"
               >
                 测试已保存版本</button
-              ><button class="btn btn--primary" :disabled="busy || !question.trim()" @click="act('run')">
+              ><button
+                class="btn btn--primary"
+                :disabled="busy || !question.trim() || (guided && (!live || dirty))"
+                @click="act('run')"
+              >
                 运行发布版
               </button>
             </div></template
           >
-          <p class="problem" v-if="error" role="alert">{{ error }}</p>
-          <p role="status">{{ busy ? '正在处理…' : note }}</p>
-          <pre v-if="output">{{ output }}</pre>
-          <section class="stack" v-if="runs.length">
-            <div class="line">
-              <h2>本次调试记录</h2>
-              <button class="link" @click="clearRuns">清空</button>
-            </div>
-            <small>仅在本页保留最近 6 次成功结果。切换配置时清空。</small>
-            <details v-for="({ label, reply }, i) in runs" :key="i">
-              <summary>
-                {{ label }} · {{ reply.model }} · {{ reply.elapsed }} ms
-                {{ reply.fallback ? ' · 备用模型' : '' }}
-              </summary>
-              <p>输入 {{ reply.input ?? '未上报' }} / 输出 {{ reply.output ?? '未上报' }} Token</p>
-              <p v-if="reply.trace">调用标识 {{ reply.trace }}</p>
-              <ol v-if="reply.steps?.length">
-                <li v-for="step in reply.steps" :key="step.stage">
-                  {{ stages[step.stage] || step.stage }} · {{ step.millis }} ms
-                  <span v-if="step.hits != null"> · {{ step.hits }} 条片段</span>
-                </li>
-              </ol>
-              <pre>{{ reply.reply }}</pre>
-            </details>
-          </section>
+          <template v-if="!guided || tab === '调试效果'">
+            <p v-if="output && runs[0]?.inputQuestion">
+              {{ runs[0].label }} · 本次提问 · {{ runs[0].inputQuestion }}
+            </p>
+            <pre v-if="output">{{ output }}</pre>
+            <section class="stack" v-if="runs.length">
+              <div class="line">
+                <h2>本次调试记录</h2>
+                <button class="link" @click="clearRuns">清空</button>
+              </div>
+              <small>仅在本页保留最近 6 次成功结果。切换配置时清空。</small>
+              <details v-for="({ label, reply, inputQuestion }, i) in runs" :key="i">
+                <summary>
+                  {{ label }} · {{ reply.model }} · {{ reply.elapsed }} ms
+                  {{ reply.fallback ? ' · 备用模型' : '' }}
+                </summary>
+                <p v-if="inputQuestion">提问 · {{ inputQuestion }}</p>
+                <p>输入 {{ reply.input ?? '未上报' }} / 输出 {{ reply.output ?? '未上报' }} Token</p>
+                <p v-if="reply.trace">调用标识 {{ reply.trace }}</p>
+                <ol v-if="reply.steps?.length">
+                  <li v-for="step in reply.steps" :key="step.stage">
+                    {{ stages[step.stage] || step.stage }} · {{ step.millis }} ms
+                    <span v-if="step.hits != null"> · {{ step.hits }} 条片段</span>
+                  </li>
+                </ol>
+                <pre>{{ reply.reply }}</pre>
+              </details>
+            </section>
+          </template>
         </template>
       </section>
     </div>
@@ -599,6 +848,118 @@ label,
 @media (max-width: 800px) {
   .columns {
     display: block;
+  }
+}
+
+.market {
+  display: flex;
+  align-items: center;
+}
+.cards {
+  display: grid;
+  gap: 8px;
+  max-height: 55vh;
+  overflow: auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.finder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.editor {
+  scroll-margin: 14px;
+}
+.editor fieldset {
+  margin-top: 0;
+}
+.extras {
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.extras label {
+  margin-top: 12px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.steps {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.steps button {
+  flex: 1;
+  padding: 12px 2px;
+  background: none;
+  font: inherit;
+  color: var(--text-muted);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.steps button[aria-pressed='true'] {
+  border-color: currentColor;
+  color: var(--primary);
+  font-weight: 600;
+}
+.steps span {
+  display: inline-block;
+  margin-right: 6px;
+  background: var(--surface-2);
+  width: 22px;
+  border-radius: 50%;
+}
+.steps [aria-pressed='true'] span {
+  background: var(--primary);
+  color: white;
+}
+.guide {
+  padding: clamp(4px, 2vw, 28px);
+  text-align: center;
+}
+.guide svg {
+  width: 46px;
+  height: 46px;
+  padding: 10px;
+  border-radius: 14px;
+  color: var(--primary);
+  background: var(--primary-soft);
+  margin-bottom: 12px;
+}
+.guide ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  text-align: left;
+  gap: 12px;
+  padding: 0;
+  list-style-position: inside;
+}
+.guide li {
+  padding: 14px;
+  background: var(--surface-2);
+  border-radius: 10px;
+}
+.guide li p {
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+@media (max-width: 800px) {
+  .cards {
+    max-height: 180px;
+  }
+  .steps button {
+    font-size: 13px;
+  }
+  .steps span {
+    display: block;
+    margin: 0 auto 4px;
+  }
+  .editor {
+    padding: 14px;
   }
 }
 </style>

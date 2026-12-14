@@ -8,6 +8,8 @@ import {
   RouterLinkStub,
 } from '../../test/interactionHarness'
 import ResultTable from '../_shared/ResultTable.vue'
+import ReleasePreview from './ReleasePreview.vue'
+import type { Asset } from './assets'
 import AssetPicker from './AssetPicker.vue'
 import RetrievalFeedback from './RetrievalFeedback.vue'
 import DepartmentBudget from './DepartmentBudget.vue'
@@ -93,6 +95,57 @@ it('未配置的 MCP 不可启用，放弃停用时不提交', async () => {
   view.unmount()
 })
 
+const app: Asset = {
+  id: 'app',
+  kind: 'app',
+  config: { model: 'agent' },
+  revision: 1,
+  title: '客服',
+  state: 'DRAFT',
+  mine: true,
+  createdAt: 0,
+}
+it('应用核对实际生效的智能体、路由与集合，提示个人资源限制', async () => {
+  const calls = vi.fn(async (url: string) => {
+    const kind = url.split('/').at(-1)
+    return jsonResponse({
+      ...app,
+      id: kind,
+      kind,
+      state: kind === 'library' ? 'PERSONAL' : 'TEAM',
+      title: kind,
+      config: { model: 'route', library: 'library' },
+    })
+  })
+  vi.stubGlobal('fetch', calls)
+  const view = mount(ReleasePreview, { props: { asset: app } })
+  await flushPromises()
+  expect(view.text()).toContain('智能体 · agent')
+  expect(view.text()).toContain('模型路由 · route')
+  expect(view.text()).toContain('知识集合 · library')
+  expect(view.text()).toContain('含个人发布的资源')
+  expect(calls).toHaveBeenCalledTimes(3)
+  view.unmount()
+})
+it('重新核对时已撤权的依赖不会继续显示旧版本', async () => {
+  const calls = vi
+    .fn()
+    .mockResolvedValueOnce(
+      jsonResponse({ ...app, id: 'route', kind: 'route', title: '先前版本', state: 'TEAM' }),
+    )
+    .mockResolvedValueOnce(jsonResponse({}, 404))
+  vi.stubGlobal('fetch', calls)
+  const view = mount(ReleasePreview, {
+    props: { asset: { ...app, kind: 'agent', config: { model: 'route' } } },
+  })
+  await flushPromises()
+  expect(view.text()).toContain('先前版本')
+  await buttonByText(view, '重新核对').trigger('click')
+  await flushPromises()
+  expect(view.text()).not.toContain('先前版本')
+  expect(view.text()).toContain('依赖未确认')
+  view.unmount()
+})
 it('依赖选择按生效版本跨页搜索，搜索时重置偏移', async () => {
   const calls = vi.fn(async (url: string) =>
     jsonResponse(
