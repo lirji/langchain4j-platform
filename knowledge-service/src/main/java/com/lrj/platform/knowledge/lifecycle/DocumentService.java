@@ -386,6 +386,20 @@ public class DocumentService {
         return PagedDocuments.slice(list(shared), page, safeSize);
     }
 
+    /** 空查询沿用索引分页。有关键词时先完成分区及文档判权，再匹配、计数和切页。 */
+    public PagedDocuments search(boolean shared, int page, int size, String keyword) {
+        if (keyword.isBlank()) return listPaged(shared, page, size);
+        String term = keyword.strip().toLowerCase(java.util.Locale.ROOT);
+        int limit = size <= 0 ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
+        var matches = list(shared).stream().filter(doc -> matches(doc.displayName(), term)
+                || matches(doc.docId(), term) || matches(doc.category(), term)).toList();
+        return PagedDocuments.slice(matches, page, limit);
+    }
+
+    private static boolean matches(String value, String term) {
+        return value != null && value.toLowerCase(java.util.Locale.ROOT).contains(term);
+    }
+
     /** 列表读判权：shadow 记 would_filter 并返回全集；enforce 过滤为可 view 子集（默认 Noop 恒放行）。 */
     private List<DocumentInfo> readable(boolean shared, List<DocumentInfo> all) {
         if (shared || !knowledgeAuthz.enabled() || all.isEmpty()) {

@@ -162,6 +162,21 @@ class DocumentServicePagingTest {
     }
 
     @Test
+    void searchFiltersAuthorizedMetadataBeforePagination() {
+        var registry = new InMemoryDocumentRegistry();
+        for (String id : List.of("aa", "report-a", "report-b", "report-secret")) {
+            registry.put(info("acme", id, SAME));
+        }
+        registry.put(info("other", "report-foreign", SAME));
+        var service = service(registry, new StubKnowledgeAuthz(AuthzMode.ENFORCE,
+                Set.of("aa", "report-a", "report-b", "report-foreign")));
+        var page = service.search(false, 2, 1, " REPORT ");
+        assertThat(page.total()).isEqualTo(2);
+        assertThat(page.items()).extracting(DocumentInfo::docId).containsExactly("report-b");
+        assertThat(service.search(false, 1, 10, "secret").total()).isZero();
+    }
+
+    @Test
     void shadowAuthz_observesAllCandidatesButDoesNotReduceTotalOrItems() {
         InMemoryDocumentRegistry registry = registry("acme", 4);
         StubKnowledgeAuthz authz = new StubKnowledgeAuthz(AuthzMode.SHADOW, Set.of(id(0)));
