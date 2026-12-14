@@ -27,6 +27,7 @@ const term = ref('')
 const market = ref(false)
 const items = useRead((ctx) => list(props.kind, ctx, offset.value, term.value, market.value))
 const keyState = ref('')
+const member = ref('')
 async function checkKey() {
   const v = draft.value
   if (!v || busy.value) return
@@ -95,6 +96,7 @@ function choose(v?: Asset) {
             : { prompt: '', model: '', tool: 'none', library: '' },
       }
   keyState.value = ''
+  member.value = ''
   runs.value = []
   secret.value = ''
   sample.value = 0
@@ -119,7 +121,17 @@ interface Reply {
   elapsed: number
   input?: number
   output?: number
+  trace?: string
+  steps?: { stage: string; millis: number; hits?: number }[]
   fallback: boolean
+}
+const stages: Record<string, string> = {
+  ROUTE: '路由与限额',
+  RETRIEVAL: '知识检索',
+  TOOL_CONFIG: '工具准备',
+  PRIMARY_FAILED: '主模型失败',
+  MODEL: '模型调用',
+  FALLBACK: '备用模型',
 }
 const runs = ref<{ label: string; reply: Reply }[]>([])
 function remember(label: string, reply: Reply) {
@@ -131,12 +143,19 @@ function usePrompt(item: Asset) {
     dirty.value = true
   }
 }
-async function manageKey(revoke: boolean) {
+async function manageKey(revoke: boolean, bound = false) {
+  const user = member.value.trim()
+  if (bound && !user) return
   const v = draft.value
   if (
     !v ||
     busy.value ||
-    !confirm(revoke ? '撤销当前应用密钥？' : '生成新密钥？旧密钥立即失效。请妥善保存新密钥，仅显示一次。')
+    !confirm(
+      revoke
+        ? '撤销当前应用密钥？'
+        : (bound ? '仅允许用户 ' + user + ' 调用？' : '生成不限定用户的密钥？') +
+            '旧密钥立即失效，新密钥仅显示一次。',
+    )
   )
     return
   const { signal } = request.fresh()
@@ -145,13 +164,14 @@ async function manageKey(revoke: boolean) {
   secret.value = note.value = error.value = ''
   try {
     const result = await governanceJson<{ secret: string }>(
-      root + '/keys/' + v.id,
+      root + '/keys/' + v.id + (bound ? '/bound' : ''),
       session.runContext(signal),
       revoke ? 'DELETE' : 'PUT',
+      bound ? { user } : undefined,
     )
     if (signal.aborted) return
     secret.value = result?.secret || ''
-    note.value = revoke ? '已撤销' : '新密钥有效期 90 天'
+    note.value = revoke ? '已撤销' : '新密钥有效期 90 天 · ' + (bound ? '仅限 ' + user : '不限定用户')
   } catch (e) {
     if (!signal.aborted) error.value = humanizeError(e) + ' 请核对发布状态。'
   } finally {
@@ -454,6 +474,21 @@ Content-Type: application/json
               <button class="btn btn--ghost" :disabled="busy" @click="manageKey(false)">生成或轮换密钥</button
               ><button class="btn btn--ghost" :disabled="busy" @click="manageKey(true)">撤销密钥</button>
             </div>
+            <template v-if="draft.mine">
+              <small
+                >每个应用仅一把密钥。绑定后仅指定用户可调用，仍需平台登录、应用访问权限及 agent 权限。</small
+              >
+              <div class="row">
+                <label>绑定用户 ID <input v-model="member" maxlength="128" :disabled="busy" /></label>
+                <button
+                  class="btn btn--ghost"
+                  :disabled="busy || !member.trim()"
+                  @click="manageKey(false, true)"
+                >
+                  轮换为定向密钥
+                </button>
+              </div>
+            </template>
             <div v-if="secret">
               <code>{{ secret }}</code> <button class="link" @click="secret = ''">关闭显示</button>
             </div>
@@ -507,6 +542,13 @@ Content-Type: application/json
                 {{ reply.fallback ? ' · 备用模型' : '' }}
               </summary>
               <p>输入 {{ reply.input ?? '未上报' }} / 输出 {{ reply.output ?? '未上报' }} Token</p>
+              <p v-if="reply.trace">调用标识 {{ reply.trace }}</p>
+              <ol v-if="reply.steps?.length">
+                <li v-for="step in reply.steps" :key="step.stage">
+                  {{ stages[step.stage] || step.stage }} · {{ step.millis }} ms
+                  <span v-if="step.hits != null"> · {{ step.hits }} 条片段</span>
+                </li>
+              </ol>
               <pre>{{ reply.reply }}</pre>
             </details>
           </section>

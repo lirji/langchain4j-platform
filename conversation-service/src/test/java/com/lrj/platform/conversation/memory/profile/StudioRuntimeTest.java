@@ -47,7 +47,11 @@ class StudioRuntimeTest {
         var chat=mock(ChatModel.class);
         when(factory.build("secondary",0.2)).thenReturn(chat);
         when(chat.chat(any(ChatRequest.class))).thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("ok")).build());
-        assertThat(studio.run(agent,in).reply()).isEqualTo("ok");
+        var result = studio.run(agent,in);
+        assertThat(result.reply()).isEqualTo("ok");
+        assertThat(result.trace()).isNotBlank();
+        assertThat(result.steps()).extracting(StudioRuntime.Step::stage).containsExactly("ROUTE","TOOL_CONFIG","MODEL");
+        assertThat(org.slf4j.MDC.get("workspaceTrace")).isNull();
         assertThatThrownBy(()->studio.run(agent,in)).isInstanceOf(ResponseStatusException.class);
         verify(chat,times(1)).chat(any(ChatRequest.class));
     }

@@ -48,6 +48,20 @@ public class OperationsController {
                 .filter(e->e.at()>=cutoff).toList();
     }
 
+    /** 只查本租户保留的模型事件，按实际完成时间还原重试与降级顺序。 */
+    @GetMapping("/traces/{id}")
+    public List<WorkspaceLedger.Event> trace(@PathVariable UUID id) {
+        if (!actor().hasScope("role-admin")) require("usage.read");
+        long cutoff = Instant.now().minus(Duration.ofDays(30)).toEpochMilli();
+        String trace = id.toString();
+        return redis.opsForList().range(WorkspaceLedger.prefix(actor().tenantId())+"events",
+                0,WorkspaceLedger.CAPACITY-1L).stream()
+                .filter(line -> line.contains(trace))
+                .map(line -> json.readValue(line,WorkspaceLedger.Event.class))
+                .filter(event -> event.at()>=cutoff && "MODEL".equals(event.operation()) && trace.equals(event.trace()))
+                .sorted(Comparator.comparingLong(WorkspaceLedger.Event::at)).toList();
+    }
+
     public record Summary(String label, long calls, long failures, long tokens, long measured,
                           long priced, java.math.BigDecimal usd, long elapsed) {}
 

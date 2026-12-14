@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { computed, ref } from 'vue'
 import { useRead, listJobs, rows, statuses } from './read'
+import { inAlarm, type ModelHealth } from './alerts'
 import { root } from './assets'
 import { governanceJson } from '../../api/governanceTransport'
 import { humanizeError } from '../../api/errors'
@@ -72,6 +73,47 @@ const { busy, error, data, load } = useRead(async (ctx) => {
         })
     }
   })
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  await part('部门配额', async () => {
+    const dept = await governanceJson<{ department: string; used: number; limit: number; admin: boolean }>(
+      root + '/departments',
+      ctx,
+    )
+    if (dept.limit > 0 && dept.used >= dept.limit * 0.8)
+      items.push({
+        id: 'dept:' + dept.department + ':' + today + ':' + dept.limit + ':' + (dept.used >= dept.limit),
+        title: dept.used >= dept.limit ? '部门请求额度已用尽' : '部门请求额度即将用尽',
+        summary: dept.department + ' · ' + dept.used + ' / ' + dept.limit,
+        link: '/work/operations',
+      })
+    if (dept.admin) {
+      const queue = await rows<{ mine: boolean; request: { id: string; department: string } }>(
+        root + '/departments/pending',
+        ctx,
+      )
+      const pending = queue.filter((v) => !v.mine)
+      if (pending.length)
+        items.push({
+          id: 'review:' + pending.at(-1)!.request.id + ':' + pending.length,
+          title: '部门预算待复核',
+          summary: pending.length + ' 笔申请',
+          link: '/work/operations',
+        })
+    }
+  })
+  if (session.credentialMode !== 'bearer' || auth.hasScope('role-admin') || auth.hasScope('usage.read')) {
+    await part('模型告警', async () => {
+      const models = await rows<ModelHealth>(root + '/summary?group=model&days=1', ctx)
+      const alerts = models.filter(inAlarm).sort((a, b) => b.failures - a.failures)
+      for (const m of alerts.slice(0, 10))
+        items.push({
+          id: 'model:' + today + ':' + m.label.slice(0, 256),
+          title: '模型失败率告警',
+          summary: m.label + ' · 近 24 小时 ' + m.calls + ' 次调用，' + m.failures + ' 次失败',
+          link: '/work/readiness',
+        })
+    })
+  }
   if (session.credentialMode !== 'bearer' || auth.hasScope('approve'))
     await part('待办', async () => {
       for (const t of (await rows<Approval>('/workflow/tasks', ctx)).slice(0, 50))

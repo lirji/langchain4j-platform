@@ -10,6 +10,8 @@ import {
 import ResultTable from '../_shared/ResultTable.vue'
 import AssetPicker from './AssetPicker.vue'
 import RetrievalFeedback from './RetrievalFeedback.vue'
+import DepartmentBudget from './DepartmentBudget.vue'
+import { inAlarm } from './alerts'
 import Readiness from './Readiness.vue'
 import Notifications from './Notifications.vue'
 import Plugins from './Plugins.vue'
@@ -138,4 +140,42 @@ it('未命中可提交，失败后沿用同一幂等键，不提交原始检索�
   expect(JSON.parse(calls.mock.calls[1][1].body)).toEqual(payload)
   expect(view.find('form').exists()).toBe(false)
   view.unmount()
+})
+
+it('部门限额变更区分本人撤回与他人复核，取消确认不写入', async () => {
+  const request = {
+    id: 'one',
+    author: 'alice',
+    department: 'sales',
+    limit: 50,
+    expected: 10,
+    expires: Date.now() + 1000,
+  }
+  const calls = vi.fn(async (url: string, init: RequestInit) => {
+    if (init.method === 'POST') return jsonResponse({})
+    if (url.endsWith('/pending'))
+      return jsonResponse([
+        { mine: true, request },
+        { mine: false, request: { ...request, id: 'two', department: 'ops' } },
+      ])
+    return jsonResponse({ department: 'sales', used: 1, limit: 10, admin: true })
+  })
+  vi.stubGlobal('fetch', calls)
+  vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true))
+  const view = mount(DepartmentBudget)
+  await flushPromises()
+  expect(view.findAll('button').filter((v) => v.text() === '批准')).toHaveLength(1)
+  await buttonByText(view, '撤回').trigger('click')
+  expect(calls.mock.calls.some(([, init]) => init.method === 'POST')).toBe(false)
+  await buttonByText(view, '批准').trigger('click')
+  await flushPromises()
+  expect(calls.mock.calls.filter(([, init]) => init.method === 'POST').map(([url]) => url)).toEqual([
+    '/chat/workspace/departments/two/APPROVE',
+  ])
+  view.unmount()
+})
+it('模型失败率与失败次数均达到阈值才告警', () => {
+  expect(inAlarm({ label: 'demo', calls: 2, failures: 2 })).toBe(false)
+  expect(inAlarm({ label: 'demo', calls: 16, failures: 3 })).toBe(false)
+  expect(inAlarm({ label: 'demo', calls: 15, failures: 3 })).toBe(true)
 })

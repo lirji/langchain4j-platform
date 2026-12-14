@@ -43,8 +43,13 @@ class ApplicationControllerTest {
         var key=endpoint.rotate(app).get("secret");
         assertThatThrownBy(()->endpoint.invoke(app,old,input)).isInstanceOf(ResponseStatusException.class);
         endpoint.invoke(app,key,input);
+        var bound = endpoint.bind(app,new ApplicationController.Binding("bob")).get("secret");
+        assertThatThrownBy(()->endpoint.invoke(app,bound,input)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(()->endpoint.invoke(app,key,input)).isInstanceOf(ResponseStatusException.class);
+        TenantContext.set(new TenantContext.Tenant("one","bob",Set.of("agent")));
+        endpoint.invoke(app,bound,input);
         TenantContext.set(new TenantContext.Tenant("two","user",Set.of("agent")));
         assertThatThrownBy(()->endpoint.invoke(app,key,input)).isInstanceOf(ResponseStatusException.class);
-        verify(studio,times(1)).invoke(selected,"test",app.toString());
+        verify(studio,times(2)).invoke(selected,"test",app.toString());
     }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { alarmThreshold, inAlarm } from './alerts'
 import { governanceJson } from '../../api/governanceTransport'
 import { listDocumentsPaged } from '../../api/knowledge'
 import { listJobs, rows, useRead } from './read'
@@ -137,11 +138,12 @@ onUnmounted(() => clearInterval(timer))
           <h2>近 24 小时模型表现</h2>
           <RouterLink to="/work/operations">查看趋势 →</RouterLink>
         </div>
+        <p :class="{ problem: report.data.value.models.some(inAlarm) }">告警条件 · {{ alarmThreshold }}</p>
         <small>依据账本保留的实际调用，最多 1 万条事件。无调用时无法判断模型可用性。</small>
         <p v-if="report.data.value.problem" class="problem">{{ report.data.value.problem }}</p>
         <p v-else-if="!report.data.value.models.length">暂无模型调用记录</p>
         <div v-for="m in report.data.value.models" class="line divider" :key="m.label">
-          <b>{{ m.label }}</b
+          <b>{{ m.label }} {{ inAlarm(m) ? ' · 告警' : '' }}</b
           ><span :class="{ problem: m.failures }"
             >{{ m.calls }} 次 · {{ m.failures }} 失败 · 成功率
             {{ ((1 - m.failures / m.calls) * 100).toFixed(1) }}% · 平均

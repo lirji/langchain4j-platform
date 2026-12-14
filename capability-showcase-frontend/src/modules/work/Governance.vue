@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DepartmentBudget from './DepartmentBudget.vue'
 import { computed, ref } from 'vue'
 import { governanceJson } from '../../api/governanceTransport'
 import { humanizeError } from '../../api/errors'
@@ -71,6 +72,13 @@ const stats = computed(() =>
   })),
 )
 const maximum = computed(() => Math.max(1, ...stats.value.map((v) => v.次数)))
+const traceInput = ref(''),
+  trace = ref('')
+const chain = useRead((ctx) => rows<Event>(root + '/traces/' + trace.value, ctx), false)
+function findTrace() {
+  trace.value = traceInput.value.trim().toLowerCase()
+  void chain.load()
+}
 const records = computed(() =>
   (events.data.value || [])
     .filter((e) => (mode.value === '操作审计' ? e.operation !== 'MODEL' && e.operation !== 'GET' : true))
@@ -171,6 +179,30 @@ function groupBy(k: string) {
         ></template
       >
       <p role="status">{{ note }}</p>
+    </section>
+    <DepartmentBudget />
+    <section class="box stack">
+      <h2>模型调用追踪</h2>
+      <form class="row" @submit.prevent="findTrace">
+        <input
+          v-model="traceInput"
+          placeholder="粘贴调试记录中的调用标识"
+          required
+          maxlength="36"
+          pattern="[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+          aria-label="调用标识"
+        />
+        <button class="btn btn--ghost" :disabled="chain.busy.value">查询调用链</button>
+      </form>
+      <p class="problem" v-if="chain.error.value">{{ chain.error.value }}</p>
+      <small v-if="chain.data.value">调用 {{ trace }} · 按完成时间排列，仅显示账本保留的模型记录</small>
+      <p v-if="chain.data.value?.length === 0">没有匹配记录，请核对调用标识和保留期限。</p>
+      <ol v-if="chain.data.value?.length">
+        <li v-for="(e, i) in chain.data.value" :key="i">
+          {{ knowledgeDate(e.at) }} · {{ e.model || '未标记' }} · {{ e.status }} · {{ e.elapsed }} ms ·
+          {{ e.tokens ?? '未上报' }} Token
+        </li>
+      </ol>
     </section>
     <section class="box stack">
       <div class="line">

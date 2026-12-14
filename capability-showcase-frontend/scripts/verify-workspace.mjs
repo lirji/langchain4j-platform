@@ -61,6 +61,29 @@ try {
     }
     if (path === '/rag/query') return reply({ hits: [] })
     if (path.endsWith('/feedback')) return reply({ id: 'fixture' })
+    if (path.endsWith('/departments'))
+      return reply({
+        admin: true,
+        department: url.searchParams.get('department') || 'sales',
+        used: 9,
+        limit: 10,
+      })
+    if (path.endsWith('/departments/pending'))
+      return reply([
+        {
+          mine: true,
+          request: {
+            author: 'alice',
+            department: 'ops',
+            expected: 0,
+            limit: 15,
+            id: 'qa',
+            expires: Date.now() + 60000,
+          },
+        },
+      ])
+    if (path.includes('/traces/'))
+      return reply([{ at: Date.now(), model: 'route-alpha', tokens: 3, status: 200, elapsed: 57 }])
     if (path.endsWith('/quota')) return reply({ userUsed: 9, userLimit: 10 })
     if (path.endsWith('/documents')) return reply({ items: [], total: 0, totalPages: 0 })
     if (path.endsWith('/summary')) return reply([{ label: 'demo', calls: 4, failures: 1, elapsed: 100 }])
@@ -116,6 +139,19 @@ try {
   await open('operations')
   await page.getByRole('button', { name: '刷新', exact: true }).last().click()
   await page.getByRole('button', { name: '按模型' }).click()
+  await page.getByRole('button', { name: '刷新部门预算' }).click()
+  await page.getByRole('button', { name: '撤回', exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: '批准', exact: true }).count(), 0)
+  await page.getByPlaceholder('留空查本人部门').fill('ops')
+  await page.getByRole('button', { name: '查询部门' }).click()
+  await page.getByText('ops · 今日 9 / 10').waitFor()
+  await page.getByLabel('调用标识', { exact: true }).fill('11111111-1111-1111-1111-111111111111')
+  await page.getByRole('button', { name: '查询调用链' }).click()
+  await page.getByText(/route-alpha/).waitFor()
+  assert(
+    await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
+    'operations overflow',
+  )
   await page.getByText('demo', { exact: true }).first().waitFor()
   await open('readiness')
   await page.getByRole('button', { name: '重新检查' }).click()

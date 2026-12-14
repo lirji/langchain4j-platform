@@ -30,7 +30,7 @@ final class UsageJournal implements ChatModelListener {
     @Override public void onRequest(ChatModelRequestContext ctx) {
         if(TenantContext.captureRaw()==null)return;
         ctx.attributes().put(ORIGIN,new Origin(TenantContext.current(),MDC.get("workspaceApp"),
-                MDC.get("traceId"),System.nanoTime()));
+                Optional.ofNullable(MDC.get("workspaceTrace")).orElse(MDC.get("traceId")),System.nanoTime()));
     }
 
     @Override public void onResponse(ChatModelResponseContext ctx) {

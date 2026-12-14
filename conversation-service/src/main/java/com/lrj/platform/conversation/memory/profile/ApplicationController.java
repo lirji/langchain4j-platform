@@ -54,14 +54,31 @@ public class ApplicationController {
         if(history.isEmpty()||!"app".equals(history.getFirst().kind())) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
 
+    public record Binding(String user) {}
+
+    /** 定向密钥仍要求调用者能访问应用，不能通过发密钥扩大发布范围。 */
+    @PutMapping("/keys/{id}/bound")
+    public Map<String,String> bind(@PathVariable UUID id,@RequestBody Binding binding) {
+        check(!blank(binding.user()) && binding.user().length()<=128);
+        return issue(id,binding.user().trim());
+    }
+
     /** 仅所有者可轮换。服务端只保存摘要，旧密钥立即失效。 */
     @PutMapping("/keys/{id}")
     public Map<String,String> rotate(@PathVariable UUID id) {
-        if(!application(id).mine()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return issue(id,null);
+    }
+
+    private Map<String,String> issue(UUID id,String user) {
+        var app = application(id);
+        if (!app.mine()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        check(user==null || "TEAM".equals(app.state()) || actor().userId().equals(user));
         byte[] bytes=new byte[32];
         random.nextBytes(bytes);
         String secret=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        redis.opsForValue().set(key(id),JdbcUserProfileStore.ownerKey(id.toString(),secret),Duration.ofDays(90));
+        String digest = JdbcUserProfileStore.ownerKey(id.toString(),secret);
+        if (user!=null) digest = "bound:"+JdbcUserProfileStore.ownerKey(digest,user);
+        redis.opsForValue().set(key(id),digest,Duration.ofDays(90));
         return Map.of("secret",secret);
     }
 
@@ -78,8 +95,11 @@ public class ApplicationController {
                                        @RequestBody StudioRuntime.Input input) {
         var app=application(id);
         var hash=redis.opsForValue().get(key(id));
-        if(hash==null||!MessageDigest.isEqual(hash.getBytes(StandardCharsets.UTF_8),
-                JdbcUserProfileStore.ownerKey(id.toString(),secret).getBytes(StandardCharsets.UTF_8))) {
+        String digest = JdbcUserProfileStore.ownerKey(id.toString(),secret);
+        if (hash!=null && hash.startsWith("bound:")) {
+            digest = "bound:"+JdbcUserProfileStore.ownerKey(digest,actor().userId());
+        }
+        if(hash==null||!MessageDigest.isEqual(hash.getBytes(StandardCharsets.UTF_8),digest.getBytes(StandardCharsets.UTF_8))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         var agent=assets.live(UUID.fromString(app.config().model()));

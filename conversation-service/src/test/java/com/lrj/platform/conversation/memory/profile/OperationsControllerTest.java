@@ -21,6 +21,8 @@ class OperationsControllerTest {
         var api = new OperationsController(redis,json);
         TenantContext.set(new TenantContext.Tenant("one","user",Set.of("agent")));
         assertThatThrownBy(() -> api.summary("model",7)).isInstanceOf(ResponseStatusException.class);
+        var trace = UUID.randomUUID();
+        assertThatThrownBy(() -> api.trace(trace)).isInstanceOf(ResponseStatusException.class);
         verifyNoInteractions(redis);
         TenantContext.set(new TenantContext.Tenant("one","user",Set.of("usage.read")));
         when(redis.opsForList()).thenReturn(ops);
@@ -35,6 +37,9 @@ class OperationsControllerTest {
         assertThat(total.failures()).isOne();
         assertThat(total.measured()).isEqualTo(500);
         assertThat(total.priced()).isZero();
+        lines.add(json.writeValueAsString(new WorkspaceLedger.Event(now,"user","MODEL","chat",502,1,"a",null,null,null,trace.toString())));
+        lines.add(json.writeValueAsString(new WorkspaceLedger.Event(now,"user","PUT","chat",200,1,null,null,null,null,trace.toString())));
+        assertThat(api.trace(trace)).extracting(WorkspaceLedger.Event::status).containsExactly(502);
         assertThatThrownBy(() -> api.summary("model",31)).isInstanceOf(ResponseStatusException.class);
     }
 }
