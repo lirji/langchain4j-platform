@@ -32,3 +32,5 @@ technology_selection=PASS（全部复用现有组件）；feature_architecture=P
 真实 MySQL 用独立临时 schema 验证，禁止修改共享业务数据。保留期/备份销毁不做法律保证；在线删除与备份到期清除分开记录。无真实模型、生产切流或付费调用授权，不执行这些操作。
 
 K1–K4 补充：使用knowledge-ingestion V4新增运营反馈、候选、审计和版本发布槽四表；草稿快照为语言中立JSON，不存SDK对象。服务端内容契约评测与发布后真实检索探针分开呈现；不以内容包含检查冒充回答质量。GET无发布副作用，publish/sync/probe由用户显式触发，可跨进程恢复。故障后由原发布者以固定幂等键恢复；不额外引入后台扫描器。
+
+[长期记忆 V2 规划](MEMORY_V2.md) · [实施方案](MEMORY_V2_IMPLEMENTATION.md)

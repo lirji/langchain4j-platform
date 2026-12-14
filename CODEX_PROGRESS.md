@@ -67,3 +67,7 @@
 2026-12-13 第二十批从 90649de 继续，分支 perf/agent-http-pool，代码 3555660。interop 到 AgentScope 单实例默认 16 连接，租借等待不超过 1 秒或剩余预算。32 并发、固定 120 毫秒本地 HTTP 实验三轮 P95 中位数从 866 降至 247 毫秒。176 项通过，条件跳过的 Redis 项隔离补跑通过。27 份契约、工程工具、Compose 与供应链配置检查通过。详见 harness-implementation 第二十批。下一批用固定数据集复测端到端 P50、P95、错误率和模型调用次数。
 
 2026-12-13 第二十一批从 84b869a 继续，分支 perf/e2e-baseline，代码 ae68b90。真实对话 HTTP 入口配本地知识库和模型替身，3 次独立启动共 864 个正式请求，错误 0，检索与模型各 864 次。1 / 8 并发的各轮 P95 中位数为 74.33 / 79.15 毫秒，暂缓延迟硬阈值。模块与依赖 359 项通过、12 项条件跳过，隔离 Redis 补跑 4 项和跨进程 SSE 补跑 3 项通过，余下预算 Redis 4 项、MySQL 迁移 1 项未跑。契约 27 份、工具门禁通过。复测方法与后续固定资源对照条件见 harness-implementation 第二十一批。
+
+## 2026-12-14 长期记忆 V2
+
+[规划](docs/design/memory-knowledge-operations/MEMORY_V2.md)和[实施方案](docs/design/memory-knowledge-operations/MEMORY_V2_IMPLEMENTATION.md)已建立。两仓库 feat/memory-v2-index 从 M1 开始。保留上方其他任务记录。
