@@ -27,7 +27,7 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
     private final TransactionTemplate transactions;
     private final int maxItems;
 
-    /** 应用不执行 DDL；缺少 V2 迁移时启动失败，不能降级绕过治理。 */
+    /** 应用不执行 DDL；缺少 V4 迁移时启动失败，不能降级绕过治理。 */
     public JdbcUserProfileStore(DataSource dataSource, int maxItems) {
         if (maxItems < 1 || maxItems > MAX_ITEMS) throw new IllegalArgumentException("profile max-items must be between 1 and 1000");
         this.maxItems = maxItems;
@@ -209,7 +209,28 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
     }
 
     private void audit(String owner, long recordId, String action, long version) {
+        if (!"PROPOSE".equals(action) && db.dirtyIndex(owner) != 1) throw conflict();
         db.writeAudit1(owner, recordId, action, version, System.currentTimeMillis());
+    }
+
+    record IndexJob(String owner, String tenant, String user, long revision, int failures, List<Entry> rows) {}
+
+    /** 与用户写入保持所有者、记忆的加锁顺序，返回时已释放数据库锁。 */
+    IndexJob claimIndex(long now) {
+        return transactions.execute(status -> {
+            var task = db.dueIndex(now);
+            if (task == null) return null;
+            if (!task.ownerKey.equals(ownerKey(task.tenantId, task.userId))) throw new IllegalStateException();
+            if (db.leaseIndex(task.ownerKey, now + 30000) != 1) throw conflict();
+            var snapshot = new Snapshot(Boolean.TRUE.equals(task.memoryEnabled), 0, read(task.ownerKey, true));
+            return new IndexJob(task.ownerKey, task.tenantId, task.userId, task.indexRev + 1,
+                    task.indexFailures, snapshot.ranked());
+        });
+    }
+
+    /** 已有更新或租约已被重新领取时，旧回执不能覆盖新任务。 */
+    boolean finishIndex(IndexJob job, long due, int failures) {
+        return db.finishIndex(job.owner(), job.revision(), due, failures) == 1;
     }
 
     private static void validateText(String text, String type) {

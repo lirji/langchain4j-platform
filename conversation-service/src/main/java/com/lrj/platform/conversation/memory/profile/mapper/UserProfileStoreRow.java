@@ -2,6 +2,12 @@ package com.lrj.platform.conversation.memory.profile.mapper;
 
 /** 数据库读取投影，与领域/API对象分离；包装类型保留SQL NULL。 */
 public class UserProfileStoreRow {
+    /** 后台同步所需的所有者、任务版本与重试计数。 */
+    public String ownerKey;
+    public String tenantId;
+    public String userId;
+    public Long indexRev;
+    public Integer indexFailures;
     /** AUDIT_ID 的数据库值。 */
     public Long auditId;
     /** RECORD_ID 的数据库值。 */

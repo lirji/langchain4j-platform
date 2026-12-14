@@ -98,6 +98,8 @@ app:
           password: ${CONVERSATION_PROFILE_DB_PASSWORD:}
           maximum-pool-size: ${CONVERSATION_PROFILE_DB_POOL_SIZE:4}
           connection-timeout-ms: ${CONVERSATION_PROFILE_DB_CONNECTION_TIMEOUT_MS:3000}
+        index-enabled: ${MEMORY_INDEX_WRITE:false}
+        index-url: ${MEMORY_INDEX_URL:http://localhost:8085}
         max-items: ${CONVERSATION_MEMORY_PROFILE_MAX_ITEMS:50}
         recall-limit: ${CONVERSATION_MEMORY_PROFILE_RECALL_LIMIT:12}
         async: ${CONVERSATION_MEMORY_PROFILE_ASYNC:true}

@@ -44,6 +44,21 @@ public class AgentMemoryController {
                 (int) rows.stream().filter(GovernedProfileStore.Entry::pinned).count(), limit);
     }
 
+    /** 持久索引使用完整的有界授权快照，保持旧重排接口的 50 条契约。 */
+    @GetMapping("/index-pool")
+    public IndexPool indexPool() {
+        var owner = owner();
+        var snapshot = store().snapshot(owner.tenantId(), owner.userId());
+        var rows = snapshot.ranked();
+        return new IndexPool(owner.tenantId(), owner.userId(), snapshot.enabled(), snapshot.generation(),
+                rows.stream().map(GovernedProfileStore.Entry::text).toList(),
+                rows.stream().map(GovernedProfileStore.Entry::recordId).toList(),
+                (int) rows.stream().filter(GovernedProfileStore.Entry::pinned).count(), limit);
+    }
+
+    public record IndexPool(String tenantId, String userId, boolean enabled, long generation,
+                            List<String> facts, List<Long> recordIds, int pinnedCount, int recallLimit) {}
+
     /** 只写入待确认候选。用户在生成期间停用或遗忘时由存储层原子拒绝旧代次。 */
     @PostMapping
     public Proposal propose(@RequestBody Candidate request) {

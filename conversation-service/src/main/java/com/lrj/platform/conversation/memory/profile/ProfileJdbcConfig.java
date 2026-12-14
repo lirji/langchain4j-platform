@@ -42,8 +42,19 @@ public class ProfileJdbcConfig {
 
     /** 构造时校验独立迁移已完成，避免服务启动后才发现画像表缺失。 */
     @Bean
-    UserProfileStore jdbcUserProfileStore(HikariDataSource profileDataSource,
+    JdbcUserProfileStore jdbcUserProfileStore(HikariDataSource profileDataSource,
             @Value("${app.conversation.memory.profile.max-items:50}") int maxItems) {
         return new JdbcUserProfileStore(profileDataSource, maxItems);
+    }
+
+    /** 显式启用同步后才需要签发内部令牌和访问 AgentScope。 */
+    @Bean(initMethod = "start", destroyMethod = "close")
+    @ConditionalOnProperty(name = "app.conversation.memory.profile.index-enabled", havingValue = "true")
+    ProfileIndexWorker profileIndexWorker(JdbcUserProfileStore store,
+            com.lrj.platform.security.InternalToken tokens,
+            com.lrj.platform.security.InternalSecurityProperties security,
+            @Value("${app.conversation.memory.profile.index-url}") String url,
+            tools.jackson.databind.ObjectMapper mapper) {
+        return new ProfileIndexWorker(store, tokens, security.getInternalHeader(), url, mapper);
     }
 }

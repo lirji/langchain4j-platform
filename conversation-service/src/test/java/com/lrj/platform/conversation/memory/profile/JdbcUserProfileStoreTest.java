@@ -436,4 +436,21 @@ class JdbcUserProfileStoreTest {
             for (Future<?> result : results) result.get(30, TimeUnit.SECONDS);
         }
     }
+
+    @Test
+    void indexPoolKeepsOlderFactsAndExcludesPendingAndOtherOwners() {
+        var store = new JdbcUserProfileStore(source, 100);
+        var beans = new StaticListableBeanFactory();
+        beans.addBean("profiles", store);
+        var controller = new AgentMemoryController(beans.getBeanProvider(UserProfileStore.class), 12);
+        TenantContext.set(new TenantContext.Tenant(tenant, "alice", Set.of("agent", "chat")));
+        for (int i = 0; i < 51; i++) store.add(tenant, "alice", item("k"+i, "事实" + (100+i), i));
+        store.add(tenant, "bob", item("secret", "其他用户", 1));
+        store.offer(tenant, "alice", item("pending", "待确认", 2), 0);
+        assertThat(controller.pool().facts()).hasSize(50);
+        assertThat(controller.indexPool().facts()).hasSize(51).endsWith("事实100");
+        assertThat(controller.indexPool().recordIds()).hasSize(51).doesNotHaveDuplicates();
+        store.settings(tenant, "alice", 0, false);
+        assertThat(controller.indexPool().facts()).isEmpty();
+    }
 }

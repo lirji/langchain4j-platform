@@ -16,3 +16,12 @@
 - M5 先建立作用域与读写授权矩阵，再接 DAG 和异步恢复。逐次复核租户、主体、Agent、任务成员、有效期与撤权。测试伪造任务、跨租户、撤权后恢复和任务结束。
 - M6 使用真实治理 API，按概览、我的记忆、待确认、冲突、Agent 权限、时间线、设置分批交付。桌面和移动端验证深链接、空态、失败重试及聊天返回路径。
 - M7 固定中文匿名样本与期望记录 ID，双跑 v1/v2。分别统计前五命中相关项占全部相关项比例、正确提取占提取总数比例、冲突判断正确率。补测 MySQL 回滚、重启续跑、Qdrant 故障、乱序更新和遗忘。执行 Maven、Python 静态检查和 pytest，涉及前端时执行类型检查、测试和构建，核对双仓库 CI。禁止在真实用户数据上做破坏性验证。
+
+## M1 操作与回退
+
+- 先运行 conversation 的 Flyway V4。新 JDBC 存储启动时校验四个任务列，开关关闭也需要迁移。原版本可继续读取扩展后的表。初次回填在每个存量所有者行标记到期，不复制正文。混合版本期间旧服务不会更新任务状态，应等所有写入实例升级后再开同步。
+- Compose 默认保留 V1 行为。将 MEMORY_INDEX_WRITE 设为 true 同时开启 conversation-service 消费者和 agentscope-orchestrator 内部接收端。前者需要能签发内部 JWT，MEMORY_INDEX_URL 指向受信任的内部 AgentScope 地址。仅在已有模型、Redis、Qdrant、画像服务和访问预算均就绪时启用。存量回填会消耗模型额度。
+- 内部 POST /internal/memory-index 请求示例为 `{"recordIds":[17],"facts":["偏好中文"]}`。令牌仅有 memory:index 权限。清除或停用发送两个空数组。204 表示完成，202 表示尚有后续批次，其他结果延迟重试。单实例一次一个所有者，每批最多 10 条新增正文。30 秒租约，失败从 2 秒退避至 1024 秒，成功按最早到期时间或一天后复核。旧回执无法确认新任务。
+- 观察 USER_PROFILE_OWNER 中 DELETED=0 且 INDEX_DUE 不晚于当前 UTC 毫秒的积压、INDEX_FAILURES 和 AgentScope 的 agent_memory_ranking 状态 synced、sync_failed。复核完成后，设置 MEMORY_INDEX_READ=true 切换到 /internal/agent-memory/index-pool。验证 indexed 与 fallback、旧记忆命中和遗忘。CONVERSATION_MEMORY_PROFILE_MAX_ITEMS 默认 50，可显式提高至 1000。仍只向模型注入召回上限内的事实。
+- 点只保存所有者摘要和向量，集合名以 agent_memory_v2_ 加嵌入模型别名 SHA-256 前 20 个十六进制字符组成。切换模型时使用新别名，先退回 V1 读取。等待全部所有者复核后再切新读。旧集合不会自动删除，需按保留策略单独授权清理，避免遗忘遗漏。
+- 读故障先关 MEMORY_INDEX_READ，保留同步以传播遗忘。必要时再关 MEMORY_INDEX_WRITE，关闭期间积压保留。停止同步不会清除已写入的向量。不得回滚表结构或重放旧快照。若停用全部画像，先确保已完成用户清理。当前语义排序仍需完整快照，单个用户最多传输 1000 条正文，放量前需验证高容量下的流量与时延。

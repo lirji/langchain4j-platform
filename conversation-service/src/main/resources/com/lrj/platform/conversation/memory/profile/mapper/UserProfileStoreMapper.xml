@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.lrj.platform.conversation.memory.profile.mapper.UserProfileStoreMapper">
     <select id="readContract1" resultType="com.lrj.platform.conversation.memory.profile.mapper.UserProfileStoreRow">
-        SELECT GENERATION, MEMORY_ENABLED FROM USER_PROFILE_OWNER WHERE DELETED=0 AND (1=0)
+        SELECT GENERATION, MEMORY_ENABLED, INDEX_DUE, INDEX_REV, INDEX_LEASE, INDEX_FAILURES FROM USER_PROFILE_OWNER WHERE DELETED=0 AND (1=0)
     </select>
     <select id="readContract2" resultType="com.lrj.platform.conversation.memory.profile.mapper.UserProfileStoreRow">
         SELECT RECORD_ID, MEMORY_ID, MEMORY_TEXT, MEMORY_TYPE, CREATED_AT, SOURCE_CHAT_ID, MEMORY_STATE, REVISION, PINNED, EXPIRES_AT FROM USER_PROFILE_MEMORY WHERE DELETED=0 AND (1=0)
@@ -52,4 +52,21 @@
         FROM USER_PROFILE_MEMORY WHERE DELETED=0 AND (OWNER_KEY=#{owner}) ORDER BY RECORD_ID LIMIT #{limit}
         <if test="locked">FOR UPDATE</if>
     </select>
+    <update id="dirtyIndex">
+        UPDATE USER_PROFILE_OWNER SET INDEX_REV=INDEX_REV+1, INDEX_DUE=0, INDEX_FAILURES=0
+        WHERE OWNER_KEY=#{owner} AND DELETED=0
+    </update>
+    <select id="dueIndex" resultType="com.lrj.platform.conversation.memory.profile.mapper.UserProfileStoreRow">
+        SELECT OWNER_KEY,TENANT_ID,USER_ID,INDEX_REV,INDEX_FAILURES,MEMORY_ENABLED
+        FROM USER_PROFILE_OWNER WHERE DELETED=0 AND INDEX_DUE &lt;= #{now} AND INDEX_LEASE &lt;= #{now}
+        ORDER BY INDEX_DUE,OWNER_KEY LIMIT 1 FOR UPDATE SKIP LOCKED
+    </select>
+    <update id="leaseIndex">
+        UPDATE USER_PROFILE_OWNER SET INDEX_LEASE=#{until}, INDEX_REV=INDEX_REV+1
+        WHERE OWNER_KEY=#{owner} AND DELETED=0
+    </update>
+    <update id="finishIndex">
+        UPDATE USER_PROFILE_OWNER SET INDEX_LEASE=0, INDEX_DUE=#{due}, INDEX_FAILURES=#{failures}, INDEX_REV=INDEX_REV+1
+        WHERE OWNER_KEY=#{owner} AND DELETED=0 AND INDEX_REV=#{rev}
+    </update>
 </mapper>

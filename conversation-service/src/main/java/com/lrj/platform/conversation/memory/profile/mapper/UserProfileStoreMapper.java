@@ -5,6 +5,15 @@ import org.apache.ibatis.annotations.Param;
 
 /** 类型化持久化入口；SQL在同名XML，调用者不能传入SQL文本。 */
 public interface UserProfileStoreMapper {
+    /** 随治理事务提交最新同步需求。 */
+    int dirtyIndex(@Param("owner") String owner);
+    /** 短事务中锁定一个到期任务。 */
+    UserProfileStoreRow dueIndex(@Param("now") long now);
+    /** 领取后增加版本，使过期执行器无法确认。 */
+    int leaseIndex(@Param("owner") String owner, @Param("until") long until);
+    /** 只确认未发生并发变更的领取。 */
+    int finishIndex(@Param("owner") String owner, @Param("rev") long rev,
+                    @Param("due") long due, @Param("failures") int failures);
     /** 保留原readContract1操作的条件与影响行数契约。 */
     List<UserProfileStoreRow> readContract1();
     /** 保留原readContract2操作的条件与影响行数契约。 */

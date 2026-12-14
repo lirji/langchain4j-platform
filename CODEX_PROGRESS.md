@@ -71,3 +71,8 @@
 ## 2026-12-14 长期记忆 V2
 
 [规划](docs/design/memory-knowledge-operations/MEMORY_V2.md)和[实施方案](docs/design/memory-knowledge-operations/MEMORY_V2_IMPLEMENTATION.md)已建立。两仓库 feat/memory-v2-index 从 M1 开始。保留上方其他任务记录。
+
+- M1 实现了 V4 所有者队列、租约与回执版本保护、签名同步、完整授权快照和 Compose 开关。AgentScope 对应提交 7675dc2。两端开关默认关闭，未修改现有 Docker 栈。新 JDBC 服务需先执行 V4。
+- 隔离 MySQL 8.4 实测 V3 升级只回填 ACTIVE，队列三项测试通过。Java 到 Uvicorn 固定 HTTP/1.1 后写入和清空均为 204，Qdrant 清空后计数 0。真实 Redis、Qdrant 和确定性嵌入替身下 Python 688 项通过，第 51 条可召回，修改一条仅重算一条。Java 对话模块默认跳过的 Redis 与进程测试已单独通过。
+- 后续从 M2 混合召回开始。先建立真实模型效果、延迟和成本基线，再确定权重。尚未实测 1000 条容量和真实嵌入模型质量，不能将替身测试当作 90% 质量目标的证据。
+- Java 全仓 mvn -B test 成功，1869 项中 32 项条件跳过，零失败和错误。MyBatis、迁移、供应链配置、Compose 解析、27 项契约及 4 项锁定检查通过。
