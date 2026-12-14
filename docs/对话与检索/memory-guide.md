@@ -308,3 +308,10 @@ AgentScope 的独立 `POST /agent/chat` 可通过 `MEMORY_PROFILE_URL` 指向本
 - `GET /internal/agent-memory` 返回 tenantId、userId、enabled、generation 和 facts。同一快照只返回已确认且未过期的记忆文本，沿用 recall-limit，最多 50 条。停用后 facts 为空。
 - `POST /internal/agent-memory` 接收 `{"chatId":"demo","generation":0,"text":"喜欢茶"}`。generation 取自本轮生成前的快照。返回 `{"pending":true}` 表示进入待审列表，用户仍须在 `/memory/governance` 确认。重复、容量不足、停用或代次失效时返回 false。
 - 未配置治理存储时返回 503。回退时先清空 AgentScope 的画像地址。无需迁移数据库，已有画像和审计继续保留。清空某次对话与删除长期偏好分别操作。
+
+### 固定、重排和替换
+
+- 确认且未过期的记忆按固定优先、同组新记录优先选取。`GET /internal/agent-memory/pool` 仅供内部 AgentScope 重排使用。它按优先级从高到低返回最多 50 条可见 facts、前缀固定数量 pinnedCount 和最终上限 recallLimit，身份及代次与原召回接口一致。停用时返回空集合。
+- 用户偏好候选按规范化全文去重。包含关系可能表达相反的偏好，需由用户选择替换。在聊天工具的「长期用户画像 → 管理记忆」中可按状态、文本或来源会话查找。选中候选的「替换旧记忆」后核对原文，再确认。
+- 替换沿用 `POST /memory/governance/{候选记录号}/decision`，请求示例为 `{"action":"REPLACE","expectedVersion":0,"targetId":12,"targetVersion":3}`。当前用户的候选和旧记录必须同时匹配版本和状态，否则返回 409 或 404。旧记录被逻辑删除，新候选生效，固定状态和有效期不继承，旧代次的在途写入失效。两条记录的审计与变更同事务提交。
+- 无需数据库迁移。回退先关闭 AgentScope 重排并回退前端，再切回旧服务。已确认的替换不会自动撤销。

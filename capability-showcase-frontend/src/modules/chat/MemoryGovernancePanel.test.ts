@@ -49,4 +49,25 @@ describe('记忆治理', () => {
     expect(view.text()).not.toContain('希望使用中文')
     view.unmount()
   })
+  it('搜索候选后需核对原文，按两条记录的版本替换', async () => {
+    const old = { ...row, recordId: 8, state: 'ACTIVE', text: '偏好英文', version: 4 }
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ ...state, items: [old, row] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse({ ...state, items: [{ ...row, state: 'ACTIVE' }] }))
+    vi.stubGlobal('fetch', fetcher)
+    const view = mount(MemoryGovernancePanel)
+    await buttonByText(view, '管理记忆').trigger('click'); await flushPromises()
+    await view.get('input[type=search]').setValue('中文')
+    expect(view.findAll('article')).toHaveLength(1)
+    await buttonByText(view, '替换旧记忆').trigger('click')
+    await view.get('select').setValue('8')
+    expect(view.text()).toContain('偏好英文')
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    await buttonByText(view, '确认替换').trigger('click'); await flushPromises()
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+      action: 'REPLACE', expectedVersion: 0, targetId: 8, targetVersion: 4,
+    })
+    expect(view.find('select').exists()).toBe(false)
+    view.unmount()
+  })
 })

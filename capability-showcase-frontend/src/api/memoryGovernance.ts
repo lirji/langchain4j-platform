@@ -7,7 +7,8 @@ export interface MemoryEntry {
 export interface MemorySnapshot { enabled: boolean; generation: number; items: MemoryEntry[] }
 export interface MemoryAudit { auditId: number; recordId: number; action: string; version: number; occurredAtEpochMs: number }
 export interface MemoryDecision {
-  expectedVersion: number; action: 'APPROVE' | 'REJECT' | 'FORGET' | 'UPDATE' | 'PIN' | 'UNPIN'
+  expectedVersion: number; action: 'APPROVE' | 'REJECT' | 'FORGET' | 'UPDATE' | 'PIN' | 'UNPIN' | 'REPLACE'
+  targetId?: number; targetVersion?: number
   text?: string; type?: string | null; expiresAtEpochMs?: number | null
 }
 export const fetchMemory = (ctx: RunContext) => governanceJson<MemorySnapshot>('/memory/governance', ctx)
