@@ -4,7 +4,7 @@
  * 输入为一组行对象；列由行键并集推导（或显式传入）。纯展示，横向可滚动、AA 语义化表格。
  * 值为对象/数组时以紧凑 JSON 呈现；null/undefined 显示为「—」。不臆造任何字段。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 const props = defineProps<{
   rows: Record<string, unknown>[]
@@ -32,19 +32,61 @@ function fmt(v: unknown): string {
   }
   return String(v)
 }
+const query = ref(''),
+  sort = ref(''),
+  direction = ref(1)
+function order(c: string) {
+  direction.value = sort.value === c ? -direction.value : 1
+  sort.value = c
+}
+const results = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  const rows = props.rows.filter((row) => cols.value.some((c) => fmt(row[c]).toLowerCase().includes(term)))
+  const k = sort.value
+  return !k
+    ? rows
+    : rows.sort((a, b) => direction.value * fmt(a[k]).localeCompare(fmt(b[k]), 'zh-CN', { numeric: true }))
+})
+function download() {
+  const output = results.value.map((row) => Object.fromEntries(cols.value.map((c) => [c, row[c]])))
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(output, null, 2)], { type: 'application/json' }))
+  link.download = 'results.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
 </script>
 
 <template>
   <div class="rt" role="region" :aria-label="caption ?? '结果表格'" tabindex="0">
+    <div class="rt__tools">
+      <input type="search" aria-label="筛选已加载数据" v-model="query" placeholder="筛选已加载数据" />
+      <span>{{ results.length }} / {{ rows.length }} 条</span>
+      <button class="btn btn--ghost" :disabled="!results.length" @click="download">导出筛选结果 JSON</button>
+    </div>
     <table class="rt__table">
-      <caption v-if="caption" class="rt__caption">{{ caption }}</caption>
+      <caption v-if="caption" class="rt__caption">
+        {{
+          caption
+        }}
+      </caption>
       <thead>
         <tr>
-          <th v-for="c in cols" :key="c" scope="col" class="rt__th">{{ c }}</th>
+          <th
+            v-for="c in cols"
+            :key="c"
+            scope="col"
+            class="rt__th"
+            :aria-sort="sort === c ? (direction === 1 ? 'ascending' : 'descending') : 'none'"
+          >
+            <button class="rt__order" @click="order(c)">
+              {{ c }}<span aria-hidden="true">{{ sort === c ? (direction === 1 ? ' ↑' : ' ↓') : '' }}</span>
+            </button>
+          </th>
         </tr>
       </thead>
       <tbody>
-        <tr v-for="(row, i) in rows" :key="i" class="rt__tr">
+        <tr v-for="(row, i) in results" :key="i" class="rt__tr">
           <td v-for="c in cols" :key="c" class="rt__td" :title="fmt(row[c])">{{ fmt(row[c]) }}</td>
         </tr>
       </tbody>
@@ -53,6 +95,30 @@ function fmt(v: unknown): string {
 </template>
 
 <style scoped>
+.rt__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 4px;
+}
+.rt__tools input {
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 7px;
+  max-width: 100%;
+}
+.rt__order {
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
 .rt {
   width: 100%;
   overflow-x: auto;

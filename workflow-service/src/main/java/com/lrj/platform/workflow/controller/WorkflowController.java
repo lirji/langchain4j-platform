@@ -104,6 +104,14 @@ public class WorkflowController {
         return Map.of("chatId", chatId, "purgedInstances", n);
     }
 
+    /** 已办历史需要审批权限；本人申请按登录用户过滤。 */
+    @GetMapping("/workflow/history")
+    public List<WorkflowService.HistoryRow> history(@RequestParam(defaultValue = "false") boolean handled,
+                                                    @RequestParam(defaultValue = "0") int offset) {
+        if (handled) requireApprove();
+        return workflowService.history(handled, offset);
+    }
+
     private static void requireApprove() {
         if (!TenantContext.current().hasScope("approve")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "approve scope required");

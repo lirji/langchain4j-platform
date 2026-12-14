@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lrj.platform.conversation.memory.profile.mapper.WorkspaceMapper">
+  <sql id="fields">ASSET_ID, REVISION, OWNER_KEY, KIND, TITLE, PAYLOAD, RELEASE_STATE, CREATED_AT</sql>
+  <select id="list" resultType="com.lrj.platform.conversation.memory.profile.mapper.WorkspaceMapper$Asset">
+    SELECT <include refid="fields"/> FROM WORKSPACE_ASSET a WHERE TENANT_KEY=#{tenant} AND KIND=#{kind}
+    AND DELETED=0 AND (OWNER_KEY=#{owner} OR RELEASE_STATE='TEAM')
+    AND REVISION=(SELECT MAX(b.REVISION) FROM WORKSPACE_ASSET b WHERE b.TENANT_KEY=#{tenant}
+      AND b.ASSET_ID=a.ASSET_ID AND b.DELETED=0 AND (b.OWNER_KEY=#{owner} OR b.RELEASE_STATE!='DRAFT'))
+    ORDER BY CREATED_AT DESC,ASSET_ID LIMIT 50 OFFSET #{offset}
+  </select>
+  <select id="latest" resultType="com.lrj.platform.conversation.memory.profile.mapper.WorkspaceMapper$Asset">
+    SELECT <include refid="fields"/> FROM WORKSPACE_ASSET WHERE TENANT_KEY=#{tenant} AND ASSET_ID=#{id} AND DELETED=0
+    <if test="live">AND RELEASE_STATE!='DRAFT'</if> ORDER BY REVISION DESC LIMIT 1
+  </select>
+  <select id="history" resultType="com.lrj.platform.conversation.memory.profile.mapper.WorkspaceMapper$Asset">
+    SELECT <include refid="fields"/> FROM WORKSPACE_ASSET WHERE TENANT_KEY=#{tenant} AND ASSET_ID=#{id}
+    AND OWNER_KEY=#{owner} AND DELETED=0 AND REVISION &lt; #{before} ORDER BY REVISION DESC LIMIT 30
+  </select>
+  <insert id="append">
+    INSERT INTO WORKSPACE_ASSET (TENANT_KEY,<include refid="fields"/>)
+    VALUES (#{tenant},#{v.id},#{v.revision},#{v.owner},#{v.kind},#{v.title},#{v.payload},#{v.state},#{v.createdAt})
+  </insert>
+</mapper>

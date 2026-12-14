@@ -44,7 +44,7 @@ GRANT ALL PRIVILEGES ON `{schema}`.* TO '{migrator}'@'%';
         with log.open("w") as output:
             result = subprocess.run(
                 ["mvn", "-o", "-B", "-pl", "conversation-service", "-am",
-                 "-Dtest=JdbcUserProfileStoreTest,AgentTemplateControllerTest", "-Dsurefire.failIfNoSpecifiedTests=false", "test"],
+                 "-Dtest=JdbcUserProfileStoreTest,AgentTemplateControllerTest,WorkspaceControllerTest", "-Dsurefire.failIfNoSpecifiedTests=false", "test"],
                 cwd=repository, env=environment, stdout=output, stderr=subprocess.STDOUT)
         if result.returncode:
             print(f"Profile MySQL verification: FAIL; log={log}")

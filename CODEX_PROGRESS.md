@@ -1,5 +1,8 @@
 # Codex Progress
 
+## 企业工作台五批改造
+基线 0e15dd8，分支 feat/enterprise-console。依次实施表格/知识/审批/重试、模型与智能体、运营治理、Prompt 与应用、插件与通知。复用本机 lc4jshots 与独立迁移流程。下文为历史任务记录。
+
 - 当前任务：`knowledge-content-dedup`，异步文件内容去重、前端反馈、必要验证及本机部署已通过；Git 最终交付核对恢复入口和 refs。
 - 唯一恢复入口：[PROGRESS_STATE](docs/delivery/knowledge-content-dedup/PROGRESS_STATE.md)。前任务[增强失败保护](docs/delivery/ingestion-context-failfast/PROGRESS_STATE.md)已交付至 main `5c1704f`；[知识库前端/OCR](docs/delivery/knowledge-ingestion-ui/PROGRESS_STATE.md)的验证与部署证据保留。
 - 本机知识服务/前端/V12 migrator 运行 `6a562be`，网关保持 `c1eedd1`；OCR 仍默认开启，36 个原入库任务保留。

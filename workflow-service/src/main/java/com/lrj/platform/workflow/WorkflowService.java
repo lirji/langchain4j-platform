@@ -457,6 +457,8 @@ public class WorkflowService {
         long approvalMs = approvalDurationMs(task);
 
         Map<String, Object> vars = new HashMap<>();
+        // 以实际完成操作的人为准，认领人可能不同或为空。
+        vars.put("completedBy", TenantContext.current().userId());
         vars.put("approved", approved);
         vars.put("comment", comment == null ? "" : comment);
         // 覆盖 start 时的默认 auto：人工审批 → granted/rejected。终态事务内可见于 end 监听器。
@@ -646,6 +648,26 @@ public class WorkflowService {
                            String assignee) {}
 
     public record CompleteResult(String instanceId, String status, String reply, boolean approved) {}
+
+    /** 仅查询本人发起或亲自处理的流程，不返回原始申请正文和回调地址。 */
+    public List<HistoryRow> history(boolean handled, int offset) {
+        var actor = TenantContext.current();
+        var query = historyService.createHistoricProcessInstanceQuery()
+                .processDefinitionKey(PROCESS_KEY)
+                .variableValueEquals("tenantId", actor.tenantId())
+                .variableValueEquals(handled ? "completedBy" : "userId", actor.userId());
+        if (handled) query.finished();
+        return query.orderByProcessInstanceStartTime().desc().orderByProcessInstanceId().desc()
+                .includeProcessVariables().listPage(Math.max(0, offset), 30).stream().map(instance -> {
+                    var v = instance.getProcessVariables();
+                    return new HistoryRow(instance.getId(), instance.getStartTime(), instance.getEndTime(),
+                            str(v.get("summary")), instance.getEndTime() == null ? STATUS_WAITING : str(v.get("terminalOutcome")),
+                            str(v.get("completedBy")), str(v.get("comment")));
+                }).toList();
+    }
+
+    public record HistoryRow(String id, java.util.Date started, java.util.Date finished, String summary,
+                             String outcome, String reviewer, String comment) {}
 
     public record InstanceView(String instanceId, String status, String reply) {}
 }

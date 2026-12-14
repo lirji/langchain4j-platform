@@ -173,6 +173,24 @@ public class AsyncTaskController {
         return ResponseEntity.accepted().body(task);
     }
 
+    /** 只重派本人失败的只读任务，丢弃回调。相同失败记录派生固定 ID，避免重复派单。 */
+    @PostMapping("/async/tasks/{taskId}/retry")
+    public ResponseEntity<?> retry(@PathVariable String taskId) {
+        var source = ownerScoped(taskId).orElse(null);
+        if (source == null) return ResponseEntity.notFound().build();
+        if (source.status() != AsyncTaskStatus.FAILED || !ReadOnlyTaskDispatch.KINDS.contains(source.kind())) {
+            return ResponseEntity.status(409).body(Map.of("error", "only failed read-only tasks can be retried"));
+        }
+        String next = UUID.nameUUIDFromBytes(("retry:" + taskId).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        var result = create(new AsyncTaskCreateRequest(next, source.kind(), source.input(), null));
+        if (result.getStatusCode().value() == 409) {
+            var previous = ownerScoped(next).orElse(null);
+            if (previous != null && previous.kind().equals(source.kind()) && java.util.Objects.equals(
+                    previous.input(), source.input()) && previous.webhookUrl() == null) return ResponseEntity.ok(previous);
+        }
+        return result;
+    }
+
     @GetMapping("/async/tasks")
     public List<AsyncTask> listMine() {
         TenantContext.Tenant caller = TenantContext.current();

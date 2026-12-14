@@ -15,6 +15,7 @@ const groups = [
   {
     name: '知识中心',
     items: [
+      ['知识库管理', '/work/libraries'],
       ['文档管理', '/m/rag/rag.documents.list'],
       ['上传文档', '/m/rag/rag.upload.file'],
       ['入库任务', '/m/rag/rag.ingestions.get'],
@@ -27,6 +28,7 @@ const groups = [
   {
     name: '业务中心',
     items: [
+      ['流程记录', '/work/history'],
       ['我的任务', '/work/tasks'],
       ['审批待办', '/work/approvals'],
       ['发起退款', '/m/workflow/workflow.refund.start'],

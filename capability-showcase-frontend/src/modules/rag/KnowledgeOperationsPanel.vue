@@ -13,6 +13,7 @@ const session = useSessionStore(), auth = useAuthStore()
 const busy = ref(false), error = ref(''), notice = ref(''), opened = ref(false)
 const question = ref(''), comment = ref(''), documentId = ref(''), reason = ref<api.FeedbackReason>('NO_ANSWER')
 const feedbacks = ref<api.Feedback[]>([]), candidates = ref<api.Candidate[]>([])
+const baseline=ref<api.Candidate|null>(null)
 const selected = ref<api.Candidate | null>(null), history = ref<api.OperationAudit[]>([])
 const summary = ref<Partial<Record<api.FeedbackReason, number>> | null>(null)
 const title = ref(''), content = ref(''), category = ref(''), feedbackId = ref<string | null>(null)
@@ -27,6 +28,7 @@ function key(kind: string, payload: unknown) {
 }
 function reset() {
   sequence++; controller?.abort(); busy.value = false; opened.value = false; error.value = ''; notice.value = ''
+  baseline.value=null
   feedbacks.value = []; candidates.value = []; selected.value = null; history.value = []; summary.value = null
   question.value = ''; comment.value = ''; documentId.value = ''; reason.value = 'NO_ANSWER'; intents.clear(); clearDraft()
 }
@@ -161,6 +163,13 @@ const reasonNames: Record<api.FeedbackReason, string> = { NO_ANSWER: '未找到�
       <p class="ops-hint">修订 {{ selected.version }} · 文档 {{ selected.documentId }}</p>
       <p v-if="selected.rollbackOf">旧内容来源：{{ selected.rollbackOf }}；重新发布将生成新的文档版本。</p>
       <p v-if="selected.release">文档版本 {{ selected.release.documentVersion || '待分配' }} · 审核人 {{ selected.release.reviewer }} · 入库任务 {{ selected.release.jobId || '尚未确认' }}</p>
+      <button class="btn btn--ghost" @click="baseline=selected">设为对比基准，再选择另一版本</button>
+      <div v-if="baseline && baseline.id!==selected.id" class="ops-content">
+        <strong>基准 · {{baseline.draft.title}} · 文档 v{{baseline.release?.documentVersion||'草稿'}}</strong>
+        <p>{{baseline.draft.content}}</p>
+        <button class="btn btn--ghost" @click="baseline=null">结束对比</button>
+        <h4>当前版本 · {{baseline.draft.content===selected.draft.content?'正文一致':'正文已变化'}}</h4>
+      </div>
       <p class="ops-content">{{ selected.draft.content }}</p>
       <div class="ops-actions governance-actions">
         <button class="btn btn--ghost" :disabled="busy" @click="refresh">刷新详情</button>

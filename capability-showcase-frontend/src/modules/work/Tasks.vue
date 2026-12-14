@@ -70,6 +70,22 @@ async function cancel(job: Job) {
     }
   }
 }
+async function retry(job: Job) {
+  if (cancelling.value || !window.confirm('按原始输入重新派发只读任务？将沿用原始输入，不重复发送回调。'))
+    return
+  const { signal } = cancelRequest.fresh()
+  cancelling.value = true
+  try {
+    const next = await governanceJson<Job>(path(job.taskId) + '/retry', session.runContext(signal), 'POST')
+    if (signal.aborted || selected.value !== job.taskId) return
+    await router.push({ query: { id: next.taskId } })
+    if (!signal.aborted) void jobs.load()
+  } catch (e) {
+    if (!signal.aborted && selected.value === job.taskId) notice.value = humanizeError(e)
+  } finally {
+    cancelling.value = false
+  }
+}
 function refresh() {
   void jobs.load()
   if (selected.value) void detail.load()
@@ -88,11 +104,7 @@ function reset() {
       </div>
       <div class="row">
         <RouterLink to="/m/tasks">开发者工具</RouterLink>
-        <button
-          class="btn btn--ghost"
-          :disabled="jobs.busy.value || cancelling"
-          @click="refresh"
-        >
+        <button class="btn btn--ghost" :disabled="jobs.busy.value || cancelling" @click="refresh">
           刷新
         </button>
       </div>
@@ -126,6 +138,16 @@ function reset() {
           <RouterLink :to="{ path: '/m/tasks/async.stream', query: { taskId: selected } }"
             >查看事件流</RouterLink
           >
+          <button
+            v-if="
+              detail.data.value.status === 'FAILED' && detail.data.value.kind.startsWith('agent.readonly.')
+            "
+            class="btn btn--primary"
+            :disabled="cancelling"
+            @click="retry(detail.data.value)"
+          >
+            重试只读任务
+          </button>
           <button
             v-if="active(detail.data.value)"
             class="btn btn--danger"
@@ -163,12 +185,7 @@ function reset() {
           <option value="">全部类型</option>
           <option v-for="k in kinds" :key="k">{{ k }}</option>
         </select>
-        <button
-          class="link"
-          @click="reset"
-        >
-          重置
-        </button>
+        <button class="link" @click="reset">重置</button>
       </div>
       <p v-if="jobs.error.value" class="problem">{{ jobs.error.value }}</p>
       <p v-else-if="!filtered.length" class="empty">

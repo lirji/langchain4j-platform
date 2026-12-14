@@ -1,0 +1,117 @@
+package com.lrj.platform.conversation.memory.profile;
+
+import com.lrj.platform.conversation.memory.profile.mapper.WorkspaceMapper;
+import com.lrj.platform.conversation.memory.profile.mapper.WorkspaceMapper.Asset;
+import com.lrj.platform.persistence.PlusMapperFactory;
+import com.lrj.platform.security.TenantContext;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.ObjectMapper;
+import javax.sql.DataSource;
+import java.util.*;
+
+/** 管理知识集合及工作台配置。共享不改变底层文档、模型或工具的访问授权。 */
+@RestController
+@RequestMapping("/chat/workspace")
+@Conditional(ProfileJdbcConfig.JdbcEnabled.class)
+public class WorkspaceController {
+    private final WorkspaceMapper db;
+    private final ObjectMapper json;
+    static final Set<String> TYPES = Set.of("library");
+    static final Set<String> STATES = Set.of("DRAFT", "PERSONAL", "TEAM", "OFF");
+
+    public WorkspaceController(DataSource profileDataSource, ObjectMapper json) {
+        db = PlusMapperFactory.create(profileDataSource, WorkspaceMapper.class, 10);
+        this.json = json;
+    }
+
+    /** 身份只取自服务端上下文，不使用请求内的归属信息。 */
+    static TenantContext.Tenant actor() {
+        var t = TenantContext.current();
+        if (t.tenantId() == null || t.tenantId().isBlank() || t.userId() == null || t.userId().isBlank()
+                || "anonymous".equals(t.tenantId())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return t;
+    }
+
+    static String tenant() { return JdbcUserProfileStore.ownerKey(actor().tenantId(), "workspace"); }
+    static String owner() { return JdbcUserProfileStore.ownerKey(actor().tenantId(), actor().userId()); }
+    static void require(String scope) {
+        if (!actor().hasScope(scope)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    }
+
+    static void check(boolean valid) {
+        if (!valid) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+
+    public record Config(List<String> documents, String prompt, String model, String library, String tool,
+                         String fallback, Integer rpm, String provider) {}
+    public record Save(long expected, String kind, String title, Config config, String state) {}
+    public record View(String id, long revision, String kind, String title, Config config, String state,
+                       long createdAt, boolean mine) {}
+
+    View view(Asset row) {
+        return new View(row.id(), row.revision(), row.kind(), row.title(), json.readValue(row.payload(), Config.class),
+                row.state(), row.createdAt(), owner().equals(row.owner()));
+    }
+
+    /** 所有配置响应都禁止缓存。 */
+    @ModelAttribute
+    public void noCache(jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+    }
+
+    @GetMapping("/assets")
+    public List<View> list(@RequestParam String kind, @RequestParam(defaultValue="0") int offset) {
+        check(TYPES.contains(kind));
+        return db.list(tenant(), owner(), kind, Math.max(0, offset)).stream().map(this::view).toList();
+    }
+
+    @GetMapping("/assets/{id}/history")
+    public List<View> history(@PathVariable UUID id, @RequestParam(defaultValue="9223372036854775807") long before) {
+        return db.history(tenant(), id.toString(), owner(), before).stream().map(this::view).toList();
+    }
+
+    /** 生效版本供调用时再次解析，撤销后旧引用不可继续执行。 */
+    @GetMapping("/assets/{id}")
+    public View live(@PathVariable UUID id) {
+        var row = db.latest(tenant(), id.toString(), true);
+        if (row == null || "OFF".equals(row.state()) || (!"TEAM".equals(row.state()) && !owner().equals(row.owner()))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return view(row);
+    }
+
+    private void validate(Save body) {
+        check(body.kind()!=null && TYPES.contains(body.kind()) && body.state()!=null && STATES.contains(body.state()));
+        check(body.title()!=null && !body.title().isBlank() && body.title().length()<=120 && body.config()!=null);
+        var c = body.config();
+        if ("library".equals(body.kind())) {
+            require("ingest");
+            check(c.documents()!=null && c.documents().size()<=500 && c.documents().stream()
+                    .allMatch(s -> s!=null && s.matches("[a-zA-Z0-9._:-]{1,128}")));
+        }
+        check(json.writeValueAsString(c).length()<=70000);
+    }
+
+    /** 旧版本恢复也追加新行，禁止覆盖已有历史。 */
+    @PutMapping("/assets/{id}")
+    public View save(@PathVariable UUID id, @RequestBody Save body) {
+        validate(body);
+        var old = db.latest(tenant(), id.toString(), false);
+        if (old!=null && (!owner().equals(old.owner()) || !body.kind().equals(old.kind()))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        if (body.expected()!=(old==null ? 0 : old.revision())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        var row = new Asset(id.toString(), body.expected()+1, owner(), body.kind(), body.title().trim(),
+                json.writeValueAsString(body.config()), body.state(), System.currentTimeMillis());
+        try {
+            db.append(tenant(), row);
+        } catch (DuplicateKeyException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        return view(row);
+    }
+}
