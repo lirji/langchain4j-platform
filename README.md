@@ -82,7 +82,7 @@ mvn -Pcontract validate            # 仅校验启用契约测试后的项目配�
 | --- | --- |
 | [企业知识库](docs/对话与检索/可靠入库接入.md) | 解析、选择性 OCR、分块与向量化。向量、本地 BM25、Elasticsearch BM25 和 GraphRAG 可参与召回，RRF 融合后重排。 |
 | [多智能体](https://github.com/lirji/platform-agentscope) | ReAct 调用工具，Planner 将问题拆为 DAG，独立节点并行，Critic 评审结果并触发重规划。还支持串联、投票、反思。 |
-| [长期记忆](docs/对话与检索/memory-guide.md) | SSE 流式对话结合多轮上下文。用户确认后画像进入召回，可修正、固定、遗忘或停用。 |
+| [长期记忆](docs/对话与检索/memory-guide.md) | 整栈 Docker 默认启用 AgentScope 多轮对话、自动提取与语义重排。用户确认后画像进入召回，可修正、固定、遗忘或停用。 |
 | [ChatBI](docs/对话与检索/nl2sql-guide.md) 与 [流程](docs/Agent编排/workflow-guide.md) | Analyst 探表、生成 SQL 并解释结果。Process 汇集订单、知识和流程证据。 |
 | [MCP](docs/互操作渠道/mcp-guide.md) 与 [A2A](docs/互操作渠道/a2a-guide.md) | MCP 工具接口、A2A Agent Card、流式消息及推送中继，支持钉钉与飞书事件桥接。 |
 | [多模态](docs/多模态语音/vision-guide.md) | 图像描述与图片检索。视觉默认开启。[语音](docs/多模态语音/voice-guide.md)在基础 Compose 中默认关闭，环境模板会开启。 |

@@ -57,6 +57,7 @@ for name,service in model['services'].items():
                    RAG_REGISTRY_STORE='redis',QDRANT_HOST='lc4j-qdrant',RAG_ES_URIS='http://lc4j-elasticsearch:9200',RAG_ES_FAIL_FAST='true')
     if name=='agentscope-orchestrator':
         env.update(AGENT_CONFIRMATION_REDIS_URL='redis://lc4j:${LC4J_REDIS_PASSWORD}@infra-redis7:6379/0',
+                   MEMORY_QDRANT_URL='${MEMORY_QDRANT_URL-http://lc4j-qdrant:6333}',
                    AGENT_SESSION_REDIS_URL='redis://lc4j:${LC4J_REDIS_PASSWORD}@infra-redis7:6379/0',
                    AGENT_CONFIRMATION_REDIS_NAMESPACE='lc4j:agentscope:tool-confirmation',
                    AGENT_SESSION_REDIS_NAMESPACE='lc4j:agentscope:agent-session')

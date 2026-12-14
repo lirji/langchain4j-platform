@@ -302,6 +302,8 @@ curl -s -X DELETE 'http://localhost:8080/memory/profile' -H 'X-Api-Key: dev-key-
 
 ## AgentScope 共享用户画像
 
+整栈 Docker Compose 默认启用 AgentScope 多轮对话、自动提取、语义重排及优化 DAG 共享记忆。启动时需加载百炼凭据，LiteLLM 的 `memory-embedding` 指向 text-embedding-v4。首次重排按嵌入维度创建缺失的 Qdrant 集合 `agent_memory_v1`，已有集合保持不变。受限账号需预建同维度的 Cosine 集合。重排失败按固定优先和时间顺序回退。自动提取增加模型调用，只生成待本人确认的候选。设置 `MEMORY_AUTO_EXTRACT_ENABLED=false` 并显式清空 `MEMORY_QDRANT_URL` 可分别关闭这两项。停用画像前也需关闭这两项。
+
 AgentScope 的独立 `POST /agent/chat` 可通过 `MEMORY_PROFILE_URL` 指向本服务的内部基地址。
 需启用 JDBC 画像，并在两个服务间使用同一套内部 JWT 校验配置。以下接口不通过 edge 对外开放，必须同时具备 `agent` 和 `chat` scope。租户和用户从认证上下文取得。
 
