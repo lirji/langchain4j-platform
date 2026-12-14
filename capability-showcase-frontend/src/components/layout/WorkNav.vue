@@ -4,6 +4,8 @@ const groups = [
   {
     name: 'AI 应用',
     items: [
+      ['应用发布', '/work/applications'],
+      ['Prompt 中心', '/work/prompts'],
       ['智能体配置', '/work/studio'],
       ['智能对话', '/m/chat'],
       ['我的智能体', '/work/agents'],

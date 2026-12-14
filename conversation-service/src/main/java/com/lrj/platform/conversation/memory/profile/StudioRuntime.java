@@ -81,15 +81,30 @@ public class StudioRuntime {
         return execute(history.getFirst(),input.question());
     }
 
+    /** 对比时每次只执行指定的一个版本，两个版本分别计入配额。 */
+    @PostMapping("/compare/{id}/{revision}")
+    public Answer compare(@PathVariable UUID id,@PathVariable long revision,@RequestBody Input input) {
+        require("agent");
+        check(revision>0 && revision<Long.MAX_VALUE);
+        var version=assets.history(id,revision+1).stream().filter(v->v.revision()==revision && "prompt".equals(v.kind()))
+                .findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return execute(version,input.question());
+    }
+
     /** 每次重新加载依赖，防止已撤销的知识集合或模型策略继续生效。 */
     Answer execute(View asset,String question) {
-        try (var ignored=org.slf4j.MDC.putCloseable("workspaceApp",asset.id())) {
+        return invoke(asset,question,asset.id());
+    }
+
+    /** 调用统计归因到应用，直接测试则归因到智能体。 */
+    Answer invoke(View asset,String question,String app) {
+        try (var ignored=org.slf4j.MDC.putCloseable("workspaceApp",app)) {
             return generate(asset,question);
         }
     }
 
     private Answer generate(View asset,String question) {
-        check("agent".equals(asset.kind()) && question!=null && !question.isBlank() && question.length()<=4000);
+        check(Set.of("agent","prompt").contains(asset.kind()) && question!=null && !question.isBlank() && question.length()<=4000);
         var c=asset.config();
         var route=assets.live(UUID.fromString(c.model()));
         check("route".equals(route.kind()));

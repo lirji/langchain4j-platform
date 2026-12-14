@@ -17,8 +17,12 @@ const catalog = useRead((ctx) =>
   governanceJson<{ models: string[]; mcp: boolean; rag: boolean; admin: boolean }>(root + '/catalog', ctx),
 )
 const items = useRead((ctx) => list(props.kind, ctx, offset.value))
-const routes = useRead((ctx) => list('route', ctx), props.kind === 'agent')
+const routes = useRead((ctx) => list('route', ctx), ['agent', 'prompt'].includes(props.kind))
 const libraries = useRead((ctx) => list('library', ctx), props.kind === 'agent')
+const agents = useRead((ctx) => list('agent', ctx), props.kind === 'app')
+const prompts = useRead((ctx) => list('prompt', ctx), props.kind === 'agent')
+const sample = ref(0),
+  secret = ref('')
 const draft = ref<Asset>(),
   versions = ref<Asset[]>([]),
   dirty = ref(false),
@@ -35,7 +39,9 @@ const valid = computed(
     !!draft.value?.title.trim() &&
     (props.kind === 'route'
       ? draft.value.config.model && draft.value.config.provider?.trim() && draft.value.config.rpm
-      : draft.value.config.prompt?.trim() && draft.value.config.model),
+      : props.kind === 'app'
+        ? draft.value.config.model
+        : draft.value.config.prompt?.trim() && draft.value.config.model),
 )
 function leave() {
   return !(busy.value || dirty.value) || confirm('有未保存内容或请求正在处理，仍要离开？')
@@ -58,6 +64,8 @@ function choose(v?: Asset) {
             ? { provider: 'LiteLLM', model: catalog.data.value?.models[0], fallback: '', rpm: 30 }
             : { prompt: '', model: '', tool: 'none', library: '' },
       }
+  secret.value = ''
+  sample.value = 0
   versions.value = []
   dirty.value = false
   note.value = error.value = question.value = output.value = ''
@@ -79,6 +87,39 @@ interface Reply {
   elapsed: number
   fallback: boolean
 }
+function usePrompt(id: string) {
+  const item = prompts.data.value?.find((p) => p.id === id)
+  if (item && draft.value) {
+    draft.value.config.prompt = item.config.prompt
+    dirty.value = true
+  }
+}
+async function manageKey(revoke: boolean) {
+  const v = draft.value
+  if (
+    !v ||
+    busy.value ||
+    !confirm(revoke ? '撤销当前应用密钥？' : '生成新密钥？旧密钥立即失效。请妥善保存新密钥，仅显示一次。')
+  )
+    return
+  const { signal } = request.fresh()
+  busy.value = true
+  secret.value = note.value = error.value = ''
+  try {
+    const result = await governanceJson<{ secret: string }>(
+      root + '/keys/' + v.id,
+      session.runContext(signal),
+      revoke ? 'DELETE' : 'PUT',
+    )
+    if (signal.aborted) return
+    secret.value = result?.secret || ''
+    note.value = revoke ? '已撤销' : '新密钥有效期 90 天'
+  } catch (e) {
+    if (!signal.aborted) error.value = humanizeError(e) + ' 请核对发布状态。'
+  } finally {
+    busy.value = false
+  }
+}
 async function act(action: string) {
   const v = draft.value
   if (!v || busy.value) return
@@ -88,7 +129,7 @@ async function act(action: string) {
   )
     return
   if (
-    ['test', 'run', 'probe'].includes(action) &&
+    ['test', 'run', 'probe', 'compare'].includes(action) &&
     !confirm('将调用真实模型，可能产生费用。已绑定的工具可能执行操作，确认继续？')
   )
     return
@@ -97,13 +138,24 @@ async function act(action: string) {
   busy.value = true
   note.value = error.value = output.value = ''
   try {
-    if (action === 'history') {
+    if (action === 'compare') {
+      for (const rev of [sample.value, v.revision]) {
+        if (signal.aborted) return
+        const reply = await governanceJson<Reply>(root + '/compare/' + v.id + '/' + rev, ctx, 'POST', {
+          question: question.value,
+        })
+        output.value +=
+          'v' + rev + ' · ' + reply.model + ' · ' + reply.elapsed + ' ms\n' + reply.reply + '\n\n'
+      }
+    } else if (action === 'history') {
       const batch = await history(v.id, ctx, versions.value.at(-1)?.revision)
       versions.value.push(...batch)
       if (!batch.length) note.value = '已到最早版本'
     } else if (states[action]) {
       const updated = await save(v, action, ctx)
       if (signal.aborted) return
+      sample.value = 0
+      secret.value = ''
       draft.value = updated
       dirty.value = false
       versions.value = []
@@ -146,6 +198,12 @@ async function act(action: string) {
     <p class="muted" v-if="kind === 'route'">
       通过已部署的 LiteLLM
       供应商别名路由。每分钟限额按租户和路由共享，主模型限流或服务错误时可切换备用模型。工具调用不自动重放。
+    </p>
+    <p v-else-if="kind === 'app'" class="muted">
+      绑定已发布的智能体。调用时读取其最新生效版本，同时校验用户和应用密钥。
+    </p>
+    <p v-else-if="kind === 'prompt'" class="muted">
+      使用同一个问题比较两个已保存的提示词版本。每次比较会请求模型两次。
     </p>
     <p v-else class="muted">配置模型、知识集合和工具。草稿只对自己可见；共享前请检查提示词，不要填写凭据。</p>
     <p
@@ -216,7 +274,21 @@ async function act(action: string) {
                 >每分钟请求上限<input type="number" min="1" max="10000" v-model.number="draft.config.rpm"
               /></label>
             </template>
+            <label v-else-if="kind === 'app'"
+              >发布的智能体<select v-model="draft.config.model">
+                <option value="">请选择</option>
+                <option v-for="item in agents.data.value" :value="item.id" :key="item.id">
+                  {{ item.title }} · {{ states[item.state] }}
+                </option>
+              </select></label
+            >
             <template v-else>
+              <label v-if="kind === 'agent'"
+                >从 Prompt 中心复制<select @change="usePrompt(($event.target as HTMLSelectElement).value)">
+                  <option value="">选择模板</option>
+                  <option v-for="p in prompts.data.value" :key="p.id" :value="p.id">{{ p.title }}</option>
+                </select></label
+              >
               <label
                 >目标提示词<textarea
                   class="form-control"
@@ -233,7 +305,7 @@ async function act(action: string) {
                   </option>
                 </select></label
               >
-              <label
+              <label v-if="kind === 'agent'"
                 >知识集合<select v-model="draft.config.library">
                   <option value="">不使用知识库</option>
                   <option v-for="m in libraries.data.value" :key="m.id" :value="m.id">
@@ -241,7 +313,7 @@ async function act(action: string) {
                   </option>
                 </select></label
               >
-              <label
+              <label v-if="kind === 'agent'"
                 >工具<select v-model="draft.config.tool">
                   <option value="none">不使用工具</option>
                   <option value="clock">北京时间</option>
@@ -277,7 +349,49 @@ async function act(action: string) {
             <pre>{{ JSON.stringify(v.config, null, 2) }}</pre>
             <button class="link" :disabled="busy" @click="restore(v)">恢复到编辑区</button>
           </details>
-          <template v-if="kind === 'agent' && draft.revision">
+          <section class="stack" v-if="kind === 'app' && draft.revision">
+            <h2>调用说明</h2>
+            <p>使用网关地址和具有 agent 权限的登录令牌，应用密钥由应用所有者生成。请通过密钥管理服务传递。</p>
+            <pre>
+POST /chat/workspace/invoke/{{ draft.id }}
+Authorization: Bearer &lt;平台令牌&gt;
+X-Application-Key: &lt;应用密钥&gt;
+Content-Type: application/json
+
+{"question":"输入问题"}</pre
+            >
+            <p>
+              响应字段包括 reply、model、elapsed（毫秒）及 fallback。403 表示权限或密钥无效，404
+              表示资源未发布或已停用，429 表示超过限额。
+            </p>
+            <div class="row" v-if="draft.mine">
+              <button class="btn btn--ghost" :disabled="busy" @click="manageKey(false)">生成或轮换密钥</button
+              ><button class="btn btn--ghost" :disabled="busy" @click="manageKey(true)">撤销密钥</button>
+            </div>
+            <div v-if="secret">
+              <code>{{ secret }}</code> <button class="link" @click="secret = ''">关闭显示</button>
+            </div>
+          </section>
+          <template v-if="(kind === 'agent' || kind === 'prompt') && draft.revision">
+            <div class="row" v-if="kind === 'prompt' && draft.mine">
+              <select v-model.number="sample">
+                <option :value="0">先加载版本历史，再选择基准</option>
+                <option
+                  v-for="v in versions.filter((v) => v.revision !== draft?.revision)"
+                  :key="v.revision"
+                  :value="v.revision"
+                >
+                  v{{ v.revision }}
+                </option>
+              </select>
+              <button
+                class="btn btn--ghost"
+                :disabled="!sample || !question.trim() || busy || dirty"
+                @click="act('compare')"
+              >
+                与本版比较（调用两次）
+              </button>
+            </div>
             <textarea class="form-control" v-model="question" maxlength="4000" placeholder="本次测试问题" />
             <div class="row">
               <button

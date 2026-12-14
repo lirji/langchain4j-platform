@@ -20,7 +20,7 @@ import java.util.*;
 public class WorkspaceController {
     private final WorkspaceMapper db;
     private final ObjectMapper json;
-    static final Set<String> TYPES = Set.of("library","route","agent");
+    static final Set<String> TYPES = Set.of("library","route","agent","prompt","app");
     static final Set<String> STATES = Set.of("DRAFT", "PERSONAL", "TEAM", "OFF");
 
     public WorkspaceController(DataSource profileDataSource, ObjectMapper json) {
@@ -99,6 +99,17 @@ public class WorkspaceController {
             require("role-admin");
             check(!blank(c.provider()) && c.provider().length()<=80 && !blank(c.model())
                     && !c.model().equals(c.fallback()) && c.rpm()!=null && c.rpm()>0 && c.rpm()<=10000);
+        }
+        if ("app".equals(body.kind())) {
+            require("agent");
+            check(!blank(c.model()));
+            if (!"OFF".equals(body.state())) dependency(c.model(),"agent",body.state());
+        }
+        if ("prompt".equals(body.kind())) {
+            require("agent");
+            check(!blank(c.prompt()) && c.prompt().length()<=8000 && !blank(c.model()));
+            if (!"OFF".equals(body.state())) dependency(c.model(),"route",body.state());
+            check(blank(c.library()) && "none".equals(c.tool()));
         }
         if ("agent".equals(body.kind())) {
             require("agent");

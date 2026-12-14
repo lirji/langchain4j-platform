@@ -33,7 +33,7 @@ spring:
                 allowedMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
                 # If-Match：RBAC 管理写（PATCH/PUT）的乐观锁版本头，跨域预检必须放行。
                 # Idempotency-Key：异步文档入库重发时复用提交身份，浏览器跨域必须携带。
-                allowedHeaders: [Content-Type, Authorization, X-Api-Key, Accept, X-Trace-Id, If-Match, Idempotency-Key]
+                allowedHeaders: [Content-Type, Authorization, X-Api-Key, Accept, X-Trace-Id, If-Match, Idempotency-Key, X-Application-Key]
                 # X-Total-Count/ETag：管理端分页总数与资源版本，须暴露给浏览器读取。
                 exposedHeaders: [X-Trace-Id, X-Total-Count, ETag, X-Agent-Backend]
                 allowCredentials: true
