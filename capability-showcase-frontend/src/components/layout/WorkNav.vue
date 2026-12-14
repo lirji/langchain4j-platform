@@ -31,6 +31,7 @@ const groups = [
   {
     name: '业务中心',
     items: [
+      ['通知中心', '/work/notifications'],
       ['流程记录', '/work/history'],
       ['我的任务', '/work/tasks'],
       ['审批待办', '/work/approvals'],
@@ -41,6 +42,7 @@ const groups = [
   {
     name: '运营与管理',
     items: [
+      ['插件市场', '/work/plugins'],
       ['运营与审计', '/work/operations'],
       ['模型路由', '/work/models'],
       ['用量与费用', '/work/usage'],

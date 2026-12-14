@@ -25,6 +25,7 @@ class StudioRuntimeTest {
         var factory=mock(GatewayChatModelFactory.class);
         var beans=new DefaultListableBeanFactory();
         var redis=mock(StringRedisTemplate.class);
+        when(redis.opsForHash()).thenReturn(mock(org.springframework.data.redis.core.HashOperations.class));
         beans.registerSingleton("redis",redis);
         var studio=new StudioRuntime(controller,factory,new GatewayClientProperties(),
                 beans.getBeanProvider(com.lrj.platform.conversation.KnowledgeClient.class),

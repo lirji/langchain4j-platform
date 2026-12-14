@@ -1,7 +1,7 @@
 # Codex Progress
 
 ## 企业工作台五批改造
-基线 0e15dd8，分支 feat/enterprise-console。依次实施表格/知识/审批/重试、模型与智能体、运营治理、Prompt 与应用、插件与通知。复用本机 lc4jshots 与独立迁移流程。下文为历史任务记录。
+基线 0e15dd8，分支 feat/enterprise-console。依次实施表格/知识/审批/重试、模型与智能体、运营治理、Prompt 与应用、插件与通知。复用本机 lc4jshots 与独立迁移流程。五批首版已实现，详见[交付与扩展](docs/平台工程/企业工作台交付与扩展.md)。第一批独立 MySQL、第二批模型路由测试、第三批 Redis 限额、第四批密钥轮换均通过。正在执行全量验证和本地部署。下文为历史任务记录。
 
 - 当前任务：`knowledge-content-dedup`，异步文件内容去重、前端反馈、必要验证及本机部署已通过；Git 最终交付核对恢复入口和 refs。
 - 唯一恢复入口：[PROGRESS_STATE](docs/delivery/knowledge-content-dedup/PROGRESS_STATE.md)。前任务[增强失败保护](docs/delivery/ingestion-context-failfast/PROGRESS_STATE.md)已交付至 main `5c1704f`；[知识库前端/OCR](docs/delivery/knowledge-ingestion-ui/PROGRESS_STATE.md)的验证与部署证据保留。

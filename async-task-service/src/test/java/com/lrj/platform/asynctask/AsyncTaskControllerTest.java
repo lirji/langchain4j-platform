@@ -130,6 +130,35 @@ class AsyncTaskControllerTest {
     }
 
     @Test
+    void retryIsOwnerScopedAndOnlyRequeuesOneReadOnlyCopy() {
+        var store = new AsyncTaskStore(Duration.ofHours(1));
+        var controller = new AsyncTaskController(store,new AsyncTaskSseService(store),mock(AuditLogger.class),
+                mock(ApplicationEventPublisher.class));
+        var dispatch = mock(ReadOnlyTaskDispatch.class);
+        controller.setDispatch(dispatch);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            store.insert(invocation.getArgument(0));
+            return null;
+        }).when(dispatch).create(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.nullable(String.class));
+        var now = Instant.now();
+        for (String kind : List.of("agent.readonly.run.v1","agent.run")) {
+            store.insert(new AsyncTask(kind,"acme","alice",kind,AsyncTaskStatus.FAILED,Map.of("goal","summary"),
+                    null,"timeout","https://callback.invalid",now,now,now));
+        }
+        String source="agent.readonly.run.v1";
+        TenantContext.set(new TenantContext.Tenant("acme","bob",Set.of("agent")));
+        assertThat(controller.retry(source).getStatusCode().value()).isEqualTo(404);
+        TenantContext.set(new TenantContext.Tenant("acme","alice",Set.of("agent")));
+        assertThat(controller.retry("agent.run").getStatusCode().value()).isEqualTo(409);
+        var first=(AsyncTask)controller.retry(source).getBody();
+        assertThat(first.webhookUrl()).isNull();
+        assertThat(first.status()).isEqualTo(AsyncTaskStatus.PENDING);
+        assertThat(controller.retry(source).getBody()).isEqualTo(first);
+        assertThat(store.listByOwner("acme","alice")).hasSize(3);
+    }
+
+    @Test
     void createReturnsAcceptedTaskScopedToTenant() {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("agent")));
         AsyncTaskController controller = controller();

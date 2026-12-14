@@ -16,6 +16,11 @@ const session = useSessionStore(),
 const catalog = useRead((ctx) =>
   governanceJson<{ models: string[]; mcp: boolean; rag: boolean; admin: boolean }>(root + '/catalog', ctx),
 )
+const plugins = useRead(
+  (ctx) => governanceJson<{ id: string; enabled: boolean }[]>(root + '/plugins', ctx),
+  props.kind === 'agent',
+)
+const available = (id: string) => plugins.data.value?.some((v) => v.id === id && v.enabled)
 const items = useRead((ctx) => list(props.kind, ctx, offset.value))
 const routes = useRead((ctx) => list('route', ctx), ['agent', 'prompt'].includes(props.kind))
 const libraries = useRead((ctx) => list('library', ctx), props.kind === 'agent')
@@ -316,9 +321,9 @@ async function act(action: string) {
               <label v-if="kind === 'agent'"
                 >工具<select v-model="draft.config.tool">
                   <option value="none">不使用工具</option>
-                  <option value="clock">北京时间</option>
-                  <option value="mcp" :disabled="!catalog.data.value?.mcp">
-                    MCP 工具组{{ catalog.data.value?.mcp ? '' : '（服务未启用）' }}
+                  <option value="clock" :disabled="!available('clock')">北京时间</option>
+                  <option value="mcp" :disabled="!available('mcp')">
+                    MCP 工具组{{ available('mcp') ? '' : '（请检查插件市场）' }}
                   </option>
                 </select></label
               >
