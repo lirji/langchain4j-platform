@@ -5,15 +5,15 @@
         SELECT GENERATION, MEMORY_ENABLED, INDEX_DUE, INDEX_REV, INDEX_LEASE, INDEX_FAILURES FROM USER_PROFILE_OWNER WHERE DELETED=0 AND (1=0)
     </select>
     <select id="readContract2" resultType="com.lrj.platform.conversation.memory.profile.mapper.UserProfileStoreRow">
-        SELECT RECORD_ID, MEMORY_ID, MEMORY_TEXT, MEMORY_TYPE, CREATED_AT, SOURCE_CHAT_ID, MEMORY_STATE, REVISION, PINNED, EXPIRES_AT FROM USER_PROFILE_MEMORY WHERE DELETED=0 AND (1=0)
+        SELECT RECORD_ID, MEMORY_ID, MEMORY_TEXT, MEMORY_TYPE, CREATED_AT, SOURCE_CHAT_ID, MEMORY_STATE, REVISION, PINNED, EXPIRES_AT, CONFIDENCE FROM USER_PROFILE_MEMORY WHERE DELETED=0 AND (1=0)
     </select>
     <select id="readContract3" resultType="com.lrj.platform.conversation.memory.profile.mapper.UserProfileStoreRow">
         SELECT AUDIT_ID FROM USER_PROFILE_AUDIT WHERE DELETED=0 AND (1=0)
     </select>
     <insert id="writeInsert1">
         INSERT INTO USER_PROFILE_MEMORY
-        (OWNER_KEY, MEMORY_ID, MEMORY_TEXT, MEMORY_TYPE, CREATED_AT, SOURCE_CHAT_ID, MEMORY_STATE)
-        VALUES (#{ownerKey}, #{memoryId}, #{memoryText}, #{memoryType}, #{createdAt}, #{sourceChatId}, #{memoryState})
+        (OWNER_KEY, MEMORY_ID, MEMORY_TEXT, MEMORY_TYPE, CREATED_AT, SOURCE_CHAT_ID, MEMORY_STATE, CONFIDENCE)
+        VALUES (#{ownerKey}, #{memoryId}, #{memoryText}, #{memoryType}, #{createdAt}, #{sourceChatId}, #{memoryState}, #{confidence})
     </insert>
     <select id="readInsert1" resultType="java.lang.Long">
         SELECT MAX(RECORD_ID) FROM USER_PROFILE_MEMORY WHERE DELETED=0 AND (OWNER_KEY=#{ownerKey})
@@ -23,6 +23,7 @@
     </update>
     <update id="writeDecide1">
         UPDATE USER_PROFILE_MEMORY SET MEMORY_TEXT=#{memoryText}, MEMORY_TYPE=#{memoryType}, MEMORY_STATE='ACTIVE',
+        <if test="edited">CONFIDENCE=NULL,</if>
         REVISION=REVISION+1, PINNED=#{pinned}, EXPIRES_AT=#{expiresAt} WHERE DELETED=0 AND (OWNER_KEY=#{ownerKey} AND RECORD_ID=#{recordId} AND REVISION=#{revision})
     </update>
     <update id="writeSettings1">
@@ -48,7 +49,7 @@
         INSERT INTO USER_PROFILE_AUDIT (OWNER_KEY, RECORD_ID, ACTION_CODE, REVISION, OCCURRED_AT) VALUES (#{ownerKey}, #{recordId}, #{actionCode}, #{revision}, #{occurredAt})
     </insert>
     <select id="entries" resultType="com.lrj.platform.conversation.memory.profile.mapper.UserProfileStoreRow">
-        SELECT RECORD_ID, MEMORY_ID, MEMORY_TEXT, MEMORY_TYPE, CREATED_AT, SOURCE_CHAT_ID, MEMORY_STATE, REVISION, PINNED, EXPIRES_AT
+        SELECT RECORD_ID, MEMORY_ID, MEMORY_TEXT, MEMORY_TYPE, CREATED_AT, SOURCE_CHAT_ID, MEMORY_STATE, REVISION, PINNED, EXPIRES_AT, CONFIDENCE
         FROM USER_PROFILE_MEMORY WHERE DELETED=0 AND (OWNER_KEY=#{owner}) ORDER BY RECORD_ID LIMIT #{limit}
         <if test="locked">FOR UPDATE</if>
     </select>
