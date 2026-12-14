@@ -7,7 +7,7 @@ import { humanizeError } from '../../api/errors'
 import { useAbortable } from '../../composables/useAbortable'
 import { requestUuid } from '../../utils/requestUuid'
 import { useRead } from './read'
-import { list, save, type Asset, states } from './assets'
+import { history, list, save, type Asset, states } from './assets'
 import ResultTable from '../_shared/ResultTable.vue'
 const session = useSessionStore(),
   request = useAbortable()
@@ -20,7 +20,19 @@ const page = ref(1),
   busy = ref(false)
 const libs = useRead((ctx) => list('library', ctx, offset.value))
 const docs = useRead((ctx) => listDocumentsPaged('tenant', page.value, 20, ctx, term.value))
+const snapshots = useRead((ctx) => history(current.value!.id, ctx), false)
+const baseline = ref(0)
 const ids = computed(() => current.value?.config.documents ?? [])
+const delta = computed(() => {
+  const old = snapshots.data.value?.find((v) => v.revision === baseline.value && v.id === current.value?.id)
+  if (!old) return
+  const before = new Set(old.config.documents),
+    after = new Set(ids.value)
+  return {
+    加入: [...after].filter((id) => !before.has(id)),
+    移出: [...before].filter((id) => !after.has(id)),
+  }
+})
 const checked = ref<string[]>([])
 const query = ref(''),
   a = ref(3),
@@ -40,6 +52,8 @@ function select(item?: Asset) {
         createdAt: 0,
         config: { documents: [] },
       }
+  baseline.value = 0
+  snapshots.data.value = undefined
   checked.value = []
   msg.value = ''
   results.value = []
@@ -118,7 +132,16 @@ async function compare() {
         .slice(0, b.value)
         .map((h) => ({ 方案: 'B', 文档: h.displayName, 评分: h.score, 片段: h.text })),
     ]
-    msg.value = '本次两组共 ' + results.value.length + ' 条命中'
+    const unique = new Set(hits.map((h) => h.docId))
+    msg.value = hits.length
+      ? '候选覆盖 ' +
+        unique.size +
+        ' / ' +
+        ids.value.length +
+        ' 份文档，A、B 合计 ' +
+        results.value.length +
+        ' 条片段（可重复）。'
+      : '集合内无授权命中，请核对入库状态、文档权限和问题表述。'
   } catch (e) {
     if (!signal.aborted) msg.value = humanizeError(e)
   } finally {
@@ -177,6 +200,36 @@ async function compare() {
       <p role="status">{{ msg }}</p>
     </section>
     <section v-if="current" class="box stack">
+      <details v-if="current.mine && current.revision">
+        <summary>集合版本差异</summary>
+        <button
+          class="link"
+          :disabled="snapshots.busy.value"
+          @click="
+            baseline = 0
+            snapshots.load()
+          "
+        >
+          读取最近 30 版
+        </button>
+        <p class="problem" v-if="snapshots.error.value">{{ snapshots.error.value }}</p>
+        <label v-if="snapshots.data.value?.[0]?.id === current.id"
+          >基准版本
+          <select v-model.number="baseline">
+            <option :value="0">选择基准</option>
+            <option v-for="v in snapshots.data.value" :key="v.revision" :value="v.revision">
+              v{{ v.revision }} · {{ v.title }} · {{ states[v.state] }}
+            </option>
+          </select>
+        </label>
+        <div v-if="delta">
+          <p>从 v{{ baseline }} 到 v{{ current.revision }} 的文档 ID 变化</p>
+          <details v-for="(changes, label) in delta" :key="label">
+            <summary>{{ label }} {{ changes.length }} 份</summary>
+            <p v-for="id in changes" :key="id">{{ id }}</p>
+          </details>
+        </div>
+      </details>
       <form class="row" @submit.prevent="browse(1, true)">
         <input v-model="text" type="search" placeholder="名称、分类或 ID" /><button class="btn btn--ghost">
           检索文档

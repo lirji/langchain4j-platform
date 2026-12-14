@@ -67,6 +67,7 @@ function choose(v?: Asset) {
             ? { provider: 'LiteLLM', model: catalog.data.value?.models[0], fallback: '', rpm: 30 }
             : { prompt: '', model: '', tool: 'none', library: '' },
       }
+  runs.value = []
   secret.value = ''
   sample.value = 0
   versions.value = []
@@ -88,7 +89,13 @@ interface Reply {
   reply: string
   model: string
   elapsed: number
+  input?: number
+  output?: number
   fallback: boolean
+}
+const runs = ref<{ label: string; reply: Reply }[]>([])
+function remember(label: string, reply: Reply) {
+  runs.value = [{ label, reply }, ...runs.value].slice(0, 6)
 }
 function usePrompt(item: Asset) {
   if (draft.value) {
@@ -146,6 +153,8 @@ async function act(action: string) {
         const reply = await governanceJson<Reply>(root + '/compare/' + v.id + '/' + rev, ctx, 'POST', {
           question: question.value,
         })
+        if (signal.aborted) return
+        remember('Prompt v' + rev, reply)
         output.value +=
           'v' + rev + ' · ' + reply.model + ' · ' + reply.elapsed + ' ms\n' + reply.reply + '\n\n'
       }
@@ -171,6 +180,8 @@ async function act(action: string) {
         'POST',
         { question: probing ? v.config.model : question.value },
       )
+      if (signal.aborted) return
+      remember(probing ? '模型探测' : action === 'run' ? '发布版' : '保存版 v' + v.revision, answer)
       output.value = answer.reply
       note.value =
         answer.model +
@@ -362,7 +373,20 @@ async function act(action: string) {
           </div>
           <details v-for="v in versions" :key="v.revision">
             <summary>v{{ v.revision }} · {{ states[v.state] }} · {{ knowledgeDate(v.createdAt) }}</summary>
-            <pre>{{ JSON.stringify(v.config, null, 2) }}</pre>
+            <div class="comparison" v-if="v.config.prompt">
+              <section>
+                <b>历史 v{{ v.revision }}</b>
+                <pre>{{ v.config.prompt }}</pre>
+              </section>
+              <section>
+                <b>当前编辑区</b>
+                <pre>{{ draft.config.prompt }}</pre>
+              </section>
+            </div>
+            <details>
+              <summary>完整配置</summary>
+              <pre>{{ JSON.stringify(v.config, null, 2) }}</pre>
+            </details>
             <button class="link" :disabled="busy" @click="restore(v)">恢复到编辑区</button>
           </details>
           <section class="stack" v-if="kind === 'app' && draft.revision">
@@ -432,12 +456,43 @@ Content-Type: application/json
           <p class="problem" v-if="error" role="alert">{{ error }}</p>
           <p role="status">{{ busy ? '正在处理…' : note }}</p>
           <pre v-if="output">{{ output }}</pre>
+          <section class="stack" v-if="runs.length">
+            <div class="line">
+              <h2>本次调试记录</h2>
+              <button
+                class="link"
+                @click="
+                  runs = []
+                  output = ''
+                "
+              >
+                清空
+              </button>
+            </div>
+            <small>仅在本页保留最近 6 次成功结果。切换配置时清空。</small>
+            <details v-for="({ label, reply }, i) in runs" :key="i">
+              <summary>
+                {{ label }} · {{ reply.model }} · {{ reply.elapsed }} ms
+                {{ reply.fallback ? ' · 备用模型' : '' }}
+              </summary>
+              <p>输入 {{ reply.input ?? '未上报' }} / 输出 {{ reply.output ?? '未上报' }} Token</p>
+              <pre>{{ reply.reply }}</pre>
+            </details>
+          </section>
         </template>
       </section>
     </div>
   </div>
 </template>
 <style scoped>
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+.comparison pre {
+  white-space: pre-wrap;
+}
 .columns {
   display: grid;
   grid-template-columns: minmax(210px, 1fr) minmax(0, 2.5fr);
