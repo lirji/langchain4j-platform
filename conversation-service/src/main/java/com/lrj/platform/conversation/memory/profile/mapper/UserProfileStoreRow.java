@@ -40,4 +40,10 @@ public class UserProfileStoreRow {
     public Long expiresAt;
     /** 模型自评百分数，用户修改后不继续显示旧值。 */
     public Integer confidence;
+    /** 生命周期与只读授权投影。 */
+    public Boolean autoExtract;
+    public String visibility;
+    public String audience;
+    public Long useCount;
+    public Long lastUsed;
 }

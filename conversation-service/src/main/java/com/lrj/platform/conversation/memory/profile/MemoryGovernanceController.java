@@ -41,6 +41,31 @@ public class MemoryGovernanceController {
         return ResponseEntity.noContent().build();
     }
 
+    /** 授权只改变当前所有者下的召回范围。 */
+    @PutMapping("/{recordId}/access")
+    public ResponseEntity<Void> access(@PathVariable long recordId, @RequestBody GovernedProfileStore.Access access) {
+        var me = TenantContext.current();
+        store().access(me.tenantId(), me.userId(), recordId, access);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 历史正文只允许本人查询。 */
+    @GetMapping("/{recordId}/versions")
+    public List<GovernedProfileStore.Version> versions(@PathVariable long recordId) {
+        var me = TenantContext.current();
+        return store().versions(me.tenantId(), me.userId(), recordId);
+    }
+
+    /** 独立控制自动提取。 */
+    @PutMapping("/extraction")
+    public ResponseEntity<Void> extraction(@RequestBody Settings command) {
+        if (command.enabled() == null || command.expectedGeneration() == null)
+            throw new IllegalArgumentException("enabled and expectedGeneration required");
+        var me = TenantContext.current();
+        store().extraction(me.tenantId(), me.userId(), command.expectedGeneration(), command.enabled());
+        return ResponseEntity.noContent().build();
+    }
+
     /** 游标列表不复制记忆正文，历史动作不会成为删除后的内容副本。 */
     @GetMapping("/audit")
     public List<GovernedProfileStore.Audit> audit(

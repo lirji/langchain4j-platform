@@ -515,4 +515,73 @@ class JdbcUserProfileStoreTest {
         store.settings(tenant, "alice", 0, false);
         assertThat(store.offerBatch(tenant, "alice", batch)).isFalse();
     }
+    @Test
+    void mergeRetainsVersionUntilForgetAndTracksOnlyAuthorizedUses() {
+        var store = new JdbcUserProfileStore(source, 50);
+        store.add(tenant, "alice", item("a", "喜欢 Java", 1));
+        store.offer(tenant, "alice", item("b", "也喜欢 Python", 2), 0);
+        var rows = store.snapshot(tenant, "alice").items();
+        long id = rows.getFirst().recordId(), candidate = rows.getLast().recordId();
+        assertThat(store.used(tenant, "alice", 0, List.of(id, candidate), List.of(0L, 0L))).isFalse();
+        assertThat(store.used(tenant, "alice", 0, List.of(id), List.of(0L))).isTrue();
+        var used = store.snapshot(tenant, "alice").items().getFirst();
+        assertThat(used.useCount()).isOne();
+        assertThat(used.score(used.lastUsed())).isGreaterThan(used.score(used.lastUsed() + 8640000000L));
+        assertThatThrownBy(() -> store.decide(tenant, "alice", candidate, new GovernedProfileStore.Decision(
+                0L, GovernedProfileStore.Action.MERGE, "合并", "technology", null, id, 3L)))
+                .isInstanceOf(MemoryGovernanceException.class);
+        store.decide(tenant, "alice", candidate, new GovernedProfileStore.Decision(
+                0L, GovernedProfileStore.Action.MERGE, "喜欢 Java 和 Python", "technology", null, id, 0L));
+        assertThat(store.list(tenant, "alice")).extracting(MemoryItem::text).containsExactly("喜欢 Java 和 Python");
+        assertThat(store.versions(tenant, "alice", id).getFirst().text()).isEqualTo("喜欢 Java");
+        assertThat(store.versions(tenant, "bob", id)).isEmpty();
+        store.decide(tenant, "alice", id, new GovernedProfileStore.Decision(
+                1L, GovernedProfileStore.Action.FORGET, null, null, null));
+        assertThat(store.versions(tenant, "alice", id)).isEmpty();
+        assertThat(store.used(tenant, "alice", 0, List.of(id), List.of(0L))).isFalse();
+        var jdbc = new JdbcTemplate(source);
+        for (String table : List.of("USER_PROFILE_VERSION", "USER_PROFILE_MEMORY"))
+            assertThat(jdbc.queryForObject("SELECT MEMORY_TEXT FROM " + table + " WHERE RECORD_ID=?", String.class, id)).isEmpty();
+    }
+
+    @Test
+    void scopedReadsBindTaskRoleOwnerTokenAndRevocation() {
+        var store = new JdbcUserProfileStore(source, 50);
+        var beans = new StaticListableBeanFactory();
+        beans.addBean("profiles", store);
+        var client = new ScopedMemoryController(beans.getBeanProvider(UserProfileStore.class), "test");
+        TenantContext.set(new TenantContext.Tenant(tenant, "alice", Set.of("agent", "chat")));
+        store.add(tenant, "alice", item("a", "任务结论", 1));
+        long id = store.snapshot(tenant, "alice").items().getFirst().recordId();
+        long now = System.currentTimeMillis() / 1000;
+        java.util.function.BiFunction<String, String, ScopedMemoryController.Request> request = (role, key) ->
+                new ScopedMemoryController.Request(role, key, now, java.util.HexFormat.of().formatHex(
+                        ScopedMemoryController.sign("test", "token", role, key, now)));
+        store.access(tenant, "alice", id, new GovernedProfileStore.Access(0L, "TASK", "t1"));
+        assertThat(store.list(tenant, "alice")).isEmpty();
+        assertThat(store.snapshot(tenant, "alice").ranked()).isEmpty();
+        var signed = request.apply("worker", "t1");
+        assertThat(client.read("token", signed).facts()).containsExactly("任务结论");
+        assertThat(client.read("token", request.apply("worker", "t2")).facts()).isEmpty();
+        assertThatThrownBy(() -> client.read("other", signed)).isInstanceOf(
+                org.springframework.web.server.ResponseStatusException.class);
+        assertThatThrownBy(() -> client.read("token", new ScopedMemoryController.Request(
+                "worker", "t2", now, signed.signature()))).isInstanceOf(
+                org.springframework.web.server.ResponseStatusException.class);
+        TenantContext.set(new TenantContext.Tenant(tenant + "x", "alice", Set.of("agent")));
+        assertThat(client.read("token", signed).facts()).isEmpty();
+        TenantContext.set(new TenantContext.Tenant(tenant, "alice", Set.of("agent", "chat")));
+        store.access(tenant, "alice", id, new GovernedProfileStore.Access(1L, "SHARED", "worker,synthesis"));
+        assertThat(client.read("token", request.apply("assistant", "")).facts()).isEmpty();
+        assertThat(client.read("token", request.apply("synthesis", "")).facts()).hasSize(1);
+        store.access(tenant, "alice", id, new GovernedProfileStore.Access(2L, "AGENT", "assistant"));
+        assertThat(client.read("token", signed).facts()).isEmpty();
+        store.access(tenant, "alice", id, new GovernedProfileStore.Access(3L, "SESSION", "a"));
+        assertThat(client.read("token", request.apply("session", "a")).facts()).hasSize(1);
+        assertThat(client.read("token", request.apply("session", "b")).facts()).isEmpty();
+        store.extraction(tenant, "alice", 4, false);
+        assertThat(store.generation(tenant, "alice")).isEqualTo(-1);
+        store.settings(tenant, "alice", 5, false);
+        assertThat(client.read("token", request.apply("session", "a")).facts()).isEmpty();
+    }
 }

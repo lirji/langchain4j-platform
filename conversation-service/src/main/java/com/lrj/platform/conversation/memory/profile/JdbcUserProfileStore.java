@@ -22,12 +22,13 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
     private static final java.util.function.BiFunction<UserProfileStoreRow, Integer, Entry> ENTRY = (rs, row) -> new Entry(Rows.longValue(rs.recordId),
             rs.memoryId, rs.memoryText, rs.memoryType,
             Rows.longValue(rs.createdAt), rs.sourceChatId, rs.memoryState,
-            Rows.longValue(rs.revision), Boolean.TRUE.equals(rs.pinned), rs.expiresAt, rs.confidence);
+            Rows.longValue(rs.revision), Boolean.TRUE.equals(rs.pinned), rs.expiresAt, rs.confidence,
+            rs.visibility, rs.audience, Rows.longValue(rs.useCount), rs.lastUsed);
     private final UserProfileStoreMapper db;
     private final TransactionTemplate transactions;
     private final int maxItems;
 
-    /** 应用不执行 DDL；缺少 V5 迁移时启动失败，不能降级绕过治理。 */
+    /** 应用不执行 DDL；缺少 V6 迁移时启动失败，不能降级绕过治理。 */
     public JdbcUserProfileStore(DataSource dataSource, int maxItems) {
         if (maxItems < 1 || maxItems > MAX_ITEMS) throw new IllegalArgumentException("profile max-items must be between 1 and 1000");
         this.maxItems = maxItems;
@@ -38,6 +39,7 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
         db.readContract1();
         db.readContract2();
         db.readContract3();
+        db.readVersions("", 0);
     }
 
     /** 保留内部已确认写入口用于迁移/兼容；模型抽取必须使用 offer。 */
@@ -85,7 +87,7 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
         String prefix = batch.prefix(owner);
         return Boolean.TRUE.equals(transactions.execute(status -> {
             Owner state = lockOwner(owner, tenant, user);
-            if (!state.enabled() || state.generation() != batch.generation()) return false;
+            if (!state.enabled() || !state.autoExtract() || state.generation() != batch.generation()) return false;
             var rows = read(owner, true);
             var prior = rows.stream().filter(row -> row.id().startsWith(prefix)).toList();
             if (!prior.isEmpty()) return prior.stream().anyMatch(row -> "PENDING".equals(row.state()));
@@ -124,6 +126,7 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
         String owner = ownerKey(tenant, user);
         return Objects.requireNonNull(transactions.execute(status -> {
             Owner state = lockOwner(owner, tenant, user);
+            db.eraseVersions(owner, null);
             int count = db.writeClear1(owner);
             bump(owner);
             audit(owner, 0, "CLEAR", state.generation() + 1);
@@ -135,7 +138,7 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
     @Override
     public long generation(String tenant, String user) {
         Snapshot state = snapshot(tenant, user);
-        return state.enabled() ? state.generation() : -1;
+        return state.enabled() && state.autoExtract() ? state.generation() : -1;
     }
 
     /** 同一短事务取开关和条目，避免开关与内容来自不同快照。 */
@@ -144,7 +147,7 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
         String owner = ownerKey(tenant, user);
         return Objects.requireNonNull(transactions.execute(status -> {
             Owner state = lockOwner(owner, tenant, user);
-            return new Snapshot(state.enabled(), state.generation(), read(owner, true));
+            return new Snapshot(state.enabled(), state.generation(), read(owner, true), state.autoExtract());
         }));
     }
 
@@ -164,12 +167,27 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
             if ((action == Action.APPROVE || action == Action.REJECT) && !"PENDING".equals(row.state())) throw conflict();
             if ((action == Action.PIN || action == Action.UNPIN) && !"ACTIVE".equals(row.state())) throw conflict();
             // 替换必须是本人显式选择的两条记录。旧条目、审核与代次在同一事务内提交。
-            if (action == Action.REPLACE) {
+            if (action == Action.REPLACE || action == Action.MERGE) {
                 if (!"PENDING".equals(row.state()) || decision.targetId() == null
                         || decision.targetVersion() == null) throw conflict();
                 Entry previous = rows.stream().filter(e -> e.recordId() == decision.targetId()
                         && "ACTIVE".equals(e.state()) && e.version() == decision.targetVersion())
                         .findFirst().orElseThrow(JdbcUserProfileStore::conflict);
+                if (!"USER".equals(previous.visibility())) throw conflict();
+                if (action == Action.MERGE) {
+                    validateText(decision.text(), decision.type());
+                    if (rows.stream().anyMatch(other -> other != previous && other != row
+                            && ProfileMemoryText.normalize(other.text()).equals(ProfileMemoryText.normalize(decision.text()))))
+                        throw conflict();
+                    // 合并保留原记录的固定和过期策略，用户编辑后的文本不沿用模型评分。
+                    archive(owner, previous);
+                    if (db.writeDecide1(decision.text(), decision.type(), previous.pinned(), previous.expiresAtEpochMs(),
+                            true, owner, previous.recordId(), previous.version()) != 1) throw conflict();
+                    delete(owner, row, "MERGED");
+                    audit(owner, previous.recordId(), "MERGE", previous.version() + 1);
+                    bump(owner);
+                    return;
+                }
                 delete(owner, previous, "SUPERSEDED");
                 bump(owner);
             }
@@ -188,6 +206,10 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
             Long expires = action == Action.UPDATE ? decision.expiresAtEpochMs() : row.expiresAtEpochMs();
             if (expires != null && expires < 0) throw new IllegalArgumentException("expiry must be a non-negative UTC epoch value");
             boolean pinned = action == Action.PIN || (action != Action.UNPIN && row.pinned());
+            if (action == Action.UPDATE) {
+                archive(owner, row);
+                bump(owner);
+            }
             int changed = db.writeDecide1(text, type, pinned, expires, action == Action.UPDATE, owner, recordId, row.version());
             if (changed != 1) throw conflict();
             audit(owner, recordId, action.name(), row.version() + 1);
@@ -213,9 +235,68 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
         return Rows.map(db.readAudit1(ownerKey(tenant, user), beforeId, limit), (rs, row) -> new Audit(Rows.longValue(rs.auditId), Rows.longValue(rs.recordId), rs.actionCode, Rows.longValue(rs.revision), Rows.longValue(rs.occurredAt)));
     }
 
+    private void archive(String owner, Entry row) {
+        if (db.archive(owner, row.recordId(), System.currentTimeMillis()) != 1) throw conflict();
+    }
+
+    /** 范围变更和旧索引失效一起提交。 */
+    @Override
+    public void access(String tenant, String user, long id, Access command) {
+        if (!command.valid()) throw new IllegalArgumentException("invalid memory audience");
+        String owner = ownerKey(tenant, user);
+        transactions.executeWithoutResult(status -> {
+            lockOwner(owner, tenant, user);
+            if (read(owner, true).stream().noneMatch(e -> e.recordId() == id && "ACTIVE".equals(e.state())))
+                throw conflict();
+            if (db.setAccess(owner, id, command.expectedVersion(), command.visibility(), command.audience()) != 1)
+                throw conflict();
+            bump(owner);
+            audit(owner, id, "ACCESS_" + command.visibility(), command.expectedVersion() + 1);
+        });
+    }
+
+    /** 关闭提取后旧任务无权提交。 */
+    @Override
+    public void extraction(String tenant, String user, long generation, boolean enabled) {
+        String owner = ownerKey(tenant, user);
+        transactions.executeWithoutResult(status -> {
+            if (lockOwner(owner, tenant, user).generation() != generation) throw conflict();
+            if (db.extraction(owner, enabled) != 1) throw conflict();
+            audit(owner, 0, enabled ? "EXTRACT_ON" : "EXTRACT_OFF", generation + 1);
+        });
+    }
+
+    /** 版本列表遵循与主记录相同的所有者限制。 */
+    @Override
+    public List<Version> versions(String tenant, String user, long id) {
+        return Rows.map(db.readVersions(ownerKey(tenant, user), id),
+                (r, i) -> new Version(r.revision, r.memoryText, r.memoryType, r.occurredAt));
+    }
+
+    /** 先全量验证，再计数。热度变化不重建向量或使正在编辑的版本失效。 */
+    @Override
+    public boolean used(String tenant, String user, long generation, List<Long> ids, List<Long> revisions) {
+        if (ids == null || revisions == null || ids.size() != revisions.size() || ids.size() > 50
+                || ids.stream().distinct().count() != ids.size()) return false;
+        String owner = ownerKey(tenant, user);
+        return Boolean.TRUE.equals(transactions.execute(status -> {
+            var state = lockOwner(owner, tenant, user);
+            if (state.generation() != generation || !state.enabled()) return false;
+            var visible = new Snapshot(true, generation, read(owner, true), false).ranked();
+            for (int i = 0; i < ids.size(); i++) {
+                Long id = ids.get(i), version = revisions.get(i);
+                if (id == null || version == null || visible.stream().noneMatch(e ->
+                        e.recordId() == id && e.version() == version)) return false;
+            }
+            long now = System.currentTimeMillis();
+            for (long id : ids) if (db.used(owner, id, now) != 1) throw conflict();
+            return true;
+        }));
+    }
+
     private Owner lockOwner(String owner, String tenant, String user) {
         db.writeLockOwner1(owner, tenant, user);
-        return Rows.one(Rows.map(db.readLockOwner1(owner), (rs, row) -> new Owner(Rows.longValue(rs.generation), Boolean.TRUE.equals(rs.memoryEnabled))));
+        return Rows.one(Rows.map(db.readLockOwner1(owner), (rs, row) -> new Owner(Rows.longValue(rs.generation), Boolean.TRUE.equals(rs.memoryEnabled), Boolean.TRUE.equals(rs.autoExtract))));
     }
 
     private List<Entry> read(String owner, boolean locked) {
@@ -229,6 +310,7 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
     }
 
     private void delete(String owner, Entry row, String action) {
+        db.eraseVersions(owner, row.recordId());
         if (db.writeDelete1(owner, row.recordId(), row.version()) != 1) throw conflict();
         audit(owner, row.recordId(), action, row.version() + 1);
     }
@@ -247,7 +329,7 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
             if (task == null) return null;
             if (!task.ownerKey.equals(ownerKey(task.tenantId, task.userId))) throw new IllegalStateException();
             if (db.leaseIndex(task.ownerKey, now + 30000) != 1) throw conflict();
-            var snapshot = new Snapshot(Boolean.TRUE.equals(task.memoryEnabled), 0, read(task.ownerKey, true));
+            var snapshot = new Snapshot(Boolean.TRUE.equals(task.memoryEnabled), 0, read(task.ownerKey, true), false);
             return new IndexJob(task.ownerKey, task.tenantId, task.userId, task.indexRev + 1,
                     task.indexFailures, snapshot.ranked());
         });
@@ -276,5 +358,5 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
         } catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException("SHA-256 required", impossible); }
     }
 
-    private record Owner(long generation, boolean enabled) {}
+    private record Owner(long generation, boolean enabled, boolean autoExtract) {}
 }

@@ -68,4 +68,16 @@ public interface UserProfileStoreMapper {
         @Param("occurredAt") Long occurredAt);
     /** 所有者锁内读取有界记忆，锁模式只控制固定FOR UPDATE子句。 */
     List<UserProfileStoreRow> entries(@Param("owner") String owner, @Param("limit") int limit, @Param("locked") boolean locked);
+    /** 查询近期版本。 */
+    List<UserProfileStoreRow> readVersions(@Param("owner") String owner, @Param("id") long id);
+    /** 保存编辑前版本。 */
+    int archive(@Param("owner") String owner, @Param("id") long id, @Param("now") long now);
+    /** 擦除单条或全部历史正文。 */
+    int eraseVersions(@Param("owner") String owner, @Param("id") Long id);
+    /** 切换授权。 */
+    int setAccess(@Param("owner") String owner, @Param("id") long id, @Param("revision") long revision, @Param("visibility") String visibility, @Param("audience") String audience);
+    /** 更新召回计数。 */
+    int used(@Param("owner") String owner, @Param("id") long id, @Param("now") long now);
+    /** 更新自动抽取开关。 */
+    int extraction(@Param("owner") String owner, @Param("enabled") boolean enabled);
 }
