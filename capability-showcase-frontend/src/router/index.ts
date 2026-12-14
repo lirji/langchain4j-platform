@@ -22,6 +22,7 @@ declare module 'vue-router' {
 }
 
 const routes: RouteRecordRaw[] = [
+  { path: "/memories", name: "memories", component: () => import("../modules/chat/MemoryCenter.vue") },
   { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
   {
     path: '/register',

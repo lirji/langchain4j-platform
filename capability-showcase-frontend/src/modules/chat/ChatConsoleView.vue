@@ -90,6 +90,7 @@ interface ChatMsg {
   elapsedMs?: number
   traceId?: string | null
   memoryNotice?: string
+  memoryReferences?: number[]
   src?: FormValues
 }
 const messages = ref<ChatMsg[]>([])
@@ -200,6 +201,7 @@ function finalizeIfTerminal(phase: RunPhase): void {
           run.result.value?.text ||
           (data ? JSON.stringify(data, null, 2) : '')
         m.text = String(reply)
+        if (Array.isArray(data?.memoryReferences)) m.memoryReferences = data.memoryReferences.filter(Number.isSafeInteger)
         if (data?.preferenceStatus === 'pending') m.memoryNotice = '新记忆待确认，确认后才能跨会话使用。'
         if (data?.preferenceStatus === 'declined') m.memoryNotice = '本轮未新增记忆，可查看已有记录和记忆设置。'
         if (data?.preferenceStatus === 'unknown') m.memoryNotice = '保存结果暂时未知，请先核对记忆列表。'
@@ -421,6 +423,7 @@ onUnmounted(() => run.abort())
       <p v-if="activeCap" class="chat__hint">
         <code>{{ activeCap.method }} {{ activeCap.path }}</code>
         <button v-if="modeId === 'chat.memory' && memGetCap" type="button" class="btn btn--sm" @click="tools?.openMemory()">管理记忆</button>
+        <a v-if="modeId === 'chat.memory'" href="/memories" target="_blank" rel="noopener">记忆中心</a>
         <span class="chat__hint-desc">{{ activeCap.description }}</span>
       </p>
     </div>
@@ -479,6 +482,10 @@ onUnmounted(() => run.abort())
           >▋</span>
         </div>
 
+        <div v-if="m.memoryReferences?.length" class="chat__hint">
+          本轮召回
+          <a v-for="id in m.memoryReferences" :key="id" :href="`/memories?record=${id}`" target="_blank" rel="noopener">#{{ id }} 查看与纠正</a>
+        </div>
         <div v-if="m.memoryNotice" class="chat__hint">
           {{ m.memoryNotice }}
           <button type="button" class="btn btn--sm" @click="tools?.openMemory()">查看记忆</button>

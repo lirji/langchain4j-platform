@@ -114,4 +114,40 @@ describe('记忆治理', () => {
     expect(view.text()).toContain('需核对记录 7、8')
     view.unmount()
   })
+
+  it('独立中心拒绝版本不一致的语义结果，保留关键词检索', async () => {
+    const current = { ...row, state: 'ACTIVE', version: 3, visibility: 'USER' }
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ ...state, items: [current] }))
+      .mockResolvedValueOnce(jsonResponse([{ recordId: 7, version: 2, score: .92, relation: 'duplicate' }]))
+    vi.stubGlobal('fetch', fetcher)
+    const view = mount(MemoryGovernancePanel, { props: { standalone: true } })
+    await flushPromises()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    await view.get('input[type=search]').setValue('中文')
+    await buttonByText(view, '语义搜索').trigger('click'); await flushPromises()
+    expect(fetcher.mock.calls[1][0]).toBe('/agent/memory/search')
+    expect(view.text()).toContain('请刷新后重新搜索')
+    expect(view.text()).not.toContain('可能重复')
+    expect(view.text()).toContain(row.text)
+    view.unmount()
+  })
+
+  it('共享只提交所选范围与旧版本，刷新后展示实际状态', async () => {
+    const current = { ...row, state: 'ACTIVE', version: 3, visibility: 'USER' }
+    const changed = { ...current, visibility: 'AGENT', audience: 'worker', version: 4 }
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ ...state, items: [current] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse({ ...state, items: [changed] }))
+    vi.stubGlobal('fetch', fetcher)
+    const view = mount(MemoryGovernancePanel, { props: { standalone: true } })
+    await flushPromises()
+    await buttonByText(view, '共享权限').trigger('click')
+    await view.get('select').setValue('AGENT')
+    await view.get('select[aria-label="角色"]').setValue('worker')
+    await view.get('form').trigger('submit'); await flushPromises()
+    expect(fetcher.mock.calls[1][0]).toBe('/memory/governance/7/access')
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ expectedVersion: 3, visibility: 'AGENT', audience: 'worker' })
+    expect(view.text()).toContain('Agent 私有 worker')
+    view.unmount()
+  })
 })

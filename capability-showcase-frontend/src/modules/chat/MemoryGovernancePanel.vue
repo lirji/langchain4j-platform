@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSessionStore } from '../../stores/session'
 import { useAuthStore } from '../../stores/auth'
 import { ApiError, humanizeError, isAbortError } from '../../api/errors'
-import { decideMemory, fetchMemory, fetchMemoryAudit, setMemoryEnabled,
+import { clearMemory, setExtraction, searchMemory, memoryVersions, memoryAccess, type MemoryVersion, type MemoryHit,
+  decideMemory, fetchMemory, fetchMemoryAudit, setMemoryEnabled,
   type MemoryEntry, type MemorySnapshot, type MemoryAudit, type MemoryDecision } from '../../api/memoryGovernance'
 import type { RunContext } from '../../types/api'
+const props = defineProps<{ standalone?: boolean; focusId?: number }>()
 const session = useSessionStore()
 const auth = useAuthStore()
 const snapshot = ref<MemorySnapshot | null>(null)
@@ -18,6 +20,22 @@ const draft = ref('')
 const expiry = ref('')
 const pendingDelete = ref<number | null>(null)
 const keyword = ref('')
+const scopeNames: Record<string,string> = { USER: '个人画像', SESSION: '指定会话', AGENT: 'Agent 私有', TASK: '指定任务', SHARED: '多个 Agent 共享' }
+const roles: Record<string,string> = { assistant: '单 Agent', worker: 'DAG 执行', synthesis: 'DAG 汇总' }
+const relations: Record<string,string> = { conflict: '可能冲突', duplicate: '可能重复', coexist: '可以并存', similar: '语义相似', related: '相关记忆' }
+const scope = ref('USER')
+const audience = ref('')
+const sharing = ref<number>()
+const historyRow = ref<number>()
+const versions = ref<MemoryVersion[]>([])
+const hits = ref<MemoryHit[] | null>(null)
+const comparing = ref<number>()
+const merging = ref('')
+const clearing = ref(false)
+const focus = ref(props.focusId)
+const counts = computed(() => Array.from(categories, ([code, label]) => ({
+  label, total: snapshot.value?.items.filter(row => row.type === code).length ?? 0,
+})).filter(c => c.total))
 const filters = ['全部', '待确认', '已生效', '已固定', '已过期'] as const
 type Filter = typeof filters[number]
 const filter = ref<Filter>('全部')
@@ -30,8 +48,8 @@ const categories = new Map(Object.entries({
 }))
 const selected = ref<number[]>([])
 const batchLimit = 5
-watch([keyword, filter, snapshot], () => { selected.value = [] })
-const active = computed(() => snapshot.value?.items.filter(row => row.state === 'ACTIVE') ?? [])
+
+const active = computed(() => snapshot.value?.items.filter(row => row.state === 'ACTIVE' && (!row.visibility || row.visibility === 'USER') && !expired(row)) ?? [])
 const target = computed(() => active.value.find(row => row.recordId === targetId.value))
 function expired(row: MemoryEntry) {
   return row.expiresAtEpochMs !== null && row.expiresAtEpochMs <= Date.now()
@@ -45,9 +63,59 @@ function matches(row: MemoryEntry, choice: Filter) {
     case '已生效': return row.state === 'ACTIVE' && !expired(row)
   }
 }
-const visible = computed(() => (snapshot.value?.items ?? []).filter(row =>
-  matches(row, filter.value) && [row.text, row.sourceChatId ?? '', categories.get(row.type ?? '') ?? ''].some(value =>
-    value.toLowerCase().includes(keyword.value.trim().toLowerCase()))))
+function hit(row: MemoryEntry) {
+  return hits.value?.find(h => h.recordId === row.recordId && h.version === row.version)
+}
+const visible = computed(() => {
+  const result = (snapshot.value?.items ?? []).filter(row => {
+    if (focus.value) return row.recordId === focus.value
+    if (hits.value) return row.recordId === comparing.value || !!hit(row)
+    return matches(row, filter.value) && [row.text, row.sourceChatId ?? '', categories.get(row.type ?? '') ?? ''].some(value =>
+      value.toLowerCase().includes(keyword.value.trim().toLowerCase()))
+  })
+  return hits.value ? result.sort((a,b) => (hit(b)?.score ?? 2) - (hit(a)?.score ?? 2)) : result
+})
+function clearSearch() {
+  hits.value = null; comparing.value = undefined; focus.value = undefined
+  keyword.value = ''; filter.value = '全部'
+}
+watch([keyword, filter], () => { focus.value = undefined; hits.value = null; comparing.value = undefined })
+watch([visible, snapshot], () => { selected.value = [] })
+watch(targetId, () => { merging.value = '' })
+function share(row: MemoryEntry) {
+  scope.value = row.visibility ?? 'USER'; audience.value = row.audience ?? ''; sharing.value = row.recordId
+}
+async function inspect(row?: MemoryEntry, history = false) {
+  if (busy.value) return
+  const seq = ++sequence
+  controller?.abort(); controller = new AbortController()
+  const ctx = session.runContext(controller.signal)
+  busy.value = true; error.value = ''; note.value = ''
+  try {
+    if (history && row) {
+      const data = await memoryVersions(row.recordId, ctx)
+      if (seq === sequence) { historyRow.value = row.recordId; versions.value = data }
+    } else {
+      const data = await searchMemory(row?.text ?? keyword.value.trim(), ctx)
+      if (seq !== sequence) return
+      if (data.some(h => !snapshot.value?.items.some(r => r.recordId === h.recordId && r.version === h.version))) {
+        error.value = '记忆已有变化，请刷新后重新搜索。'; return
+      }
+      focus.value = undefined; comparing.value = row?.recordId; hits.value = data
+      replacing.value = null
+      if (!data.length) note.value = '没有可比较的个人画像。'
+    }
+  } catch (e) {
+    if (seq === sequence && !isAbortError(e)) error.value = history ? humanizeError(e) : '语义检索暂不可用，请稍后重试或使用关键词。'
+  } finally { if (seq === sequence) busy.value = false }
+}
+function merge(row: MemoryEntry) {
+  const old = target.value
+  if (!old || !merging.value.trim()) return
+  return run(ctx => decideMemory(row.recordId, { action: 'MERGE', expectedVersion: row.version,
+    targetId: old.recordId, targetVersion: old.version, text: merging.value.trim(), type: old.type }, ctx))
+}
+onMounted(() => { if (props.standalone) void run() })
 const pending = computed(() => visible.value.filter(row => row.state === 'PENDING'))
 function reviewSelected(action: 'APPROVE' | 'REJECT') {
   const rows = pending.value.filter(row => selected.value.includes(row.recordId))
@@ -88,7 +156,8 @@ function editTime(value: number | null) {
 let sequence = 0
 let controller: AbortController | undefined
 function reset() {
-  keyword.value = ''; filter.value = '全部'; replacing.value = null; targetId.value = null
+  clearSearch(); versions.value = []; hits.value = null; historyRow.value = undefined; audience.value = ''
+  sharing.value = undefined; merging.value = ''; clearing.value = false; replacing.value = null; targetId.value = null
   sequence++; controller?.abort(); busy.value = false; snapshot.value = null
   audit.value = []; editing.value = null; draft.value = ''; expiry.value = ''
   error.value = ''; note.value = ''; pendingDelete.value = null
@@ -112,8 +181,12 @@ async function run(operation?: (ctx: RunContext) => Promise<unknown>) {
     const data = await fetchMemory(ctx)
     if (seq !== sequence) return
     replacing.value = null; targetId.value = null
+    sharing.value = undefined; historyRow.value = undefined; versions.value = []; clearing.value = false
+    hits.value = null; comparing.value = undefined; merging.value = ''; audience.value = ''
     snapshot.value = data
-    if (editing.value) editing.value = data.items.find(row => row.recordId === editing.value?.recordId) ?? null
+    if (editing.value && !data.items.some(row => row.recordId === editing.value?.recordId && row.version === editing.value?.version)) {
+      editing.value = null; draft.value = ''; note.value = '编辑期间记忆已变化，请重新核对。'
+    }
   } catch (e) {
     if (seq !== sequence || isAbortError(e)) return
     error.value = e instanceof ApiError && e.status === 409
@@ -147,26 +220,44 @@ async function loadAudit() {
   } catch (e) { if (seq === sequence && !isAbortError(e)) error.value = humanizeError(e) }
   finally { if (seq === sequence) busy.value = false }
 }
-const actionNames: Record<string, string> = { REPLACE: '替换生效', SUPERSEDED: '已被替换', PROPOSE: '新增候选', APPROVE: '确认', REJECT: '拒绝', FORGET: '遗忘',
+const actionNames: Record<string, string> = { MERGE: '合并内容', MERGED: '已并入', EXTRACT_ON: '开启提取', EXTRACT_OFF: '关闭提取',
+  ...Object.fromEntries(Object.entries(scopeNames).map(([k,v]) => ['ACCESS_' + k, '范围改为' + v])), REPLACE: '替换生效', SUPERSEDED: '已被替换', PROPOSE: '新增候选', APPROVE: '确认', REJECT: '拒绝', FORGET: '遗忘',
   UPDATE: '修改', PIN: '固定', UNPIN: '取消固定', CLEAR: '清空', ENABLE: '启用', DISABLE: '停用', ADD: '新增', EVICT: '容量回收' }
 defineExpose({ refresh: () => run() })
 </script>
 <template>
-  <section class="memory-governance" aria-label="记忆治理">
+  <section class="memory-governance" :class="{ standalone }" aria-label="记忆治理">
     <button type="button" :disabled="busy" @click="run()">{{ snapshot ? '刷新记忆' : '管理记忆' }}</button>
     <p class="hint">抽取结果需确认后才用于后续对话。可修改、固定或遗忘，仅对当前用户生效。</p>
     <p v-if="busy" role="status">正在处理…</p><p v-if="error" role="alert">{{ error }}</p><p v-if="note" role="status">{{ note }}</p>
     <template v-if="snapshot">
+      <div v-if="standalone" class="stats">
+        <button v-for="choice in filters.slice(0,4)" :key="choice" :aria-pressed="filter === choice" @click="clearSearch(); filter = choice">
+          {{ choice }}<strong>{{ snapshot.items.filter(row => matches(row, choice)).length }}</strong>
+        </button>
+      </div>
+      <div v-if="standalone" class="actions">
+        <button v-for="c in counts" :key="c.label" @click="clearSearch(); keyword = c.label">{{ c.label }} · {{ c.total }}</button>
+      </div>
       <div class="actions">
         <span>{{ snapshot.enabled ? '记忆已启用' : '记忆已停用，内容保留且不参与召回' }}</span>
         <button type="button" :disabled="busy" @click="run(ctx => setMemoryEnabled(!snapshot!.enabled, snapshot!.generation, ctx))">{{ snapshot.enabled ? '停用记忆' : '启用记忆' }}</button>
+        <button v-if="standalone" :disabled="busy" @click="run(ctx => setExtraction(!snapshot!.autoExtract, snapshot!.generation, ctx))">{{ snapshot.autoExtract ? '关闭自动提取' : '开启自动提取' }}</button>
+        <button v-if="standalone && snapshot.items.length" :disabled="busy" @click="clearing = true">清空记忆</button>
         <button type="button" :disabled="busy" @click="loadAudit">查看操作记录</button>
+      </div>
+      <div v-if="clearing" class="confirm">
+        <p>将清除全部作用域中的记忆、待确认候选及版本正文。此操作不可撤销。</p>
+        <button :disabled="busy" @click="run(clearMemory)">确认全部清空</button><button @click="clearing = false">取消</button>
       </div>
       <p v-if="!snapshot.items.length">暂无记忆。在长期记忆模式对话后，可在此确认新候选。</p>
       <template v-else>
-        <h3>记忆管理中心</h3>
+        <h3>{{ standalone ? '我的记忆' : '记忆管理中心' }}</h3>
+        <div v-if="standalone" class="hint">语义搜索和冲突比较仅查询已生效的个人画像。点击后会将查询词或候选正文发给嵌入模型。</div>
         <input v-model="keyword" class="form-control" type="search" aria-label="搜索记忆内容或来源会话" placeholder="搜索内容、分类或来源会话" />
         <div class="actions" role="group" aria-label="按状态筛选">
+          <button v-if="standalone" :disabled="busy || !keyword.trim()" @click="inspect()">语义搜索</button>
+          <button v-if="hits || focus" @click="clearSearch">显示全部记忆</button>
           <button v-for="choice in filters" :key="choice" :aria-pressed="filter === choice"
             @click="filter = choice">{{ choice }} {{ snapshot.items.filter(r => matches(r, choice)).length }}</button>
         </div>
@@ -175,7 +266,7 @@ defineExpose({ refresh: () => run() })
           <button class="approve" :disabled="busy || !selected.length" @click="reviewSelected('APPROVE')">确认所选</button>
           <button :disabled="busy || !selected.length" @click="reviewSelected('REJECT')">拒绝所选</button>
         </div>
-        <p v-if="!visible.length">没有匹配的记忆。<button @click="keyword = ''; filter = '全部'">清除筛选</button></p>
+        <p v-if="!visible.length">没有匹配的记忆。<button @click="clearSearch">清除筛选</button></p>
       </template>
       <article v-for="row in visible" :key="row.recordId" class="memory-item">
         <div class="item-header">
@@ -184,7 +275,9 @@ defineExpose({ refresh: () => run() })
             :disabled="busy || (selected.length >= batchLimit && !selected.includes(row.recordId))" />
           <span v-if="categories.has(row.type ?? '')" class="category">{{ categories.get(row.type ?? '') }}</span>
           <strong>{{ row.state === 'PENDING' ? '待确认' : expired(row) ? '已过期' : '已生效' }}</strong><span v-if="row.pinned"> · 已固定</span><span v-if="expired(row)"> · 不参与召回</span></div>
+        <p v-if="hit(row)" class="category">{{ comparing ? '#' + comparing + ' → ' : '' }}#{{ row.recordId }} · {{ relations[hit(row)!.relation] }} · 余弦相似度 {{ hit(row)!.score }}</p>
         <p class="memory-text">{{ row.text }}</p>
+        <small v-if="standalone">{{ scopeNames[row.visibility ?? 'USER'] }} {{ row.audience }} · 重要性 {{ row.importance }} · 入选 {{ row.useCount }} 次 · </small>
         <small v-if="row.confidence != null" class="evidence">用户原文 · 模型自评 {{ row.confidence }}%</small>
         <small>记录 {{ row.recordId }} · </small>
         <small>来源会话：{{ row.sourceChatId || '未记录' }} · 版本 {{ row.version }}</small>
@@ -193,10 +286,36 @@ defineExpose({ refresh: () => run() })
           <template v-if="row.state === 'PENDING'"><button class="approve" :disabled="busy" @click="decide(row, 'APPROVE')">确认记忆</button><button :disabled="busy" @click="decide(row, 'REJECT')">拒绝候选</button></template>
           <button v-if="row.state === 'PENDING' && active.length" :disabled="busy"
             @click="replacing = row.recordId; targetId = null; editing = null; pendingDelete = null">替换旧记忆</button>
+          <template v-if="standalone">
+            <button v-if="row.state === 'PENDING' && active.length" :disabled="busy" @click="inspect(row)">比较冲突与重复</button>
+            <button v-if="hit(row) && comparing" @click="replacing = comparing; targetId = row.recordId">与候选对比</button>
+            <button v-if="row.state === 'ACTIVE'" :disabled="busy" @click="share(row)">共享权限</button>
+            <button v-if="row.version > 0" :disabled="busy" @click="inspect(row, true)">历史版本</button>
+          </template>
           <button :disabled="busy" @click="edit(row)">修改</button>
           <button v-if="row.state === 'ACTIVE'" :disabled="busy" @click="decide(row, row.pinned ? 'UNPIN' : 'PIN')">{{ row.pinned ? '取消固定' : '固定' }}</button>
           <button :disabled="busy" @click="pendingDelete = row.recordId; replacing = null; editing = null">遗忘</button>
         </div>
+        <div v-if="historyRow === row.recordId" class="inset">
+          <p v-if="!versions.length">暂无正文修订。</p>
+          <p v-for="v in versions" :key="v.version">v{{ v.version }} · {{ localTime.format(v.occurredAtEpochMs) }} · {{ v.text }}
+            <button @click="edit(row); draft = v.text">载入编辑</button></p>
+          <button @click="historyRow = undefined">收起历史</button>
+        </div>
+        <form v-if="sharing === row.recordId" class="inset" @submit.prevent="run(ctx => memoryAccess(row, scope, audience, ctx))">
+          <label>可读取范围<select v-model="scope" class="form-control" @change="audience = ''">
+            <option v-for="(label, code) in scopeNames" :key="code" :value="code">{{ label }}</option>
+          </select></label>
+          <label v-if="scope === 'TASK' || scope === 'SESSION'">{{ scope === 'TASK' ? '中心任务 ID' : '会话 ID' }}
+            <input v-model.trim="audience" class="form-control" required pattern="[A-Za-z0-9_\-]+" :maxlength="scope === 'TASK' ? 128 : 96" /></label>
+          <select v-if="scope === 'AGENT' || scope === 'SHARED'" v-model="audience" class="form-control" required aria-label="角色">
+            <option disabled value="">选择角色</option>
+            <template v-if="scope === 'AGENT'"><option v-for="(name, code) in roles" :key="code" :value="code">{{ name }}</option></template>
+            <template v-else><option value="worker,synthesis">DAG 执行和汇总</option><option value="assistant,worker">单 Agent 和执行</option><option value="assistant,synthesis">单 Agent 和汇总</option><option value="assistant,worker,synthesis">三个角色</option></template>
+          </select>
+          <p class="hint">仅本人身份下的指定范围可读。指定范围需服务端启用作用域召回。切换范围即撤销原授权。执行结果可能传给下游节点，已生成的回答不会被撤回。</p>
+          <button :disabled="busy">保存权限</button><button type="button" @click="sharing = undefined">取消</button>
+        </form>
         <div v-if="replacing === row.recordId" class="confirm">
           <label>选择要替换的旧记忆
             <select v-model="targetId" class="form-control" :disabled="busy">
@@ -208,6 +327,10 @@ defineExpose({ refresh: () => run() })
             <p class="memory-text">原文 · {{ target.text }}</p>
             <p>确认后移除旧记忆并启用上方候选。旧记忆的固定状态和有效期不会保留。</p>
             <button :disabled="busy" @click="replaceWith(row)">确认替换</button>
+            <label>或将两条内容合并到旧记忆，保留其固定和到期设置
+              <textarea v-model="merging" rows="2" maxlength="2000" placeholder="输入合并后的完整内容" />
+            </label>
+            <button :disabled="busy || !merging.trim()" @click="merge(row)">确认合并</button>
           </template>
           <button :disabled="busy" @click="replacing = null">取消</button>
         </div>
@@ -219,6 +342,7 @@ defineExpose({ refresh: () => run() })
           <button :disabled="busy || !draft.trim()">{{ row.state === 'PENDING' ? '保存并确认' : '保存修改' }}</button><button type="button" :disabled="busy" @click="editing = null">取消编辑</button>
         </form>
       </article>
+      <h3 v-if="audit.length">操作时间线 · 最近 50 次</h3>
       <ol v-if="audit.length" aria-label="操作记录"><li v-for="event in audit" :key="event.auditId">{{ localTime.format(event.occurredAtEpochMs) }}（北京时间） · {{ actionNames[event.action] || event.action }} · 记录 {{ event.recordId || '全部' }}</li></ol>
     </template>
   </section>
@@ -244,4 +368,11 @@ select { max-width: 100%; }
  button:disabled { cursor: wait; opacity: .6; }
 label { display: block; margin: .6rem 0; } textarea { display: block; width: 100%; box-sizing: border-box; }
 [role='alert'] { color: var(--danger, #b42318); } .confirm { border-left: 3px solid #b42318; padding-left: .7rem; }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(108px,1fr)); gap:.7rem; }
+.stats button { text-align:left; padding:.85rem; border-radius:10px; }
+.stats strong { display:block; font-size:1.6rem; margin-top:.25rem; }
+.standalone .memory-item { padding:1rem; border-radius:12px; }
+.inset { padding:.75rem; background:var(--primary-soft); border-radius:8px; margin-top:.7rem; }
+.standalone .form-control { max-width:100%; box-sizing:border-box; }
+.standalone button { min-height:38px; }
 </style>
