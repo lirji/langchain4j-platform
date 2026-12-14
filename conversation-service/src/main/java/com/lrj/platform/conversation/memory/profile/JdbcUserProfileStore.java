@@ -86,11 +86,7 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
     @Override
     public List<MemoryItem> list(String tenant, String user) {
         Snapshot state = snapshot(tenant, user);
-        if (!state.enabled()) return List.of();
-        long now = System.currentTimeMillis();
-        return state.items().stream().filter(row -> "ACTIVE".equals(row.state()))
-                .filter(row -> row.expiresAtEpochMs() == null || row.expiresAtEpochMs() > now)
-                .map(Entry::legacy).toList();
+        return state.activeItems();
     }
 
     /** 将记忆标记为已删除并增加代次；保留墓碑和审计，旧抽取不能回填。 */

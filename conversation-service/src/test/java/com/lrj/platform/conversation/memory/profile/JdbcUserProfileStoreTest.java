@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -58,6 +59,40 @@ class JdbcUserProfileStoreTest {
     void closePools() {
         TenantContext.clear();
         pools.forEach(HikariDataSource::close);
+    }
+
+    @Test
+    void agentMemoryRequiresBothScopesAndNeverRecallsUnapprovedOrStaleFacts() throws Exception {
+        var store = new JdbcUserProfileStore(source, 50);
+        var beans = new StaticListableBeanFactory();
+        beans.addBean("profiles", store);
+        var mvc = MockMvcBuilders.standaloneSetup(
+                new AgentMemoryController(beans.getBeanProvider(UserProfileStore.class), 12)).build();
+        String path = "/internal/agent-memory";
+        TenantContext.set(new TenantContext.Tenant(tenant, "alice", Set.of("agent")));
+        mvc.perform(get(path)).andExpect(status().isForbidden());
+        var owner = new TenantContext.Tenant(tenant, "alice", Set.of("agent", "chat"));
+        TenantContext.set(owner);
+        long generation = store.generation(tenant, "alice");
+        String body = """
+                {"chatId":"demo","text":"喜欢茶","generation":%d}
+                """.formatted(generation);
+        mvc.perform(post(path).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pending").value(true));
+        mvc.perform(get(path)).andExpect(jsonPath("$.facts").isEmpty());
+        var candidate = store.snapshot(tenant, "alice").items().getFirst();
+        store.decide(tenant, "alice", candidate.recordId(), new GovernedProfileStore.Decision(
+                candidate.version(), GovernedProfileStore.Action.APPROVE, null, null, null));
+        mvc.perform(get(path)).andExpect(jsonPath("$.facts[0]").value("喜欢茶"))
+                .andExpect(jsonPath("$.userId").value("alice")).andExpect(jsonPath("$.tenantId").value(tenant));
+        TenantContext.set(new TenantContext.Tenant(tenant, "bob", owner.scopes()));
+        mvc.perform(get(path)).andExpect(jsonPath("$.facts").isEmpty());
+        TenantContext.set(owner);
+        store.clear(tenant, "alice");
+        mvc.perform(post(path).contentType("application/json").content(body))
+                .andExpect(jsonPath("$.pending").value(false));
+        mvc.perform(post(path).contentType("application/json").content("{}")).andExpect(status().isBadRequest());
+        assertThat(store.snapshot(tenant, "alice").items()).isEmpty();
     }
 
     @Test

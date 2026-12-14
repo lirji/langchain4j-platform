@@ -5,9 +5,9 @@
 - **多轮记忆（会话内 / short-term）**：按 `chatId` 保留最近若干轮，换个会话就忘、跨会话不共享。
   **默认开启**、内存滑窗，零外部依赖；`redis` 档多副本共享 + 重启不丢。
 - **长期用户画像（跨会话 / long-term）**：记住"关于这个**用户**、值得**跨会话**长期保留"的事实——
-  偏好、稳定属性、反复诉求。下次该用户任意新会话进来被召回注入。**默认开启**（mem0 式语义长期记忆）。
+  偏好、稳定属性、反复诉求。下次该用户任意新会话进来被召回注入。**默认开启**，按确认状态和有效期过滤后召回最近的条目。
 
-两者都遵循平台一贯的「接口 + `@ConditionalOnProperty` 多实现，默认内存/确定性」写法，本地运行和单测无需任何外部基础设施。
+长期画像默认使用 JDBC。开发环境可显式关闭画像或选用内存存储，内存模式不提供审批治理。
 
 > 端点约定：业务接口都走 `edge-gateway`（`http://localhost:8080`，带 `X-Api-Key`）。网关校验 api-key → 签发短时内部 JWT → 转发下游。
 > `conversation-service` 自身监听 `:8081`，仅供服务间直连或本地调试。下文 curl 统一走边缘网关，示例 key `dev-key-acme`（租户 `acme`，用户 `alice`）。
@@ -28,7 +28,7 @@
 | 内容 | 最近 N 轮原始消息（或摘要） | 抽炼后的 durable 用户事实 |
 | 生命周期 | 会话结束 / 滑出即忘 | 长期保留（带容量上限淘汰） |
 | 注入 | 由 `@AiService` 自动进 prompt 历史 | chat 前召回、每轮新鲜拼进系统提示 `context` |
-| 开关 | `CONVERSATION_MEMORY_*`（默认 in-memory + messages 档） | `CONVERSATION_MEMORY_PROFILE_*`（默认开，`in-memory` 档） |
+| 开关 | `CONVERSATION_MEMORY_*`（默认 in-memory + messages 档） | `CONVERSATION_MEMORY_PROFILE_*`（默认开，`jdbc` 档） |
 | 端点 | 内嵌在 `/chat`、`/chat/memory` 等所有走记忆的对话端点 | `/chat/memory`、`GET/DELETE /memory/profile` |
 
 > `/chat/memory` 端点**同时用到两条轴**：它用同一个 `(tenantId, userId, chatId)` 键拿到多轮窗口记忆，
@@ -299,3 +299,12 @@ curl -s -X DELETE 'http://localhost:8080/memory/profile' -H 'X-Api-Key: dev-key-
 清空与单条遗忘使用 `DELETED=1` 逻辑删除，正文及来源引用仍保留在数据库墓碑中；所有正常查询与召回只读取 `DELETED=0`，并增加所有者代次阻止旧抽取回填。该接口不再表示物理擦除；审计不保存正文，仍保留所有者、动作、记录号、版本和UTC时间。停用保留已有内容，但禁止召回和候选写入；重新启用也改变代次。逻辑删除不释放存储空间，备份和已开始推理的上下文也不会自动撤销；备份到期清除由部署方策略决定，未编造法定保留期限。审计表持续增长，需纳入备份及容量监控；本轮不擅自自动删除审计。
 
 回滚：治理生效后旧应用不理解候选状态与代次，不能并行运行旧画像写入者。先关闭画像功能并停止在途任务，再回退应用；保留 V2 列/审计表，不反向清空迁移。重新启用需使用治理版。知识运营与完整数据保留策略见本轮设计文档。
+
+## AgentScope 共享用户画像
+
+AgentScope 的独立 `POST /agent/chat` 可通过 `MEMORY_PROFILE_URL` 指向本服务的内部基地址。
+需启用 JDBC 画像，并在两个服务间使用同一套内部 JWT 校验配置。以下接口不通过 edge 对外开放，必须同时具备 `agent` 和 `chat` scope。租户和用户从认证上下文取得。
+
+- `GET /internal/agent-memory` 返回 tenantId、userId、enabled、generation 和 facts。同一快照只返回已确认且未过期的记忆文本，沿用 recall-limit，最多 50 条。停用后 facts 为空。
+- `POST /internal/agent-memory` 接收 `{"chatId":"demo","generation":0,"text":"喜欢茶"}`。generation 取自本轮生成前的快照。返回 `{"pending":true}` 表示进入待审列表，用户仍须在 `/memory/governance` 确认。重复、容量不足、停用或代次失效时返回 false。
+- 未配置治理存储时返回 503。回退时先清空 AgentScope 的画像地址。无需迁移数据库，已有画像和审计继续保留。清空某次对话与删除长期偏好分别操作。

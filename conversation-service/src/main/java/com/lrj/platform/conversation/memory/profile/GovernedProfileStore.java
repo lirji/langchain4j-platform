@@ -19,7 +19,16 @@ public interface GovernedProfileStore extends UserProfileStore {
 
     enum Action { APPROVE, REJECT, FORGET, UPDATE, PIN, UNPIN }
     record Decision(Long expectedVersion, Action action, String text, String type, Long expiresAtEpochMs) {}
-    record Snapshot(boolean enabled, long generation, List<Entry> items) {}
+    record Snapshot(boolean enabled, long generation, List<Entry> items) {
+        /** 所有召回入口统一排除待确认、已过期及已停用的记忆。 */
+        List<MemoryItem> activeItems() {
+            if (!enabled) return List.of();
+            long now = System.currentTimeMillis();
+            return items.stream().filter(row -> "ACTIVE".equals(row.state()))
+                    .filter(row -> row.expiresAtEpochMs() == null || row.expiresAtEpochMs() > now)
+                    .map(Entry::legacy).toList();
+        }
+    }
     record Entry(long recordId, String id, String text, String type, long createdAtEpochMs,
                  String sourceChatId, String state, long version, boolean pinned, Long expiresAtEpochMs) {
         /** 旧外部 DTO 保持不变；治理字段只由新接口提供。 */
