@@ -9,6 +9,7 @@ import {
 } from '../../test/interactionHarness'
 import ResultTable from '../_shared/ResultTable.vue'
 import AssetPicker from './AssetPicker.vue'
+import RetrievalFeedback from './RetrievalFeedback.vue'
 import Readiness from './Readiness.vue'
 import Notifications from './Notifications.vue'
 import Plugins from './Plugins.vue'
@@ -109,5 +110,32 @@ it('接入检查隔离局部错误，不触发付费探测', async () => {
   expect(view.text()).toContain('接近上限')
   expect(view.text()).toContain('75.0%')
   expect(calls.mock.calls.some(([url]) => url.includes('/probe'))).toBe(false)
+  view.unmount()
+})
+
+it('未命中可提交，失败后沿用同一幂等键，不提交原始检索片段', async () => {
+  const calls = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError('network'))
+    .mockResolvedValueOnce(jsonResponse({ id: 'f' }))
+  vi.stubGlobal('fetch', calls)
+  const view = mount(RetrievalFeedback, { global, props: { question: '原始问题', documents: [] } })
+  expect(calls).not.toHaveBeenCalled()
+  const form = view.get('form')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(view.get('[role=alert]').text()).toContain('原内容重试')
+  await form.trigger('submit')
+  await flushPromises()
+  const payload = JSON.parse(calls.mock.calls[0][1].body)
+  expect(payload).toEqual({
+    question: '原始问题',
+    documentId: null,
+    comment: '',
+    reason: 'NO_ANSWER',
+    idempotencyKey: expect.any(String),
+  })
+  expect(JSON.parse(calls.mock.calls[1][1].body)).toEqual(payload)
+  expect(view.find('form').exists()).toBe(false)
   view.unmount()
 })

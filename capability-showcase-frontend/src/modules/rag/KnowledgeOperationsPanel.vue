@@ -13,6 +13,24 @@ const session = useSessionStore(), auth = useAuthStore()
 const busy = ref(false), error = ref(''), notice = ref(''), opened = ref(false)
 const question = ref(''), comment = ref(''), documentId = ref(''), reason = ref<api.FeedbackReason>('NO_ANSWER')
 const feedbacks = ref<api.Feedback[]>([]), candidates = ref<api.Candidate[]>([])
+const inboxReason=ref<api.FeedbackReason | ''>('')
+const inboxSearch=ref('')
+const moreFeedback=ref(false)
+// 仅合并空白和大小写差异，保留原始反馈供修订时精确关联。
+const normalizeQuestion=(s:string)=>s.trim().replace(/\s+/g,' ').toLowerCase()
+const groups=computed(()=>{
+  const grouped=new Map<string,api.Feedback[]>()
+  const term=normalizeQuestion(inboxSearch.value)
+  for(const row of feedbacks.value){
+    if(inboxReason.value && row.input.reason!==inboxReason.value)continue
+    const key=normalizeQuestion(row.input.question)
+    if(!key.includes(term))continue
+    const list=grouped.get(key)??[]
+    list.push(row)
+    grouped.set(key,list)
+  }
+  return [...grouped.values()].sort((a,b)=>b.length-a.length)
+})
 const baseline=ref<api.Candidate|null>(null)
 const selected = ref<api.Candidate | null>(null), history = ref<api.OperationAudit[]>([])
 const summary = ref<Partial<Record<api.FeedbackReason, number>> | null>(null)
@@ -28,6 +46,7 @@ function key(kind: string, payload: unknown) {
 }
 function reset() {
   sequence++; controller?.abort(); busy.value = false; opened.value = false; error.value = ''; notice.value = ''
+  moreFeedback.value=false; inboxSearch.value=''; inboxReason.value=''
   baseline.value=null
   feedbacks.value = []; candidates.value = []; selected.value = null; history.value = []; summary.value = null
   question.value = ''; comment.value = ''; documentId.value = ''; reason.value = 'NO_ANSWER'; intents.clear(); clearDraft()
@@ -53,7 +72,12 @@ function feedback() {
 }
 function loadFeedback(next = false) {
   const before = next ? feedbacks.value.at(-1)?.id || '~' : '~'
-  return run(ctx => api.listFeedback(true, before, ctx), rows => { feedbacks.value = rows; opened.value = true })
+  return run(ctx => api.listFeedback(true, before, ctx), rows => {
+    const combined=next ? [...feedbacks.value,...rows] : rows
+    feedbacks.value=[...new Map(combined.map(row=>[row.id,row])).values()]
+    moreFeedback.value=rows.length===20
+    opened.value=true
+  })
 }
 function loadCandidates(next = false) {
   const before = next ? candidates.value.at(-1)?.id || '~' : '~'
@@ -152,8 +176,26 @@ const reasonNames: Record<api.FeedbackReason, string> = { NO_ANSWER: '未找到�
     </div>
     <div v-if="opened" class="governance-block">
       <button class="btn btn--primary" :disabled="busy" @click="newDraft()">新建知识草稿</button>
-      <ul v-if="feedbacks.length" class="ops-list"><li v-for="row in feedbacks" :key="row.id"><p>{{ row.input.question }} · {{ reasonNames[row.input.reason] }}</p><p>{{ row.input.comment }}</p><button class="btn btn--ghost" :disabled="busy" @click="newDraft(row)">基于此反馈修订</button></li></ul>
-      <button class="btn btn--ghost" v-if="feedbacks.length === 20" :disabled="busy" @click="loadFeedback(true)">下一页反馈</button>
+      <section v-if="feedbacks.length" class="governance-block">
+        <h3>反馈收件箱 · 已加载 {{feedbacks.length}} 条</h3>
+        <label>筛选评价<select v-model="inboxReason" class="form-control">
+          <option value="">全部评价</option>
+          <option v-for="(name,value) in reasonNames" :value="value" :key="value">{{name}}</option>
+        </select></label>
+        <label>搜索已加载问题<input type="search" v-model="inboxSearch" class="form-control"/></label>
+        <p>匹配 {{groups.length}} 个问题，按反馈次数排列。相同问题忽略大小写和连续空格。</p>
+        <ul class="ops-list">
+          <li v-for="group in groups" :key="group[0].id">
+            <b>{{group[0].input.question}} · {{group.length}} 次</b>
+            <div v-for="row in group" :key="row.id">
+              <p>{{reasonNames[row.input.reason]}} {{row.input.documentId || ''}}</p>
+              <p>{{row.input.comment}}</p>
+              <button class="btn btn--ghost" :disabled="busy" @click="newDraft(row)">基于此反馈修订</button>
+            </div>
+          </li>
+        </ul>
+        <button class="btn btn--ghost" v-if="moreFeedback" :disabled="busy" @click="loadFeedback(true)">下一页反馈</button>
+      </section>
       <ul v-if="candidates.length" class="ops-list"><li v-for="row in candidates" :key="row.id"><button class="btn btn--ghost" :disabled="busy" @click="select(row)">{{ row.draft.title }} · {{ statusNames[row.status] }}</button></li></ul>
       <button class="btn btn--ghost" v-if="candidates.length === 20" :disabled="busy" @click="loadCandidates(true)">下一页候选</button>
       <p v-if="!feedbacks.length && !candidates.length" class="governance-empty">暂无记录，可提交反馈或新建草稿。</p>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RetrievalFeedback from './RetrievalFeedback.vue'
 import ReleaseImpact from './ReleaseImpact.vue'
 import { computed, ref } from 'vue'
 import { listDocumentsPaged } from '../../api/knowledge'
@@ -39,6 +40,7 @@ const query = ref(''),
   a = ref(3),
   b = ref(8),
   threshold = ref(0)
+const review = ref<{ question: string; documents: { id: string; name: string }[] }>()
 const results = ref<Record<string, unknown>[]>([])
 function select(item?: Asset) {
   current.value = item
@@ -58,6 +60,7 @@ function select(item?: Asset) {
   checked.value = []
   msg.value = ''
   results.value = []
+  review.value = undefined
 }
 function browse(n: number, search = false) {
   if (search) term.value = text.value
@@ -117,9 +120,11 @@ async function compare() {
   busy.value = true
   msg.value = ''
   results.value = []
+  review.value = undefined
+  const question = query.value.trim()
   try {
     const data = await governanceJson<{ hits: Hit[] }>('/rag/query', session.runContext(signal), 'POST', {
-      query: query.value,
+      query: question,
       topK: 50,
       documentIds: ids.value,
       minScore: 0,
@@ -133,7 +138,8 @@ async function compare() {
         .slice(0, b.value)
         .map((h) => ({ 方案: 'B', 文档: h.displayName, 评分: h.score, 片段: h.text })),
     ]
-    const unique = new Set(hits.map((h) => h.docId))
+    const unique = new Map(hits.map((h) => [h.docId, h.displayName]))
+    review.value = { question, documents: Array.from(unique, ([id, name]) => ({ id, name })) }
     msg.value = hits.length
       ? '候选覆盖 ' +
         unique.size +
@@ -278,15 +284,19 @@ function loadVersions() {
         </button>
       </div>
       <h2>检索对比</h2>
-      <small>在当前集合内进行向量与已启用的内存关键词检索（最多 50 条），比较不同数量和评分阈值。</small>
+      <small
+        >在当前集合内使用向量及已启用的关键词、Elasticsearch 和图谱检索（最多 50
+        条），比较不同数量和评分阈值。</small
+      >
       <form class="row" @submit.prevent="compare">
-        <input v-model="query" required placeholder="测试问题" /><label
+        <input v-model="query" maxlength="2000" :disabled="busy" required placeholder="测试问题" /><label
           >A 条数 <input type="number" min="1" max="50" v-model.number="a" /></label
         ><label>B 条数 <input type="number" min="1" max="50" v-model.number="b" /></label
         ><label>B 最低分 <input type="number" min="0" max="1" step="0.01" v-model.number="threshold" /></label
         ><button class="btn btn--primary" :disabled="busy || !ids.length">运行对比</button>
       </form>
       <ResultTable v-if="results.length" :rows="results" />
+      <RetrievalFeedback v-if="review" v-bind="review" />
     </section>
   </div>
 </template>

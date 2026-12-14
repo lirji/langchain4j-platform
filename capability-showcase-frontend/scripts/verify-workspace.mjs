@@ -33,6 +33,18 @@ try {
     if (path.endsWith('/catalog')) return reply({ admin: true, models: ['demo'], rag: true, mcp: false })
     if (path.endsWith('/assets')) {
       const kind = url.searchParams.get('kind')
+      if (kind === 'library')
+        return reply([
+          {
+            id: 'library-1',
+            title: '验收集合',
+            state: 'TEAM',
+            mine: true,
+            revision: 1,
+            kind,
+            config: { documents: ['doc-1'] },
+          },
+        ])
       const offset = Number(url.searchParams.get('offset'))
       return reply(
         kind === 'route'
@@ -47,6 +59,8 @@ try {
           : [],
       )
     }
+    if (path === '/rag/query') return reply({ hits: [] })
+    if (path.endsWith('/feedback')) return reply({ id: 'fixture' })
     if (path.endsWith('/quota')) return reply({ userUsed: 9, userLimit: 10 })
     if (path.endsWith('/documents')) return reply({ items: [], total: 0, totalPages: 0 })
     if (path.endsWith('/summary')) return reply([{ label: 'demo', calls: 4, failures: 1, elapsed: 100 }])
@@ -88,6 +102,17 @@ try {
   await open('libraries')
   await page.getByRole('button', { name: '新建集合' }).click()
   await page.getByText('清空跨页选择').waitFor()
+  await page.getByRole('button', { name: /验收集合/ }).click()
+  await page.getByPlaceholder('测试问题').fill('未命中测试')
+  await page.getByRole('button', { name: '运行对比' }).click()
+  await page.getByText(/检索问题 · 未命中测试/).waitFor()
+  assert(!calls.some((u) => u.pathname.endsWith('/feedback')))
+  await page.getByRole('button', { name: '提交检索反馈' }).click()
+  await page.getByText(/反馈已记录/).waitFor()
+  assert(
+    await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
+    'libraries overflow',
+  )
   await open('operations')
   await page.getByRole('button', { name: '刷新', exact: true }).last().click()
   await page.getByRole('button', { name: '按模型' }).click()

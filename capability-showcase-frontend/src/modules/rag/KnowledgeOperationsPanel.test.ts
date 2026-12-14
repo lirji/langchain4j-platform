@@ -42,6 +42,24 @@ describe('知识运营闭环', () => {
     expect(fetcher).toHaveBeenCalledTimes(3)
     view.unmount()
   })
+  it('跨页归集重复问题，切换身份后清空', async () => {
+    const item = (id: number, question: string) => ({ id: String(id), input: { question, reason: 'NO_ANSWER', comment: '' } })
+    const page = Array.from({length:20}, (_, i) => item(i, i ? '第'+i+'题' : 'AI  使用'))
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(page))
+      .mockResolvedValueOnce(jsonResponse([item(20, 'ai 使用')]))
+    vi.stubGlobal('fetch', fetcher)
+    const view = mount(KnowledgeOperationsPanel)
+    await buttonByText(view,'查看反馈收件箱').trigger('click')
+    await flushPromises()
+    await buttonByText(view,'下一页反馈').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('已加载 21 条')
+    expect(view.text()).toContain('AI  使用 · 2 次')
+    useSessionStore().apiKey = 'other-test-key'
+    await flushPromises()
+    expect(view.text()).not.toContain('已加载 21 条')
+    view.unmount()
+  })
   it('权限拒绝不显示空收件箱，身份改变清除旧响应', async () => {
     let resolve!: (r: Response) => void
     const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ code: 'forbidden' }, 403))
