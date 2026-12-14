@@ -157,7 +157,7 @@ edge:
     scope-claim: ${CASDOOR_SCOPE_CLAIM:permissions}
     scope-name-field: ${CASDOOR_SCOPE_NAME_FIELD:name}
     # 固定业务 scope 全集（allowlist，与角色数量无关）
-    scope-allowlist: [chat, ingest, approve, agent, channel, eval, vision, voice, analytics, role-admin, public-ingest]
+    scope-allowlist: [chat, ingest, approve, agent, channel, eval, vision, voice, analytics, role-admin, public-ingest, usage.read]
 
 app:
   rate-limit:

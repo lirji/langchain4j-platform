@@ -22,6 +22,9 @@ public interface CostTracker {
     /** 当前 tenant 今日累计 USD（跨日自动归零）。 */
     double currentUsd(String tenantId);
 
+    /** 运营报表使用严格读，计数器不可用时不能将故障伪装为零用量。 */
+    default double reportedValue(String tenantId) { return currentUsd(tenantId); }
+
     /** Actuator 端点用：按 tenant 列出今日累计 USD 快照。 */
     Map<String, Snapshot> snapshotAll();
 

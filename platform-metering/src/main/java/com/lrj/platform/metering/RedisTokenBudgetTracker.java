@@ -74,6 +74,13 @@ public class RedisTokenBudgetTracker implements TokenBudgetTracker {
     }
 
     @Override
+    public long reportedValue(String tenantId) {
+        String key = RedisDailyCounters.dayKey(keyPrefix, LocalDate.now(clock), tenantId);
+        String raw = redis.opsForValue().get(key);
+        return raw == null ? 0 : Long.parseLong(raw);
+    }
+
+    @Override
     public long currentUsed(String tenantId) {
         String key = RedisDailyCounters.dayKey(keyPrefix, LocalDate.now(clock), tenantId);
         try {

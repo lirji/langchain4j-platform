@@ -62,6 +62,13 @@ public class RedisCostTracker implements CostTracker {
     }
 
     @Override
+    public double reportedValue(String tenantId) {
+        String key = RedisDailyCounters.dayKey(keyPrefix, LocalDate.now(clock), tenantId);
+        String raw = redis.opsForValue().get(key);
+        return raw == null ? 0 : Double.parseDouble(raw);
+    }
+
+    @Override
     public double currentUsd(String tenantId) {
         String key = RedisDailyCounters.dayKey(keyPrefix, LocalDate.now(clock), tenantId);
         try {

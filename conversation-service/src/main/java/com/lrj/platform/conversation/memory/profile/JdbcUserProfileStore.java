@@ -349,7 +349,7 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
         return new MemoryGovernanceException("conflict", "memory state or version changed; reload before retrying");
     }
 
-    private static String ownerKey(String tenant, String user) {
+    static String ownerKey(String tenant, String user) {
         if (tenant == null || tenant.isBlank() || tenant.length() > 128 || user == null || user.isBlank() || user.length() > 256)
             throw new IllegalArgumentException("profile tenant/user identity is invalid");
         try {

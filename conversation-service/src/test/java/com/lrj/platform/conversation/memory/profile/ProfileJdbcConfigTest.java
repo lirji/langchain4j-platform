@@ -14,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** 配置验收：持久化为默认，功能关闭不连接数据库，缺迁移或错误配置直接失败。 */
 class ProfileJdbcConfigTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withUserConfiguration(ProfileJdbcConfig.class);
+            .withUserConfiguration(ProfileJdbcConfig.class, AgentTemplateController.class);
 
     @Test
     void disabledDoesNotRequireDatabaseSettings() {
@@ -22,6 +22,7 @@ class ProfileJdbcConfigTest {
             assertThat(context).hasNotFailed();
             assertThat(context).doesNotHaveBean(HikariDataSource.class);
             assertThat(context).doesNotHaveBean(UserProfileStore.class);
+            assertThat(context).doesNotHaveBean(AgentTemplateController.class);
         });
     }
 
@@ -41,6 +42,7 @@ class ProfileJdbcConfigTest {
         configured(url).run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context).hasSingleBean(UserProfileStore.class);
+            assertThat(context).hasSingleBean(AgentTemplateController.class);
             assertThat(context.getBean(UserProfileStore.class)).isInstanceOf(JdbcUserProfileStore.class);
             pool[0] = context.getBean(HikariDataSource.class);
             assertThat(pool[0].getMaximumPoolSize()).isEqualTo(4);

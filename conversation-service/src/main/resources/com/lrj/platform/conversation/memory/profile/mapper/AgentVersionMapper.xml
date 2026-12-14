@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lrj.platform.conversation.memory.profile.mapper.AgentVersionMapper">
+  <sql id="fields">AGENT_ID, REVISION, DISPLAY_NAME, CAPABILITY, PROMPT_TEXT, PUBLISHED, CREATED_AT</sql>
+  <select id="latest" resultType="com.lrj.platform.conversation.memory.profile.mapper.AgentVersionMapper$Version">
+    SELECT <include refid="fields"/> FROM PERSONAL_AGENT_VERSION v
+    WHERE v.OWNER_KEY = #{owner} AND v.DELETED = 0 AND v.REVISION = (
+      SELECT MAX(h.REVISION) FROM PERSONAL_AGENT_VERSION h
+      WHERE h.OWNER_KEY = #{owner} AND h.AGENT_ID = v.AGENT_ID AND h.DELETED = 0
+    ) ORDER BY CREATED_AT DESC, AGENT_ID LIMIT 20 OFFSET #{offset}
+  </select>
+  <select id="history" resultType="com.lrj.platform.conversation.memory.profile.mapper.AgentVersionMapper$Version">
+    SELECT <include refid="fields"/> FROM PERSONAL_AGENT_VERSION
+    WHERE OWNER_KEY = #{owner} AND AGENT_ID = #{id} AND DELETED = 0 AND REVISION &lt; #{before}
+    ORDER BY REVISION DESC LIMIT 20
+  </select>
+  <select id="published" resultType="com.lrj.platform.conversation.memory.profile.mapper.AgentVersionMapper$Version">
+    SELECT <include refid="fields"/> FROM PERSONAL_AGENT_VERSION
+    WHERE OWNER_KEY = #{owner} AND AGENT_ID = #{id} AND DELETED = 0 AND PUBLISHED = TRUE
+    ORDER BY REVISION DESC LIMIT 1
+  </select>
+  <insert id="append">
+    INSERT INTO PERSONAL_AGENT_VERSION (OWNER_KEY, <include refid="fields"/>)
+    VALUES (#{owner}, #{v.id}, #{v.revision}, #{v.name}, #{v.capability}, #{v.prompt}, #{v.published}, #{v.createdAt})
+  </insert>
+</mapper>

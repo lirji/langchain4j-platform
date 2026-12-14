@@ -21,6 +21,9 @@ public interface TokenBudgetTracker {
     /** 当前 tenant 今天已用 token 数（跨日自动归零：新的一天 = 新计数）。 */
     long currentUsed(String tenantId);
 
+    /** 运营报表使用严格读，计数器不可用时不能将故障伪装为零用量。 */
+    default long reportedValue(String tenantId) { return currentUsed(tenantId); }
+
     /** 当前 tenant 是否已用满（>=）今日预算；请求前预检用。 */
     boolean wouldExceed(String tenantId);
 
