@@ -10,7 +10,8 @@ public interface WorkspaceMapper {
 
     /** 个人读取最新编辑版，同租户成员只能读取仍有效的组织发布版。 */
     List<Asset> list(@Param("tenant") String tenant, @Param("owner") String owner,
-                     @Param("kind") String kind, @Param("offset") int offset);
+                     @Param("kind") String kind, @Param("offset") int offset,
+                     @Param("term") String term, @Param("live") boolean live);
 
     /** 按资源定位最新版本或生效版本，调用方必须核对 owner 和可见范围。 */
     Asset latest(@Param("tenant") String tenant, @Param("id") String id, @Param("live") boolean live);

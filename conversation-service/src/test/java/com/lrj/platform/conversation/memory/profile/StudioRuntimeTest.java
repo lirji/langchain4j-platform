@@ -41,6 +41,9 @@ class StudioRuntimeTest {
         when(controller.live(route)).thenReturn(new View(route.toString(),1,"route","r",
                 new Config(null,null,"secondary",null,null,null,1,"gateway"),"TEAM",1,false));
         when(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),anyList())).thenReturn(1L,2L);
+        assertThatThrownBy(() -> studio.invokePinned(controller.live(agent),"test","app",
+                Map.of(agent.toString(),1L,route.toString(),2L)))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
         var chat=mock(ChatModel.class);
         when(factory.build("secondary",0.2)).thenReturn(chat);
         when(chat.chat(any(ChatRequest.class))).thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("ok")).build());

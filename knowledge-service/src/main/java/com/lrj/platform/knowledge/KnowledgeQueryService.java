@@ -311,6 +311,16 @@ public class KnowledgeQueryService implements AutoCloseable {
     }
 
     public QueryResult query(String query, Integer topK, Double minScore, String category) {
+        return query(query, topK, minScore, category, null);
+    }
+
+    /** 集合只收窄当前租户的候选范围，仍经版本与文档授权校验。 */
+    public QueryResult query(String query, Integer topK, Double minScore, String category, List<String> documentIds) {
+        if (documentIds != null && (documentIds.size() > 500 || documentIds.stream()
+                .anyMatch(id -> id == null || !id.matches("[a-zA-Z0-9._:-]{1,128}")))) {
+            throw new IllegalArgumentException("invalid documentIds");
+        }
+        var scope = documentIds == null ? null : java.util.Set.copyOf(documentIds);
         if (query == null || query.isBlank()) {
             throw new IllegalArgumentException("query is required");
         }
@@ -318,6 +328,7 @@ public class KnowledgeQueryService implements AutoCloseable {
         var ctx = TenantContext.current();
         String tenantId = ctx.tenantId();
         String userId = ctx.userId();
+        if (scope != null && scope.isEmpty()) return new QueryResult(query, tenantId, List.of());
         int limit = topK != null && topK > 0 ? topK : defaultTopK;
         double floor = minScore != null && minScore >= 0 ? minScore : defaultMinScore;
 
@@ -340,7 +351,7 @@ public class KnowledgeQueryService implements AutoCloseable {
         String reqPublicTenant = (publicKbEnabled && publicKbTenantId != null
                 && !publicKbTenantId.equals(tenantId)) ? publicKbTenantId : null;
         RetrievalRequest request = new RetrievalRequest(
-                query, List.copyOf(variants), tenantId, category, poolLimit, floor, reqPublicTenant);
+                query, List.copyOf(variants), tenantId, category, poolLimit, floor, scope == null ? reqPublicTenant : null, scope);
 
         // 并发召回，但按向量 → 关键词 → ES/额外源 → 图谱归位，保持融合代表字段与同分顺序。
         List<RetrievalSource> sources = new ArrayList<>();
@@ -349,16 +360,19 @@ public class KnowledgeQueryService implements AutoCloseable {
             sources.add(keywordSource);
         }
         for (RetrievalSource extra : extraSources) {
-            if (extra.enabled()) {
+            // 不支持文档前置过滤的召回源不参与集合检索。
+            if (scope == null && extra.enabled()) {
                 sources.add(extra);
             }
         }
-        if (graphSource.enabled()) {
+        if (scope == null && graphSource.enabled()) {
             sources.add(graphSource);
         }
 
         var groups = stage("retrieve", () -> retrievalExecutor.retrieve(sources, request));
-        var fused = stage("fusion", () -> fusion.fuse(groups, fusionStrategy, rrfK));
+        var fused = stage("fusion", () -> fusion.fuse(groups, fusionStrategy, rrfK).stream()
+                .filter(hit -> scope == null || (!hit.shared() && hit.docId() != null && scope.contains(hit.docId())))
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new)));
         var committed = stage("versions", () -> filterCommittedVersions(tenantId, fused));
         // 细粒度读授权过滤（融合后、重排前；关闭时直通）。
         RequestDeadlineContext.requireActive();

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AssetPicker from './AssetPicker.vue'
 import { computed, ref } from 'vue'
 import { useSessionStore } from '../../stores/session'
 import { governanceJson } from '../../api/governanceTransport'
@@ -21,11 +22,8 @@ const plugins = useRead(
   props.kind === 'agent',
 )
 const available = (id: string) => plugins.data.value?.some((v) => v.id === id && v.enabled)
-const items = useRead((ctx) => list(props.kind, ctx, offset.value))
-const routes = useRead((ctx) => list('route', ctx), ['agent', 'prompt'].includes(props.kind))
-const libraries = useRead((ctx) => list('library', ctx), props.kind === 'agent')
-const agents = useRead((ctx) => list('agent', ctx), props.kind === 'app')
-const prompts = useRead((ctx) => list('prompt', ctx), props.kind === 'agent')
+const term = ref('')
+const items = useRead((ctx) => list(props.kind, ctx, offset.value, term.value))
 const sample = ref(0),
   secret = ref('')
 const draft = ref<Asset>(),
@@ -37,7 +35,7 @@ const question = ref(''),
   error = ref(''),
   output = ref(''),
   search = ref('')
-const filtered = computed(() => items.data.value?.filter((v) => v.title.includes(search.value.trim())))
+const filtered = items.data
 const permitted = computed(() => props.kind !== 'route' || catalog.data.value?.admin)
 const valid = computed(
   () =>
@@ -92,9 +90,8 @@ interface Reply {
   elapsed: number
   fallback: boolean
 }
-function usePrompt(id: string) {
-  const item = prompts.data.value?.find((p) => p.id === id)
-  if (item && draft.value) {
+function usePrompt(item: Asset) {
+  if (draft.value) {
     draft.value.config.prompt = item.config.prompt
     dirty.value = true
   }
@@ -205,17 +202,14 @@ async function act(action: string) {
       供应商别名路由。每分钟限额按租户和路由共享，主模型限流或服务错误时可切换备用模型。工具调用不自动重放。
     </p>
     <p v-else-if="kind === 'app'" class="muted">
-      绑定已发布的智能体。调用时读取其最新生效版本，同时校验用户和应用密钥。
+      绑定已发布的智能体。新发布时锁定智能体、路由及知识集合版本，变更后需重新发布，同时校验用户和应用密钥。
     </p>
     <p v-else-if="kind === 'prompt'" class="muted">
       使用同一个问题比较两个已保存的提示词版本。每次比较会请求模型两次。
     </p>
     <p v-else class="muted">配置模型、知识集合和工具。草稿只对自己可见；共享前请检查提示词，不要填写凭据。</p>
-    <p
-      v-if="catalog.error.value || items.error.value || routes.error.value || libraries.error.value"
-      class="problem"
-    >
-      {{ catalog.error.value || items.error.value || routes.error.value || libraries.error.value }}
+    <p v-if="catalog.error.value || items.error.value || plugins.error.value" class="problem">
+      {{ catalog.error.value || items.error.value || plugins.error.value }}
     </p>
     <div class="columns">
       <section class="box stack">
@@ -223,7 +217,24 @@ async function act(action: string) {
           <button v-if="permitted" class="btn btn--primary" :disabled="busy" @click="choose()">新建</button
           ><span v-else>管理员可维护</span><button class="link" @click="items.load">刷新</button>
         </div>
-        <input type="search" v-model="search" placeholder="筛选本页" />
+        <input
+          type="search"
+          v-model="search"
+          maxlength="120"
+          placeholder="按名称跨页搜索"
+          @keydown.enter.prevent="
+            term = search.trim()
+            turn(0)
+          "
+        /><button
+          class="link"
+          @click="
+            term = search.trim()
+            turn(0)
+          "
+        >
+          搜索全部
+        </button>
         <button
           class="card"
           v-for="v in filtered"
@@ -279,21 +290,22 @@ async function act(action: string) {
                 >每分钟请求上限<input type="number" min="1" max="10000" v-model.number="draft.config.rpm"
               /></label>
             </template>
-            <label v-else-if="kind === 'app'"
-              >发布的智能体<select v-model="draft.config.model">
-                <option value="">请选择</option>
-                <option v-for="item in agents.data.value" :value="item.id" :key="item.id">
-                  {{ item.title }} · {{ states[item.state] }}
-                </option>
-              </select></label
-            >
+            <AssetPicker
+              v-else-if="kind === 'app'"
+              kind="agent"
+              label="发布的智能体"
+              empty="请选择"
+              v-model="draft.config.model"
+              @update:model-value="dirty = true"
+            />
             <template v-else>
-              <label v-if="kind === 'agent'"
-                >从 Prompt 中心复制<select @change="usePrompt(($event.target as HTMLSelectElement).value)">
-                  <option value="">选择模板</option>
-                  <option v-for="p in prompts.data.value" :key="p.id" :value="p.id">{{ p.title }}</option>
-                </select></label
-              >
+              <AssetPicker
+                v-if="kind === 'agent'"
+                kind="prompt"
+                label="从 Prompt 中心复制"
+                empty="选择模板"
+                @pick="usePrompt"
+              />
               <label
                 >目标提示词<textarea
                   class="form-control"
@@ -302,22 +314,21 @@ async function act(action: string) {
                   maxlength="8000"
                 />
               </label>
-              <label
-                >模型路由<select v-model="draft.config.model">
-                  <option value="">选择已发布的路由</option>
-                  <option v-for="m in routes.data.value" :key="m.id" :value="m.id">
-                    {{ m.title }} · {{ states[m.state] }}
-                  </option>
-                </select></label
-              >
-              <label v-if="kind === 'agent'"
-                >知识集合<select v-model="draft.config.library">
-                  <option value="">不使用知识库</option>
-                  <option v-for="m in libraries.data.value" :key="m.id" :value="m.id">
-                    {{ m.title }} · {{ states[m.state] }}
-                  </option>
-                </select></label
-              >
+              <AssetPicker
+                kind="route"
+                label="模型路由"
+                empty="选择已发布的路由"
+                v-model="draft.config.model"
+                @update:model-value="dirty = true"
+              />
+              <AssetPicker
+                v-if="kind === 'agent'"
+                kind="library"
+                label="知识集合"
+                empty="不使用知识库"
+                v-model="draft.config.library"
+                @update:model-value="dirty = true"
+              />
               <label v-if="kind === 'agent'"
                 >工具<select v-model="draft.config.tool">
                   <option value="none">不使用工具</option>
@@ -334,7 +345,7 @@ async function act(action: string) {
                 :key="state"
                 class="btn"
                 :class="state === 'PERSONAL' ? 'btn--primary' : 'btn--ghost'"
-                :disabled="!valid || (!dirty && draft.state === state)"
+                :disabled="!valid || (!dirty && draft.state === state && kind !== 'app')"
                 @click="act(state)"
               >
                 {{ state === 'DRAFT' ? '保存草稿' : states[state] }}
@@ -356,6 +367,13 @@ async function act(action: string) {
           </details>
           <section class="stack" v-if="kind === 'app' && draft.revision">
             <h2>调用说明</h2>
+            <details v-if="draft.config.pins">
+              <summary>发布依赖版本</summary>
+              <p v-for="(rev, id) in draft.config.pins" :key="id">{{ id }} · v{{ rev }}</p>
+            </details>
+            <small v-else-if="['TEAM', 'PERSONAL'].includes(draft.state)"
+              >旧版应用跟随最新依赖，重新发布后锁定。</small
+            >
             <p>使用网关地址和具有 agent 权限的登录令牌，应用密钥由应用所有者生成。请通过密钥管理服务传递。</p>
             <pre>
 POST /chat/workspace/invoke/{{ draft.id }}
@@ -367,7 +385,7 @@ Content-Type: application/json
             >
             <p>
               响应字段包括 reply、model、elapsed（毫秒）及 fallback。403 表示权限或密钥无效，404
-              表示资源未发布或已停用，429 表示超过限额。
+              表示资源未发布或已停用，409 表示依赖已变更，429 表示超过限额。
             </p>
             <div class="row" v-if="draft.mine">
               <button class="btn btn--ghost" :disabled="busy" @click="manageKey(false)">生成或轮换密钥</button

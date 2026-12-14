@@ -59,6 +59,9 @@ public class VectorRetrievalSource implements RetrievalSource {
     private void searchTenant(String tenantId, RetrievalRequest request, Map<String, Embedding> vectors,
                               List<RetrievalHit> out, boolean shared) {
         Filter filter = metadataKey("tenantId").isEqualTo(tenantId);
+        if (request.documentIds() != null) {
+            filter = Filter.and(filter, metadataKey("docId").isIn(request.documentIds()));
+        }
         if (request.category() != null && !request.category().isBlank()) {
             filter = Filter.and(filter, metadataKey("category").isEqualTo(request.category()));
         }

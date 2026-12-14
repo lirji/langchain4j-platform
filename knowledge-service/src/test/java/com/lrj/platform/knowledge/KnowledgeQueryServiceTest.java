@@ -80,6 +80,18 @@ class KnowledgeQueryServiceTest {
     }
 
     @Test
+    void collectionRestrictsBeforeTopK() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
+        documents.upload("exact.md", "text/markdown", "refund policy alpha", "manual");
+        var other = documents.upload("other.md", "text/markdown", "refund beta", "manual");
+        var result = queries.query("refund policy alpha", 1, 0.0, null, java.util.List.of(other.docId()));
+        assertThat(result.hits()).extracting(KnowledgeQueryService.Hit::docId).containsExactly(other.docId());
+        assertThat(queries.query("refund", 1, 0.0, null, java.util.List.of()).hits()).isEmpty();
+        assertThatThrownBy(() -> queries.query("refund", 1, 0.0, null, java.util.List.of("bad id")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void query_canFilterByCategory() {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
         var manual = documents.upload("manual.md", "text/markdown", "refund policy alpha", "manual");

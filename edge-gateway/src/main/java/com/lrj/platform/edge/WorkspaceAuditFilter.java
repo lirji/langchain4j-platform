@@ -78,6 +78,11 @@ final class WorkspaceAuditFilter implements GlobalFilter, Ordered {
         var task=path.startsWith("/chat/workspace/")?path.split("/"):new String[0];
         String resource=task.length>3 && task[3].matches("assets|run|test|probe|invoke|quota|keys|plugins|compare|read")
                 ? "workspace/"+task[3] : target.getId();
+        // 仅记录规范资源标识，不采集请求正文、查询参数和密钥。
+        if (task.length > 4 && resource.startsWith("workspace/") &&
+                task[4].matches("(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+            resource += "/" + task[4];
+        }
         var event=new WorkspaceLedger.Event(System.currentTimeMillis(),actor.userId(),method,resource,code,
                 (System.nanoTime()-start)/1000000,null,null,null,null,exchange.getRequest().getId());
         // 完成信号包含取消和流结束；审计失败不能改变原请求，独立订阅有界超时。

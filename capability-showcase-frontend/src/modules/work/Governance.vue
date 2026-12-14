@@ -42,36 +42,34 @@ const quota = useRead((ctx) =>
   governanceJson<Quota>(root + '/quota?user=' + encodeURIComponent(user.value.trim()), ctx),
 )
 const by = ref('日期')
-const days = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
-const stats = computed(() => {
-  const totals = new Map<
-    string,
-    { 分组: string; 次数: number; 失败: number; Token: number; 计费记录: number; 估算美元: number }
-  >()
-  for (const e of events.data.value || []) {
-    if (e.operation !== 'MODEL') continue
-    const k =
-      (by.value === '日期'
-        ? days.format(new Date(e.at))
-        : by.value === '用户'
-          ? e.user
-          : by.value === '模型'
-            ? e.model
-            : e.app) || '未标记'
-    const v = totals.get(k) || { 分组: k, 次数: 0, 失败: 0, Token: 0, 计费记录: 0, 估算美元: 0 }
-    v.次数++
-    if (e.status >= 400) v.失败++
-    v.Token += e.tokens || 0
-    if (e.usd != null) {
-      v.计费记录++
-      v.估算美元 += e.usd
-    }
-    totals.set(k, v)
-  }
-  return Array.from(totals.values())
-    .map((v) => ({ ...v, 估算美元: v.计费记录 ? v.估算美元.toFixed(8) : '无计价数据' }))
-    .sort((a, b) => a.分组.localeCompare(b.分组))
-})
+const grouping: Record<string, string> = { 日期: 'date', 用户: 'user', 模型: 'model', 应用: 'app' }
+const period = ref(30)
+interface Summary {
+  label: string
+  calls: number
+  failures: number
+  tokens: number
+  measured: number
+  priced: number
+  usd: number
+  elapsed: number
+}
+const summary = useRead((ctx) =>
+  rows<Summary>(root + '/summary?group=' + grouping[by.value] + '&days=' + period.value, ctx),
+)
+const stats = computed(() =>
+  (summary.data.value || []).map((v) => ({
+    分组: v.label,
+    次数: v.calls,
+    失败: v.failures,
+    成功率: ((1 - v.failures / v.calls) * 100).toFixed(1) + '%',
+    平均毫秒: Math.round(v.elapsed / v.calls),
+    Token: v.measured ? v.tokens : '未上报',
+    计量记录: v.measured,
+    计费记录: v.priced,
+    估算美元: v.priced ? v.usd.toFixed(8) : '未计价',
+  })),
+)
 const maximum = computed(() => Math.max(1, ...stats.value.map((v) => v.次数)))
 const records = computed(() =>
   (events.data.value || [])
@@ -179,11 +177,19 @@ function turn(n: number) {
             {{ t }}
           </button>
         </div>
-        <button class="link" @click="turn(0)">刷新</button>
+        <button
+          class="link"
+          @click="
+            turn(0)
+            summary.load()
+          "
+        >
+          刷新
+        </button>
       </div>
       <small
         >已认证网关访问与对话服务模型调用，最多保留最近 30 天的 1 万条记录，每页 500
-        条。趋势按本页有计量的模型请求汇总，缺少单价的调用不计费。</small
+        条。趋势按保留范围内所有模型请求汇总，按北京时间分日。费用仅含已计价记录。</small
       >
       <p v-if="events.error.value" class="problem">{{ events.error.value }}</p>
       <p v-else-if="events.busy.value">正在读取…</p>
@@ -194,21 +200,31 @@ function turn(n: number) {
             :key="k"
             class="btn"
             :class="by === k ? 'btn--primary' : 'btn--ghost'"
-            @click="by = k"
+            @click="
+              by = k
+              summary.load()
+            "
           >
             按{{ k }}
           </button>
         </div>
+        <label
+          >统计范围<select v-model.number="period" @change="summary.load()">
+            <option v-for="d in [1, 7, 30]" :key="d" :value="d">近 {{ d }} 天</option>
+          </select></label
+        >
+        <p v-if="summary.error.value" class="problem">{{ summary.error.value }}</p>
+        <p v-else-if="summary.busy.value">正在汇总…</p>
         <div v-for="r in stats.slice(0, 30)" :key="r.分组" class="bar">
           <span>{{ r.分组 }}</span
           ><progress :max="maximum" :value="r.次数" /><b>{{ r.次数 }} 次</b>
         </div>
         <ResultTable v-if="stats.length" :rows="stats" />
-        <p v-else>当前页尚无模型调用</p></template
+        <p v-else-if="summary.data.value">所选范围尚无模型调用</p></template
       >
       <ResultTable v-else-if="records.length" :key="mode" :rows="records" />
       <p v-else>本页没有匹配的记录</p>
-      <div class="row">
+      <div v-if="mode !== '趋势'" class="row">
         <button class="link" :disabled="!offset" @click="turn(offset - 500)">上一页</button
         >{{ offset / 500 + 1
         }}<button

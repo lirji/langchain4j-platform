@@ -73,6 +73,8 @@ public class ApplicationController {
         }
         var agent=assets.live(UUID.fromString(app.config().model()));
         check("agent".equals(agent.kind()));
-        return studio.invoke(agent,input.question(),id.toString());
+        // 旧应用保持兼容，重新发布后切换到固定版本校验。
+        if (app.config().pins() == null) return studio.invoke(agent,input.question(),id.toString());
+        return studio.invokePinned(agent,input.question(),id.toString(),app.config().pins());
     }
 }

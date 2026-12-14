@@ -98,16 +98,29 @@ public class StudioRuntime {
 
     /** 调用统计归因到应用，直接测试则归因到智能体。 */
     Answer invoke(View asset,String question,String app) {
+        return invokePinned(asset,question,app,null);
+    }
+
+    /** 按实际执行的对象核对版本，依赖变化时禁止静默切换。 */
+    Answer invokePinned(View asset,String question,String app,java.util.Map<String,Long> pins) {
         try (var ignored=org.slf4j.MDC.putCloseable("workspaceApp",app)) {
-            return generate(asset,question);
+            return generate(asset,question,pins);
         }
     }
 
-    private Answer generate(View asset,String question) {
+    private void verifyRevision(View view, java.util.Map<String,Long> pins) {
+        if (pins != null && !Long.valueOf(view.revision()).equals(pins.get(view.id()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"application dependencies changed");
+        }
+    }
+
+    private Answer generate(View asset,String question,java.util.Map<String,Long> pins) {
+        verifyRevision(asset,pins);
         check(Set.of("agent","prompt").contains(asset.kind()) && question!=null && !question.isBlank() && question.length()<=4000);
         var c=asset.config();
         var route=assets.live(UUID.fromString(c.model()));
         check("route".equals(route.kind()));
+        verifyRevision(route,pins);
         var policy=route.config();
         check(aliases.contains(policy.model()));
         if(!blank(policy.fallback())) check(aliases.contains(policy.fallback()));
@@ -120,10 +133,11 @@ public class StudioRuntime {
         if(!blank(c.library())) {
             var library=assets.live(UUID.fromString(c.library()));
             check("library".equals(library.kind()));
+            verifyRevision(library,pins);
             var client=knowledge.getIfUnique();
             if(client==null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
-            // 先按照调用者身份检索，再与集合求交集。无可见文档时不向模型发送请求。
-            var hits=client.query(new KnowledgeQueryRequest(question,50,0d,null)).hits().stream()
+            // 召回前限定集合，返回后再次核对。无可见文档时不向模型发送请求。
+            var hits=client.query(new KnowledgeQueryRequest(question,50,0d,null,library.config().documents())).hits().stream()
                     .filter(h->!"public".equals(h.visibility()) && library.config().documents().contains(h.docId()))
                     .limit(5).toList();
             if(hits.isEmpty()) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"no accessible document matched");

@@ -44,8 +44,11 @@ public class InMemoryKeywordRetrievalSource implements RetrievalSource {
         // tenantId 元数据还原：等于公共保留分区即为共享命中。公共库关闭时 publicTenantId=null，恒为 tenant。
         String publicTenantId = request.publicTenantId();
         List<RetrievalHit> out = new ArrayList<>();
-        for (KeywordSearchService.KeywordHit keywordHit : keywordSearchService.search(
-                request.query(), keywordLimit, request.category(), publicTenantId)) {
+        var matches = request.documentIds() != null
+                ? keywordSearchService.search(request.query(), keywordLimit, request.category(), null, request.documentIds())
+                : keywordSearchService.search(
+                request.query(), keywordLimit, request.category(), publicTenantId);
+        for (KeywordSearchService.KeywordHit keywordHit : matches) {
             TextSegment segment = keywordHit.segment();
             String innerKey = Segments.key(segment, "keyword");
             String id = "keyword:" + innerKey;

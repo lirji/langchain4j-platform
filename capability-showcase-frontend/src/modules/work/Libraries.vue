@@ -47,7 +47,7 @@ function select(item?: Asset) {
 function browse(n: number, search = false) {
   if (search) term.value = text.value
   page.value = n
-  checked.value = []
+  if (search) checked.value = []
   void docs.load()
 }
 function turn(n: number) {
@@ -106,6 +106,7 @@ async function compare() {
     const data = await governanceJson<{ hits: Hit[] }>('/rag/query', session.runContext(signal), 'POST', {
       query: query.value,
       topK: 50,
+      documentIds: ids.value,
       minScore: 0,
     })
     if (signal.aborted) return
@@ -185,10 +186,12 @@ async function compare() {
             type="button"
             class="link"
             :disabled="busy"
-            @click="checked = docs.data.value?.items.map((d) => d.docId) || []"
+            @click="
+              checked = [...new Set([...checked, ...(docs.data.value?.items.map((d) => d.docId) || [])])]
+            "
           >
-            全选本页
-          </button>
+            全选本页</button
+          ><button type="button" class="link" :disabled="busy" @click="checked = []">清空跨页选择</button>
           <button
             type="button"
             v-for="action in ['add', 'remove']"
@@ -221,7 +224,7 @@ async function compare() {
         </button>
       </div>
       <h2>检索对比</h2>
-      <small>从一次授权检索的前 50 条候选中筛选本集合，比较不同数量和评分阈值。</small>
+      <small>在当前集合内进行向量与已启用的内存关键词检索（最多 50 条），比较不同数量和评分阈值。</small>
       <form class="row" @submit.prevent="compare">
         <input v-model="query" required placeholder="测试问题" /><label
           >A 条数 <input type="number" min="1" max="50" v-model.number="a" /></label

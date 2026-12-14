@@ -22,7 +22,12 @@ public record RetrievalRequest(
         String category,
         int limit,
         double minScore,
-        String publicTenantId) {
+        String publicTenantId, java.util.Set<String> documentIds) {
+
+    public RetrievalRequest(String query, List<String> variants, String tenantId, String category,
+                            int limit, double minScore, String publicTenantId) {
+        this(query, variants, tenantId, category, limit, minScore, publicTenantId, null);
+    }
 
     /** 向后兼容：不并公共库的 6 参构造（既有调用点与测试保持不变）。 */
     public RetrievalRequest(String query, List<String> variants, String tenantId,

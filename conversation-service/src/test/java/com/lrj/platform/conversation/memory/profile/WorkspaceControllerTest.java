@@ -37,6 +37,9 @@ class WorkspaceControllerTest {
         assertThat(assertThrows(ResponseStatusException.class,()->c.save(id,first)).getStatusCode().value()).isEqualTo(409);
         c.save(id,new WorkspaceController.Save(1,"library","私有草稿",config,"DRAFT"));
         assertThat(c.list("library",0).getFirst().revision()).isEqualTo(2);
+        assertThat(c.list("library",0,"公开",true)).extracting(WorkspaceController.View::revision).containsExactly(1L);
+        assertThat(c.list("library",0,"草稿",true)).isEmpty();
+        assertThat(c.list("library",50,"",true)).isEmpty();
         TenantContext.set(reader);
         assertThat(c.live(id).revision()).isEqualTo(1);
         assertThat(c.list("library",0).getFirst().revision()).isEqualTo(1);

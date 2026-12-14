@@ -6,7 +6,13 @@
     SELECT <include refid="fields"/> FROM WORKSPACE_ASSET a WHERE TENANT_KEY=#{tenant} AND KIND=#{kind}
     AND DELETED=0 AND (OWNER_KEY=#{owner} OR RELEASE_STATE='TEAM')
     AND REVISION=(SELECT MAX(b.REVISION) FROM WORKSPACE_ASSET b WHERE b.TENANT_KEY=#{tenant}
-      AND b.ASSET_ID=a.ASSET_ID AND b.DELETED=0 AND (b.OWNER_KEY=#{owner} OR b.RELEASE_STATE!='DRAFT'))
+      AND b.ASSET_ID=a.ASSET_ID AND b.DELETED=0
+      <choose>
+        <when test="live">AND b.RELEASE_STATE!='DRAFT'</when>
+        <otherwise>AND (b.OWNER_KEY=#{owner} OR b.RELEASE_STATE!='DRAFT')</otherwise>
+      </choose>)
+    <if test="live">AND RELEASE_STATE!='OFF'</if>
+    <if test="term != ''">AND LOCATE(#{term},TITLE)>0</if>
     ORDER BY CREATED_AT DESC,ASSET_ID LIMIT 50 OFFSET #{offset}
   </select>
   <select id="latest" resultType="com.lrj.platform.conversation.memory.profile.mapper.WorkspaceMapper$Asset">

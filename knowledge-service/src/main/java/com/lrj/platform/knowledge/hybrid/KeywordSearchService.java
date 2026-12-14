@@ -35,6 +35,12 @@ public class KeywordSearchService {
      * @param publicTenantId 公共/共享库保留分区；非空时在隔离查当前租户分区的基础上并入该分区（读取不破坏隔离）。
      */
     public List<KeywordHit> search(String query, int maxResults, String category, String publicTenantId) {
+        return search(query, maxResults, category, publicTenantId, null);
+    }
+
+    /** 文档范围先于打分和截断生效。 */
+    public List<KeywordHit> search(String query, int maxResults, String category, String publicTenantId,
+                                   java.util.Set<String> documentIds) {
         Set<String> queryTokens = tokenizer.tokenize(query);
         if (queryTokens.isEmpty() || maxResults <= 0) {
             return List.of();
@@ -46,6 +52,8 @@ public class KeywordSearchService {
             pool = Stream.concat(pool, documentMirror.all(publicTenantId).stream());
         }
         return pool
+                .filter(segment -> documentIds == null || documentIds.contains(
+                        Objects.toString(segment.metadata().getString("docId"), "")))
                 .filter(segment -> matchesCategory(segment, category))
                 .map(segment -> toHit(segment, queryTokens))
                 .filter(hit -> hit.score() > 0.0)

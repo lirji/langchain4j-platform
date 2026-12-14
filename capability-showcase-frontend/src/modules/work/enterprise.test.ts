@@ -8,6 +8,7 @@ import {
   RouterLinkStub,
 } from '../../test/interactionHarness'
 import ResultTable from '../_shared/ResultTable.vue'
+import AssetPicker from './AssetPicker.vue'
 import Notifications from './Notifications.vue'
 import Plugins from './Plugins.vue'
 const global = { stubs: { RouterLink: RouterLinkStub } }
@@ -62,5 +63,31 @@ it('未配置的 MCP 不可启用，放弃停用时不提交', async () => {
   expect(buttonByText(view, '启用').attributes('disabled')).toBeDefined()
   await buttonByText(view, '停用').trigger('click')
   expect(calls).toHaveBeenCalledTimes(2)
+  view.unmount()
+})
+
+it('依赖选择按生效版本跨页搜索，搜索时重置偏移', async () => {
+  const calls = vi.fn(async (url: string) =>
+    jsonResponse(
+      Array.from({ length: url.includes('offset=50') ? 1 : 50 }, (_, i) => ({
+        id: String(i),
+        revision: 3,
+        title: '路由' + i,
+        state: 'TEAM',
+      })),
+    ),
+  )
+  vi.stubGlobal('fetch', calls)
+  const view = mount(AssetPicker, { props: { kind: 'route', label: '路由', empty: '选择' } })
+  await flushPromises()
+  await buttonByText(view, '下一页').trigger('click')
+  await flushPromises()
+  expect(calls.mock.calls.at(-1)?.[0]).toContain('offset=50&live=true')
+  await view.get('input').setValue('A&B')
+  await buttonByText(view, '搜索').trigger('click')
+  await flushPromises()
+  expect(calls.mock.calls.at(-1)?.[0]).toContain('offset=0&live=true&term=A%26B')
+  await view.get('select').setValue('1')
+  expect(view.emitted('update:modelValue')).toEqual([['1']])
   view.unmount()
 })

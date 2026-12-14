@@ -22,6 +22,9 @@ public class OperationsController {
     private static final DefaultRedisScript<Long> UPDATE = new DefaultRedisScript<>("""
         if tonumber(redis.call('hget',KEYS[1],ARGV[1]) or '0')~=tonumber(ARGV[2]) then return 0 end
         redis.call('hset',KEYS[1],ARGV[1],ARGV[3])
+        redis.call('lpush',KEYS[2],ARGV[4])
+        redis.call('ltrim',KEYS[2],0,9999)
+        redis.call('expire',KEYS[2],2592000)
         return 1
         """,Long.class);
 
@@ -43,6 +46,39 @@ public class OperationsController {
         return redis.opsForList().range(WorkspaceLedger.prefix(actor().tenantId())+"events",offset,offset+499L)
                 .stream().map(line->json.readValue(line,WorkspaceLedger.Event.class))
                 .filter(e->e.at()>=cutoff).toList();
+    }
+
+    public record Summary(String label, long calls, long failures, long tokens, long measured,
+                          long priced, java.math.BigDecimal usd, long elapsed) {}
+
+    /** 单次读取有界租户快照，避免分页期间新事件插入导致重复统计。 */
+    @GetMapping("/summary")
+    public List<Summary> summary(@RequestParam(defaultValue="date") String group,
+                                 @RequestParam(defaultValue="30") int days) {
+        if (!actor().hasScope("role-admin")) require("usage.read");
+        check(Set.of("date","user","model","app").contains(group) && days >= 1 && days <= 30);
+        long cutoff = Instant.now().minus(Duration.ofDays(days)).toEpochMilli();
+        var lines = redis.opsForList().range(WorkspaceLedger.prefix(actor().tenantId())+"events",
+                0, WorkspaceLedger.CAPACITY - 1L);
+        var totals = new TreeMap<String,Summary>();
+        for (String line : lines) {
+            var event = json.readValue(line,WorkspaceLedger.Event.class);
+            if (event.at() < cutoff || !"MODEL".equals(event.operation())) continue;
+            String key = switch (group) {
+                case "model" -> event.model();
+                case "app" -> event.app();
+                case "user" -> event.user();
+                default -> Instant.ofEpochMilli(event.at()).atZone(WorkspaceLedger.ZONE).toLocalDate().toString();
+            };
+            if (key == null || key.isBlank()) key = "未标记";
+            var prev = totals.getOrDefault(key,new Summary(key,0,0,0,0,0,java.math.BigDecimal.ZERO,0));
+            totals.put(key,new Summary(key,prev.calls()+1,prev.failures()+(event.status()>=400?1:0),
+                    prev.tokens()+(event.tokens()==null?0:event.tokens()),prev.measured()+(event.tokens()==null?0:1),
+                    prev.priced()+(event.usd()==null?0:1),
+                    event.usd()==null?prev.usd():prev.usd().add(java.math.BigDecimal.valueOf(event.usd())),
+                    prev.elapsed()+event.elapsed()));
+        }
+        return List.copyOf(totals.values());
     }
 
     public record Quota(String user,long tenantLimit,long tenantUsed,long userLimit,long userUsed,boolean admin) {}
@@ -69,8 +105,13 @@ public class OperationsController {
         check(change.limit()>=0&&change.limit()<=100000000 && change.user()!=null && change.user().length()<=128);
         String user=change.user().trim();
         String field=user.isEmpty()?"tenant":"user:"+user;
-        Long updated=redis.execute(UPDATE,List.of(WorkspaceLedger.prefix(actor().tenantId())+"quota"),
-                field,Long.toString(change.expected()),Long.toString(change.limit()));
+        // 同槽记录成功变更，目标用户只保留摘要，避免记录用户输入原文。
+        String prefix = WorkspaceLedger.prefix(actor().tenantId());
+        String target = user.isEmpty() ? "tenant" : "user/"+JdbcUserProfileStore.ownerKey(actor().tenantId(),user).substring(0,12);
+        var audit = new WorkspaceLedger.Event(System.currentTimeMillis(),actor().userId(),"QUOTA",
+                target+" "+change.expected()+" → "+change.limit(),200,0,null,null,null,null,null);
+        Long updated=redis.execute(UPDATE,List.of(prefix+"quota",prefix+"events"),
+                field,Long.toString(change.expected()),Long.toString(change.limit()),json.writeValueAsString(audit));
         if(!Long.valueOf(1).equals(updated))throw new ResponseStatusException(HttpStatus.CONFLICT);
         return quota(user);
     }

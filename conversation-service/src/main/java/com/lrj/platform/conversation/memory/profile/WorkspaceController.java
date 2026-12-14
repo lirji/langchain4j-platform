@@ -47,7 +47,12 @@ public class WorkspaceController {
     }
 
     public record Config(List<String> documents, String prompt, String model, String library, String tool,
-                         String fallback, Integer rpm, String provider) {}
+                         String fallback, Integer rpm, String provider, Map<String,Long> pins) {
+        public Config(List<String> documents, String prompt, String model, String library, String tool,
+                      String fallback, Integer rpm, String provider) {
+            this(documents, prompt, model, library, tool, fallback, rpm, provider, null);
+        }
+    }
     public record Save(long expected, String kind, String title, Config config, String state) {}
     public record View(String id, long revision, String kind, String title, Config config, String state,
                        long createdAt, boolean mine) {}
@@ -63,10 +68,16 @@ public class WorkspaceController {
         response.setHeader("Cache-Control", "no-store");
     }
 
+    List<View> list(String kind, int offset) {
+        return list(kind, offset, "", false);
+    }
+
+    /** 依赖选择只列出生效版本，标题搜索在分页前执行。 */
     @GetMapping("/assets")
-    public List<View> list(@RequestParam String kind, @RequestParam(defaultValue="0") int offset) {
-        check(TYPES.contains(kind));
-        return db.list(tenant(), owner(), kind, Math.max(0, offset)).stream().map(this::view).toList();
+    public List<View> list(@RequestParam String kind, @RequestParam(defaultValue="0") int offset,
+                           @RequestParam(defaultValue="") String term, @RequestParam(defaultValue="false") boolean live) {
+        check(TYPES.contains(kind) && term.length() <= 120);
+        return db.list(tenant(), owner(), kind, Math.max(0, offset), term.trim(), live).stream().map(this::view).toList();
     }
 
     @GetMapping("/assets/{id}/history")
@@ -123,10 +134,30 @@ public class WorkspaceController {
         check(json.writeValueAsString(c).length()<=70000);
     }
 
-    private void dependency(String id,String kind,String state) {
+    private View dependency(String id,String kind,String state) {
         check(id.matches("[0-9a-f-]{36}"));
         var ref=live(UUID.fromString(id));
         check(kind.equals(ref.kind()) && (!"TEAM".equals(state)||"TEAM".equals(ref.state())));
+        return ref;
+    }
+
+    /** 仅信任服务端查到的发布版本，客户端不可指定旧版本来绕过撤销。 */
+    private Config snapshot(Save body) {
+        var c = body.config();
+        Map<String,Long> pins = null;
+        if ("app".equals(body.kind()) && Set.of("TEAM","PERSONAL").contains(body.state())) {
+            var agent = dependency(c.model(), "agent", body.state());
+            var route = dependency(agent.config().model(), "route", body.state());
+            pins = new LinkedHashMap<>();
+            pins.put(agent.id(), agent.revision());
+            pins.put(route.id(), route.revision());
+            if (!blank(agent.config().library())) {
+                var library = dependency(agent.config().library(), "library", body.state());
+                pins.put(library.id(), library.revision());
+            }
+        }
+        return new Config(c.documents(), c.prompt(), c.model(), c.library(), c.tool(), c.fallback(),
+                c.rpm(), c.provider(), pins);
     }
 
     /** 旧版本恢复也追加新行，禁止覆盖已有历史。 */
@@ -139,7 +170,7 @@ public class WorkspaceController {
         }
         if (body.expected()!=(old==null ? 0 : old.revision())) throw new ResponseStatusException(HttpStatus.CONFLICT);
         var row = new Asset(id.toString(), body.expected()+1, owner(), body.kind(), body.title().trim(),
-                json.writeValueAsString(body.config()), body.state(), System.currentTimeMillis());
+                json.writeValueAsString(snapshot(body)), body.state(), System.currentTimeMillis());
         try {
             db.append(tenant(), row);
         } catch (DuplicateKeyException e) {

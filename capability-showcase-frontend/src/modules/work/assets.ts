@@ -4,6 +4,7 @@ import type { RunContext } from '../../types/api'
 export const root = '/chat/workspace'
 export interface Config {
   documents?: string[]
+  pins?: Record<string, number>
   prompt?: string
   model?: string
   library?: string
@@ -28,8 +29,19 @@ export const states: Record<string, string> = {
   TEAM: '租户共享',
   OFF: '已停用',
 }
-export const list = (kind: string, ctx: RunContext, offset = 0) =>
-  rows<Asset>(root + '/assets?kind=' + kind + '&offset=' + offset, ctx)
+export const list = (kind: string, ctx: RunContext, offset = 0, term = '', live = false) =>
+  rows<Asset>(
+    root +
+      '/assets?kind=' +
+      kind +
+      '&offset=' +
+      offset +
+      '&live=' +
+      live +
+      '&term=' +
+      encodeURIComponent(term),
+    ctx,
+  )
 export const history = (id: string, ctx: RunContext, before?: number) =>
   rows<Asset>(root + '/assets/' + id + '/history' + (before ? '?before=' + before : ''), ctx)
 export const save = (a: Asset, state: string, ctx: RunContext) =>

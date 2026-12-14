@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
 import { computed, ref } from 'vue'
 import { useRead, listJobs, rows, statuses } from './read'
 import { root } from './assets'
@@ -142,12 +143,25 @@ async function mark(ids: string[]) {
     saving.value = false
   }
 }
+let timer: ReturnType<typeof setInterval>
+function refreshVisible() {
+  if (!document.hidden && !busy.value && !saving.value) void load()
+}
+onMounted(() => {
+  timer = setInterval(refreshVisible, 60000)
+  document.addEventListener('visibilitychange', refreshVisible)
+})
+onUnmounted(() => {
+  clearInterval(timer)
+  document.removeEventListener('visibilitychange', refreshVisible)
+})
 </script>
 <template>
   <div class="work">
     <header class="line">
       <h1>通知中心</h1>
-      <button class="btn btn--ghost" :disabled="busy || saving" @click="load">刷新</button>
+      <button class="btn btn--ghost" :disabled="busy || saving" @click="load">刷新</button
+      ><small>页面可见时每分钟更新</small>
     </header>
     <section class="box stack">
       <div class="line">
