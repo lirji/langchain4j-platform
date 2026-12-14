@@ -20,6 +20,27 @@ compose=(docker compose
 "${compose[@]}" config --quiet
 compose_json="$("${compose[@]}" config --format json)"
 
+# 整栈与独立 worker 必须同步开启或关闭索引和作用域。
+for enabled in true false; do
+  (
+    if [[ "$enabled" == true ]]; then
+      unset MEMORY_INDEX_WRITE MEMORY_INDEX_READ MEMORY_SCOPES_ENABLED
+    else
+      export MEMORY_INDEX_WRITE=false MEMORY_INDEX_READ=false MEMORY_SCOPES_ENABLED=false
+    fi
+    docker compose --env-file /dev/null -f deploy/docker-compose.yml \
+      -f deploy/docker-compose.readonly-worker.yml config --format json |
+      jq -e --arg flag "$enabled" '
+        .services as $s
+        | $s["conversation-service"].environment.MEMORY_INDEX_WRITE == $flag
+          and all(["agentscope-orchestrator", "agentscope-worker"][];
+            $s[.].environment |
+            .MEMORY_INDEX_WRITE == $flag and .MEMORY_INDEX_READ == $flag
+            and .MEMORY_SCOPES_ENABLED == $flag)
+      ' >/dev/null
+  )
+done
+
 jq -e '
   .services["agentscope-orchestrator"].environment
   | .AGENT_CONFIRMATION_REPLAY_STORE == "redis"

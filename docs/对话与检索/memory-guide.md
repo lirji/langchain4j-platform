@@ -304,7 +304,9 @@ curl -s -X DELETE 'http://localhost:8080/memory/profile' -H 'X-Api-Key: dev-key-
 
 展示控制台的「长期记忆」保留原页面地址 `/m/chat/chat.memory`，通过网关调用 `POST /agent/chat`，需要同时具备 `agent` 和 `chat` 权限。请求体示例为 `{"chatId":"web-demo","message":"现在有什么记忆吗？"}`。直接询问记忆清单时由 AgentScope 读取当前账号已确认、未过期且本轮可见的内容，不将清单另存到聊天历史。普通对话如返回 `preferenceStatus=pending`，点击回复下的「查看记忆」或模式下的「管理记忆」即可核对并确认。原 Java `/chat/memory` 保留给旧客户端，两个接口共享已确认画像，短期对话历史独立。
 
-整栈 Docker Compose 默认启用 AgentScope 多轮对话、自动提取、语义重排及优化 DAG 共享记忆。启动时需加载百炼凭据，LiteLLM 的 `memory-embedding` 指向 text-embedding-v4。首次重排按嵌入维度创建缺失的 Qdrant 集合 `agent_memory_v1`，已有集合保持不变。受限账号需预建同维度的 Cosine 集合。重排失败按固定优先和时间顺序回退。自动提取增加模型调用，只生成待本人确认的候选。设置 `MEMORY_AUTO_EXTRACT_ENABLED=false` 并显式清空 `MEMORY_QDRANT_URL` 可分别关闭这两项。停用画像前也需关闭这两项。
+整栈 Docker Compose 默认开启持久化向量索引读写（`MEMORY_INDEX_WRITE`、`MEMORY_INDEX_READ`）和多 Agent 记忆作用域（`MEMORY_SCOPES_ENABLED`）。API 和 worker 使用相同设置，召回仍受可见范围约束。自动提取只生成待确认候选。启用前需确认数据外发授权和预算，默认 LiteLLM 的 `memory-embedding` 使用百炼 text-embedding-v4，符合条件的记忆正文及检索问题会用于向量化。Qdrant 集合名以 `agent_memory_v2_` 开头。索引不完整或重排失败时回退到 Java 排序。
+
+如需停用语义检索，将索引读写均设为 false 并显式清空 `MEMORY_QDRANT_URL`。停用记忆对话前也需关闭索引读写。清空 `MEMORY_PROFILE_URL` 前还需关闭 `MEMORY_AUTO_EXTRACT_ENABLED` 和 `MEMORY_SCOPES_ENABLED`。停止写入不会删除已存向量，须先处理遗忘队列。
 
 AgentScope 的独立 `POST /agent/chat` 可通过 `MEMORY_PROFILE_URL` 指向本服务的内部基地址。
 需启用 JDBC 画像，并在两个服务间使用同一套内部 JWT 校验配置。以下接口不通过 edge 对外开放，必须同时具备 `agent` 和 `chat` scope。租户和用户从认证上下文取得。

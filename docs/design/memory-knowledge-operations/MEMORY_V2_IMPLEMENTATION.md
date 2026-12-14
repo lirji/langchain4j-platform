@@ -20,7 +20,7 @@
 ## M1 操作与回退
 
 - 先运行 conversation 的 Flyway V4。新 JDBC 存储启动时校验四个任务列，开关关闭也需要迁移。原版本可继续读取扩展后的表。初次回填在每个存量所有者行标记到期，不复制正文。混合版本期间旧服务不会更新任务状态，应等所有写入实例升级后再开同步。
-- Compose 默认保留 V1 行为。将 MEMORY_INDEX_WRITE 设为 true 同时开启 conversation-service 消费者和 agentscope-orchestrator 内部接收端。前者需要能签发内部 JWT，MEMORY_INDEX_URL 指向受信任的内部 AgentScope 地址。仅在已有模型、Redis、Qdrant、画像服务和访问预算均就绪时启用。存量回填会消耗模型额度。
+- 整栈 Compose 默认开启索引读写和多 Agent 作用域。旧库分阶段升级时先显式关闭三项，完成 V6 迁移并核对模型授权后再依次启用。将 MEMORY_INDEX_WRITE 设为 true 同时开启 conversation-service 消费者和 agentscope-orchestrator 内部接收端。前者需要能签发内部 JWT，MEMORY_INDEX_URL 指向受信任的内部 AgentScope 地址。仅在已有模型、Redis、Qdrant、画像服务和访问预算均就绪时启用。存量回填会消耗模型额度。
 - 内部 POST /internal/memory-index 请求示例为 `{"recordIds":[17],"facts":["偏好中文"]}`。令牌仅有 memory:index 权限。清除或停用发送两个空数组。204 表示完成，202 表示尚有后续批次，其他结果延迟重试。单实例一次一个所有者，每批最多 10 条新增正文。30 秒租约，失败从 2 秒退避至 1024 秒，成功按最早到期时间或一天后复核。旧回执无法确认新任务。
 - 观察 USER_PROFILE_OWNER 中 DELETED=0 且 INDEX_DUE 不晚于当前 UTC 毫秒的积压、INDEX_FAILURES 和 AgentScope 的 agent_memory_ranking 状态 synced、sync_failed。复核完成后，设置 MEMORY_INDEX_READ=true 切换到 /internal/agent-memory/index-pool。验证 indexed 与 fallback、旧记忆命中和遗忘。CONVERSATION_MEMORY_PROFILE_MAX_ITEMS 默认 50，可显式提高至 1000。仍只向模型注入召回上限内的事实。
 - 点只保存所有者摘要和向量，集合名以 agent_memory_v2_ 加嵌入模型别名 SHA-256 前 20 个十六进制字符组成。切换模型时使用新别名，先退回 V1 读取。等待全部所有者复核后再切新读。旧集合不会自动删除，需按保留策略单独授权清理，避免遗忘遗漏。
@@ -130,7 +130,7 @@ conversation 的 Flyway V6 增加自动抽取开关、范围、入选次数、�
 ### 启用与回退
 
 1. 先备份并应用 conversation V6，再升级所有 conversation-service 实例、AgentScope API 和只读 worker，最后升级前端。旧 Java 实例不理解私有范围，在旧实例完全退出前不得开放授权写入。
-2. 作用域由 MEMORY_SCOPES_ENABLED 控制，默认关闭。API 与 worker 必须一致，配置相同内部签名密钥与默认 X-Internal-Token 头。关闭时已收窄的内容仍由 Java 隔离。启用语义比较前按 M1 开启 MEMORY_INDEX_WRITE，核对回填和删除队列后再开启 MEMORY_INDEX_READ 和 MEMORY_INDEX_RANKING=hybrid。真实用户数据外发需单独授权。
+2. 作用域由 MEMORY_SCOPES_ENABLED 控制，整栈 Compose 默认开启，独立启动 AgentScope 默认关闭。API 与 worker 必须一致，配置相同内部签名密钥与默认 X-Internal-Token 头。关闭时已收窄的内容仍由 Java 隔离。启用语义比较前按 M1 开启 MEMORY_INDEX_WRITE，核对回填和删除队列后再开启 MEMORY_INDEX_READ 和 MEMORY_INDEX_RANKING=hybrid。真实用户数据外发需单独授权。
 3. 回退先关作用域读取和向量读取，保留删除传播。不能直接降级到忽略 VISIBILITY 的 Java 版本。恢复数据库备份时在隔离区用 MySQL 二进制日志重放至包含最新遗忘、清空、范围变更的已确认位置，核对主表和版本表墓碑、所有者代次与审计，重建派生索引且不复用旧 Redis 历史。缺失删除记录或无法确认重放位置时禁止重新开放召回。此次未演练生产备份恢复。
 
 ## M7 隔离验收（2026-12-14）
