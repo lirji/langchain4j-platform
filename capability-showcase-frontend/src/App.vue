@@ -149,7 +149,7 @@ onUnmounted(() => {
           />
           <RouterView v-else :key="identityVersion" v-slot="{ Component }">
             <Transition name="route">
-              <component :is="Component" />
+              <component :is="Component" :key="route.path.startsWith('/work/') ? route.path : undefined" />
             </Transition>
           </RouterView>
         </main>

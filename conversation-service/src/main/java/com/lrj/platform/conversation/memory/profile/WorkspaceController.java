@@ -20,7 +20,7 @@ import java.util.*;
 public class WorkspaceController {
     private final WorkspaceMapper db;
     private final ObjectMapper json;
-    static final Set<String> TYPES = Set.of("library");
+    static final Set<String> TYPES = Set.of("library","route","agent");
     static final Set<String> STATES = Set.of("DRAFT", "PERSONAL", "TEAM", "OFF");
 
     public WorkspaceController(DataSource profileDataSource, ObjectMapper json) {
@@ -84,6 +84,8 @@ public class WorkspaceController {
         return view(row);
     }
 
+    static boolean blank(String value) { return value==null || value.isBlank(); }
+
     private void validate(Save body) {
         check(body.kind()!=null && TYPES.contains(body.kind()) && body.state()!=null && STATES.contains(body.state()));
         check(body.title()!=null && !body.title().isBlank() && body.title().length()<=120 && body.config()!=null);
@@ -93,7 +95,27 @@ public class WorkspaceController {
             check(c.documents()!=null && c.documents().size()<=500 && c.documents().stream()
                     .allMatch(s -> s!=null && s.matches("[a-zA-Z0-9._:-]{1,128}")));
         }
+        if ("route".equals(body.kind())) {
+            require("role-admin");
+            check(!blank(c.provider()) && c.provider().length()<=80 && !blank(c.model())
+                    && !c.model().equals(c.fallback()) && c.rpm()!=null && c.rpm()>0 && c.rpm()<=10000);
+        }
+        if ("agent".equals(body.kind())) {
+            require("agent");
+            check(!blank(c.prompt()) && c.prompt().length()<=8000 && !blank(c.model())
+                    && c.tool()!=null && Set.of("none","clock","mcp").contains(c.tool()));
+            if (!"OFF".equals(body.state())) {
+                dependency(c.model(),"route",body.state());
+                if (!blank(c.library())) dependency(c.library(),"library",body.state());
+            }
+        }
         check(json.writeValueAsString(c).length()<=70000);
+    }
+
+    private void dependency(String id,String kind,String state) {
+        check(id.matches("[0-9a-f-]{36}"));
+        var ref=live(UUID.fromString(id));
+        check(kind.equals(ref.kind()) && (!"TEAM".equals(state)||"TEAM".equals(ref.state())));
     }
 
     /** 旧版本恢复也追加新行，禁止覆盖已有历史。 */

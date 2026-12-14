@@ -4,6 +4,7 @@ const groups = [
   {
     name: 'AI 应用',
     items: [
+      ['智能体配置', '/work/studio'],
       ['智能对话', '/m/chat'],
       ['我的智能体', '/work/agents'],
       ['智能体调试', '/m/agent'],
@@ -38,6 +39,7 @@ const groups = [
   {
     name: '运营与管理',
     items: [
+      ['模型路由', '/work/models'],
       ['用量与费用', '/work/usage'],
       ['账号与权限', '/work/access'],
       ['渠道管理', '/m/channel'],
