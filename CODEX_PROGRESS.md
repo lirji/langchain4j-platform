@@ -76,3 +76,9 @@
 - 隔离 MySQL 8.4 实测 V3 升级只回填 ACTIVE，队列三项测试通过。Java 到 Uvicorn 固定 HTTP/1.1 后写入和清空均为 204，Qdrant 清空后计数 0。真实 Redis、Qdrant 和确定性嵌入替身下 Python 688 项通过，第 51 条可召回，修改一条仅重算一条。Java 对话模块默认跳过的 Redis 与进程测试已单独通过。
 - 后续从 M2 混合召回开始。先建立真实模型效果、延迟和成本基线，再确定权重。尚未实测 1000 条容量和真实嵌入模型质量，不能将替身测试当作 90% 质量目标的证据。
 - Java 全仓 mvn -B test 成功，1869 项中 32 项条件跳过，零失败和错误。MyBatis、迁移、供应链配置、Compose 解析、27 项契约及 4 项锁定检查通过。
+
+### M2 混合召回
+
+- AgentScope 6c9a8e9 加入语义、精确关键词和有上限的新近分。Compose 透传 MEMORY_INDEX_RANKING，默认 semantic。需先完成 M1 回填再启用 hybrid。现有本机栈未切换。
+- 合成样本双跑、实际模型调用统计、Qdrant 容量数据和回滚步骤见[实施方案](docs/design/memory-knowledge-operations/MEMORY_V2_IMPLEMENTATION.md)。实际调用 8 次，只提交合成文本。AgentScope 709 项和 8 个 shadow 样本通过。Java 侧仅改文档与 Compose，已验证解析、透传、数据库迁移与供应链配置。
+- 下一项 M3 为兼容旧版的多事实候选协议、分类、原文依据、敏感过滤、批量提交和前端确认。评测授权仅限本次 M2 合成样本。
