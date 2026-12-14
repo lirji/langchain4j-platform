@@ -42,11 +42,34 @@ it('通知汇总在单个来源失败时仍保留任务并按用户确认已读'
   vi.stubGlobal('fetch', calls)
   const view = mount(Notifications, { global })
   await flushPromises()
-  expect(view.text()).toContain('analysis')
+  expect(view.text()).toContain('数据分析')
   expect(view.text()).toContain('配额')
   await buttonByText(view, '本页全部已读').trigger('click')
   await flushPromises()
   expect(view.text()).toContain('只看未读（0）')
+  view.unmount()
+})
+it('需关注批量已读只提交失败任务，保留已完成任务未读', async () => {
+  const calls = vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/async/tasks')
+      return jsonResponse(
+        ['SUCCEEDED', 'FAILED'].map((status, i) => ({ status, kind: 'analysis', taskId: 'job-' + i })),
+      )
+    if (url.endsWith('mark=true')) return jsonResponse(JSON.parse(String(options.body)))
+    return jsonResponse([])
+  })
+  vi.stubGlobal('fetch', calls)
+  const view = mount(Notifications, { global })
+  await flushPromises()
+  await buttonByText(view, '需关注').trigger('click')
+  expect(view.findAll('article')).toHaveLength(1)
+  await buttonByText(view, '本类全部已读').trigger('click')
+  await flushPromises()
+  expect(calls.mock.calls.find(([url]) => url.endsWith('mark=true'))?.[1].body).toBe(
+    JSON.stringify(['task:job-1:FAILED']),
+  )
+  await buttonByText(view, '全部').trigger('click')
+  expect(view.text()).toContain('只看未读（1）')
   view.unmount()
 })
 it('未配置的 MCP 不可启用，放弃停用时不提交', async () => {
@@ -102,7 +125,10 @@ it('接入检查隔离局部错误，不触发付费探测', async () => {
     if (url.includes('kind=agent')) return jsonResponse({}, 503)
     if (url.endsWith('/quota')) return jsonResponse({ userLimit: 10, userUsed: 9 })
     if (url.includes('/summary'))
-      return jsonResponse([{ label: 'alpha', calls: 4, failures: 1, elapsed: 800 }])
+      return jsonResponse([
+        { label: 'alpha', calls: 4, failures: 1, elapsed: 800 },
+        { label: 'beta', calls: 5, failures: 3, elapsed: 500 },
+      ])
     return jsonResponse([])
   })
   vi.stubGlobal('fetch', calls)
@@ -111,6 +137,7 @@ it('接入检查隔离局部错误，不触发付费探测', async () => {
   expect(view.text()).toContain('智能体 · 未确认')
   expect(view.text()).toContain('接近上限')
   expect(view.text()).toContain('75.0%')
+  expect(view.find('#models b').text()).toContain('beta · 告警')
   expect(calls.mock.calls.some(([url]) => url.includes('/probe'))).toBe(false)
   view.unmount()
 })

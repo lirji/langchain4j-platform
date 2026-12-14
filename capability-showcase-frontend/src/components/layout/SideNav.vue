@@ -11,7 +11,6 @@ import { STATE_META, STATE_ORDER } from '../../config/stateMeta'
 import NavGroupSection from './navigation/NavGroupSection.vue'
 import NavCapabilityRow from './navigation/NavCapabilityRow.vue'
 import NavEmptyState from './navigation/NavEmptyState.vue'
-import DensityToggle from './DensityToggle.vue'
 
 /**
  * 侧栏编排容器：只负责连接 store/route、搜索框、折叠/展开状态、焦点与子组件装配。
@@ -117,8 +116,8 @@ function clearFilter(): void {
           v-model="ui.filter"
           type="search"
           class="nav__search-input"
-          placeholder="筛选能力…"
-          aria-label="筛选能力"
+          :placeholder="developer ? '搜索开发能力…' : '搜索业务菜单…'"
+          :aria-label="developer ? '搜索开发能力' : '搜索业务菜单'"
         />
         <kbd class="nav__search-kbd" title="按 / 聚焦筛选">/</kbd>
       </div>
@@ -138,11 +137,11 @@ function clearFilter(): void {
       </RouterLink>
 
       <div class="nav-modes" aria-label="导航模式">
-        <button :aria-pressed="!developer && !hasQuery" @click="developer=false; clearFilter()">业务</button>
-        <button :aria-pressed="developer || hasQuery" @click="developer=true">开发者</button>
+        <button :aria-pressed="!developer" @click="developer=false">业务</button>
+        <button :aria-pressed="developer" @click="developer=true">开发者</button>
       </div>
-      <WorkNav v-if="!developer && !hasQuery" @navigate="onNavigate" />
-      <div v-show="developer || hasQuery">
+      <WorkNav v-if="!developer" :query="ui.filter" @clear="clearFilter" @navigate="onNavigate" />
+      <div v-show="developer">
       <RouterLink to="/developer" class="nav__overview" @click="onNavigate">开发者中心</RouterLink>
       <!-- 收藏虚拟分组：gold 强调，扁平能力行 -->
       <section v-if="model.favorites.length" class="nav__fav" data-accent="gold">
@@ -182,14 +181,14 @@ function clearFilter(): void {
       </div>
     </div>
 
-    <div class="nav__footer">
-      <div v-show="developer || hasQuery" class="nav__legend" aria-label="状态图例">
+    <div v-show="developer" class="nav__footer">
+      <div v-show="developer" class="nav__legend" aria-label="状态图例">
         <span v-for="s in STATE_ORDER" :key="s" class="nav__lg">
           <i class="nav__lg-dot" :data-state="s" aria-hidden="true" />{{ STATE_META[s].label }}
         </span>
       </div>
       <div class="nav__footer-bar">
-        <DensityToggle />
+        接口目录
         <span class="nav__version" :title="`目录版本 ${catalog.catalog?.version ?? '未知'}`">
           v{{ catalog.catalog?.version ?? '—' }}
         </span>

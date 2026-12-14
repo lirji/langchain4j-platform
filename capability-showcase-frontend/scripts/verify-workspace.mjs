@@ -86,7 +86,15 @@ try {
       return reply([{ at: Date.now(), model: 'route-alpha', tokens: 3, status: 200, elapsed: 57 }])
     if (path.endsWith('/quota')) return reply({ userUsed: 9, userLimit: 10 })
     if (path.endsWith('/documents')) return reply({ items: [], total: 0, totalPages: 0 })
-    if (path.endsWith('/summary')) return reply([{ label: 'demo', calls: 4, failures: 1, elapsed: 100 }])
+    if (path.endsWith('/async/tasks'))
+      return reply([
+        { taskId: 'qa-1', kind: 'agent.readonly', status: 'FAILED', updatedAt: new Date().toISOString() },
+      ])
+    if (path.endsWith('/summary'))
+      return reply([
+        { label: 'demo', calls: 4, failures: 1, elapsed: 100 },
+        { label: 'beta', calls: 4, failures: 3, elapsed: 100 },
+      ])
     return reply([])
   })
   async function open(path) {
@@ -108,6 +116,20 @@ try {
       useSessionStore().setApiKey('test-fixture')
     })
   }
+  await open('notifications')
+  await page.locator('#sidenav-filter').fill('审批')
+  await page.locator('a[href="/work/approvals"]').first().waitFor()
+  await page.locator('#sidenav-filter').fill('')
+  await page.locator('.nav__overview[href="/"]').click()
+  await page.locator('.tabs').getByText('失败任务').click()
+  await page.locator('.desk').getByText('智能体只读任务').waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert(await page.locator('.desk').evaluate((el) => el.scrollWidth <= el.clientWidth + 2), 'home overflow')
+  await page.locator('.shortcuts a[href="/work/notifications"]').click()
+  await page.getByRole('button', { name: '需关注' }).click()
+  await page.getByText('检查模型 →').click()
+  await page.waitForFunction(() => document.activeElement?.id === 'models')
+  await page.setViewportSize({ width: 1280, height: 720 })
   await open('studio')
   await page.getByRole('button', { name: '新建', exact: true }).click()
   const picker = page.getByRole('group', { name: '模型路由', exact: true })

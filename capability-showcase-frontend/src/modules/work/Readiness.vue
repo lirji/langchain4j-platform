@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, watch, ref, onMounted, onUnmounted } from 'vue'
 import { alarmThreshold, inAlarm } from './alerts'
 import { governanceJson } from '../../api/governanceTransport'
 import { listDocumentsPaged } from '../../api/knowledge'
@@ -82,7 +82,11 @@ const report = useRead(async (ctx) => {
     inspect(ctx, '个人请求配额', '/work/operations', async () => {
       const q = await governanceJson<{ userUsed: number; userLimit: number }>(root + '/quota', ctx)
       return [
-        q.userLimit && q.userUsed >= q.userLimit * 0.8 ? '接近上限' : '可访问',
+        q.userLimit && q.userUsed >= q.userLimit
+          ? '已用尽'
+          : q.userLimit && q.userUsed >= q.userLimit * 0.8
+            ? '接近上限'
+            : '可访问',
         '今日 ' + q.userUsed + ' / ' + (q.userLimit || '不限'),
       ]
     }),
@@ -97,8 +101,24 @@ const report = useRead(async (ctx) => {
     }
   return { checks, models, problem, at: new Date().toLocaleTimeString() }
 })
-const warnings = computed(
-  () => report.data.value?.checks.filter((c) => !['可访问', '已配置', '已发布'].includes(c.state)).length,
+function needsAttention(c: Check) {
+  return !['可访问', '已配置', '已发布'].includes(c.state)
+}
+const checks = computed(() =>
+  [...(report.data.value?.checks || [])].sort(
+    (a, b) => Number(needsAttention(b)) - Number(needsAttention(a)),
+  ),
+)
+const models = computed(() =>
+  [...(report.data.value?.models || [])].sort((a, b) => Number(inAlarm(b)) - Number(inAlarm(a))),
+)
+const modelPanel = ref<HTMLElement>()
+watch(
+  modelPanel,
+  (el) => {
+    if (el && location.hash === '#models') el.focus()
+  },
+  { flush: 'post' },
 )
 let timer: ReturnType<typeof setInterval>
 onMounted(() => {
@@ -124,27 +144,32 @@ onUnmounted(() => clearInterval(timer))
     <p v-if="report.error.value" class="problem">{{ report.error.value }}</p>
     <template v-if="report.data.value">
       <section class="box stack">
-        <h2>{{ warnings }} 项需关注 · {{ report.data.value.at }}</h2>
-        <RouterLink class="line divider" v-for="c in report.data.value.checks" :key="c.name" :to="c.to">
+        <h2>业务检查 · {{ checks.filter(needsAttention).length }} 项需关注 · {{ report.data.value.at }}</h2>
+        <RouterLink class="line divider" v-for="c in checks" :key="c.name" :to="c.to">
           <div>
-            <b>{{ c.name }} · {{ c.state }}</b>
+            <b :class="{ problem: needsAttention(c) }">{{ c.name }} · {{ c.state }}</b>
             <p class="muted">{{ c.info }}</p>
           </div>
           <span>{{ c.ms }} ms →</span>
         </RouterLink>
       </section>
-      <section class="box stack" v-if="canReadUsage">
+      <section id="models" tabindex="-1" ref="modelPanel" class="box stack" v-if="canReadUsage">
         <div class="line">
-          <h2>近 24 小时模型表现</h2>
+          <h2>
+            近 24 小时模型表现<span v-if="models.some(inAlarm)">
+              · {{ models.filter(inAlarm).length }} 个告警</span
+            >
+          </h2>
           <RouterLink to="/work/operations">查看趋势 →</RouterLink>
         </div>
         <p :class="{ problem: report.data.value.models.some(inAlarm) }">告警条件 · {{ alarmThreshold }}</p>
         <small>依据账本保留的实际调用，最多 1 万条事件。无调用时无法判断模型可用性。</small>
         <p v-if="report.data.value.problem" class="problem">{{ report.data.value.problem }}</p>
         <p v-else-if="!report.data.value.models.length">暂无模型调用记录</p>
-        <div v-for="m in report.data.value.models" class="line divider" :key="m.label">
-          <b>{{ m.label }} {{ inAlarm(m) ? ' · 告警' : '' }}</b
-          ><span :class="{ problem: m.failures }"
+        <div v-for="m in models" class="line divider" :key="m.label">
+          <b>{{ m.label }}{{ inAlarm(m) ? ' · 告警' : '' }}</b
+          ><span v-if="!m.calls">暂无调用</span
+          ><span v-else :class="{ problem: inAlarm(m) }"
             >{{ m.calls }} 次 · {{ m.failures }} 失败 · 成功率
             {{ ((1 - m.failures / m.calls) * 100).toFixed(1) }}% · 平均
             {{ Math.round(m.elapsed / m.calls) }} ms</span

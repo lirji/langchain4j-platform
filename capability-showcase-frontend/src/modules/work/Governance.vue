@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import DepartmentBudget from './DepartmentBudget.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { governanceJson } from '../../api/governanceTransport'
 import { humanizeError } from '../../api/errors'
 import { useSessionStore } from '../../stores/session'
@@ -9,6 +9,10 @@ import { knowledgeDate } from '../rag/knowledgePresentation'
 import { root } from './assets'
 import { rows, useRead } from './read'
 import ResultTable from '../_shared/ResultTable.vue'
+onMounted(() => {
+  const target = location.hash.slice(1)
+  if (target === 'quota' || target === 'department') document.getElementById(target)?.focus()
+})
 interface Event {
   at: number
   user: string
@@ -147,7 +151,7 @@ function groupBy(k: string) {
       <h1>运营与审计</h1>
       <RouterLink to="/work/usage">当日预算</RouterLink>
     </header>
-    <section class="box stack">
+    <section id="quota" tabindex="-1" class="box stack">
       <h2>每日请求配额</h2>
       <p v-if="quota.error.value" class="problem">{{ quota.error.value }}</p>
       <template v-if="quota.data.value"
@@ -180,7 +184,7 @@ function groupBy(k: string) {
       >
       <p role="status">{{ note }}</p>
     </section>
-    <DepartmentBudget />
+    <DepartmentBudget id="department" tabindex="-1" />
     <section class="box stack">
       <h2>模型调用追踪</h2>
       <form class="row" @submit.prevent="findTrace">

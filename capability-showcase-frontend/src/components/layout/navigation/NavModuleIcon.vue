@@ -66,6 +66,33 @@ defineProps<{ name: string }>()
       <path d="M21 4L11 14" />
       <path d="M21 4l-6.5 16.5-3.5-7.5L3.5 9.5z" />
     </template>
+    <template v-else-if="name==='bell'">
+      <path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3ZM10 20q2 3 4 0"/>
+    </template>
+    <template v-else-if="name==='review'">
+      <path d="M8 5H5v16h14V5h-3M9 3h6v4H9zM8 14l3 3 5-6"/>
+    </template>
+    <template v-else-if="name==='warning'">
+      <path d="M12 3 2 20h20ZM12 9v4M12 16v.5"/>
+    </template>
+    <template v-else-if="name==='pulse'">
+      <path d="M2 12h5l3-8 4 16 3-8h5"/>
+    </template>
+    <template v-else-if="name==='clock'">
+      <circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>
+    </template>
+    <template v-else-if="name==='search'">
+      <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+    </template>
+    <template v-else-if="name==='refresh'">
+      <path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/>
+    </template>
+    <template v-else-if="name==='upload'">
+      <path d="M12 16V3M6 9l6-6 6 6M4 15v5h16v-5"/>
+    </template>
+    <template v-else-if="name==='refund'">
+      <path d="M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12"/>
+    </template>
     <template v-else>
       <rect x="4" y="4" width="16" height="16" rx="2.5" />
       <path d="M9 4v3M15 4v3M4 9h3M4 15h3M17 9h3M17 15h3M9 17v3M15 17v3" />

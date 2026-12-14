@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue'
 import { computed, ref } from 'vue'
-import { useRead, listJobs, rows, statuses } from './read'
+import { useRead, listJobs, rows, statuses, taskName } from './read'
 import { inAlarm, type ModelHealth } from './alerts'
 import { root } from './assets'
 import { governanceJson } from '../../api/governanceTransport'
@@ -69,7 +69,7 @@ const { busy, error, data, load } = useRead(async (ctx) => {
             (used >= limit),
           title: k + '请求额度' + (used >= limit ? '已用尽' : '即将用尽'),
           summary: used + ' / ' + limit,
-          link: '/work/operations',
+          link: '/work/operations#quota',
         })
     }
   })
@@ -84,7 +84,7 @@ const { busy, error, data, load } = useRead(async (ctx) => {
         id: 'dept:' + dept.department + ':' + today + ':' + dept.limit + ':' + (dept.used >= dept.limit),
         title: dept.used >= dept.limit ? '部门请求额度已用尽' : '部门请求额度即将用尽',
         summary: dept.department + ' · ' + dept.used + ' / ' + dept.limit,
-        link: '/work/operations',
+        link: '/work/operations#department',
       })
     if (dept.admin) {
       const queue = await rows<{ mine: boolean; request: { id: string; department: string } }>(
@@ -97,7 +97,7 @@ const { busy, error, data, load } = useRead(async (ctx) => {
           id: 'review:' + pending.at(-1)!.request.id + ':' + pending.length,
           title: '部门预算待复核',
           summary: pending.length + ' 笔申请',
-          link: '/work/operations',
+          link: '/work/operations#department',
         })
     }
   })
@@ -110,7 +110,7 @@ const { busy, error, data, load } = useRead(async (ctx) => {
           id: 'model:' + today + ':' + m.label.slice(0, 256),
           title: '模型失败率告警',
           summary: m.label + ' · 近 24 小时 ' + m.calls + ' 次调用，' + m.failures + ' 次失败',
-          link: '/work/readiness',
+          link: '/work/readiness#models',
         })
     })
   }
@@ -148,7 +148,7 @@ const { busy, error, data, load } = useRead(async (ctx) => {
       .slice(0, 100)) {
       items.push({
         id: 'task:' + t.taskId + ':' + t.status,
-        title: t.kind + ' · ' + statuses[t.status],
+        title: taskName(t.kind) + ' · ' + statuses[t.status],
         summary: knowledgeDate(t.updatedAt) + ' · ' + t.taskId,
         link: '/work/tasks?id=' + encodeURIComponent(t.taskId),
       })
@@ -165,7 +165,45 @@ const { busy, error, data, load } = useRead(async (ctx) => {
   return { items, issues, read }
 })
 const isRead = (id: string) => marked.value.includes(id) || data.value?.read.includes(id)
-const unread = computed(() => data.value?.items.filter((n) => !isRead(n.id)) || [])
+const filters = ['全部', '需关注', '审批', '任务']
+const category = ref('全部')
+function attention(id: string) {
+  return !id.startsWith('flow:') && (!id.startsWith('task:') || id.endsWith(':FAILED'))
+}
+function action(id: string) {
+  switch (id.split(':')[0]) {
+    case 'approve':
+      return '处理审批'
+    case 'review':
+      return '复核预算'
+    case 'model':
+      return '检查模型'
+    case 'flow':
+      return '查看流程'
+    case 'task':
+      return '查看任务'
+    default:
+      return '查看配额'
+  }
+}
+const selected = computed(() =>
+  (data.value?.items || [])
+    .filter(({ id }) => {
+      switch (category.value) {
+        case '需关注':
+          return attention(id)
+        case '审批':
+          return /^(review|approve|flow):/.test(id)
+        case '任务':
+          return id.startsWith('task:')
+        default:
+          return true
+      }
+    })
+    .sort((a, b) => Number(attention(b.id)) - Number(attention(a.id))),
+)
+const unread = computed(() => selected.value.filter((n) => !isRead(n.id)))
+const visible = computed(() => (onlyUnread.value ? unread.value : selected.value))
 async function mark(ids: string[]) {
   if (saving.value || !ids.length) return
   const { signal } = request.fresh()
@@ -206,28 +244,83 @@ onUnmounted(() => {
       ><small>页面可见时每分钟更新</small>
     </header>
     <section class="box stack">
+      <nav class="filters" aria-label="通知分类">
+        <button v-for="f in filters" :key="f" :aria-pressed="category === f" @click="category = f">
+          {{ f }}
+        </button>
+      </nav>
       <div class="line">
         <label><input type="checkbox" v-model="onlyUnread" /> 只看未读（{{ unread.length }}）</label
         ><button class="link" :disabled="saving || !unread.length" @click="mark(unread.map((v) => v.id))">
-          本页全部已读
+          {{ category === '全部' ? '本页全部已读' : '本类全部已读' }}
         </button>
       </div>
-      <small
-        >打开或刷新时汇总最近 100 项终态任务、50 项待办、最近 30 笔申请的结果和当日 80%
-        请求配额提醒。已读标记保存 30 天。</small
-      >
+      <details>
+        <summary>哪些通知需要关注？</summary>
+        <p>
+          待审批、预算复核、失败任务、模型告警和用量达到 80% 的配额提醒优先展示。标为已读不会处理对应事项。
+        </p>
+        <small>汇总最近 100 项已结束任务、50 项待办及最近 30 笔申请的结果。已读标记保存 30 天。</small>
+      </details>
       <p class="problem" v-if="error || msg">{{ error || msg }}</p>
       <p class="problem" v-for="issue in data?.issues" :key="issue">{{ issue }}</p>
       <p v-if="busy">正在读取…</p>
-      <p v-else-if="data && !(onlyUnread ? unread : data.items).length">当前没有匹配的通知</p>
-      <article class="line divider" v-for="n in onlyUnread ? unread : data?.items" :key="n.id">
-        <div>
-          <RouterLink :to="n.link">{{ n.title }}</RouterLink>
+      <p v-else-if="data && !visible.length">当前没有匹配的通知</p>
+      <article class="line divider" v-for="n in visible" :key="n.id">
+        <div class="notice">
+          <b :class="{ muted: isRead(n.id) }"
+            ><span v-if="attention(n.id)" class="priority">需关注</span>{{ n.title }}</b
+          >
           <p class="muted">{{ n.summary }}</p>
         </div>
-        <span v-if="isRead(n.id)" class="muted">已读</span
-        ><button v-else class="btn btn--ghost" :disabled="saving" @click="mark([n.id])">标为已读</button>
+        <div class="row">
+          <RouterLink :to="n.link">{{ action(n.id) }} →</RouterLink
+          ><span v-if="isRead(n.id)" class="muted">已读</span
+          ><button v-else class="btn btn--ghost" :disabled="saving" @click="mark([n.id])">标为已读</button>
+        </div>
       </article>
     </section>
   </div>
 </template>
+
+<style scoped>
+.filters {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.filters button {
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  padding: 10px;
+  cursor: pointer;
+  font: inherit;
+  border-bottom: 2px solid transparent;
+}
+.filters [aria-pressed='true'] {
+  color: var(--primary);
+  border-color: currentColor;
+  font-weight: 600;
+}
+details {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+summary {
+  cursor: pointer;
+}
+.notice {
+  overflow-wrap: anywhere;
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.priority {
+  font-size: 12px;
+  color: var(--primary);
+  background: var(--primary-soft);
+  padding: 3px 6px;
+  margin-right: 8px;
+  border-radius: 4px;
+}
+</style>

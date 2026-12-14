@@ -10,7 +10,7 @@ const stub = { template: '<div />' }
 function makeRouter(): Router {
   return createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/', name: 'overview', component: stub }],
+    routes: [{ path: '/work/notifications', component: stub },{ path: '/', name: 'overview', component: stub }],
   })
 }
 

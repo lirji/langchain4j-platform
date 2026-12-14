@@ -80,7 +80,6 @@ describe('SideNav · 唯一 active 与祖先可见', () => {
     const firstCap = loadCatalog().modules.find((m) => m.id === 'chat')!.capabilities[0]
     expect(wrapper.text()).toContain(firstCap.title)
   })
-
 })
 
 describe('SideNav · 收藏', () => {
@@ -98,6 +97,15 @@ describe('SideNav · 收藏', () => {
 })
 
 describe('SideNav · 搜索', () => {
+  it('搜索审批时保持业务目录并显示审批入口', async () => {
+    const wrapper = await mountNav('/')
+    await wrapper.get('#sidenav-filter').setValue('审批')
+    await flushPromises()
+    expect(wrapper.get('button[aria-pressed=true]').text()).toBe('业务')
+    expect(wrapper.text()).toContain('审批待办')
+    expect(wrapper.find('a[href="/work/approvals"]').isVisible()).toBe(true)
+    expect(wrapper.findAll('a[href="/m/workflow/workflow.refund.start"]').some(link => link.isVisible())).toBe(false)
+  })
   it('无匹配查询渲染零结果空态 + 清除入口', async () => {
     const wrapper = await mountNav('/')
     useUiStore().filter = 'zzz-绝不匹配-xyz'

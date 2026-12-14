@@ -60,3 +60,17 @@ export function useRead<T>(read: (ctx: RunContext) => Promise<T>, auto = true) {
   if (auto) onMounted(load)
   return { data, busy, error, load }
 }
+
+const taskNames: Record<string, string> = {
+  'agent.readonly': '智能体只读任务',
+  'agent.readonly.run': '智能体执行',
+  'agent.readonly.dag': '多步骤任务',
+  'agent.readonly.dag-plan': '多步骤规划',
+  'agent.readonly.analyst': '智能分析',
+  'agent.readonly.process': '流程执行',
+  analysis: '数据分析',
+  report: '报表生成',
+}
+export function taskName(kind: string) {
+  return taskNames[kind?.replace(/\.v\d+$/, '')] || kind || '未标明类型'
+}

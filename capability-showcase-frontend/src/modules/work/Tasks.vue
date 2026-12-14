@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { active, statuses, listJobs, useRead, type Job } from './read'
+import { active, statuses, taskName, listJobs, useRead, type Job } from './read'
 import { knowledgeDate } from '../rag/knowledgePresentation'
 import { useSessionStore } from '../../stores/session'
 import { governanceJson } from '../../api/governanceTransport'
@@ -23,7 +23,7 @@ const filtered = computed(() =>
     (t) =>
       (status.value === 'active' ? active(t) : !status.value || t.status === status.value) &&
       (!kind.value || t.kind === kind.value) &&
-      [t.taskId, t.kind].some((v) => v?.toLowerCase().includes(search.value.trim().toLowerCase())),
+      [t.taskId, t.kind, taskName(t.kind)].some((v) => v?.toLowerCase().includes(search.value.trim().toLowerCase())),
   ),
 )
 const last = computed(() => Math.max(1, Math.ceil(filtered.value.length / 15)))
@@ -119,7 +119,7 @@ function reset() {
       <p v-else-if="detail.busy.value">加载中…</p>
       <div v-else-if="detail.data.value" class="stack">
         <div class="line">
-          <strong>{{ detail.data.value.kind }} · {{ selected }}</strong>
+          <strong>{{ taskName(detail.data.value.kind) }} · {{ selected }}</strong><small>类型代码 {{detail.data.value.kind}}</small>
           <span class="state" :data-status="detail.data.value.status">{{
             statuses[detail.data.value.status] || detail.data.value.status
           }}</span>
@@ -183,7 +183,7 @@ function reset() {
           @change="filter('kind', ($event.target as HTMLSelectElement).value)"
         >
           <option value="">全部类型</option>
-          <option v-for="k in kinds" :key="k">{{ k }}</option>
+          <option v-for="k in kinds" :key="k" :value="k">{{ taskName(k) }}{{taskName(k)!==k ? " ("+k+")":""}}</option>
         </select>
         <button class="link" @click="reset">重置</button>
       </div>
@@ -206,7 +206,7 @@ function reset() {
             </thead>
             <tbody>
               <tr v-for="t in filtered.slice((page - 1) * 15, page * 15)" :key="t.taskId">
-                <td>{{ t.kind }}</td>
+                <td :title="t.kind">{{ taskName(t.kind) }}</td>
                 <td>{{ t.taskId }}</td>
                 <td>
                   <span class="state" :data-status="t.status">{{ statuses[t.status] || t.status }}</span>

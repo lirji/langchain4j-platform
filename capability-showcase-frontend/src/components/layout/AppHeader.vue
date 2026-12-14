@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import NavModuleIcon from './navigation/NavModuleIcon.vue'
 import AuthControl from './AuthControl.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import Breadcrumb from './Breadcrumb.vue'
@@ -74,6 +75,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
     </button>
 
     <div class="header__inline">
+      <RouterLink to="/work/notifications" class="header__icon" title="通知中心" aria-label="通知中心"><NavModuleIcon name="bell" /></RouterLink>
       <button
         type="button"
         class="header__icon"
@@ -81,11 +83,11 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
         title="请求历史（⌘J）"
         @click="ui.openHistory()"
       >
-        <span aria-hidden="true">🕘</span>
+        <NavModuleIcon name="clock" />
         <span v-if="history.entries.length" class="header__badge">{{ history.entries.length }}</span>
       </button>
       <DensityToggle />
-      <a class="header__docs" :href="CATALOG_URL" target="_blank" rel="noopener">catalog</a>
+      <a class="header__docs" :href="CATALOG_URL" target="_blank" rel="noopener">接口目录</a>
       <button
         type="button"
         class="header__icon"
@@ -118,7 +120,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
           class="header__pop-item"
           @click="ui.openHistory(); closeMore()"
         >
-          🕘 请求历史
+          <NavModuleIcon name="clock" /> 请求历史
           <span v-if="history.entries.length" class="header__pop-count">{{ history.entries.length }}</span>
         </button>
         <div class="header__pop-item header__pop-item--static">
@@ -128,12 +130,12 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
         <a
           role="menuitem"
           class="header__pop-item"
-          href="/showcase/api/catalog"
+          :href="CATALOG_URL"
           target="_blank"
           rel="noopener"
           @click="closeMore()"
         >
-          catalog
+          接口目录
         </a>
         <button
           type="button"
