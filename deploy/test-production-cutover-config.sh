@@ -20,6 +20,29 @@ compose=(docker compose
 "${compose[@]}" config --quiet
 compose_json="$("${compose[@]}" config --format json)"
 
+# 检查实际渲染的默认值和显式回退，隔离本机 .env 与高风险开关。
+(
+  flags=(MANAGEMENT_TRACING_ENABLED OTEL_ENABLED AGENT_V2_ENABLED CHAT_CASCADE_SELF_RATING
+    GATEWAY_STREAMING_ENABLED RAG_CHUNKING_SEMANTIC_INTERPOLATE_PERCENTILE
+    CHANNEL_DELIVERY_ENABLED CHANNEL_EVENTS_ENABLED CHANNEL_EVENTBUS_ENABLED)
+  unset "${flags[@]}" CHANNEL_DEDUP_STORE CHANNEL_OUTBOUND_ENABLED EDGE_AGENT_CANARY_ENABLED
+  for enabled in true false; do
+    if [[ "$enabled" == false ]]; then
+      for flag in "${flags[@]}"; do export "$flag=false"; done
+    fi
+    docker compose --env-file /dev/null -f deploy/docker-compose.yml config --format json |
+      jq -e --arg flag "$enabled" '
+        .services | map_values(.environment) as $s
+        | ($s["conversation-service"] | .CHAT_CASCADE_SELF_RATING == $flag and .MANAGEMENT_TRACING_ENABLED == $flag)
+          and ($s["knowledge-service"] | .GATEWAY_STREAMING_ENABLED == $flag and .RAG_CHUNKING_SEMANTIC_INTERPOLATE_PERCENTILE == $flag)
+          and ($s["agentscope-orchestrator"] | .AGENT_V2_ENABLED == $flag and .OTEL_ENABLED == $flag)
+          and ($s["channel-service"] | .CHANNEL_DELIVERY_ENABLED == $flag and .CHANNEL_EVENTS_ENABLED == $flag
+            and .PLATFORM_EVENTBUS_ENABLED == $flag and .CHANNEL_DEDUP_STORE == "jdbc" and .CHANNEL_OUTBOUND_ENABLED == "false")
+          and $s["edge-gateway"].EDGE_AGENT_CANARY_ENABLED == "false"
+      ' >/dev/null
+  done
+)
+
 # 整栈与独立 worker 必须同步开启或关闭索引和作用域。
 for enabled in true false; do
   (

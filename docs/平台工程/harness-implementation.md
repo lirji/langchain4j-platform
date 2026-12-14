@@ -76,7 +76,7 @@
 ### 如何启用与核对
 
 1. 先通过现有 migrate-channel 应用 [V4 增量迁移](../../database-migrations/src/main/resources/db/migration/channel/V4__outbound_delivery.sql)。确认应用账号可读写新表，核对事件与死信保留期、死信投递权限、告警、停机切换窗口及下游查询方式。迁移可先于应用上线。
-2. 停止旧消费者，核对正在发送的请求、历史去重表和未确认事件。避免新旧实例交替处理同一分区。Compose 中 `CHANNEL_EVENTBUS_ENABLED=true` 开启消费，`CHANNEL_DELIVERY_ENABLED=true` 开启登记，均默认关闭。应用直接启动时 Kafka 对应 `PLATFORM_EVENTBUS_ENABLED`。使用历史 JDBC 去重的环境保留 `CHANNEL_DEDUP_STORE=jdbc`。切换前若仅有内存去重，须先核对历史偏移量。出站开关 `CHANNEL_OUTBOUND_ENABLED` 与这些配置独立，关闭时 ACCEPTED 仅表示受理。
+2. 停止旧消费者，核对正在发送的请求、历史去重表和未确认事件。避免新旧实例交替处理同一分区。Compose 中 `CHANNEL_EVENTBUS_ENABLED=true` 开启消费，`CHANNEL_DELIVERY_ENABLED=true` 开启登记，整栈默认开启两项并使用 JDBC 去重。已有环境升级前先核对消费偏移和历史去重记录，需要延后切换时显式关闭两项。应用直接启动时 Kafka 对应 `PLATFORM_EVENTBUS_ENABLED`。使用历史 JDBC 去重的环境保留 `CHANNEL_DEDUP_STORE=jdbc`。切换前若仅有内存去重，须先核对历史偏移量。出站开关 `CHANNEL_OUTBOUND_ENABLED` 与这些配置独立，关闭时 ACCEPTED 仅表示受理。
 3. [两个 Kafka 消费者](../../channel-service/src/main/java/com/lrj/platform/channel/WorkflowTerminalKafkaListener.java)保留升级前的全局 eventId 去重检查，登记模式的新记录由[投递登记表](../../channel-service/src/main/java/com/lrj/platform/channel/OutboundDeliveryJournal.java)独立判重。旧表没有租户维度，旧记录仍依赖上游事件 ID 全局唯一。新登记键区分租户大小写，同一租户同一事件换载荷或改目标将转入核对。HTTP 主动发送路径不变。
 4. 通过受信任的内部身份访问[核对接口](../../channel-service/src/main/java/com/lrj/platform/channel/OutboundDeliveryController.java)。要求当前租户的 `channel.admin`，普通 channel 权限返回 403。默认 [Casdoor scope 白名单](../../edge-gateway/src/main/resources/application.yml)未传递该管理员权限，本次没有扩权。仅有默认 SSO 的环境需在启用前落实独立运维身份。
 

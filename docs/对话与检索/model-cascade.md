@@ -65,9 +65,9 @@
 1. **空 / 过短**：答案 `strip()` 后长度 `< min-answer-chars`（默认 8）→ 低置信 → 升级。兜住空答、被截断的半句。
 2. **命中不确定 / 拒答标记**：答案小写后包含任一 `uncertainty-markers`（如「我不确定」「无法回答」「资料里没有」「i'm not sure」「unable to」「as an ai」）→ 低置信 → 升级。中英混排，覆盖典型拒答措辞。
 
-**可选增强：自评（`self-rating=true`，默认关）**。启发式通过后，再让**便宜模型**对自己的答案做一次 `temp=0` 自评，输出一个 `0–1` 置信分；低于 `confidence-threshold`（默认 0.6）也判低置信 → 升级。
+**模型自评（`self-rating=true`，默认开）**。启发式通过后，再让**便宜模型**对自己的答案做一次 `temp=0` 自评，输出一个 `0–1` 置信分；低于 `confidence-threshold`（默认 0.6）也判低置信 → 升级。
 
-- 自评是「精度换成本」的取舍：多花一次便宜模型调用换取更准的置信判断。启发式已能拦住绝大多数明显低质答案，所以默认关。
+- 自评增加一次便宜模型调用。只需启发式判断时，设置 `CHAT_CASCADE_SELF_RATING=false`。
 - 自评失败（解析不出分数 / 模型异常）**保守判 0.0（升级）**——宁可多花一次强模型，也不把不确定的便宜答案放行。
 - **注意弱模型自评偏乐观**：让便宜模型给自己打分天然容易高估。若发现自评几乎从不触发升级，可考虑把阈值调高，或（未来项）改用独立小判官模型。
 - 自评模型走 `CascadeChatModelFactory#buildRater` 出来的 `temp=0` 确定性便宜模型，**不是**注册的全局 `ChatModel` Bean（原因见 §5）。
@@ -169,7 +169,7 @@ curl -s -X POST http://localhost:8080/chat/cascade \
 # {"question":"...","answer":"...","served":"strong","cheapConfident":false,"tenantId":"acme"}
 ```
 
-**开自评**（对便宜答案额外多发一次 `temp=0` 调用，换更准的置信判断）：额外加 `CHAT_CASCADE_SELF_RATING=true`，并按需调 `CHAT_CASCADE_CONFIDENCE_THRESHOLD`。
+自评默认开启，可按需调整 `CHAT_CASCADE_CONFIDENCE_THRESHOLD`。
 
 > 直连调试（跳过网关鉴权）可打 `http://localhost:8081/chat/cascade`，仅限本地。经网关时该 api-key 必须绑定 `chat` scope。
 
@@ -186,7 +186,7 @@ curl -s -X POST http://localhost:8080/chat/cascade \
 | `CHAT_CASCADE_STRONG_MODEL` | 空 | 强模型的 LiteLLM 逻辑模型名。留空 → 回退 `chat-default`（此时便宜=强，仅演示不省钱） |
 | `CHAT_CASCADE_CONFIDENCE_THRESHOLD` | `0.6` | 自评置信阈值，**仅 `self-rating=true` 时生效**；自评分 `<` 此值 → 升级 |
 | `CHAT_CASCADE_MIN_ANSWER_CHARS` | `8` | 便宜答案短于此字符数 → 判低置信 → 升级（空答 / 截断兜底） |
-| `CHAT_CASCADE_SELF_RATING` | `false` | 启发式之外再加一道 `temp=0` 自评（多一次便宜模型调用换精度）。默认关 |
+| `CHAT_CASCADE_SELF_RATING` | `true` | 启发式之外再加一道 `temp=0` 自评（多一次便宜模型调用） |
 
 仅可在 yml 里配（无独立环境变量映射）的进阶项：
 

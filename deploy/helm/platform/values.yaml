@@ -261,7 +261,7 @@ config:
   CONVERSATION_MEMORY_PROFILE_STORE: "jdbc"
   CONVERSATION_PROFILE_DB_URL: "jdbc:mysql://mysql:3306/conversation?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
   CONVERSATION_PROFILE_DB_USER: "conversation_app"
-  CONVERSATION_RAG_ENABLED: "false"
+  CONVERSATION_RAG_ENABLED: "true"
   CONVERSATION_RAG_TOP_K: "5"
   # 独立 conversation runtime 尚未通过创建门禁；仅预留默认关闭的无状态 shadow client。
   CONVERSATION_SHADOW_ENABLED: "false"
@@ -279,7 +279,7 @@ config:
   AGENT_BROWSER_ENABLED: "false"
   AGENT_MCP_ENABLED: "false"
   AGENT_MCP_TRANSPORT: "http"
-  AGENT_VISION_ENABLED: "false"
+  AGENT_VISION_ENABLED: "true"
   AGENT_TASK_WEBHOOK_ENABLED: "true"
   AGENT_TASK_WEBHOOK_MAX_ATTEMPTS: "3"
   AGENT_TASK_WEBHOOK_BACKOFF: "250ms"
@@ -287,7 +287,7 @@ config:
   # 请将下面两项设为 true（避免各副本重复领取/状态漂移）：
   #   AGENT_ASYNC_EXTERNAL_ENABLED: "true"
   #   AGENT_ASYNC_EXTERNAL_AUTHORITATIVE: "true"
-  AGENT_ASYNC_EXTERNAL_ENABLED: "false"
+  AGENT_ASYNC_EXTERNAL_ENABLED: "true"
   AGENT_ASYNC_EXTERNAL_AUTHORITATIVE: "false"
   AGENT_ASYNC_EXTERNAL_MIRROR_WEBHOOK: "false"
   AGENT_ASYNC_LEASE_SECONDS: "300"
@@ -937,7 +937,7 @@ services:
         secret: AGENT_DOWNSTREAM_JWT_SECRET
         secretName: agentscope-downstream
       - name: AGENT_V2_ENABLED
-        value: "false"
+        value: "true"
       - name: ASYNC_TASK_ENABLED
         value: "true"
       - name: ASYNC_TASK_WORKER_ID

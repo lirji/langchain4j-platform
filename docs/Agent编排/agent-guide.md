@@ -440,7 +440,7 @@ curl -s -X POST 'http://localhost:8080/agent/chain' \
 | `strong-model`（留空退化为网关默认模型） | `CHAT_CASCADE_STRONG_MODEL` | 空 |
 | `confidence-threshold`（仅 `self-rating` 生效） | `CHAT_CASCADE_CONFIDENCE_THRESHOLD` | `0.6` |
 | `min-answer-chars` | `CHAT_CASCADE_MIN_ANSWER_CHARS` | `8` |
-| `self-rating` | `CHAT_CASCADE_SELF_RATING` | `false` |
+| `self-rating` | `CHAT_CASCADE_SELF_RATING` | `true` |
 
 指标 `llm.cascade{served=cheap|strong}` 计数器（有 `MeterRegistry` 时）量化省下多少次强模型调用。
 

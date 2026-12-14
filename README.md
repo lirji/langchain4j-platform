@@ -63,6 +63,10 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:18080/chat \
 
 AgentScope 健康检查应成功，网关未认证请求应返回 **401**。以脚本实际输出端口为准，直接使用基础 Compose 的网关默认端口为 8080。打开 [Web 门户](http://localhost:8093)，登录后在知识库上传一份无敏感内容的文档，等到 **READY**，再检索其中一句话并核对来源。HTTP 202 仅表示接收成功。
 
+整栈默认开启 Java 和 AgentScope 追踪、Agent V2 接口、渠道内部事件及投递登记。网关灰度分流和渠道外发仍关闭。渠道默认用 JDBC 去重，已有环境升级前请核对 Kafka 偏移与去重记录。需要延后切换时，设 `CHANNEL_EVENTBUS_ENABLED=false`、`CHANNEL_EVENTS_ENABLED=false`、`CHANNEL_DELIVERY_ENABLED=false`，保留原有 `CHANNEL_DEDUP_STORE`。
+
+`/chat/cascade` 的启发式检查通过后会多调用一次模型自评，可用 `CHAT_CASCADE_SELF_RATING=false` 关闭。语音和图片检索由标准启动脚本加载百炼配置后启用。
+
 ## 本地开发
 
 只开发 Java 模块时，先完成[快速开始](#快速开始)第 1 步的仓库准备和 SDK 安装。用 IntelliJ IDEA 打开根目录的 `pom.xml`，将项目 SDK 和 Maven 导入器设为 JDK 21。在仓库根目录执行以下命令。

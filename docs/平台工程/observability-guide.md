@@ -9,7 +9,7 @@
 | 观测线 | 由谁提供 | 看什么 | 默认状态 |
 | --- | --- | --- | --- |
 | **跨服务 traceId** | `platform-observability`：`TraceIdFilter` + `OutboundTraceForwarder` | 一条调用链在多服务日志里用同一个 id 串起来 | **默认开**（servlet 服务自动挂 filter） |
-| **OpenTelemetry GenAI span** | `platform-observability`：`otel/OtelChatModelListener` + `OtelTracingAutoConfiguration`（配合 `platform-gateway-client` 的 `TracingDefaultsEnvironmentPostProcessor`） | 每次 LLM 调用的 span 树、耗时分解、token、finish_reason、租户归属 | **默认关**（`management.tracing.enabled=false` 兜底） |
+| **OpenTelemetry GenAI span** | `platform-observability`：`otel/OtelChatModelListener` + `OtelTracingAutoConfiguration`（配合 `platform-gateway-client` 的 `TracingDefaultsEnvironmentPostProcessor`） | 每次 LLM 调用的 span 树、耗时分解、token、finish_reason、租户归属 | **Compose 默认开**，单独启动默认关 |
 | **指标 + Actuator** | Spring Boot Actuator + Micrometer（`platform-metering` 的 `tokenbudget`/`cost` 端点、`knowledge` 的 `ChunkMetrics`、`workflow` 的 `WorkflowMetrics`、`cost` 的 `gen_ai.client.cost.usd`） | 聚合趋势：请求量、成本、切分质量、工作流；租户 token/成本快照；健康 | **默认开**（health/info/prometheus 全服务；tokenbudget/cost 按服务声明） |
 
 > 阅读约定：
@@ -74,7 +74,7 @@ curl -i -X POST 'http://localhost:8080/chat?chatId=u1' \
 一个出聚合趋势看整体，一个出 span 看**单次 LLM 调用的调用链与耗时/token 分解**。多 Agent DAG、reflexion、voting 等 fan-out
 场景下，每次 LLM 子调用各出一条 span，配合第 1 节的 `traceId`（MDC）可把日志与 span 串起来看。
 
-**默认关**，零 gRPC 依赖冲突（走 OTLP HTTP）。
+Compose 默认开启 Java 与 AgentScope 追踪，使用 OTLP HTTP。单独运行 Java 服务时默认关闭。
 
 ### 2.1 组成（`platform-observability/otel` + `platform-gateway-client`）
 

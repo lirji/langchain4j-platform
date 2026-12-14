@@ -14,9 +14,9 @@ platform:
     base-url: ${GATEWAY_BASE_URL:http://localhost:4000/v1}
     max-retries: ${GATEWAY_MAX_RETRIES:3}
     api-key: ${GATEWAY_API_KEY:sk-litellm-master}
-    # knowledge 只用确定性同步模型（RAG 增强），无流式需求 —— 关掉自动装配的 streamingChatModel 省一个 Bean。
+    # 默认装配流式模型，RAG 增强仍使用确定性同步模型。
     streaming:
-      enabled: ${GATEWAY_STREAMING_ENABLED:false}
+      enabled: ${GATEWAY_STREAMING_ENABLED:true}
   security:
     jwt-secret: ${INTERNAL_JWT_SECRET:dev-only-internal-secret-change-me-please-32b}
     async-worker:
@@ -52,7 +52,7 @@ app:
     chunking:
       max-chunks: ${RAG_CHUNKING_MAX_CHUNKS:20000}
       semantic:
-        interpolate-percentile: ${RAG_CHUNKING_SEMANTIC_INTERPOLATE_PERCENTILE:false}
+        interpolate-percentile: ${RAG_CHUNKING_SEMANTIC_INTERPOLATE_PERCENTILE:true}
     parsing:
       ocr:
         # 标准镜像包含本地引擎与语言包；只对候选 PDF 页识别，显式 false 可关闭。

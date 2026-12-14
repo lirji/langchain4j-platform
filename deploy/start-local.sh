@@ -178,7 +178,7 @@ cat <<EOF
   • 启动前端(dev)  cd ../capability-showcase-frontend && npm run dev
                    → http://localhost:5173  (.env.local 已指向 :${EDGE_HOST_PORT})
   • LiteLLM 记账   http://localhost:4000/ui  (spend/模型/token/费用；admin / litellm-ui-dev)
-  • 链路追踪       ${TRACE_HINT}  (LiteLLM span 常开；Java 侧 MANAGEMENT_TRACING_ENABLED=true 后同 trace)
+  • 链路追踪       ${TRACE_HINT}  (LiteLLM span 常开；Java 追踪默认开启，可设 MANAGEMENT_TRACING_ENABLED=false 关闭)
   • RAG 检索       百炼 text-embedding-v4 + qwen3-rerank + ES(smartcn) RRF
                    Kibana http://localhost:${KIBANA_VIEW_PORT} · ES http://localhost:${ES_VIEW_PORT}
   • 视觉模型       vision-default → ${BAILIAN_VISION_MODEL:-openai/qwen3-vl-plus}（百炼）

@@ -397,7 +397,7 @@ Redis 模式由响应式客户端执行令牌桶 Lua。`EDGE_RATE_LIMIT_REDIS_TI
 | `CHAT_CASCADE_STRONG_MODEL` | 空 | 强模型逻辑名 |
 | `CHAT_CASCADE_CONFIDENCE_THRESHOLD` | `0.6` | 升级阈值 |
 | `CHAT_CASCADE_MIN_ANSWER_CHARS` | `8` | 便宜答案最短长度 |
-| `CHAT_CASCADE_SELF_RATING` | `false` | 是否让模型自评置信 |
+| `CHAT_CASCADE_SELF_RATING` | `true` | 是否让模型自评置信 |
 
 > `token-budget` 默认开启（计数默认持久化到 `redis`，`TOKEN_BUDGET_STORE=redis`；无 redis 时设 `in-memory`，时区 `Asia/Shanghai`）；`cost` 默认关（开启后 `COST_STORE` 同样默认 `redis`）。二者经 `ChatModelListener` 挂载，指标从 `/actuator/{tokenbudget,cost,prometheus}` 暴露（在 management 端口 = 业务端口 + 1000 上，见 15 节）。
 
