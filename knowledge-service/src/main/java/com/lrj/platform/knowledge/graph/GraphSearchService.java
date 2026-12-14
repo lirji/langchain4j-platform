@@ -31,6 +31,12 @@ public class GraphSearchService {
     }
 
     public GraphQueryResult query(String query, Integer maxHops, Integer maxTriples, String category) {
+        return query(query, maxHops, maxTriples, category, null);
+    }
+
+    /** 按集合约束图遍历，随后才执行条数截断。 */
+    public GraphQueryResult query(String query, Integer maxHops, Integer maxTriples, String category,
+                                  Set<String> documents) {
         if (query == null || query.isBlank()) {
             throw new IllegalArgumentException("query is required");
         }
@@ -38,7 +44,9 @@ public class GraphSearchService {
         int hops = maxHops != null && maxHops > 0 ? maxHops : defaultMaxHops;
         int limit = maxTriples != null && maxTriples > 0 ? maxTriples : defaultMaxTriples;
         Set<String> seeds = entityLinker.link(query, tenantId, category);
-        List<GraphHit> hits = graphStore.neighbors(seeds, hops, tenantId, category).stream()
+        var triples = documents == null ? graphStore.neighbors(seeds, hops, tenantId, category)
+                : graphStore.neighbors(seeds, hops, tenantId, category, documents);
+        List<GraphHit> hits = triples.stream()
                 .limit(limit)
                 .map(GraphHit::from)
                 .toList();

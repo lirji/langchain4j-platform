@@ -21,6 +21,20 @@ import static org.assertj.core.api.Assertions.tuple;
 class JdbcGraphStoreTest {
 
     @Test
+    void collectionExcludesUnknownSourcesAndCannotTraverseForeignBridges() {
+        for (GraphStore graph : List.<GraphStore>of(store(), new InMemoryGraphStore())) {
+            var allowed = new Triple("起点", "关系", "目标", "inside/v1/d#0", "one", "org");
+            graph.add(List.of(
+                    new Triple("起点", "关系", "中转", "outside/v1/d#1", "one", "org"),
+                    new Triple("中转", "关系", "不可达", "inside/v1/d#2", "one", "org"),
+                    new Triple("起点", "关系", "旧数据", "legacy#0", "one", "org"),
+                    new Triple("起点", "关系", "其他租户", "inside/v1/d#0", "two", "org"), allowed));
+            assertThat(graph.neighbors(Set.of("起点"), 2, "one", "org", Set.of("inside"))).containsExactly(allowed);
+            assertThat(graph.neighbors(Set.of("起点"), 2, "one", "org", Set.of())).isEmpty();
+        }
+    }
+
+    @Test
     void missingSchemaFailsWithoutCreatingTables() {
         DriverManagerDataSource dataSource = dataSource("graph-missing-schema");
 

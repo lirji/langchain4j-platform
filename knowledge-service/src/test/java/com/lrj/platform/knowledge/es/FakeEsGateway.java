@@ -45,6 +45,11 @@ public class FakeEsGateway implements EsGateway {
     }
 
     @Override
+    public List<EsSearchHit> search(String tenant, String category, String text, int limit, java.util.Set<String> ids) {
+        return search(tenant, category, text, limit).stream().filter(hit -> ids.contains(hit.docId())).limit(limit).toList();
+    }
+
+    @Override
     public List<EsSearchHit> search(String tenantId, String category, String queryText, int limit) {
         this.lastSearchTenant = tenantId;
         this.lastSearchCategory = category;

@@ -31,6 +31,17 @@ class EsKeywordRetrievalSourceTest {
     }
 
     @Test
+    void collectionFiltersBeforeLimitAndSkipsSharedPartition() {
+        gateway.searchResult = List.of(
+                new EsSearchHit("d1","a.md","manual","0","1","退款",10.0),
+                new EsSearchHit("d2","b.md","manual","3","1","退款",5.0));
+        var source = new EsKeywordRetrievalSource(gateway, props(true,true,true), 1.0);
+        var scoped = new RetrievalRequest("退款",List.of("退款"),"acme",null,1,0.0,"public",java.util.Set.of("d2"));
+        assertThat(source.retrieve(scoped)).extracting(RetrievalHit::docId).containsExactly("d2");
+        assertThat(gateway.lastSearchTenant).isEqualTo("acme");
+    }
+
+    @Test
     void enabled_reflectsQueryActive() {
         assertThat(new EsKeywordRetrievalSource(gateway, props(true, true, true), 1.0).enabled()).isTrue();
         assertThat(new EsKeywordRetrievalSource(gateway, props(true, false, true), 1.0).enabled()).isFalse();

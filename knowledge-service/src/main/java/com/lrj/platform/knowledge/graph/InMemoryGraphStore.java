@@ -38,6 +38,12 @@ public class InMemoryGraphStore implements GraphStore {
 
     @Override
     public List<Triple> neighbors(Set<String> seedSurfaces, int maxHops, String tenantId, String category) {
+        return neighbors(seedSurfaces, maxHops, tenantId, category, null);
+    }
+
+    @Override
+    public List<Triple> neighbors(Set<String> seedSurfaces, int maxHops, String tenantId, String category,
+                                  Set<String> documents) {
         if (seedSurfaces == null || seedSurfaces.isEmpty() || tenantId == null || tenantId.isBlank()) {
             return List.of();
         }
@@ -60,7 +66,7 @@ public class InMemoryGraphStore implements GraphStore {
                 continue;
             }
             for (Triple triple : byEntity.getOrDefault(key(tenantId, node.surface()), List.of())) {
-                if (!matches(triple, tenantId, category)) {
+                if (!matches(triple, tenantId, category) || !GraphStore.inScope(triple, documents)) {
                     continue;
                 }
                 if (visitedTriples.add(triple)) {

@@ -22,6 +22,18 @@ class ElasticsearchEsGatewayTest {
     }
 
     @Test
+    void collectionDoesNotReplaceTenantOrCategory() {
+        var body = ElasticsearchEsGateway.buildSearchBody(M, "acme", "客服", "退款", 1, java.util.Set.of("a","b"));
+        var filter = filters(body);
+        assertEquals(3, filter.size());
+        assertEquals("acme", filter.get(0).path("term").path("tenantId").asText());
+        assertEquals("客服", filter.get(1).path("term").path("category").asText());
+        var ids = filter.get(2).path("terms").path("docId");
+        assertEquals(2, ids.size());
+        assertEquals(1, body.path("size").asInt());
+    }
+
+    @Test
     void alwaysIncludesTenantTermAsFirstFilter() {
         ObjectNode body = ElasticsearchEsGateway.buildSearchBody(M, "acme", null, "退款", 10);
         JsonNode filter = filters(body);

@@ -243,7 +243,14 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
 
     @Override
     public List<EsSearchHit> search(String tenantId, String category, String queryText, int limit) {
-        ObjectNode body = buildSearchBody(mapper, tenantId, category, queryText, limit);
+        return search(tenantId, category, queryText, limit, null);
+    }
+
+    @Override
+    public List<EsSearchHit> search(String tenantId, String category, String queryText, int limit,
+                                    java.util.Set<String> documentIds) {
+        if (documentIds != null && documentIds.isEmpty()) return List.of();
+        ObjectNode body = buildSearchBody(mapper, tenantId, category, queryText, limit, documentIds);
         try {
             Request req = new Request("POST", "/" + index + "/_search");
             req.setJsonEntity(mapper.writeValueAsString(body));
@@ -284,11 +291,22 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
      * tenantId 为空/空白时 fail-fast 抛出，绝不发出无租户过滤的查询。
      */
     static ObjectNode buildSearchBody(ObjectMapper mapper, String tenantId, String category, String queryText, int limit) {
+        return buildSearchBody(mapper, tenantId, category, queryText, limit, null);
+    }
+
+    static ObjectNode buildSearchBody(ObjectMapper mapper, String tenantId, String category, String queryText,
+                                      int limit, java.util.Set<String> documentIds) {
         requireTenant(tenantId);
         ArrayNode filter = mapper.createArrayNode();
         filter.add(mapper.createObjectNode().set("term", mapper.createObjectNode().put("tenantId", tenantId)));
         if (category != null && !category.isBlank()) {
             filter.add(mapper.createObjectNode().set("term", mapper.createObjectNode().put("category", category)));
+        }
+        // 与租户及类目取交集，BM25 只在集合内取前 N 个片段。
+        if (documentIds != null) {
+            ArrayNode ids = mapper.createArrayNode();
+            documentIds.forEach(ids::add);
+            filter.add(mapper.createObjectNode().set("terms", mapper.createObjectNode().set("docId", ids)));
         }
         ObjectNode bool = mapper.createObjectNode();
         bool.set("must", mapper.createObjectNode().set("match", mapper.createObjectNode().put("text", queryText)));

@@ -37,6 +37,11 @@ public class EsKeywordRetrievalSource implements RetrievalSource {
     }
 
     @Override
+    public boolean supportsDocumentScope() {
+        return true;
+    }
+
+    @Override
     public boolean enabled() {
         return props.isQueryActive();
     }
@@ -49,8 +54,13 @@ public class EsKeywordRetrievalSource implements RetrievalSource {
         List<EsSearchHit> tenantHits = new ArrayList<>();
         List<EsSearchHit> publicHits = new ArrayList<>();
         try {
-            tenantHits.addAll(gateway.search(request.tenantId(), request.category(), request.query(), limit));
-            if (request.publicTenantId() != null && !request.publicTenantId().isBlank()) {
+            if (request.documentIds() == null) {
+                tenantHits.addAll(gateway.search(request.tenantId(), request.category(), request.query(), limit));
+            } else {
+                tenantHits.addAll(gateway.search(request.tenantId(), request.category(), request.query(), limit,
+                        request.documentIds()));
+            }
+            if (request.documentIds() == null && request.publicTenantId() != null && !request.publicTenantId().isBlank()) {
                 RequestDeadlineContext.requireActive();
                 publicHits.addAll(gateway.search(request.publicTenantId(), request.category(), request.query(), limit));
             }

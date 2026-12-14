@@ -361,11 +361,11 @@ public class KnowledgeQueryService implements AutoCloseable {
         }
         for (RetrievalSource extra : extraSources) {
             // 不支持文档前置过滤的召回源不参与集合检索。
-            if (scope == null && extra.enabled()) {
+            if ((scope == null || extra.supportsDocumentScope()) && extra.enabled()) {
                 sources.add(extra);
             }
         }
-        if (scope == null && graphSource.enabled()) {
+        if ((scope == null || graphSource.supportsDocumentScope()) && graphSource.enabled()) {
             sources.add(graphSource);
         }
 

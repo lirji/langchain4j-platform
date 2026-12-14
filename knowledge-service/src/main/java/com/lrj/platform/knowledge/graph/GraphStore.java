@@ -14,6 +14,18 @@ public interface GraphStore {
 
     List<Triple> neighbors(Set<String> seedSurfaces, int maxHops, String tenantId, String category);
 
+    /** 集合外的边不能作为多跳遍历的中转。未适配的存储不返回集合结果。 */
+    default List<Triple> neighbors(Set<String> seeds, int hops, String tenant, String category, Set<String> documents) {
+        return documents == null ? neighbors(seeds, hops, tenant, category) : List.of();
+    }
+
+    /** 历史无版本来源的边无法证明归属，集合查询必须排除。 */
+    static boolean inScope(Triple triple, Set<String> documents) {
+        if (documents == null) return true;
+        var source = GraphSourceId.parse(triple.sourceId());
+        return source.hasProvenance() && documents.contains(source.docId());
+    }
+
     Set<String> entities(String tenantId, String category);
 
     int removeBySourcePrefix(String tenantId, String sourceIdPrefix);

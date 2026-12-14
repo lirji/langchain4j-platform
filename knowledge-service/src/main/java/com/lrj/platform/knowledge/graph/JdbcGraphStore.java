@@ -61,6 +61,12 @@ public class JdbcGraphStore implements GraphStore {
 
     @Override
     public List<Triple> neighbors(Set<String> seedSurfaces, int maxHops, String tenantId, String category) {
+        return neighbors(seedSurfaces, maxHops, tenantId, category, null);
+    }
+
+    @Override
+    public List<Triple> neighbors(Set<String> seedSurfaces, int maxHops, String tenantId, String category,
+                                  Set<String> documents) {
         if (seedSurfaces == null || seedSurfaces.isEmpty() || tenantId == null || tenantId.isBlank()) {
             return List.of();
         }
@@ -81,6 +87,7 @@ public class JdbcGraphStore implements GraphStore {
                 var batch = frontier.subList(start, Math.min(frontier.size(), start + batchSize));
                 var rows = db.readNeighbors(tenantId, filter, batch);
                 for (Triple triple : Rows.map(rows, this::mapTriple)) {
+                    if (!GraphStore.inScope(triple, documents)) continue;
                     if (visitedTriples.add(triple) && depth + 1 < hops) {
                         enqueue(triple.subject(), visitedEntities, next);
                         enqueue(triple.object(), visitedEntities, next);

@@ -18,6 +18,11 @@ public interface RetrievalSource {
     /** 是否启用；关闭时编排器跳过，不调用 {@link #retrieve}。 */
     boolean enabled();
 
+    /** 扩展源须明确支持在候选截断前限制文档，否则不参与集合查询。 */
+    default boolean supportsDocumentScope() {
+        return false;
+    }
+
     /** 召回候选（已按各自权重打分、按源内相关性降序）。实现必须按 {@code request.tenantId()} 隔离，并支持并发请求；编排器传递 TenantContext 与 MDC。 */
     List<RetrievalHit> retrieve(RetrievalRequest request);
 }

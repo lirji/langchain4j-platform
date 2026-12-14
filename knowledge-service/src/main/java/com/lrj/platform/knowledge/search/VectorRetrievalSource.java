@@ -38,6 +38,11 @@ public class VectorRetrievalSource implements RetrievalSource {
     }
 
     @Override
+    public boolean supportsDocumentScope() {
+        return true;
+    }
+
+    @Override
     public boolean enabled() {
         return true;
     }

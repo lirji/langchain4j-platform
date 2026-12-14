@@ -48,6 +48,11 @@ public class GraphRetrievalSource implements RetrievalSource {
     }
 
     @Override
+    public boolean supportsDocumentScope() {
+        return true;
+    }
+
+    @Override
     public boolean enabled() {
         return enabled;
     }
@@ -56,7 +61,10 @@ public class GraphRetrievalSource implements RetrievalSource {
     public List<RetrievalHit> retrieve(RetrievalRequest request) {
         int graphLimit = Math.max(request.limit(), graphTopK);
         List<RetrievalHit> out = new ArrayList<>();
-        for (GraphSearchService.GraphHit graphHit : graphSearchService.query(request.query(), null, graphLimit, request.category()).hits()) {
+        var result = request.documentIds() == null
+                ? graphSearchService.query(request.query(), null, graphLimit, request.category())
+                : graphSearchService.query(request.query(), null, graphLimit, request.category(), request.documentIds());
+        for (GraphSearchService.GraphHit graphHit : result.hits()) {
             GraphSourceId source = GraphSourceId.parse(graphHit.sourceId());
             if (requireProvenance && !source.hasProvenance()) {
                 continue;
