@@ -16,16 +16,19 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 
-/** 仅记录通过认证的业务请求，路径只保存固定操作类别，不保存 ID、查询参数、正文或凭据。 */
+/** 仅记录通过认证的业务请求，路径只保存固定操作类别与规范资源 UUID，不保存查询参数、正文或凭据。 */
 @Component
 @ConditionalOnProperty(name="app.workspace.ledger",havingValue="true")
 final class WorkspaceAuditFilter implements GlobalFilter, Ordered {
     private static final DefaultRedisScript<Long> ADMIT = new DefaultRedisScript<>("""
         local t=tonumber(redis.call('hget',KEYS[1],'tenant') or '0')
         local u=tonumber(redis.call('hget',KEYS[1],'user:'..ARGV[1]) or '0')
-        if (t>0 and tonumber(redis.call('get',KEYS[2]) or '0')>=t) or
+        local d=0
+        if #KEYS==4 then d=tonumber(redis.call('hget',KEYS[1],ARGV[2]) or '0') end
+        if (d>0 and tonumber(redis.call('get',KEYS[4]) or '0')>=d) or
+           (t>0 and tonumber(redis.call('get',KEYS[2]) or '0')>=t) or
            (u>0 and tonumber(redis.call('get',KEYS[3]) or '0')>=u) then return 0 end
-        for i=2,3 do
+        for i=2,#KEYS do
           if redis.call('incr',KEYS[i])==1 then redis.call('expire',KEYS[i],172800) end
         end
         return 1
@@ -55,8 +58,11 @@ final class WorkspaceAuditFilter implements GlobalFilter, Ordered {
         if(actor==null||EdgeOpenPaths.isOpen(path)||path.equals("/chat/workspace/events"))return chain.filter(exchange);
         String method=exchange.getRequest().getMethod().name();
         var start=System.nanoTime();
+        var keys = WorkspaceLedger.keys(actor.tenantId(),actor.userId(),actor.department());
+        var args = keys.size()==4 ? List.of(actor.userId(),WorkspaceLedger.departmentField(actor.department()))
+                : List.of(actor.userId());
         Mono<Long> admission=metered(method,path)
-                ?redis.execute(ADMIT,WorkspaceLedger.keys(actor.tenantId(),actor.userId()),List.of(actor.userId()))
+                ?redis.execute(ADMIT,keys,args)
                     .single().timeout(Duration.ofSeconds(1)).onErrorReturn(-1L)
                 :Mono.just(1L);
         return admission.flatMap(code->{

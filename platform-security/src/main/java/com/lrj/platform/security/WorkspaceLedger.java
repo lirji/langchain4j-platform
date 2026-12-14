@@ -27,9 +27,22 @@ public final class WorkspaceLedger {
 
     /** 计数和限额同槽校验。日界线按北京时间，旧计数自动过期。 */
     public static List<String> keys(String tenant, String user) {
+        return keys(tenant, user, null);
+    }
+
+    /** 部门来自认证身份，缺失或多部门时只计租户和个人。 */
+    public static List<String> keys(String tenant, String user, String department) {
         String p = prefix(tenant);
         String day = LocalDate.now(ZONE).toString();
-        return List.of(p+"quota",p+"requests:"+day,p+"requests:"+day+":"+encode(user));
+        String daily = p+"requests:"+day;
+        String member = daily+":"+encode(user);
+        if (department == null || department.isBlank()) return List.of(p+"quota",daily,member);
+        return List.of(p+"quota",daily,member,daily+":"+departmentField(department));
+    }
+
+    /** 独立前缀防止部门与个人计数键重名。 */
+    public static String departmentField(String department) {
+        return "dept:"+encode(department);
     }
 
     public record Event(long at,String user,String operation,String resource,int status,long elapsed,
