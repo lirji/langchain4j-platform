@@ -48,7 +48,7 @@ services:
   edge-gateway:
     networks: ["default", "dev-infra"]
     restart: unless-stopped
-    depends_on: !override {"agentscope-orchestrator": {"condition": "service_started", "required": true}, "analytics-service": {"condition": "service_started", "required": true}, "async-task-service": {"condition": "service_started", "required": true}, "auth-service": {"condition": "service_started", "required": true}, "channel-service": {"condition": "service_started", "required": true}, "conversation-service": {"condition": "service_started", "required": true}, "interop-service": {"condition": "service_started", "required": true}, "knowledge-service": {"condition": "service_started", "required": true}, "order-service": {"condition": "service_started", "required": true}, "tax-service": {"condition": "service_started", "required": true}, "vision-service": {"condition": "service_started", "required": true}, "voice-service": {"condition": "service_started", "required": true}, "workflow-service": {"condition": "service_started", "required": true}}
+    depends_on: !override {"agentscope-orchestrator": {"condition": "service_started", "required": true}, "analytics-service": {"condition": "service_started", "required": true}, "async-task-service": {"condition": "service_started", "required": true}, "auth-service": {"condition": "service_started", "required": true}, "channel-service": {"condition": "service_started", "required": true}, "conversation-service": {"condition": "service_started", "required": true}, "interop-service": {"condition": "service_started", "required": true}, "knowledge-service": {"condition": "service_started", "required": true}, "order-service": {"condition": "service_started", "required": true}, "vision-service": {"condition": "service_started", "required": true}, "voice-service": {"condition": "service_started", "required": true}, "workflow-service": {"condition": "service_started", "required": true}}
     environment: {"SPRING_DATA_REDIS_HOST": "infra-redis7", "SPRING_DATA_REDIS_PORT": "6379", "SPRING_DATA_REDIS_USERNAME": "lc4j", "SPRING_DATA_REDIS_PASSWORD": "${LC4J_REDIS_PASSWORD:?run dev-infra provision}", "PLATFORM_REDIS_KEY_PREFIX": "lc4j:", "APP_RATE_LIMIT_REDIS_KEY_PREFIX": "lc4j:rate:limit:", "APP_TOKEN_BUDGET_REDIS_KEY_PREFIX": "lc4j:token:budget:", "APP_COST_REDIS_KEY_PREFIX": "lc4j:cost:usd:", "KAFKA_BOOTSTRAP_SERVERS": "infra-kafka38:9092", "SPRING_KAFKA_BOOTSTRAP_SERVERS": "infra-kafka38:9092", "PLATFORM_EVENTBUS_TOPIC_PREFIX": "lc4j.", "MANAGEMENT_OTLP_TRACING_ENDPOINT": "http://infra-otel-collector:4318/v1/traces", "PLATFORM_EVENTBUS_CONSUMER_GROUP_ID": "lc4j.edge-gateway", "SPRING_KAFKA_CONSUMER_GROUP_ID": "lc4j.edge-gateway"}
   elasticsearch:
     profiles: !override ["local-infra"]
@@ -155,11 +155,6 @@ services:
     profiles: !override ["local-infra"]
   redis:
     profiles: !override ["local-infra"]
-  tax-service:
-    networks: ["default", "dev-infra"]
-    restart: unless-stopped
-    depends_on: !override {"knowledge-service": {"condition": "service_started", "required": true}, "litellm": {"condition": "service_started", "required": true}}
-    environment: {"SPRING_DATA_REDIS_HOST": "infra-redis7", "SPRING_DATA_REDIS_PORT": "6379", "SPRING_DATA_REDIS_USERNAME": "lc4j", "SPRING_DATA_REDIS_PASSWORD": "${LC4J_REDIS_PASSWORD:?run dev-infra provision}", "PLATFORM_REDIS_KEY_PREFIX": "lc4j:", "APP_RATE_LIMIT_REDIS_KEY_PREFIX": "lc4j:rate:limit:", "APP_TOKEN_BUDGET_REDIS_KEY_PREFIX": "lc4j:token:budget:", "APP_COST_REDIS_KEY_PREFIX": "lc4j:cost:usd:", "KAFKA_BOOTSTRAP_SERVERS": "infra-kafka38:9092", "SPRING_KAFKA_BOOTSTRAP_SERVERS": "infra-kafka38:9092", "PLATFORM_EVENTBUS_TOPIC_PREFIX": "lc4j.", "MANAGEMENT_OTLP_TRACING_ENDPOINT": "http://infra-otel-collector:4318/v1/traces", "PLATFORM_EVENTBUS_CONSUMER_GROUP_ID": "lc4j.tax-service", "SPRING_KAFKA_CONSUMER_GROUP_ID": "lc4j.tax-service"}
   vision-service:
     networks: ["default", "dev-infra"]
     restart: unless-stopped

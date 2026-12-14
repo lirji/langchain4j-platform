@@ -43,8 +43,6 @@ scrape_configs:
         labels: { service: auth-service }
       - targets: ["order-service:9093"]
         labels: { service: order-service }
-      - targets: ["tax-service:9094"]
-        labels: { service: tax-service }
       - targets: ["config-server:9888"]
         labels: { service: config-server }
 

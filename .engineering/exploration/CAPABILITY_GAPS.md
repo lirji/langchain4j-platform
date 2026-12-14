@@ -13,7 +13,7 @@
 | G4 | Knowledge `query` 角色的 graph 检索 | `KnowledgeRuntimeBoundaryConfig` 强制 query 角色关闭 graph | graph 命中携带 `documentId/documentVersion` provenance，可在拆分角色下开启 | GraphRAG 能力在拆分拓扑中丢失 | 拆分后检索质量低于 `combined` | FACT |
 | G5 | Conversation runtime 决策所需证据 | shadow 只覆盖非流式 `/chat`（门禁文档自述为「明确缺口」） | `/chat/stream` 有独立 candidate 事件面 + 多轮 shadow 质量基线 | 决策门禁无法推进，永久 HOLD | 无法判定 conversation 是否值得拆 | FACT |
 | G6 | 统一 Metrics / 告警 / SLO | `micrometer-registry-prometheus` 仅 `async-task-service`；局部自定义指标 | 关键 SLO（Outbox backlog、Kafka lag、限流命中、模型失败率/成本）统一暴露与告警 | 无统一指标面 | 事故发现靠人工 | FACT |
-| G7 | 跨服务 CI 均一化 | 6 个 workflow vs 16+ 服务 | 每服务标准化 build+test 必需检查 | 多数服务无 CI | 改共享库影响面不可控 | FACT |
+| G7 | 跨服务 CI 均一化 | 5 个 workflow 与多个服务 | 每服务标准化 build+test 必需检查 | 多数服务无 CI | 改共享库影响面不可控 | FACT |
 | G8 | 跨语言回滚演练证据 | runbook 已写（Compose/Helm 整服务切换） | 有一次真实演练记录 + 任务一致性 smoke | 演练未执行 | 回滚时才发现问题 | FACT |
 
 ## Current Risks

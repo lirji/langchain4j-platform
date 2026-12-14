@@ -17,7 +17,7 @@
 
 | 维度 | 判断 |
 |---|---|
-| 规模 | 中大型 Brownfield：25 个 Maven 模块、约 44 个 Controller、约 281 个 `*Test.java` |
+| 规模 | 中大型 Brownfield：24 个 Maven 模块、54 个 `*Controller.java`、374 个 `*Test.java` |
 | 难度 | 多租户 + 多数据面 + LLM 不确定性 + 跨服务最终一致 |
 | Agent 默认 | compose 打仓外 AgentScope；本仓 Java `agent-service` 为回滚 |
 
@@ -28,17 +28,17 @@
 给企业内部与演示控制台提供可鉴权、可观测、可限流的 AI 能力。原单体冻结为行为基准。
 
 **Users**：前端操作员、内部服务、可选 IM、外部 A2A/MCP。  
-**Core objects**：Tenant/InternalToken、Document+version、IngestionJob、AgentRun、AsyncTask、Flowable 实例、Order、发票批次。
+**Core objects**：Tenant/InternalToken、Document+version、IngestionJob、AgentRun、AsyncTask、Flowable 实例、Order。
 
 ---
 
 ## 3. Repository & Module Map
 
-Java 21 / Spring Boot 3.3.5 / Spring Cloud 2023.0.3 / LangChain4j 1.13.1。无 Maven wrapper。
+Java 21 / Spring Boot 4.0.10 / Spring Cloud 2025.1.5 / LangChain4j 1.16.3。无 Maven wrapper。
 
 共享库：`platform-security`、`observability`、`gateway-client`、`protocol`、`audit`、`metering`、`eventbus`、`database-migrations`。
 
-服务端口（yml）：edge 8080、conversation 8081、workflow 8082、analytics 8083、knowledge 8084、agent 8085、async-task 8086、channel 8087、interop 8088、eval 8089、vision 8090、voice 8091、auth 8092、order 8093、tax 8094、config-server 8888。
+服务端口（yml）：edge 8080、conversation 8081、workflow 8082、analytics 8083、knowledge 8084、agent 8085、async-task 8086、channel 8087、interop 8088、eval 8089、vision 8090、voice 8091、auth 8092、order 8093、config-server 8888。
 
 运行：`mvn -pl <svc> spring-boot:run`；`docker compose -f deploy/docker-compose.yml up --build`；Helm `deploy/helm/platform/`。
 
@@ -50,7 +50,7 @@ Java 21 / Spring Boot 3.3.5 / Spring Cloud 2023.0.3 / LangChain4j 1.13.1。无 M
 - **知识**：混排检索、同步/异步入库、GraphRAG、分享（enforce）、Obsidian；CLIP 默认关。
 - **Agent**：生产 AgentScope；Java ReAct/DAG/chain/vote/reflexion/process/analyst 回滚；code_exec/mcp/browser 默认关。
 - **审批/任务**：Flowable 退款；async-task 状态机+SSE。
-- **分析/财税/订单**：NL2SQL+SqlGuard；税票规则权威；订单只读。
+- **分析/订单**：NL2SQL+SqlGuard；订单只读。
 - **渠道/互操作/评测**：出站与 IM 默认关；A2A 真 SSE；eval HTTP 回归。
 - **登录 RBAC**：管理面默认关。
 
@@ -95,7 +95,6 @@ Java 21 / Spring Boot 3.3.5 / Spring Cloud 2023.0.3 / LangChain4j 1.13.1。无 M
 | NL2SQL | POST /chat/sql | nl2sql_demo | 否 | 否 | A |
 | 异步任务 | /async/tasks | ASYNC_TASK* | 否 | 可选 | A |
 | A2A 流式 | /interop/a2a | 可选 | 可选 | 否 | A |
-| 发票审查 | POST /tax/invoices/review | 无 | 否 | 否 | A |
 
 时序细节见 `BUSINESS_FLOWS.md`。
 
@@ -117,7 +116,6 @@ Java 21 / Spring Boot 3.3.5 / Spring Cloud 2023.0.3 / LangChain4j 1.13.1。无 M
 4. REGISTRY.commitVersion 可见性门闩  
 5. Outbox DB claim 多实例  
 6. SqlGuard + 只读账号  
-7. 税票规则权威  
 8. 前端 catalog，不写死业务表  
 
 ---
@@ -176,7 +174,7 @@ Java 21 / Spring Boot 3.3.5 / Spring Cloud 2023.0.3 / LangChain4j 1.13.1。无 M
 
 ```text
 langchain4j-platform
-├── 业务能力：对话 / RAG / Agent / 退款 / NL2SQL / 订单 / 税票 / 渠道 / A2A
+├── 业务能力：对话 / RAG / Agent / 退款 / NL2SQL / 订单 / 渠道 / A2A
 ├── 平台能力：换发 JWT / 租户 / 审计计量 / 限流 / 任务中心 / 可选 ReBAC
 ├── 技术能力：Redis 非账本 / 可选 Kafka / Outbox lease / 自研熔断 / RRF / 开关
 └── 工程能力：POJO 单测 / Flyway 分离 / Compose+Helm / SBOM

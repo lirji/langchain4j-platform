@@ -55,12 +55,6 @@
 - [视觉指南](多模态语音/vision-guide.md)：vision-service `/vision/caption`·`/describe` + 对话入口 `/chat/vision` + agent `browser_see`；Docker `vision-default` 默认映射百炼 `qwen3-vl-plus`。
 - [语音指南](多模态语音/voice-guide.md)：voice-service 语音闭环 `/voice/transcribe`·`/voice/chat`(+`/stream`)，ASR(whisper)→对话大脑→TTS。
 
-**财税**
-
-- [发票风险审查助手](财税/tax-invoice-risk-review.md)：确定性发票勾稽规则、租户政策证据、AI 辅助说明、降级边界、GoldenCase 和本地演示。
-- [财税功能交付报告](delivery/tax-invoice-risk-review/DELIVERY_REPORT.md)：Gate B 结论、证据入口、发布与回滚建议。
-- [财税功能 QA 报告](qa/tax-invoice-risk-review/QA.md)：AC-01～AC-14、349 个回归测试、HTTP、代码图和 Docker 证据。
-
 **互操作与渠道**
 - [A2A 接入指南](互操作渠道/a2a-guide.md)：agent-card 发现、`/interop/a2a` JSON-RPC task 协议、`message/stream` 真流式 + push 中继、代理到 agent、live discovery。
 - [MCP 接入指南](互操作渠道/mcp-guide.md)：agent 作 MCP client（`mcp_call`）与 interop 的 MCP tool surface。
@@ -97,7 +91,7 @@
 
 ## 当前定位
 
-`langchain4j-platform` 是从原单体 `LangChain4j_project` 拆分出来的微服务平台。业务 API 统一从 `edge-gateway` 进入（Casdoor OIDC Bearer **或** 登录会话 Bearer **或** api-key → 内部 JWT；整栈默认 Casdoor `only` 严格模式，`dual` 时回退老路），聊天模型经 LiteLLM 路由，向量化和重排可直连模型端点。Agent 默认由独立的 Python AgentScope 服务编排，Java agent-service 保留为回滚目标。当前覆盖 auth（登录 + RBAC）、conversation、knowledge、agent、analytics、workflow、async-task、channel、interop、eval、vision、voice、order、tax 等限界上下文，配套 config-server 配置中心、platform-eventbus 事件总线（Kafka 事务性 outbox + relay 的可靠终态投递），RAG 检索接 Qdrant 向量库 + Elasticsearch(smartcn) 全文混排，另有前后端分离的能力展示前端 `capability-showcase-frontend`。授权侧除内建 RBAC/多租户硬隔离外，已落地**外接 auth-platform（Casdoor 身份 + SpiceDB ReBAC）**：Casdoor 多租户 SSO 登录（方案 C，整栈默认开、`only` 严格）+ RAG 文档/部门层级细粒度授权（`app.rag.authz.mode`，默认 `disabled`，可切 `shadow`/`enforce`）。
+`langchain4j-platform` 是从原单体 `LangChain4j_project` 拆分出来的微服务平台。业务 API 统一从 `edge-gateway` 进入（Casdoor OIDC Bearer **或** 登录会话 Bearer **或** api-key → 内部 JWT；整栈默认 Casdoor `only` 严格模式，`dual` 时回退老路），聊天模型经 LiteLLM 路由，向量化和重排可直连模型端点。Agent 默认由独立的 Python AgentScope 服务编排，Java agent-service 保留为回滚目标。当前覆盖 auth（登录 + RBAC）、conversation、knowledge、agent、analytics、workflow、async-task、channel、interop、eval、vision、voice、order 等限界上下文，配套 config-server 配置中心、platform-eventbus 事件总线（Kafka 事务性 outbox + relay 的可靠终态投递），RAG 检索接 Qdrant 向量库 + Elasticsearch(smartcn) 全文混排，另有前后端分离的能力展示前端 `capability-showcase-frontend`。授权侧除内建 RBAC/多租户硬隔离外，已落地**外接 auth-platform（Casdoor 身份 + SpiceDB ReBAC）**：Casdoor 多租户 SSO 登录（方案 C，整栈默认开、`only` 严格）+ RAG 文档/部门层级细粒度授权（`app.rag.authz.mode`，默认 `disabled`，可切 `shadow`/`enforce`）。
 
 ## 文档维护原则
 

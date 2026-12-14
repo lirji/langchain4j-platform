@@ -32,8 +32,8 @@ while IFS= read -r dockerfile; do
   services+=("$module")
 done < <(find . -mindepth 2 -maxdepth 2 -name Dockerfile -not -path './deploy/*' | sort)
 
-if [[ "${#services[@]}" -lt 16 ]]; then
-  echo "expected at least 16 long-running Java services, found ${#services[@]}" >&2
+if [[ "${#services[@]}" -lt 15 ]]; then
+  echo "expected at least 15 long-running Java services, found ${#services[@]}" >&2
   exit 1
 fi
 

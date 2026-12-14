@@ -8,7 +8,7 @@
 
 | 仓库 | 职责 | 主要实现 |
 | --- | --- | --- |
-| **[langchain4j-platform](https://github.com/lirji/langchain4j-platform)**（本仓库） | Java 业务与平台服务 | 对话、RAG、数据分析、工作流、订单、财税、认证、异步任务、互操作、评测，以及 Web 能力门户 |
+| **[langchain4j-platform](https://github.com/lirji/langchain4j-platform)**（本仓库） | Java 业务与平台服务 | 对话、RAG、数据分析、工作流、订单、认证、异步任务、互操作、评测，以及 Web 能力门户 |
 | **[platform-agentscope](https://github.com/lirji/platform-agentscope)**（本地目录 `agentscope-platform`） | Python Agent 编排服务 | ReAct、DAG、Planner、Analyst、Process、Chain / Vote / Reflexion、可恢复执行、工具治理与诊断 |
 
 **当前默认 Agent 路径已经切换到 AgentScope。** 本仓库的 edge-gateway 与 interop-service 默认将 `/agent/**` 相关调用交给 `agentscope-orchestrator`；Python 通过 HTTP 复用 Java 领域服务。原 Java `agent-service` 保留为显式整服务回滚目标。[切换与回滚说明](../Agent编排/agentscope-full-cutover.md)
@@ -25,7 +25,6 @@
 | **多 Agent 协作** | ReAct 工具循环、DAG 依赖编排、自动规划、结果汇总、Critic / Replan，以及串联、投票和反思 | AgentScope：`/agent/run`、`/agent/dag/plan-run`、`/agent/chain`、`/agent/vote`、`/agent/reflexive` |
 | **数据分析助手** | 自然语言转 SQL、查询与结果解释；Analyst 先探表再取数，并通过 DAG 分解分析任务 | `analytics-service` + AgentScope：`/chat/sql`、`/agent/analyst/run` |
 | **业务流程与订单** | Flowable 退款审批、流程状态与待办查询、按订单号只读查单；Process 可组合流程与知识证据 | `workflow-service`、`order-service` + AgentScope：`/workflow/**`、`/agent/process/run` |
-| **发票风险审查** | 重复、金额、税额、期间等确定性规则；租户知识证据与 AI 辅助说明，依赖失败时降级 | `tax-service`：`/tax/invoices/review` |
 | **多模态与语音** | 图像描述、视觉对话、图片向量检索；可选 ASR → 对话 → TTS 语音闭环 | `vision-service`、`voice-service`、`knowledge-service` |
 | **渠道与互操作** | 钉钉 / 飞书事件桥、Webhook、MCP 工具接口、A2A Agent Card、流式消息与推送中继 | `channel-service`、`interop-service` |
 | **任务与质量验证** | 中央异步任务、取消与 SSE 续订；HTTP 回归、检索质量评测、Java / Python Shadow 对比 | `async-task-service`、`eval-service`、AgentScope evaluation |
@@ -46,13 +45,11 @@ flowchart TB
         Chat["conversation · 对话 / 记忆"]
         Knowledge["knowledge · 解析 / 入库 / 混合检索"]
         Business["analytics / workflow / order"]
-        Tax["tax · 发票风险审查"]
         Interop["interop / channel · MCP / A2A / 渠道"]
         Async["async-task · 状态 / 租约 / 事件 / 检查点"]
         Edge --> Chat
         Edge --> Knowledge
         Edge --> Business
-        Edge --> Tax
         Edge --> Interop
         Chat --> Knowledge
     end
@@ -165,7 +162,6 @@ langchain4j-platform/
 ├── analytics-service/            # NL2SQL / ChatBI
 ├── workflow-service/             # Flowable 业务流程
 ├── order-service/                # 租户订单查询
-├── tax-service/                  # 发票风险审查
 ├── async-task-service/           # 中央任务、事件、租约与检查点
 ├── auth-service/                 # 自建账号与 RBAC
 ├── channel-service/             # 外部渠道适配
@@ -283,7 +279,7 @@ uv run pytest
 | 架构与技术选择 | [架构说明](../参考/架构文档.md) · [框架选型讨论](../平台工程/AI框架选型与LangChain4j评估-20261020.md) |
 | RAG、记忆与数据分析 | [RAG](../对话与检索/rag-guide.md) · [可靠入库](../对话与检索/可靠入库接入.md) · [记忆](../对话与检索/memory-guide.md) · [NL2SQL](../对话与检索/nl2sql-guide.md) |
 | AgentScope 设计与运行 | [仓库首页](https://github.com/lirji/platform-agentscope) · [架构](https://github.com/lirji/platform-agentscope/blob/main/docs/architecture.md) · [异步编排](https://github.com/lirji/platform-agentscope/blob/main/docs/async-orchestration.md) |
-| 工作流、财税与多模态 | [工作流](../Agent编排/workflow-guide.md) · [发票审查](../财税/tax-invoice-risk-review.md) · [视觉](../多模态语音/vision-guide.md) · [语音](../多模态语音/voice-guide.md) |
+| 工作流与多模态 | [工作流](../Agent编排/workflow-guide.md) · [视觉](../多模态语音/vision-guide.md) · [语音](../多模态语音/voice-guide.md) |
 | 身份、协议与渠道 | [SSO / RBAC](../平台工程/rbac-and-public-kb.md) · [MCP](../互操作渠道/mcp-guide.md) · [A2A](../互操作渠道/a2a-guide.md) · [钉钉](../互操作渠道/dingtalk-guide.md) |
 | 开发、部署与验证 | [开发指南](../参考/developer-guide.md) · [部署指南](../平台工程/deployment-guide.md) · [dev-infra](../../deploy/dev-infra/README.md) · [可信发布](../平台工程/software-supply-chain.md) |
 

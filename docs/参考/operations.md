@@ -100,7 +100,6 @@ mvn -pl platform-security -Dtest=InternalTokenTest test   # 单类（务必带 -
 | voice-service | 8091 | `/voice`、`/voice/**` | ASR + 对话 + TTS 语音闭环 |
 | auth-service | 8092 | `/auth`、`/auth/**` | 账号登录 / 注册 / 刷新 / RBAC 管理 |
 | order-service | 8093（宿主 8094） | `/orders`、`/orders/**` | 按订单号只读查订单（agent order_query 下游）；持久化 MySQL、按租户隔离。宿主机 8093 被展示前端占用，compose 映射 8094 |
-| tax-service | 8094（宿主 8095） | `/tax`、`/tax/**` | 无状态发票一致性审查；`tax-review` scope；RAG/AI 可独立关闭并确定性降级 |
 | config-server | 8888 | 不经网关 | 集中配置分发（可选） |
 | capability-showcase-frontend | 8093 | 不经网关（浏览器跨域直调） | 能力展示前端（Vue3 静态 SPA / nginx） |
 | LiteLLM | 4000 | 不经网关 | LLM 网关 |
@@ -819,7 +818,7 @@ curl -s http://localhost:9086/actuator/health   # async-task（业务口 8086）
 curl -s http://localhost:8085/health            # AgentScope 编排：单端口应用，运维面即业务口
 ```
 
-- `health,info,prometheus` 是全部 16 个 Java 服务的基线；`edge-gateway` 额外有 `gateway`，`conversation`/`agent`/`vision` 额外有 `tokenbudget,cost`。
+- `health,info,prometheus` 是全部 15 个 Java 服务的基线；`edge-gateway` 额外有 `gateway`，`conversation`/`agent`/`vision` 额外有 `tokenbudget,cost`。
 - 抓取与告警配置随仓库交付：`deploy/prometheus/prometheus.yml` + `alerts.yml`（8 条）；起 Prometheus 用 `docker compose -f deploy/docker-compose.yml --profile observability up -d prometheus`（UI `:19090`）。
 - 一致性由 `deploy/test-observability-config.sh` 静态守（CI 内跑）：少 `prometheus`、少 management 端口、端口不等于业务口 +1000、或没进抓取配置都会失败。
 - 细节（指标清单、告警阈值口径、PromQL、Helm `mgmt` 端口）见 [observability-guide.md](../平台工程/observability-guide.md)。

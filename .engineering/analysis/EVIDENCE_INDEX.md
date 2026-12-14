@@ -13,7 +13,7 @@
 
 | 字段 | 值 |
 |---|---|
-| 结论 | Java 21、Spring Boot 3.3.5、LangChain4j 1.13.1、25 个 Maven 模块 |
+| 结论 | Java 21、Spring Boot 4.0.10、LangChain4j 1.16.3、24 个 Maven 模块 |
 | 证据类型 | 构建文件 |
 | 文件路径 | `pom.xml` |
 | 配置项 | `java.version`、`langchain4j.version`、`<modules>` |
@@ -201,17 +201,6 @@
 | 证据类型 | Java + SQL |
 | 文件路径 | `analytics-service/.../SqlGuard.java`；`deploy/mysql/init/001-platform-databases.sql` |
 | 数据库 | `nl2sql_demo` |
-| 可信度 | CONFIRMED |
-
----
-
-## E17 税票规则权威
-
-| 字段 | 值 |
-|---|---|
-| 结论 | 规则引擎先审；RAG/AI 失败降级 |
-| 证据类型 | Service |
-| 文件路径 | `tax-service/.../TaxInvoiceReviewService.java`；`TaxInvoiceRuleEngine.java`；`HttpTaxKnowledgeClient.java` |
 | 可信度 | CONFIRMED |
 
 ---

@@ -12,7 +12,7 @@
 
 ## Current Capability Overview
 
-DDD 拆分的全微服务 AI 平台，24 个 Maven 模块（7 个 `platform-*` 共享库 + 16 个 `*-service` + `edge-gateway` + `database-migrations` + `config-server`），Java 21 / Spring Boot 3.3.5，283 个 `*Test`。两层网关（`edge-gateway` 签发内部 JWT + LiteLLM 统一模型网关）为核心设计。
+DDD 拆分的全微服务 AI 平台，24 个 Maven 模块（8 个 `platform-*` 共享库 + 13 个 `*-service` + `edge-gateway` + `database-migrations` + `config-server`），Java 21 / Spring Boot 4.0.10，374 个 `*Test`。两层网关（`edge-gateway` 签发内部 JWT + LiteLLM 统一模型网关）为核心设计。
 
 **跨仓边界（FACT，`docs/架构边界/ai-runtime-boundaries.md`，2026-07-30 批准）**：Python 拥有推理/计划/工具选择/多 Agent 编排/轨迹；Java 拥有数据、事务、安全、副作用。四个显式门禁文档已存在并各自记录未完成前置：
 
@@ -27,11 +27,10 @@ DDD 拆分的全微服务 AI 平台，24 个 Maven 模块（7 个 `platform-*` �
 
 ## Business Capabilities — MATURE (FACT)
 
-对话/检索/工作流/多模态/互操作/渠道/税务等业务能力齐全：`conversation-service`(/chat 系列)、`knowledge-service`(/rag 混排+GraphRAG+ReBAC)、`workflow-service`(Flowable BPMN)、`analytics-service`(NL2SQL)、`channel/interop/voice/vision/order/tax-service`。
-- 证据：`pom.xml` 24 modules；`knowledge-service/.../authz/`；`tax-service`(29 files，独立 CI `tax-ai-ci.yml`)。
+对话/检索/工作流/多模态/互操作/渠道等业务能力齐全：`conversation-service`(/chat 系列)、`knowledge-service`(/rag 混排+GraphRAG+ReBAC)、`workflow-service`(Flowable BPMN)、`analytics-service`(NL2SQL)、`channel/interop/voice/vision/order-service`。
+- 证据：`pom.xml` 24 modules；`knowledge-service/.../authz/`。
 - **Agent 编排已不在本仓**：`agent-service`(126 files) 仅回滚目标；工具面权威在 `agentscope-platform/src/agentscope_platform/infrastructure/agentscope/readonly_tools.py`。
 - 工具面 parity 良好（FACT）：Java `agent-service/actions/` 的 16 个 action 与 Python 7 个只读工具 + 受治理 `refund_start` + 远端 sandbox(mcp/browser/code，默认关) 一一对应，未发现 Java-only 业务动作被丢弃。
-- 备注：`tax-service` 为较新业务线，是「第二业务线」平台化触发信号。
 
 ## Platform Capabilities — MATURE (FACT)
 
@@ -45,7 +44,7 @@ DDD 拆分的全微服务 AI 平台，24 个 Maven 模块（7 个 `platform-*` �
 - 测试：283 个单测，纯 POJO + H2，覆盖面广 → MATURE。
 - 供应链安全：CycloneDX 聚合 SBOM + Trivy 扫描 → MATURE。证据：`.github/workflows/supply-chain.yml`。
 - **跨仓 cutover 门禁 CI**：`agentscope-cutover-ci.yml` 覆盖 edge/interop/多模态/迁移 + Compose + Helm 静态断言（含 `grep -q 'http://agentscope-orchestrator:8085'`）→ PARTIAL（**无跨语言契约兼容步骤**）。
-- CI 均一化：仅 6 个 workflow，多数 `*-service` 无独立 CI → PARTIAL。
+- CI 均一化：仅 5 个 workflow，多数 `*-service` 无独立 CI → PARTIAL。
 - 灰度：`edge-gateway/.../AgentCanaryRoutingFilter.java` + `AgentCanaryProperties.java` → PARTIAL（仅 Agent 域）。
 
 ## Reliability Capabilities — PARTIAL→MATURE (FACT)
@@ -95,7 +94,7 @@ RAG / Tool Calling / MCP surface / NL2SQL / 多模态 / 语音闭环留在 Java�
 
 | 维度 | 成熟度 | 关键短板 |
 |---|---|---|
-| Business | MATURE | 编排已迁出；第二业务线(tax)平台复用待固化 |
+| Business | MATURE | 编排已迁出 |
 | Platform | MATURE | 跨语言契约在 Java 侧无承载/校验 |
 | Engineering | PARTIAL | cutover CI 缺契约兼容步骤；跨服务 CI 不均一 |
 | Reliability | PARTIAL→MATURE | 存量任务排空能力缺失；跨语言回滚缺演练 |

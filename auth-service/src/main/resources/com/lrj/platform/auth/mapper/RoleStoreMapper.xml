@@ -10,6 +10,8 @@
     <!-- 种子只用于从未初始化的库；墓碑也证明曾经初始化，重启不能复活删除数据。 -->
 <select id="readInit3" resultType="java.lang.Integer">
         SELECT COUNT(*) FROM ROLES
+        <!-- 仅忽略迁移自动生成并随即退役的占位记录，用户删除的角色仍阻止再次初始化。 -->
+        WHERE NOT (DELETED=1 AND CREATED_AT=0 AND VERSION=1 AND COALESCE(DESCRIPTION,'')='retired-demo-v3')
     </select>
     <select id="readFindByName1" resultType="com.lrj.platform.auth.mapper.RoleStoreRow">
         SELECT NAME, DESCRIPTION FROM ROLES WHERE DELETED=0 AND (NAME=#{name})

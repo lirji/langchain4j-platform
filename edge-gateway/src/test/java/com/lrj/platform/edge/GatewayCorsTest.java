@@ -39,7 +39,7 @@ class GatewayCorsTest {
         assertThat(gateway.getRoutes()).extracting(route -> route.getId()).containsExactly(
                 "auth", "analytics", "conversation", "workflow", "knowledge-ingestion",
                 "knowledge-admin", "knowledge", "agent", "async-task", "channel", "interop",
-                "vision", "voice", "order", "tax");
+                "vision", "voice", "order");
         assertThat(client.getConnectTimeout()).isEqualTo(3456);
         assertThat(client.getPool().getMaxIdleTime()).hasSeconds(11);
         assertThat(client.getPool().getMaxLifeTime()).hasSeconds(31);

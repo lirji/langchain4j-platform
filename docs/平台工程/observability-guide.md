@@ -14,7 +14,7 @@
 
 > 阅读约定：
 > - **业务接口**统一经边缘网关 `http://localhost:8080` + `-H 'X-Api-Key: dev-key-acme'`（网关校验 key → 签发内部 JWT → 路由下游）。
-> - **Actuator 属于运维面，既不经边缘网关、也不在业务端口上**——每个 Java 服务把 actuator 搬到了独立的 **management 端口 = 业务端口 + 1000**（`MANAGEMENT_PORT`）。运维面直连该端口（内网/本地）：edge-gateway `:9080`、conversation `:9081`、workflow `:9082`、analytics `:9083`、knowledge `:9084`、agent `:9085`、async-task `:9086`、channel `:9087`、interop `:9088`、eval `:9089`、vision `:9090`、voice `:9091`、auth `:9092`、order `:9093`、tax `:9094`、config-server `:9888`。**AgentScope 编排运行时是例外**：它是单端口应用，`/metrics`、`/health`、`/readiness` 都在业务端口 `:8085`。
+> - **Actuator 属于运维面，既不经边缘网关、也不在业务端口上**——每个 Java 服务把 actuator 搬到了独立的 **management 端口 = 业务端口 + 1000**（`MANAGEMENT_PORT`）。运维面直连该端口（内网/本地）：edge-gateway `:9080`、conversation `:9081`、workflow `:9082`、analytics `:9083`、knowledge `:9084`、agent `:9085`、async-task `:9086`、channel `:9087`、interop `:9088`、eval `:9089`、vision `:9090`、voice `:9091`、auth `:9092`、order `:9093`、config-server `:9888`。**AgentScope 编排运行时是例外**：它是单端口应用，`/metrics`、`/health`、`/readiness` 都在业务端口 `:8085`。
 > - **为什么要拆端口**：业务端口上挂着内部 JWT 校验 filter，而内部 JWT 只活 5 分钟——Prometheus 和 K8s probe 拿不到能长期使用的静态凭据，抓取和探活就必然失败。Spring Boot 的 management 端口跑在独立子上下文里，天然不经过父上下文的租户 filter，因此运维面免鉴权、业务面鉴权不变（第 3.3 节有验证）。该端口**只在内网/集群内暴露，不要发布到公网**。
 > - 三条线**默认都无需任何外部基础设施**：traceId 纯内存 MDC；OTel 关着且开着也只走 OTLP HTTP，不引 gRPC；指标在进程内 Micrometer registry。
 
@@ -153,14 +153,14 @@ curl -X POST 'http://localhost:8080/chat?chatId=u1' \
 ### 3.1 各服务暴露了什么（Actuator exposure）
 
 每个服务独立暴露自己的 Actuator（单体是一个进程一套端点，微服务是**每服务一套**、各自一个 management 端口）。
-**`health,info,prometheus` 是全服务基线**——16 个常驻 Java 服务无一例外，否则同一套抓取配置会漏掉一部分进程。
+**`health,info,prometheus` 是全服务基线**——15 个常驻 Java 服务无一例外，否则同一套抓取配置会漏掉一部分进程。
 在此之上按能力追加端点：
 
 | 追加端点 | 服务 | 说明 |
 | --- | --- | --- |
 | `tokenbudget,cost` | conversation `:9081`、agent `:9085`、vision `:9090` | 引了 `platform-metering` 的 LLM 服务，见 3.4 |
 | `gateway` | edge-gateway `:9080` | Spring Cloud Gateway 自带的路由端点 |
-| （仅基线） | workflow `:9082`、analytics `:9083`、knowledge `:9084`、async-task `:9086`、channel `:9087`、interop `:9088`、eval `:9089`、voice `:9091`、auth `:9092`、order `:9093`、tax `:9094`、config-server `:9888` | — |
+| （仅基线） | workflow `:9082`、analytics `:9083`、knowledge `:9084`、async-task `:9086`、channel `:9087`、interop `:9088`、eval `:9089`、voice `:9091`、auth `:9092`、order `:9093`、config-server `:9888` | — |
 
 > 这条基线由 `deploy/test-observability-config.sh` 静态守住（CI 的 supply-chain workflow 里跑）：任一服务少了
 > `prometheus`、少了 management 端口、management 端口不等于业务端口 +1000，或没进抓取配置，门禁直接失败。
@@ -214,7 +214,7 @@ curl -X POST 'http://localhost:8080/chat?chatId=u1' \
 
 | 文件 | 内容 |
 | --- | --- |
-| `deploy/prometheus/prometheus.yml` | 14 个默认拓扑 Java 服务（management 端口 + `/actuator/prometheus`）+ AgentScope（`:8085/metrics`）。每个 target 带 `service` 标签，告警文案直接引用它。`agent-service`（`legacy-agent` profile）与 `eval-service`（`evaluation` profile）默认不启动，故意不在列表里——列进去只会制造长期 `up==0` 噪声 |
+| `deploy/prometheus/prometheus.yml` | 13 个默认拓扑 Java 服务（management 端口 + `/actuator/prometheus`）+ AgentScope（`:8085/metrics`）。每个 target 带 `service` 标签，告警文案直接引用它。`agent-service`（`legacy-agent` profile）与 `eval-service`（`evaluation` profile）默认不启动，故意不在列表里——列进去只会制造长期 `up==0` 噪声 |
 | `deploy/prometheus/alerts.yml` | 8 条规则，见 3.5 |
 
 起 Prometheus（`observability` profile，不影响默认栈）：
@@ -412,7 +412,7 @@ p50·p95·p99 / Token Usage / Error Rate / 24h Token Spend / Health / Request Co
 | --- | --- | --- | --- |
 | `/actuator/health` | GET | 全部 | 健康（含 `gateway` TCP 探测、liveness/readiness group） |
 | `/actuator/info` | GET | 全部 | 构建信息 |
-| `/actuator/prometheus` | GET | **全部 16 个 Java 服务** | Micrometer 指标抓取（Prometheus 的抓取目标） |
+| `/actuator/prometheus` | GET | **全部 15 个 Java 服务** | Micrometer 指标抓取（Prometheus 的抓取目标） |
 | `/metrics` | GET | agentscope-orchestrator（业务端口 `:8085`） | AgentScope 侧指标，同为免鉴权运维端点 |
 | `/actuator/tokenbudget` | GET | conversation/agent/vision | 各租户当日 token 用量/配额快照 |
 | `/actuator/cost` | GET | conversation/agent/vision | 各租户当日成本 USD 快照（成本归因开启时有数） |

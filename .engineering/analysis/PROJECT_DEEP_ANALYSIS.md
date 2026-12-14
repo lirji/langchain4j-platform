@@ -38,7 +38,7 @@
 - 入站身份换发与租户传播
 - RAG 入库/检索、对话增强、评测、视觉/语音（语音默认关）
 - 退款审批工作流与终态通知
-- NL2SQL、订单只读、发票规则审查
+- NL2SQL、订单只读
 - 异步任务中心、渠道出站
 
 **系统不负责**
@@ -92,7 +92,7 @@
 | `async-task-service` | 服务 | 任务状态、SSE、webhook outbox |
 | `channel-service` | 服务 | 出站/入站；Kafka 监听依赖 eventbus |
 | `interop-service` | 服务 | A2A SSE、MCP 工具面 |
-| `eval` / `vision` / `voice` / `order` / `tax` | 服务 | 评测、图像、语音（默认关）、订单只读、发票风控 |
+| `eval` / `vision` / `voice` / `order` | 服务 | 评测、图像、语音（默认关）、订单只读 |
 | `config-server` | 服务 | 可选；`optional:configserver` |
 | `capability-showcase-frontend` | 非 Maven | 能力试用控制台 |
 
@@ -115,7 +115,6 @@
 | 7 | NL2SQL | `POST /chat/sql` | 只读 SELECT 结果或护栏拒绝 |
 | 8 | 异步任务 + SSE | `/async/tasks` + `/stream` | 状态机终态 + 可选 webhook |
 | 9 | A2A 真流式 | `POST /interop/a2a` `message/stream` | SSE 代理 conversation `/chat/stream` |
-| 10 | 发票风险审查 | `POST /tax/invoices/review` | 规则结论 + 可选 RAG/AI 说明 |
 
 ---
 
@@ -134,7 +133,6 @@
 | `AsyncTask` | 任务 | PENDING→RUNNING→终态；lease epoch 冲突 409 |
 | `AgentDecision` / `AgentAction` | 编排 | 高风险动作条件装配；循环有 LOOP/MAX_STEPS |
 | Order | 只读实体 | `tenant_id` + orderNo |
-| 发票审查批次 | 无持久聚合 | 规则引擎权威，AI 不改判定 |
 
 没有把 Redis 当订单/审批账本。
 
@@ -176,7 +174,7 @@
 
 | 技术 | 用在哪条链 | 解决什么 | 状态 |
 |---|---|---|---|
-| Java 21 / Spring Boot 3.3.5 / Cloud 2023.0.3 | 全部服务 | 运行时 | 已实现 |
+| Java 21 / Spring Boot 4.0.10 / Cloud 2025.1.5 | 全部服务 | 运行时 | 已实现 |
 | LangChain4j `OpenAiChatModel` | 所有 LLM | 对接 LiteLLM，无 Java provider 分支 | 已实现 |
 | Spring Cloud Gateway | 入站 | 鉴权换发 + 路由 + 限流 | 已实现 |
 | JJWT HS256 / 可选 RS256 | 租户传播 | 短时内部令牌 | 已实现 |
@@ -255,8 +253,8 @@ Possible Evolution: RS256 + NetworkPolicy 只允许 edge。
 ```text
 Problem: 模型会幻觉、循环、生成写语句。
 Why Difficult: 超时既不能当成功也不能当失败。
-Current Solution: 退款 ServiceTask degrade 不炸引擎；Agent LOOP/MAX_STEPS；SqlGuard 只读；税票规则权威。
-Key Implementation: ServiceTaskDelegates.withRetry；DeepAgentService；SqlGuard；TaxInvoiceRuleEngine。
+Current Solution: 退款 ServiceTask degrade 不炸引擎；Agent LOOP/MAX_STEPS；SqlGuard 只读。
+Key Implementation: ServiceTaskDelegates.withRetry；DeepAgentService；SqlGuard。
 Trade-off: degrade 可能留下低质量审批意见。
 Failure Scenario: NL2SQL 绕过护栏（若白名单配错）。
 Risk: Java Agent 与 AgentScope 双栈行为差。
@@ -274,7 +272,6 @@ CRUD 列表、普通 Controller、单纯 Redis get/set 不进本节。
 3. **接口 + 条件实现**：内存/Noop 默认，Jdbc/Redis/Kafka/Http 可开，单测不绑基础设施。
 4. **检索可见性门闩**：多源写入后 registry 提交才可查。
 5. **DB lease Outbox**：不用 Redis 锁做多实例抢占。
-6. **税票规则权威、AI 只叙事**：幻觉不能改判定。
 7. **高风险 Agent 动作默认关**：code_exec/mcp/browser。
 8. **ChatModelListener SPI**：审计、计量、OTel 同一挂载点。
 
@@ -307,7 +304,7 @@ Spring Boot / MySQL /「用了 Redis」本身不是亮点。
 - **语义缓存**：租户 Hash `HVALS` 后应用侧余弦，大租户会扫全桶。
 - **超时**：edge 下游 connect 3s；`RequestDeadlineFilter` 绝对 deadline；出站熔断计 5xx/IO。
 - **重试**：outbox/ingest 有界；Agent brain 默认少次；无 Resilience4j Retry。
-- **降级**：知识库失败空 hits 继续聊；tax AI 失败规则仍出；workflow LLM degrade。
+- **降级**：知识库失败空 hits 继续聊；workflow LLM degrade。
 - **恢复**：ingest reconciler；async orphan reaper **默认关**。
 - **单点**：HS256 密钥；默认 AgentScope 进程；LiteLLM。
 
@@ -345,7 +342,7 @@ Spring Boot / MySQL /「用了 Redis」本身不是亮点。
 
 扩展点真实存在：`AgentAction`、`RetrievalSource`、向量/图谱/job store 多实现、`ChatModelListener`、eventbus Publisher、渠道 dispatcher。
 
-规则引擎仅税票确定性规则，不是 Drools 中台。工作流是单条退款 BPMN，不是通用流程平台。DAG 在 Java Agent 与 AgentScope。
+工作流是单条退款 BPMN，不是通用流程平台。DAG 在 Java Agent 与 AgentScope。
 
 没有扩展点的地方不编：例如订单没有策略插件。
 
@@ -353,7 +350,7 @@ Spring Boot / MySQL /「用了 Redis」本身不是亮点。
 
 ## 16. 工程质量分析
 
-- **测试**：约 281 个 `*Test.java`，以 POJO + mock + H2 为主。CI `.github/workflows/supply-chain.yml` 执行 `mvn -B -DskipITs test`。本分析会话 **未跑测试 → UNVERIFIED**。
+- **测试**：374 个 `*Test.java`，以 POJO + mock + H2 为主。CI `.github/workflows/supply-chain.yml` 执行 `mvn -B -DskipITs test`。本分析会话 **未跑测试 → UNVERIFIED**。
 - **聚焦测试**：workflow outbox 原子性、ingest recovery、ParallelRetrievalExecutor 租户、InternalToken。
 - **缺口**：几乎不启 Spring 上下文；开关组合、Casdoor JWKS、真实 Qdrant 不在 PR 主路径。
 - **观测**：traceId、actuator、可选 OTel、审计 listener。无独立 alerting 代码。
@@ -436,7 +433,7 @@ Spring Boot / MySQL /「用了 Redis」本身不是亮点。
 4. 负责退款审批通知，覆盖流程终态与 webhook/事件投递的完整链路，设计本地事务写入消息表、租约抢占与有界重试，基于 Flowable 与 outbox 表实现可补偿通知。
 5. 负责模型接入面，覆盖业务服务到 LiteLLM 的完整调用链，设计单一 ChatModel 与监听器挂载，基于 OpenAI 兼容客户端落地审计与用量计量。
 6. 负责对话安全编排，覆盖注入检查、检索增强、生成与输出脱敏的完整链路，设计拦截后不进模型的阻断档，基于护栏与语义缓存实现可降级问答。
-7. 负责分析与财税辅助，覆盖 NL2SQL 只读执行与发票规则审查的完整链路，设计 SQL 护栏和「规则出结论、模型只说明」，基于只读账号与确定性规则实现受控智能。
+7. 负责 NL2SQL 只读执行，使用 SQL 护栏和只读账号限制数据访问。
 
 ---
 

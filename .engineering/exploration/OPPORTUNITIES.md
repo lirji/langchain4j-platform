@@ -111,9 +111,9 @@
 
 ### O9 跨服务 CI 均一化 + 新业务线接入脚手架（P2）
 - Capability：Per-service CI template + business-line onboarding scaffold。
-- Current：6 个 workflow vs 16+ 服务；`tax-service` 作为新业务线自带独立 CI（`tax-ai-ci.yml`），共享能力靠既有 service 复制装配。
+- Current：5 个 workflow 与多个服务；共享能力靠既有 service 复制装配。
 - Problem：跨服务回归靠人工；新业务线重复装配 JWT/租户/事件/审计/计量。
-- Evidence：`.github/workflows/`（6 yml）；`tax-service`(29 files)；`platform-*` autoconfig。
+- Evidence：`.github/workflows/`（5 yml）；`platform-*` autoconfig。
 - Proposed：模板化「build+test（+SBOM 增量）」CI 作为 PR 必需检查，复用 `mvn -pl <svc> -am test` 约定；在 `platform-*` 沉淀新服务模板与接入 Checklist。
 - Value：业务=接入更快；工程=回归护栏 + 减少 copy 漂移。
 - Complexity：LOW-MEDIUM。Risk：LOW。

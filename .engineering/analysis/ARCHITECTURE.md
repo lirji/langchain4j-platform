@@ -16,7 +16,7 @@ Brownfield 微服务 AI 平台：
 1. **边缘 API 网关** `edge-gateway`（Spring Cloud Gateway / WebFlux :8080）是唯一对外入口。
 2. **LLM 网关** LiteLLM 在 Java 进程外；`GatewayChatModelFactory` 只建 OpenAI 兼容客户端。
 3. **共享内核** `platform-*` 通过 `META-INF/spring/...AutoConfiguration.imports` 注入各 servlet 服务。
-4. **按限界上下文拆进程**：对话、知识、工作流、分析、任务、渠道、互操作、订单、税票等。
+4. **按限界上下文拆进程**：对话、知识、工作流、分析、任务、渠道、互操作、订单等。
 5. **默认 Agent 流量** 指向仓外 `agentscope-orchestrator`；本仓 `agent-service` 为整服务回滚。
 
 风格标签（有代码才标）：微服务、网关、插件化 `@ConditionalOnProperty`、可选事件驱动、工作流引擎。不是 CQRS/Event Sourcing/Hexagonal 全套。
@@ -40,7 +40,6 @@ flowchart TB
     ASYNC[async-task-service]
     CH[channel-service]
     IO[interop-service]
-    TAX[tax-service]
     ORD[order-service]
   end
   FE --> EG
@@ -55,7 +54,6 @@ flowchart TB
   EG --> ASYNC
   EG --> CH
   EG --> IO
-  EG --> TAX
   EG --> ORD
   CONV --> LLM
   CONV --> KNOW
@@ -67,7 +65,6 @@ flowchart TB
   WF --> ASYNC
   IO --> CONV
   IO --> AG
-  TAX --> KNOW
   KNOW --> LLM
 ```
 ![Mermaid (2).png](../../../../../Downloads/Mermaid%20%282%29.png)
@@ -75,7 +72,7 @@ flowchart TB
 
 ## 2. Module Topology
 
-根 `pom.xml` 聚合 25 个模块：7 个 `platform-*` + `database-migrations` + `config-server` + 16 个服务（含 `edge-gateway`）。
+根 `pom.xml` 聚合 24 个模块：8 个 `platform-*` + `database-migrations` + `config-server` + 14 个服务（含 `edge-gateway`）。
 
 前端 `capability-showcase-frontend` 不在 reactor。
 
@@ -119,7 +116,6 @@ edge 是 reactive filter 链，不是 servlet MVC。
 | 异步任务 | `async_task` | 是 |
 | 订单 | `order_service` | 只读 |
 | NL2SQL 演示 | `nl2sql_demo` 只读账号 | analytics 不写 |
-| 税票 | 无业务库 | 调 knowledge 检索 |
 
 跨上下文用 HTTP/事件，不用 JOIN。
 

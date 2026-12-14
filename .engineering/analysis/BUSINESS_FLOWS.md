@@ -315,27 +315,3 @@ compose：`AGENT_URI` → `agentscope-orchestrator:8085`。`AgentCanaryRoutingFi
 | 一致性 | N/A |
 | 最终结果 | `SseEmitter` |
 | 可信度 | CONFIRMED |
-
----
-
-## Flow 10 — 发票风险审查
-
-| 项 | 内容 |
-|---|---|
-| 业务目标 | 批次发票风险结论，模型不得改判定 |
-| 入口 | `POST /tax/invoices/review` scope `tax-review` |
-| Controller | `TaxInvoiceReviewController.review` |
-| Application | `TaxInvoiceReviewService.review` |
-| Domain | `TaxInvoiceRuleEngine` 权威；`TaxNarrator` 可选 AI |
-| Repository | N/A |
-| Database | 无业务表 |
-| Cache | N/A |
-| MQ | N/A |
-| Third-party | `HttpTaxKnowledgeClient` → `/rag/query` category tax-policy；LiteLLM |
-| 状态变化 | 审计事件 `TAX_INVOICE_REVIEWED` |
-| 事务边界 | N/A |
-| 异常路径 | RAG/AI 失败降级空证据/确定性说明 |
-| 幂等 | 未见表级幂等（PARTIAL：重复提交会再审） |
-| 一致性 | 规则结果不依赖 RAG |
-| 最终结果 | 规则命中 + 叙事 |
-| 可信度 | CONFIRMED（幂等 PARTIAL） |

@@ -36,6 +36,33 @@ class JdbcRbacMigrationTest {
     }
 
     @Test
+    void retiredDemoDoesNotBlockFirstSeedOrResurrectDeletedRoles() {
+        DataSource ds = h2("demo_retired");
+        var roles = new JdbcRoleStore(ds, new AuthProperties());
+        assertThat(roles.findByName("admin").orElseThrow().scopes()).contains("role-admin").doesNotContain("tax-review");
+        assertThat(roles.findByName("tax-analyst")).isEmpty();
+        new JdbcTemplate(ds).update("UPDATE ROLES SET DELETED=1 WHERE DELETED=0");
+        assertThat(new JdbcRoleStore(ds, new AuthProperties()).findByName("admin")).isEmpty();
+    }
+
+    @Test
+    void customizedLegacyRoleRetainsOtherPermissionsAndMembership() {
+        DataSource ds = rawH2("custom_demo");
+        var jdbc = new JdbcTemplate(ds);
+        jdbc.execute("CREATE TABLE ROLES (NAME VARCHAR(128) PRIMARY KEY, SCOPES VARCHAR(1024), "
+                + "DESCRIPTION VARCHAR(256), CREATED_AT BIGINT NOT NULL)");
+        jdbc.execute("INSERT INTO ROLES VALUES ('tax-analyst','analytics','custom',9)");
+        jdbc.execute("CREATE TABLE USER_ROLE (USERNAME VARCHAR(128), ROLE_NAME VARCHAR(128), "
+                + "CREATED_AT BIGINT NOT NULL, PRIMARY KEY(USERNAME, ROLE_NAME))");
+        jdbc.execute("INSERT INTO USER_ROLE VALUES ('carol','tax-analyst',9)");
+        SchemaMigrationRunner.migrate(ds, SchemaName.AUTH);
+        var roles = new JdbcRoleStore(ds, noSeed());
+        assertThat(roles.findByName("tax-analyst").orElseThrow().scopes()).contains("analytics").doesNotContain("tax-review");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM USER_ROLE WHERE USERNAME='carol' AND DELETED=0",
+                Integer.class)).isOne();
+    }
+
+    @Test
     void emptyDb_seedsUsersAndRelations() {
         JdbcUserAccountStore store = new JdbcUserAccountStore(h2("mig_empty"), hasher, new AuthProperties());
         UserAccount alice = store.findByUsername("alice").orElseThrow();

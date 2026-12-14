@@ -25,12 +25,11 @@
 | E18 | LangChain4j `TokenStream` 无 cancel API，Java emitter 关闭不能等同上游取消 | G5/O6 | Documentation | 同 E17，前置条件 4 | FACT |
 | E19 | `micrometer-registry-prometheus` 仅出现在 1 个服务 | G6/O4 | Dependency | `rg micrometer-registry-prometheus --glob 'pom.xml' -l` → 仅 `async-task-service/pom.xml` | FACT |
 | E20 | OTel tracing 与 traceId 跨语言透传已具备 | 可观测 | Class | `platform-observability/.../otel/OtelTracingAutoConfiguration.java`、`TraceIdFilter.java`、`OutboundTraceForwarder.java`；`agentscope-platform` README（传播 `X-Trace-Id`） | FACT |
-| E21 | 只有 6 个 GitHub workflow，服务却 16+ | G7/O9 | CI Config | `.github/workflows/`：`agentscope-cutover-ci`、`capability-showcase-frontend-ci`、`coding-agent-kit-ci`、`edge-gateway-ci`、`supply-chain`、`tax-ai-ci` | FACT |
+| E21 | 只有 5 个 GitHub workflow 覆盖多个服务 | G7/O9 | CI Config | `.github/workflows/`：`agentscope-cutover-ci`、`capability-showcase-frontend-ci`、`coding-agent-kit-ci`、`edge-gateway-ci`、`supply-chain` | FACT |
 | E22 | Java `eval-service` 只读消费 Python Shadow v4，不重跑 Agent 评测 | 评测边界 | Class | `eval-service/.../AgentScopeShadowReportReader.java`（拒绝 v3 / 缺 dataset / 非法 digest）；`docs/架构边界/evaluation-control-plane.md` | FACT |
 | E23 | Python 侧存在 19 项 `agent-production-evidence.v1` 发布门禁，默认 `decision=NO_GO` | O8 | Documentation | `agentscope-platform/CODEX_PROGRESS.md`（AC-16）；`scripts/test_production_runbook.py` | FACT |
 | E24 | Java 侧有 4 组静态配置门禁脚本 | O8 | Script | `deploy/test-{production-cutover,runtime-hardening,database-migration,supply-chain}-config.sh` | FACT |
 | E25 | 生产结论仍为 NO-GO：真实模型 shadow/canary、任务排空、回滚演练、目标环境证据均缺 | 风险 R3/R5 | Documentation | `agentscope-platform/CODEX_PROGRESS.md`「未完成」段 | FACT |
-| E26 | `tax-service` 为新业务线（29 files + 独立 CI），是平台化触发信号 | O9 | Code + CI | `tax-service/`、`.github/workflows/tax-ai-ci.yml` | FACT |
 | E27 | 无 `@Cacheable`/Caffeine 使用，无读热点证据 | N4 | Code Absence | `rg @Cacheable\|Caffeine` → 0 命中 | FACT |
 | E28 | 无报表/CDC/数仓代码，schema 为常规业务表 | N5 | Code Absence | `database-migrations/.../db/migration/**/V*.sql` | FACT |
 | E29 | `mvn -DskipTests package` 在 `platform-eventbus` testCompile 失败（他仓记录，本仓未复验） | 工程缺口 | Documentation | `agentscope-platform/CODEX_PROGRESS.md`「当前问题」段 | NEEDS_VERIFICATION |
