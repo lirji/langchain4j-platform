@@ -428,6 +428,11 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"   # 仅切回可选 Ollama embedding provider 时使用
     environment:
+      # 复用入库数据库启用反馈、审核和评测。账号沿用服务本地默认值或显式注入。
+      RAG_INGESTION_STORE: ${RAG_INGESTION_STORE:-jdbc}
+      RAG_INGESTION_DB_URL: ${RAG_INGESTION_DB_URL:-jdbc:mysql://mysql:3306/knowledge_ingestion?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+      RAG_INGESTION_DB_USER: ${RAG_INGESTION_DB_USER:-knowledge_ingestion_app}
+      RAG_INGESTION_DB_PASSWORD:
       # combined 默认带本地 OCR 引擎；只识别 PDF 候选页，可显式 false 回退。
       RAG_PARSING_OCR_ENABLED: ${RAG_PARSING_OCR_ENABLED:-true}
       RAG_PARSING_OCR_LANGUAGES: ${RAG_PARSING_OCR_LANGUAGES:-chi_sim+eng}
@@ -534,6 +539,8 @@ services:
       SPRING_DATA_REDIS_HOST: ${REDIS_HOST:-redis}
       SPRING_DATA_REDIS_PORT: ${REDIS_PORT:-6379}
     depends_on:
+      migrate-knowledge-ingestion:
+        condition: service_completed_successfully
       migrate-knowledge-graph:
         condition: service_completed_successfully
       redis:

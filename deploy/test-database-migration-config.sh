@@ -92,6 +92,7 @@ compose_dependencies=(
   'workflow-service:migrate-workflow'
   'analytics-service:migrate-analytics-demo'
   'knowledge-service:migrate-knowledge-graph'
+  'knowledge-service:migrate-knowledge-ingestion'
   'channel-service:migrate-channel'
   'order-service:migrate-order'
   'conversation-service:migrate-conversation'
@@ -108,7 +109,9 @@ for dependency in "${compose_dependencies[@]}"; do
 done
 
 if ! jq -e '
-  .services["knowledge-ingest-api"].depends_on["migrate-knowledge-ingestion"].condition
+  .services["knowledge-query"].environment.RAG_INGESTION_STORE == "memory"
+  and .services["knowledge-query"].environment.RAG_INGESTION_DB_PASSWORD == ""
+  and .services["knowledge-ingest-api"].depends_on["migrate-knowledge-ingestion"].condition
     == "service_completed_successfully"
   and .services["knowledge-ingest-worker"].depends_on["migrate-knowledge-ingestion"].condition
     == "service_completed_successfully"
