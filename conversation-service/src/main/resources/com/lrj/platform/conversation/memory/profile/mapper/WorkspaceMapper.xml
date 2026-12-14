@@ -15,6 +15,15 @@
     <if test="term != ''">AND LOCATE(#{term},TITLE)>0</if>
     ORDER BY CREATED_AT DESC,ASSET_ID LIMIT 50 OFFSET #{offset}
   </select>
+  <select id="references" resultType="com.lrj.platform.conversation.memory.profile.mapper.WorkspaceMapper$Asset">
+    SELECT <include refid="fields"/> FROM WORKSPACE_ASSET a
+    WHERE TENANT_KEY=#{tenant} AND DELETED=0 AND KIND IN ('agent','app','prompt')
+      AND (OWNER_KEY=#{owner} OR RELEASE_STATE='TEAM') AND RELEASE_STATE IN ('TEAM','PERSONAL')
+      AND REVISION=(SELECT MAX(b.REVISION) FROM WORKSPACE_ASSET b WHERE b.TENANT_KEY=#{tenant}
+        AND b.ASSET_ID=a.ASSET_ID AND b.DELETED=0 AND b.RELEASE_STATE!='DRAFT')
+      AND LOCATE(#{id},PAYLOAD)>0
+    ORDER BY CREATED_AT DESC,ASSET_ID LIMIT 51
+  </select>
   <select id="latest" resultType="com.lrj.platform.conversation.memory.profile.mapper.WorkspaceMapper$Asset">
     SELECT <include refid="fields"/> FROM WORKSPACE_ASSET WHERE TENANT_KEY=#{tenant} AND ASSET_ID=#{id} AND DELETED=0
     <if test="live">AND RELEASE_STATE!='DRAFT'</if> ORDER BY REVISION DESC LIMIT 1

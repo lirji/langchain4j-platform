@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReleaseImpact from './ReleaseImpact.vue'
 import AssetPicker from './AssetPicker.vue'
 import { computed, ref } from 'vue'
 import { useSessionStore } from '../../stores/session'
@@ -23,7 +24,33 @@ const plugins = useRead(
 )
 const available = (id: string) => plugins.data.value?.some((v) => v.id === id && v.enabled)
 const term = ref('')
-const items = useRead((ctx) => list(props.kind, ctx, offset.value, term.value))
+const market = ref(false)
+const items = useRead((ctx) => list(props.kind, ctx, offset.value, term.value, market.value))
+const keyState = ref('')
+async function checkKey() {
+  const v = draft.value
+  if (!v || busy.value) return
+  const { signal } = request.fresh()
+  busy.value = true
+  keyState.value = ''
+  try {
+    const { seconds } = await governanceJson<{ seconds: number }>(
+      root + '/keys/' + v.id,
+      session.runContext(signal),
+    )
+    if (!signal.aborted)
+      keyState.value =
+        seconds === -2
+          ? '未设置或已过期'
+          : seconds === -1
+            ? '未设置有效期，请轮换'
+            : (seconds < 604800 ? '即将过期 · ' : '') + '剩余约 ' + Math.ceil(seconds / 3600) + ' 小时'
+  } catch (e) {
+    if (!signal.aborted) keyState.value = humanizeError(e)
+  } finally {
+    busy.value = false
+  }
+}
 const sample = ref(0),
   secret = ref('')
 const draft = ref<Asset>(),
@@ -67,6 +94,7 @@ function choose(v?: Asset) {
             ? { provider: 'LiteLLM', model: catalog.data.value?.models[0], fallback: '', rpm: 30 }
             : { prompt: '', model: '', tool: 'none', library: '' },
       }
+  keyState.value = ''
   runs.value = []
   secret.value = ''
   sample.value = 0
@@ -113,6 +141,7 @@ async function manageKey(revoke: boolean) {
     return
   const { signal } = request.fresh()
   busy.value = true
+  keyState.value = ''
   secret.value = note.value = error.value = ''
   try {
     const result = await governanceJson<{ secret: string }>(
@@ -167,9 +196,11 @@ async function act(action: string) {
       if (signal.aborted) return
       sample.value = 0
       secret.value = ''
+      keyState.value = ''
       draft.value = updated
       dirty.value = false
       versions.value = []
+      market.value = false
       note.value = '已保存 v' + updated.revision + ' · ' + states[updated.state]
       turn(0)
     } else {
@@ -200,6 +231,14 @@ async function act(action: string) {
   } finally {
     busy.value = false
   }
+}
+function searchAll() {
+  term.value = search.value.trim()
+  turn(0)
+}
+function clearRuns() {
+  runs.value = []
+  output.value = ''
 }
 </script>
 <template>
@@ -233,19 +272,11 @@ async function act(action: string) {
           v-model="search"
           maxlength="120"
           placeholder="按名称跨页搜索"
-          @keydown.enter.prevent="
-            term = search.trim()
-            turn(0)
-          "
-        /><button
-          class="link"
-          @click="
-            term = search.trim()
-            turn(0)
-          "
+          @keydown.enter.prevent="searchAll"
+        /><button class="link" @click="searchAll">搜索全部</button>
+        <label v-if="kind === 'app'"
+          ><input type="checkbox" v-model="market" @change="turn(0)" /> 应用市场 · 仅看生效发布版</label
         >
-          搜索全部
-        </button>
         <button
           class="card"
           v-for="v in filtered"
@@ -371,6 +402,11 @@ async function act(action: string) {
               探测主模型
             </button>
           </div>
+          <ReleaseImpact
+            v-if="draft.mine && draft.revision && ['agent', 'route'].includes(kind)"
+            :key="draft.id + draft.revision"
+            :id="draft.id"
+          />
           <details v-for="v in versions" :key="v.revision">
             <summary>v{{ v.revision }} · {{ states[v.state] }} · {{ knowledgeDate(v.createdAt) }}</summary>
             <div class="comparison" v-if="v.config.prompt">
@@ -411,7 +447,10 @@ Content-Type: application/json
               响应字段包括 reply、model、elapsed（毫秒）及 fallback。403 表示权限或密钥无效，404
               表示资源未发布或已停用，409 表示依赖已变更，429 表示超过限额。
             </p>
+            <a href="/workspace-client.mjs" download>下载 JavaScript 调用客户端</a>
             <div class="row" v-if="draft.mine">
+              <button class="link" :disabled="busy" @click="checkKey">查询密钥有效期</button>
+              <span role="status">{{ keyState }}</span>
               <button class="btn btn--ghost" :disabled="busy" @click="manageKey(false)">生成或轮换密钥</button
               ><button class="btn btn--ghost" :disabled="busy" @click="manageKey(true)">撤销密钥</button>
             </div>
@@ -459,15 +498,7 @@ Content-Type: application/json
           <section class="stack" v-if="runs.length">
             <div class="line">
               <h2>本次调试记录</h2>
-              <button
-                class="link"
-                @click="
-                  runs = []
-                  output = ''
-                "
-              >
-                清空
-              </button>
+              <button class="link" @click="clearRuns">清空</button>
             </div>
             <small>仅在本页保留最近 6 次成功结果。切换配置时清空。</small>
             <details v-for="({ label, reply }, i) in runs" :key="i">

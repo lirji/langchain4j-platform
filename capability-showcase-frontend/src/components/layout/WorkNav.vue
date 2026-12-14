@@ -42,6 +42,7 @@ const groups = [
   {
     name: '运营与管理',
     items: [
+      ['接入与运行检查', '/work/readiness'],
       ['插件市场', '/work/plugins'],
       ['运营与审计', '/work/operations'],
       ['模型路由', '/work/models'],

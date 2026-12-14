@@ -1,0 +1,154 @@
+<script setup lang="ts">
+import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { governanceJson } from '../../api/governanceTransport'
+import { listDocumentsPaged } from '../../api/knowledge'
+import { listJobs, rows, useRead } from './read'
+import { list, root } from './assets'
+import type { RunContext } from '../../types/api'
+import { humanizeError } from '../../api/errors'
+import { useAuthStore } from '../../stores/auth'
+import { useSessionStore } from '../../stores/session'
+const auth = useAuthStore(),
+  session = useSessionStore()
+const canReadUsage =
+  session.credentialMode !== 'bearer' || auth.hasScope('role-admin') || auth.hasScope('usage.read')
+type Check = { name: string; to: string; state: string; info: string; ms: number }
+type Model = { label: string; calls: number; failures: number; elapsed: number }
+const auto = ref(false)
+async function inspect(
+  ctx: RunContext,
+  name: string,
+  to: string,
+  read: () => Promise<[string, string]>,
+): Promise<Check> {
+  const started = performance.now()
+  try {
+    const [state, info] = await read()
+    return { name, to, state, info, ms: Math.round(performance.now() - started) }
+  } catch (e) {
+    if (ctx.signal?.aborted) throw e
+    return { name, to, state: '未确认', info: humanizeError(e), ms: Math.round(performance.now() - started) }
+  }
+}
+const report = useRead(async (ctx) => {
+  const checks = await Promise.all([
+    inspect(ctx, '模型接入', '/work/models', async () => {
+      const c = await governanceJson<{ models: string[]; rag: boolean; mcp: boolean }>(root + '/catalog', ctx)
+      return [
+        c.models.length ? '已配置' : '待配置',
+        (c.models.join('、') || '缺少模型别名') +
+          ' · 检索客户端' +
+          (c.rag ? '已配置' : '未配置') +
+          ' · MCP ' +
+          (c.mcp ? '已配置' : '未配置'),
+      ]
+    }),
+    ...[
+      ['route', '模型路由', '/work/models'],
+      ['agent', '智能体', '/work/studio'],
+      ['app', '应用', '/work/applications'],
+    ].map(([kind, name, to]) =>
+      inspect(ctx, name, to, async () => {
+        const data = await list(kind, ctx, 0, '', true)
+        return [
+          data.length ? '已发布' : '待发布',
+          data.length
+            ? '可见发布版 ' + data.length + (data.length === 50 ? '+' : '') + ' 个'
+            : '尚无可见发布版',
+        ]
+      }),
+    ),
+    inspect(ctx, '文档目录', '/work/libraries', async () => {
+      const page = await listDocumentsPaged('tenant', 1, 10, ctx)
+      if (!Number.isInteger(page.total)) throw new Error('缺少文档总数')
+      return ['可访问', '当前租户 ' + page.total + ' 份文档']
+    }),
+    inspect(ctx, '我的任务', '/work/tasks', async () => {
+      const jobs = await listJobs(ctx)
+      const count = (s: string) => jobs.filter((j) => j.status === s).length
+      return [
+        count('FAILED') ? '有失败' : '可访问',
+        '最近 ' +
+          jobs.length +
+          ' 条中，排队 ' +
+          count('PENDING') +
+          ' · 运行 ' +
+          count('RUNNING') +
+          ' · 失败 ' +
+          count('FAILED'),
+      ]
+    }),
+    inspect(ctx, '个人请求配额', '/work/operations', async () => {
+      const q = await governanceJson<{ userUsed: number; userLimit: number }>(root + '/quota', ctx)
+      return [
+        q.userLimit && q.userUsed >= q.userLimit * 0.8 ? '接近上限' : '可访问',
+        '今日 ' + q.userUsed + ' / ' + (q.userLimit || '不限'),
+      ]
+    }),
+  ])
+  let models: Model[] = []
+  let problem = ''
+  if (canReadUsage)
+    try {
+      models = await rows<Model>(root + '/summary?group=model&days=1', ctx)
+    } catch (e) {
+      problem = humanizeError(e)
+    }
+  return { checks, models, problem, at: new Date().toLocaleTimeString() }
+})
+const warnings = computed(
+  () => report.data.value?.checks.filter((c) => !['可访问', '已配置', '已发布'].includes(c.state)).length,
+)
+let timer: ReturnType<typeof setInterval>
+onMounted(() => {
+  timer = setInterval(() => {
+    if (auto.value && !document.hidden && !report.busy.value) void report.load()
+  }, 60000)
+})
+onUnmounted(() => clearInterval(timer))
+</script>
+<template>
+  <div class="work">
+    <header class="line">
+      <h1>接入与运行检查</h1>
+      <div class="row">
+        <label><input type="checkbox" v-model="auto" /> 每分钟刷新</label
+        ><button class="btn btn--ghost" :disabled="report.busy.value" @click="report.load">重新检查</button>
+      </div>
+    </header>
+    <p class="muted">
+      按当前账号读取业务接口，不调用模型。耗时含网络往返。按模型路由、智能体、应用的顺序发布。
+    </p>
+    <p v-if="report.busy.value" role="status">正在检查…</p>
+    <p v-if="report.error.value" class="problem">{{ report.error.value }}</p>
+    <template v-if="report.data.value">
+      <section class="box stack">
+        <h2>{{ warnings }} 项需关注 · {{ report.data.value.at }}</h2>
+        <RouterLink class="line divider" v-for="c in report.data.value.checks" :key="c.name" :to="c.to">
+          <div>
+            <b>{{ c.name }} · {{ c.state }}</b>
+            <p class="muted">{{ c.info }}</p>
+          </div>
+          <span>{{ c.ms }} ms →</span>
+        </RouterLink>
+      </section>
+      <section class="box stack" v-if="canReadUsage">
+        <div class="line">
+          <h2>近 24 小时模型表现</h2>
+          <RouterLink to="/work/operations">查看趋势 →</RouterLink>
+        </div>
+        <small>依据账本保留的实际调用，最多 1 万条事件。无调用时无法判断模型可用性。</small>
+        <p v-if="report.data.value.problem" class="problem">{{ report.data.value.problem }}</p>
+        <p v-else-if="!report.data.value.models.length">暂无模型调用记录</p>
+        <div v-for="m in report.data.value.models" class="line divider" :key="m.label">
+          <b>{{ m.label }}</b
+          ><span :class="{ problem: m.failures }"
+            >{{ m.calls }} 次 · {{ m.failures }} 失败 · 成功率
+            {{ ((1 - m.failures / m.calls) * 100).toFixed(1) }}% · 平均
+            {{ Math.round(m.elapsed / m.calls) }} ms</span
+          >
+        </div>
+      </section>
+    </template>
+  </div>
+</template>

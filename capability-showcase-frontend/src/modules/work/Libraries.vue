@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReleaseImpact from './ReleaseImpact.vue'
 import { computed, ref } from 'vue'
 import { listDocumentsPaged } from '../../api/knowledge'
 import { useSessionStore } from '../../stores/session'
@@ -148,6 +149,10 @@ async function compare() {
     busy.value = false
   }
 }
+function loadVersions() {
+  baseline.value = 0
+  void snapshots.load()
+}
 </script>
 <template>
   <div class="work">
@@ -197,21 +202,17 @@ async function compare() {
           </button></template
         >
       </div>
+      <ReleaseImpact
+        v-if="current?.mine && current.revision"
+        :key="current.id + current.revision"
+        :id="current.id"
+      />
       <p role="status">{{ msg }}</p>
     </section>
     <section v-if="current" class="box stack">
       <details v-if="current.mine && current.revision">
         <summary>集合版本差异</summary>
-        <button
-          class="link"
-          :disabled="snapshots.busy.value"
-          @click="
-            baseline = 0
-            snapshots.load()
-          "
-        >
-          读取最近 30 版
-        </button>
+        <button class="link" :disabled="snapshots.busy.value" @click="loadVersions">读取最近 30 版</button>
         <p class="problem" v-if="snapshots.error.value">{{ snapshots.error.value }}</p>
         <label v-if="snapshots.data.value?.[0]?.id === current.id"
           >基准版本

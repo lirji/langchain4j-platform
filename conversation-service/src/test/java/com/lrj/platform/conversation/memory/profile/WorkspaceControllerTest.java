@@ -47,6 +47,21 @@ class WorkspaceControllerTest {
         TenantContext.set(new TenantContext.Tenant("b","alice",Set.of("ingest")));
         assertThat(c.list("library",0)).isEmpty();
         TenantContext.set(writer);
+        TenantContext.set(new TenantContext.Tenant("a","alice",Set.of("agent","role-admin","ingest")));
+        var route = UUID.randomUUID();
+        var agent = UUID.randomUUID();
+        var app = UUID.randomUUID();
+        c.save(route,new WorkspaceController.Save(0,"route","模型",new WorkspaceController.Config(
+                null,null,"primary",null,null,null,30,"test"),"TEAM"));
+        c.save(agent,new WorkspaceController.Save(0,"agent","测试",new WorkspaceController.Config(
+                null,"test",route.toString(),id.toString(),"none",null,null,null),"TEAM"));
+        var saved = c.save(app,new WorkspaceController.Save(0,"app","应用",new WorkspaceController.Config(
+                null,null,agent.toString(),null,null,null,null,null),"TEAM"));
+        assertThat(saved.config().pins()).hasSize(3).containsEntry(id.toString(),1L);
+        assertThat(c.references(id)).extracting(WorkspaceController.View::kind).containsExactlyInAnyOrder("app","agent");
+        TenantContext.set(reader);
+        assertThrows(ResponseStatusException.class,()->c.references(id));
+        TenantContext.set(writer);
         c.save(id,new WorkspaceController.Save(2,"library","撤回",config,"OFF"));
         TenantContext.set(reader);
         assertThrows(ResponseStatusException.class,()->c.live(id));

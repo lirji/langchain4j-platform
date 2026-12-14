@@ -33,6 +33,11 @@ class ApplicationControllerTest {
         when(assets.live(app)).thenReturn(new View(app.toString(),1,"app","app",ref,"TEAM",1,true));
         when(assets.live(agent)).thenReturn(selected);
         TenantContext.set(new TenantContext.Tenant("one","user",Set.of("agent")));
+        assertThatThrownBy(() -> endpoint.keyStatus(app)).isInstanceOf(ResponseStatusException.class);
+        var liveApp = assets.live(app);
+        when(assets.history(app,Long.MAX_VALUE)).thenReturn(List.of(liveApp));
+        when(redis.getExpire(anyString())).thenReturn(3600L);
+        assertThat(endpoint.keyStatus(app)).containsOnly(entry("seconds",3600L));
         var old=endpoint.rotate(app).get("secret");
         assertThat(saved).doesNotContainValue(old);
         var key=endpoint.rotate(app).get("secret");

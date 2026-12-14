@@ -41,6 +41,7 @@ const routes: RouteRecordRaw[] = [
   },
   { path: '/', name: 'overview', component: () => import('../modules/work/Home.vue') },
   { path: '/developer', name: 'developer', component: () => import('../modules/OverviewView.vue'), meta: { title: '开发者中心' } },
+  { path: '/work/readiness', component: () => import('../modules/work/Readiness.vue'), meta: { title: '接入与运行检查' } },
   { path: '/work/history', component: () => import('../modules/work/History.vue'), meta: { title: '流程记录' } },
   { path: '/work/libraries', component: () => import('../modules/work/Libraries.vue'), meta: { title: '知识库管理' } },
   { path: '/work/models', props: {kind:'route',title:'模型路由'}, component: () => import('../modules/work/Studio.vue'), meta: { title: '模型路由' } },

@@ -13,6 +13,9 @@ public interface WorkspaceMapper {
                      @Param("kind") String kind, @Param("offset") int offset,
                      @Param("term") String term, @Param("live") boolean live);
 
+    /** 查找可见的已发布应用和直接依赖该资源的智能体、模板。 */
+    List<Asset> references(@Param("tenant") String tenant, @Param("owner") String owner, @Param("id") String id);
+
     /** 按资源定位最新版本或生效版本，调用方必须核对 owner 和可见范围。 */
     Asset latest(@Param("tenant") String tenant, @Param("id") String id, @Param("live") boolean live);
 

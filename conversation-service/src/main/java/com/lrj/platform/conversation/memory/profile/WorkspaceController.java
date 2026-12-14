@@ -80,6 +80,18 @@ public class WorkspaceController {
         return db.list(tenant(), owner(), kind, Math.max(0, offset), term.trim(), live).stream().map(this::view).toList();
     }
 
+    /** 再按结构化字段匹配，避免提示词中出现的 UUID 误判。 */
+    @GetMapping("/assets/{id}/references")
+    public List<View> references(@PathVariable UUID id) {
+        var own = history(id,Long.MAX_VALUE);
+        if (own.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        String key = id.toString();
+        return db.references(tenant(),owner(),key).stream().map(this::view).filter(v -> {
+            var c = v.config();
+            return key.equals(c.model()) || key.equals(c.library()) || (c.pins()!=null && c.pins().containsKey(key));
+        }).toList();
+    }
+
     @GetMapping("/assets/{id}/history")
     public List<View> history(@PathVariable UUID id, @RequestParam(defaultValue="9223372036854775807") long before) {
         return db.history(tenant(), id.toString(), owner(), before).stream().map(this::view).toList();

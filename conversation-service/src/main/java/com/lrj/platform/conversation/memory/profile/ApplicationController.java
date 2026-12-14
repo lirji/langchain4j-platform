@@ -41,6 +41,19 @@ public class ApplicationController {
         return app;
     }
 
+    /** 仅所有者可查询剩余时间，停用应用也应能核对并撤销残留密钥。 */
+    @GetMapping("/keys/{id}")
+    public Map<String,Long> keyStatus(@PathVariable UUID id) {
+        requireOwner(id);
+        return Map.of("seconds",redis.getExpire(key(id)));
+    }
+
+    private void requireOwner(UUID id) {
+        require("agent");
+        var history=assets.history(id,Long.MAX_VALUE);
+        if(history.isEmpty()||!"app".equals(history.getFirst().kind())) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+
     /** 仅所有者可轮换。服务端只保存摘要，旧密钥立即失效。 */
     @PutMapping("/keys/{id}")
     public Map<String,String> rotate(@PathVariable UUID id) {
@@ -55,9 +68,7 @@ public class ApplicationController {
     /** 即使停用也可撤销残留密钥。 */
     @DeleteMapping("/keys/{id}")
     public void revoke(@PathVariable UUID id) {
-        require("agent");
-        var history=assets.history(id,Long.MAX_VALUE);
-        if(history.isEmpty()||!"app".equals(history.getFirst().kind())) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        requireOwner(id);
         redis.delete(key(id));
     }
 

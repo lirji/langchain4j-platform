@@ -61,6 +61,7 @@ function refresh() {
   if (canApprove) void inbox.load()
 }
 const shortcuts = [
+  ['接入与运行检查', '/work/readiness'],
   ['智能对话', '/m/chat'],
   ['上传文档', '/m/rag/rag.upload.file'],
   ['知识检索', '/m/rag/rag.query'],

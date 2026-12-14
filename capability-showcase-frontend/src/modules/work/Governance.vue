@@ -124,6 +124,14 @@ function turn(n: number) {
   offset.value = n
   void events.load()
 }
+function refreshAll() {
+  turn(0)
+  void summary.load()
+}
+function groupBy(k: string) {
+  by.value = k
+  void summary.load()
+}
 </script>
 <template>
   <div class="work">
@@ -177,15 +185,7 @@ function turn(n: number) {
             {{ t }}
           </button>
         </div>
-        <button
-          class="link"
-          @click="
-            turn(0)
-            summary.load()
-          "
-        >
-          刷新
-        </button>
+        <button class="link" @click="refreshAll">刷新</button>
       </div>
       <small
         >已认证网关访问与对话服务模型调用，最多保留最近 30 天的 1 万条记录，每页 500
@@ -200,10 +200,7 @@ function turn(n: number) {
             :key="k"
             class="btn"
             :class="by === k ? 'btn--primary' : 'btn--ghost'"
-            @click="
-              by = k
-              summary.load()
-            "
+            @click="groupBy(k)"
           >
             按{{ k }}
           </button>

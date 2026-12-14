@@ -9,6 +9,7 @@ import {
 } from '../../test/interactionHarness'
 import ResultTable from '../_shared/ResultTable.vue'
 import AssetPicker from './AssetPicker.vue'
+import Readiness from './Readiness.vue'
 import Notifications from './Notifications.vue'
 import Plugins from './Plugins.vue'
 const global = { stubs: { RouterLink: RouterLinkStub } }
@@ -89,5 +90,24 @@ it('依赖选择按生效版本跨页搜索，搜索时重置偏移', async () =
   expect(calls.mock.calls.at(-1)?.[0]).toContain('offset=0&live=true&term=A%26B')
   await view.get('select').setValue('1')
   expect(view.emitted('update:modelValue')).toEqual([['1']])
+  view.unmount()
+})
+
+it('接入检查隔离局部错误，不触发付费探测', async () => {
+  const calls = vi.fn(async (url: string) => {
+    if (url.endsWith('/catalog')) return jsonResponse({ models: ['alpha'], rag: true, mcp: false })
+    if (url.includes('kind=agent')) return jsonResponse({}, 503)
+    if (url.endsWith('/quota')) return jsonResponse({ userLimit: 10, userUsed: 9 })
+    if (url.includes('/summary'))
+      return jsonResponse([{ label: 'alpha', calls: 4, failures: 1, elapsed: 800 }])
+    return jsonResponse([])
+  })
+  vi.stubGlobal('fetch', calls)
+  const view = mount(Readiness, { global })
+  await flushPromises()
+  expect(view.text()).toContain('智能体 · 未确认')
+  expect(view.text()).toContain('接近上限')
+  expect(view.text()).toContain('75.0%')
+  expect(calls.mock.calls.some(([url]) => url.includes('/probe'))).toBe(false)
   view.unmount()
 })
