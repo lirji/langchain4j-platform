@@ -39,6 +39,7 @@ const groups = [
   {
     name: '运营与管理',
     items: [
+      ['运营与审计', '/work/operations'],
       ['模型路由', '/work/models'],
       ['用量与费用', '/work/usage'],
       ['账号与权限', '/work/access'],

@@ -1,0 +1,37 @@
+package com.lrj.platform.security;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Base64;
+import java.util.List;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+
+/** 网关和对话服务共享的运营账本键。租户同槽，身份编码避免分隔符冲突。 */
+public final class WorkspaceLedger {
+    private WorkspaceLedger() {}
+    public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    public static final int CAPACITY = 10000;
+    public static final DefaultRedisScript<Long> APPEND = new DefaultRedisScript<>("""
+        redis.call('lpush',KEYS[1],ARGV[1])
+        redis.call('ltrim',KEYS[1],0,9999)
+        redis.call('expire',KEYS[1],2592000)
+        return 1
+        """,Long.class);
+
+    private static String encode(String id) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(id.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public static String prefix(String tenant) { return "workspace:{"+encode(tenant)+"}:"; }
+
+    /** 计数和限额同槽校验。日界线按北京时间，旧计数自动过期。 */
+    public static List<String> keys(String tenant, String user) {
+        String p = prefix(tenant);
+        String day = LocalDate.now(ZONE).toString();
+        return List.of(p+"quota",p+"requests:"+day,p+"requests:"+day+":"+encode(user));
+    }
+
+    public record Event(long at,String user,String operation,String resource,int status,long elapsed,
+                        String model,String app,Long tokens,Double usd,String trace) {}
+}

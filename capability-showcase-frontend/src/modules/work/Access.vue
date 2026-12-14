@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
-import { OIDC_ENABLED } from '../../config'
+import { useAbortable } from '../../composables/useAbortable'
+import { humanizeError } from '../../api/errors'
+import { OIDC_ENABLED, SCOPE_ALLOWLIST } from '../../config'
 import { useRead, rows } from './read'
 import { governanceJson } from '../../api/governanceTransport'
 import ResultTable from '../_shared/ResultTable.vue'
@@ -21,6 +23,7 @@ const tab = ref<Tab>('users')
 const offset = ref(0)
 const pageSize = 50
 interface Entry {
+  version: number
   username?: string
   name?: string
   tenant: string
@@ -46,6 +49,10 @@ const { data, busy, load, error } = useRead(
   false,
 )
 function select(key: Tab, position = 0) {
+  if (writing.value) return
+  target.value = ''
+  editRow.value = undefined
+  message.value = ''
   tab.value = key
   offset.value = position
   void load()
@@ -86,6 +93,83 @@ function present(row: Entry): Record<string, unknown> {
       }
   }
 }
+const writeRequest = useAbortable(),
+  target = ref(''),
+  editRow = ref<Entry>(),
+  picked = ref<string[]>([]),
+  choices = ref<string[]>([])
+const message = ref(''),
+  writing = ref(false)
+const endpoint = () => '/auth/admin/' + tab.value + '/' + encodeURIComponent(target.value)
+async function openRow(name: string) {
+  if (!name) {
+    target.value = ''
+    editRow.value = undefined
+    return
+  }
+  if (writing.value || name === '.' || name === '..') return
+  const { signal } = writeRequest.fresh(),
+    ctx = session.runContext(signal)
+  target.value = name
+  writing.value = true
+  editRow.value = undefined
+  message.value = ''
+  try {
+    const row = await governanceJson<Entry>(endpoint(), ctx)
+    const options =
+      tab.value === 'users'
+        ? (await rows<Entry>('/auth/admin/roles', ctx)).map((v) => v.name!)
+        : SCOPE_ALLOWLIST
+    if (signal.aborted || !Number.isInteger(row.version)) return
+    picked.value = [...(tab.value === 'users' ? row.roles || [] : row.scopes || [])]
+    choices.value = [...new Set([...options, ...picked.value])]
+    editRow.value = row
+  } catch (e) {
+    if (!signal.aborted) message.value = humanizeError(e)
+  } finally {
+    writing.value = false
+  }
+}
+async function commit() {
+  const row = editRow.value
+  if (
+    !row ||
+    writing.value ||
+    !confirm(
+      '确认更新本地' +
+        tabs[tab.value] +
+        ' ' +
+        target.value +
+        ' 的全部' +
+        (tab.value === 'users' ? '角色' : '权限') +
+        '为 ' +
+        (picked.value.join('、') || '空') +
+        '？',
+    )
+  )
+    return
+  const { signal } = writeRequest.fresh()
+  writing.value = true
+  message.value = ''
+  try {
+    const user = tab.value === 'users'
+    await governanceJson(
+      endpoint() + (user ? '/roles' : ''),
+      session.runContext(signal),
+      'PUT',
+      user ? { roles: picked.value } : { scopes: picked.value, description: row.description },
+      row.version,
+    )
+    if (signal.aborted) return
+    message.value = '已更新，请重新登录使权限生效。'
+    editRow.value = undefined
+    void load()
+  } catch (e) {
+    if (!signal.aborted) message.value = humanizeError(e) + ' 请重新读取详情核对版本。'
+  } finally {
+    writing.value = false
+  }
+}
 </script>
 <template>
   <div class="work">
@@ -111,7 +195,7 @@ function present(row: Entry): Record<string, unknown> {
     </section>
     <section v-if="identity?.scopes?.includes('role-admin')" class="box stack">
       <h2>平台本地账号目录</h2>
-      <p class="muted">只读查看 auth-service 的角色绑定，不包含外部 Casdoor 组织目录。</p>
+      <p class="muted">维护 auth-service 本地角色及权限，不包含外部 Casdoor 组织目录。</p>
       <div class="row">
         <button
           v-for="(label, key) in tabs"
@@ -123,6 +207,30 @@ function present(row: Entry): Record<string, unknown> {
           {{ label }}
         </button>
       </div>
+      <template v-if="data?.length && (tab === 'users' || tab === 'roles')">
+        <label
+          >编辑{{ tab === 'users' ? '成员角色' : '角色权限' }}
+          <select
+            :disabled="writing"
+            :value="target"
+            @change="openRow(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">选择本页记录</option>
+            <option v-for="entry in data" :key="entry.username || entry.name">
+              {{ entry.username || entry.name }}
+            </option>
+          </select></label
+        >
+        <fieldset class="row" v-if="editRow" :disabled="writing">
+          <legend>{{ target }} · v{{ editRow.version }}</legend>
+          <label v-for="name in choices" :key="name"
+            ><input type="checkbox" :value="name" v-model="picked" /> {{ name }}</label
+          >
+          <button class="btn btn--primary" @click="commit">确认更新</button
+          ><button class="link" @click="openRow(target)">重读详情</button>
+        </fieldset>
+      </template>
+      <p role="status">{{ message }}</p>
       <p v-if="busy">正在读取…</p>
       <p v-else-if="error" class="problem">{{ error }}</p>
       <p v-else-if="!data">选择上方类别加载目录</p>

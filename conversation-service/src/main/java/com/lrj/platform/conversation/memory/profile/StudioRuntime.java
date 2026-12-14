@@ -83,6 +83,12 @@ public class StudioRuntime {
 
     /** 每次重新加载依赖，防止已撤销的知识集合或模型策略继续生效。 */
     Answer execute(View asset,String question) {
+        try (var ignored=org.slf4j.MDC.putCloseable("workspaceApp",asset.id())) {
+            return generate(asset,question);
+        }
+    }
+
+    private Answer generate(View asset,String question) {
         check("agent".equals(asset.kind()) && question!=null && !question.isBlank() && question.length()<=4000);
         var c=asset.config();
         var route=assets.live(UUID.fromString(c.model()));

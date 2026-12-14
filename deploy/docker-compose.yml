@@ -260,6 +260,7 @@ services:
     build:
       context: ../conversation-service
     environment:
+      APP_WORKSPACE_LEDGER: ${WORKSPACE_LEDGER_ENABLED:-true}
       # 跨语言共用预留模式；所有 Java 实例必须一致的 Redis、前缀、日时区。
       APP_TOKEN_BUDGET_RESERVATIONS_ENABLED: ${TOKEN_BUDGET_RESERVATIONS_ENABLED:-false}
       APP_TOKEN_BUDGET_STORE: ${TOKEN_BUDGET_STORE:-redis}
@@ -1020,6 +1021,7 @@ services:
     build:
       context: ../edge-gateway
     environment:
+      APP_WORKSPACE_LEDGER: ${WORKSPACE_LEDGER_ENABLED:-true}
       EDGE_RATE_LIMIT_REDIS_TIMEOUT: ${EDGE_RATE_LIMIT_REDIS_TIMEOUT:-1s}
       CONVERSATION_URI: http://conversation-service:8081
       WORKFLOW_URI: http://workflow-service:8082

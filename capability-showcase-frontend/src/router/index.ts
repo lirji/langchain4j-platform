@@ -45,6 +45,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/work/libraries', component: () => import('../modules/work/Libraries.vue'), meta: { title: '知识库管理' } },
   { path: '/work/models', props: {kind:'route',title:'模型路由'}, component: () => import('../modules/work/Studio.vue'), meta: { title: '模型路由' } },
   { path: '/work/studio', props: {kind:'agent',title:'智能体配置'}, component: () => import('../modules/work/Studio.vue'), meta: { title: '智能体配置' } },
+  { path: '/work/operations', component: () => import('../modules/work/Governance.vue'), meta: { title: '运营与审计' } },
   { path: '/work/agents', component: () => import('../modules/work/Agents.vue'), meta: { title: '我的智能体' } },
   { path: '/work/tasks', component: () => import('../modules/work/Tasks.vue'), meta: { title: '我的任务' } },
   { path: '/work/approvals', component: () => import('../modules/workflow/WorkflowDeskView.vue'),
