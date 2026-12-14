@@ -1,6 +1,7 @@
 import type { RunContext } from '../types/api'
 import { governanceJson } from './governanceTransport'
 export interface MemoryEntry {
+  confidence?: number | null
   recordId: number; id: string; text: string; type: string | null; createdAtEpochMs: number
   sourceChatId: string | null; state: 'PENDING' | 'ACTIVE'; version: number; pinned: boolean; expiresAtEpochMs: number | null
 }

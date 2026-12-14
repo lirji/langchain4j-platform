@@ -8,6 +8,8 @@ public interface GovernedProfileStore extends UserProfileStore {
     long generation(String tenant, String user);
     /** 原子校验代次并写入待确认候选；过期任务或容量不足返回 false。 */
     boolean offer(String tenant, String user, MemoryItem item, long generation);
+    /** 单次事务提交本轮候选，按输入顺序去重并限制容量。 */
+    boolean offerBatch(String tenant, String user, MemoryProposalBatch batch);
     /** 读取当前用户治理视图，包括尚未确认和已过期的条目。 */
     Snapshot snapshot(String tenant, String user);
     /** 在当前用户范围内进行版本受控的状态变更。 */
@@ -45,7 +47,7 @@ public interface GovernedProfileStore extends UserProfileStore {
         }
     }
     record Entry(long recordId, String id, String text, String type, long createdAtEpochMs,
-                 String sourceChatId, String state, long version, boolean pinned, Long expiresAtEpochMs) {
+                 String sourceChatId, String state, long version, boolean pinned, Long expiresAtEpochMs, Integer confidence) {
         /** 旧外部 DTO 保持不变；治理字段只由新接口提供。 */
         MemoryItem legacy() { return new MemoryItem(id, text, type, createdAtEpochMs, sourceChatId); }
     }

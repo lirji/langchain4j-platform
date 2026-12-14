@@ -82,3 +82,9 @@
 - AgentScope 6c9a8e9 加入语义、精确关键词和有上限的新近分。Compose 透传 MEMORY_INDEX_RANKING，默认 semantic。需先完成 M1 回填再启用 hybrid。现有本机栈未切换。
 - 合成样本双跑、实际模型调用统计、Qdrant 容量数据和回滚步骤见[实施方案](docs/design/memory-knowledge-operations/MEMORY_V2_IMPLEMENTATION.md)。实际调用 8 次，只提交合成文本。AgentScope 709 项和 8 个 shadow 样本通过。Java 侧仅改文档与 Compose，已验证解析、透传、数据库迁移与供应链配置。
 - 下一项 M3 为兼容旧版的多事实候选协议、分类、原文依据、敏感过滤、批量提交和前端确认。评测授权仅限本次 M2 合成样本。
+
+### M3 多事实提取与审核
+
+- AgentScope 82db5d1 和本仓库 feat/memory-v2-extraction 完成多条候选、八类分类、模型自评、原文核验、批次幂等与逐条版本审核。部署前先运行 V5。Compose 默认启用多条，现有 Docker 栈未变更。见[实施方案](docs/design/memory-knowledge-operations/MEMORY_V2_IMPLEMENTATION.md)。
+- Java 全仓 1871 项，32 项按环境跳过，零错误与失败。隔离 MySQL 22 项通过。前端类型检查、621 项测试、构建和 Chrome 联调通过。AgentScope 726 项和 8 个 shadow 样本通过。仅使用模型替身，未验证真实模型准确率。
+- 下阶段 M4 从精确与语义去重、冲突建议和用户确认开始。注意否定与并存事实，禁止自动覆盖已确认记忆。

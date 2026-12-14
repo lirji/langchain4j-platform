@@ -38,4 +38,6 @@ public class UserProfileStoreRow {
     public Boolean pinned;
     /** EXPIRES_AT 的数据库值。 */
     public Long expiresAt;
+    /** 模型自评百分数，用户修改后不继续显示旧值。 */
+    public Integer confidence;
 }

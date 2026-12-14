@@ -70,4 +70,48 @@ describe('记忆治理', () => {
     expect(view.find('select').exists()).toBe(false)
     view.unmount()
   })
+
+  it('按筛选重置勾选，批量逐条校验版本并指出冲突', async () => {
+    const first = { ...row, type: 'communication', confidence: 87 }
+    const second = { ...row, recordId: 8, text: '我是工程师', type: 'work', confidence: 91, version: 2 }
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ ...state, items: [first, second] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse({ code: 'conflict' }, 409))
+      .mockResolvedValueOnce(jsonResponse({ ...state, items: [{ ...first, state: 'ACTIVE' }, second] }))
+    vi.stubGlobal('fetch', fetcher)
+    const view = mount(MemoryGovernancePanel)
+    await buttonByText(view, '管理记忆').trigger('click'); await flushPromises()
+    expect(view.text()).toContain('沟通偏好')
+    expect(view.text()).toContain('模型自评 87%')
+    await view.get('input[type=checkbox]').setValue(true)
+    await view.get('input[type=search]').setValue('工作背景')
+    expect(view.findAll('article')).toHaveLength(1)
+    await view.get('input[type=search]').setValue('')
+    for (const checkbox of view.findAll('input[type=checkbox]')) {
+      expect((checkbox.element as HTMLInputElement).checked).toBe(false)
+      await checkbox.setValue(true)
+    }
+    await buttonByText(view, '确认所选').trigger('click'); await flushPromises()
+    expect(fetcher.mock.calls.map(c => c[0])).toEqual(['/memory/governance',
+      '/memory/governance/7/decision', '/memory/governance/8/decision', '/memory/governance'])
+    expect(JSON.parse(fetcher.mock.calls[2][1].body)).toEqual({ action: 'APPROVE', expectedVersion: 2 })
+    expect(view.text()).toContain('已确认 1 条')
+    expect(view.text()).toContain('需核对记录 8')
+    view.unmount()
+  })
+
+  it('批量拒绝遇到未知结果后停止发送并核对快照', async () => {
+    const data = { ...state, items: [row, { ...row, recordId: 8 }] }
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(data))
+      .mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(jsonResponse(data))
+    vi.stubGlobal('fetch', fetcher)
+    const view = mount(MemoryGovernancePanel)
+    await buttonByText(view, '管理记忆').trigger('click'); await flushPromises()
+    for (const checkbox of view.findAll('input[type=checkbox]')) await checkbox.setValue(true)
+    await buttonByText(view, '拒绝所选').trigger('click'); await flushPromises()
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(JSON.parse(fetcher.mock.calls[1][1].body).action).toBe('REJECT')
+    expect(view.text()).toContain('需核对记录 7、8')
+    view.unmount()
+  })
 })

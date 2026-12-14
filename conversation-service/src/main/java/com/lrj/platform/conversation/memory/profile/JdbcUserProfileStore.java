@@ -22,12 +22,12 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
     private static final java.util.function.BiFunction<UserProfileStoreRow, Integer, Entry> ENTRY = (rs, row) -> new Entry(Rows.longValue(rs.recordId),
             rs.memoryId, rs.memoryText, rs.memoryType,
             Rows.longValue(rs.createdAt), rs.sourceChatId, rs.memoryState,
-            Rows.longValue(rs.revision), Boolean.TRUE.equals(rs.pinned), rs.expiresAt);
+            Rows.longValue(rs.revision), Boolean.TRUE.equals(rs.pinned), rs.expiresAt, rs.confidence);
     private final UserProfileStoreMapper db;
     private final TransactionTemplate transactions;
     private final int maxItems;
 
-    /** 应用不执行 DDL；缺少 V4 迁移时启动失败，不能降级绕过治理。 */
+    /** 应用不执行 DDL；缺少 V5 迁移时启动失败，不能降级绕过治理。 */
     public JdbcUserProfileStore(DataSource dataSource, int maxItems) {
         if (maxItems < 1 || maxItems > MAX_ITEMS) throw new IllegalArgumentException("profile max-items must be between 1 and 1000");
         this.maxItems = maxItems;
@@ -72,18 +72,43 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
                 if (victim.isEmpty()) return false;
                 delete(owner, victim.get(), "EVICT");
             }
-            db.writeInsert1(
-                    owner,
-                    item.id(),
-                    item.text(),
-                    item.type(),
-                    item.createdAtEpochMs(),
-                    item.sourceChatId(),
-                    expectedGeneration == null ? "ACTIVE" : "PENDING");
-            Long id = Rows.one(db.readInsert1(owner));
-            audit(owner, Objects.requireNonNull(id), expectedGeneration == null ? "ADD" : "PROPOSE", 0);
+            persist(owner, item, expectedGeneration != null, null);
             return true;
         }));
+    }
+
+    /** 已有候选和已确认事实均不因一条长消息被挤出。重复请求返回当前待审状态。 */
+    @Override
+    public boolean offerBatch(String tenant, String user, MemoryProposalBatch batch) {
+        if (!batch.valid()) throw new IllegalArgumentException("invalid memory batch");
+        String owner = ownerKey(tenant, user);
+        String prefix = batch.prefix(owner);
+        return Boolean.TRUE.equals(transactions.execute(status -> {
+            Owner state = lockOwner(owner, tenant, user);
+            if (!state.enabled() || state.generation() != batch.generation()) return false;
+            var rows = read(owner, true);
+            var prior = rows.stream().filter(row -> row.id().startsWith(prefix)).toList();
+            if (!prior.isEmpty()) return prior.stream().anyMatch(row -> "PENDING".equals(row.state()));
+            var seen = new java.util.HashSet<String>();
+            rows.forEach(row -> seen.add(ProfileMemoryText.normalize(row.text())));
+            int added = 0;
+            long now = System.currentTimeMillis();
+            for (var fact : batch.facts()) {
+                if (rows.size() + added >= maxItems) break;
+                if (!seen.add(ProfileMemoryText.normalize(fact.text()))) continue;
+                persist(owner, new MemoryItem(prefix + added, fact.text().strip(), fact.type(),
+                        now, batch.chatId()), true, fact.confidence());
+                added++;
+            }
+            return added > 0;
+        }));
+    }
+
+    private void persist(String owner, MemoryItem item, boolean pending, Integer confidence) {
+        if (db.writeInsert1(owner, item.id(), item.text(), item.type(), item.createdAtEpochMs(),
+                item.sourceChatId(), pending ? "PENDING" : "ACTIVE", confidence) != 1) throw conflict();
+        Long id = Rows.one(db.readInsert1(owner));
+        audit(owner, Objects.requireNonNull(id), pending ? "PROPOSE" : "ADD", 0);
     }
 
     /** 只召回已确认且未过期的记忆；停用后立即返回空，不依赖缓存失效。 */
@@ -163,7 +188,7 @@ public final class JdbcUserProfileStore implements GovernedProfileStore {
             Long expires = action == Action.UPDATE ? decision.expiresAtEpochMs() : row.expiresAtEpochMs();
             if (expires != null && expires < 0) throw new IllegalArgumentException("expiry must be a non-negative UTC epoch value");
             boolean pinned = action == Action.PIN || (action != Action.UNPIN && row.pinned());
-            int changed = db.writeDecide1(text, type, pinned, expires, owner, recordId, row.version());
+            int changed = db.writeDecide1(text, type, pinned, expires, action == Action.UPDATE, owner, recordId, row.version());
             if (changed != 1) throw conflict();
             audit(owner, recordId, action.name(), row.version() + 1);
         });

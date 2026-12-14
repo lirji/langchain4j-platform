@@ -23,6 +23,14 @@ type Filter = typeof filters[number]
 const filter = ref<Filter>('全部')
 const replacing = ref<number | null>(null)
 const targetId = ref<number | null>(null)
+const categories = new Map(Object.entries({
+  personal: '个人信息', work: '工作背景', technology: '技术偏好', communication: '沟通偏好',
+  goal: '长期目标', event: '重要事件', project: '项目背景', habit: '行为习惯',
+  preference: '偏好', attribute: '个人属性', issue: '长期诉求', other: '其他',
+}))
+const selected = ref<number[]>([])
+const batchLimit = 5
+watch([keyword, filter, snapshot], () => { selected.value = [] })
 const active = computed(() => snapshot.value?.items.filter(row => row.state === 'ACTIVE') ?? [])
 const target = computed(() => active.value.find(row => row.recordId === targetId.value))
 function expired(row: MemoryEntry) {
@@ -38,8 +46,35 @@ function matches(row: MemoryEntry, choice: Filter) {
   }
 }
 const visible = computed(() => (snapshot.value?.items ?? []).filter(row =>
-  matches(row, filter.value) && [row.text, row.sourceChatId ?? ''].some(value =>
+  matches(row, filter.value) && [row.text, row.sourceChatId ?? '', categories.get(row.type ?? '') ?? ''].some(value =>
     value.toLowerCase().includes(keyword.value.trim().toLowerCase()))))
+const pending = computed(() => visible.value.filter(row => row.state === 'PENDING'))
+function reviewSelected(action: 'APPROVE' | 'REJECT') {
+  const rows = pending.value.filter(row => selected.value.includes(row.recordId))
+  if (!rows.length || rows.length > batchLimit) return
+  return run(async ctx => {
+    // 只处理用户勾选且可见的版本。结果未知时不重发，也不继续提交后续条目。
+    const unresolved: number[] = []
+    let completed = 0
+    for (const [i, row] of rows.entries()) {
+      if (ctx.signal?.aborted) return
+      try {
+        await decideMemory(row.recordId, { expectedVersion: row.version, action }, ctx)
+        completed++
+      } catch (e) {
+        if (ctx.signal?.aborted) return
+        if (e instanceof ApiError && [404, 409].includes(e.status)) {
+          unresolved.push(row.recordId)
+          continue
+        }
+        unresolved.push(...rows.slice(i).map(item => item.recordId))
+        break
+      }
+    }
+    const result = `已${action === 'APPROVE' ? '确认' : '拒绝'} ${completed} 条`
+    return unresolved.length ? `${result}，需核对记录 ${unresolved.join('、')}。请查看最新状态。` : result
+  })
+}
 function replaceWith(row: MemoryEntry) {
   const old = target.value
   if (!old || replacing.value !== row.recordId) return
@@ -68,9 +103,9 @@ async function run(operation?: (ctx: RunContext) => Promise<unknown>) {
   busy.value = true; error.value = ''; note.value = ''
   try {
     if (operation) {
-      await operation(ctx)
+      const result = await operation(ctx)
       if (seq !== sequence) return
-      note.value = '已保存'
+      note.value = typeof result === 'string' ? result : '已保存'
       editing.value = null; pendingDelete.value = null; replacing.value = null
       audit.value = []; snapshot.value = null
     }
@@ -130,16 +165,28 @@ defineExpose({ refresh: () => run() })
       <p v-if="!snapshot.items.length">暂无记忆。在长期记忆模式对话后，可在此确认新候选。</p>
       <template v-else>
         <h3>记忆管理中心</h3>
-        <input v-model="keyword" class="form-control" type="search" aria-label="搜索记忆内容或来源会话" placeholder="搜索记忆内容或来源会话" />
+        <input v-model="keyword" class="form-control" type="search" aria-label="搜索记忆内容或来源会话" placeholder="搜索内容、分类或来源会话" />
         <div class="actions" role="group" aria-label="按状态筛选">
           <button v-for="choice in filters" :key="choice" :aria-pressed="filter === choice"
             @click="filter = choice">{{ choice }} {{ snapshot.items.filter(r => matches(r, choice)).length }}</button>
         </div>
+        <div v-if="pending.length > 1" class="actions batch" role="group" aria-label="批量审核">
+          <span>已选 {{ selected.length }} / {{ batchLimit }}</span>
+          <button class="approve" :disabled="busy || !selected.length" @click="reviewSelected('APPROVE')">确认所选</button>
+          <button :disabled="busy || !selected.length" @click="reviewSelected('REJECT')">拒绝所选</button>
+        </div>
         <p v-if="!visible.length">没有匹配的记忆。<button @click="keyword = ''; filter = '全部'">清除筛选</button></p>
       </template>
       <article v-for="row in visible" :key="row.recordId" class="memory-item">
-        <div><strong>{{ row.state === 'PENDING' ? '待确认' : expired(row) ? '已过期' : '已生效' }}</strong><span v-if="row.pinned"> · 已固定</span><span v-if="expired(row)"> · 不参与召回</span></div>
+        <div class="item-header">
+          <input v-if="row.state === 'PENDING' && pending.length > 1" v-model="selected" type="checkbox"
+            :value="row.recordId" :aria-label="`选择记录 ${row.recordId} ${row.text}`"
+            :disabled="busy || (selected.length >= batchLimit && !selected.includes(row.recordId))" />
+          <span v-if="categories.has(row.type ?? '')" class="category">{{ categories.get(row.type ?? '') }}</span>
+          <strong>{{ row.state === 'PENDING' ? '待确认' : expired(row) ? '已过期' : '已生效' }}</strong><span v-if="row.pinned"> · 已固定</span><span v-if="expired(row)"> · 不参与召回</span></div>
         <p class="memory-text">{{ row.text }}</p>
+        <small v-if="row.confidence != null" class="evidence">用户原文 · 模型自评 {{ row.confidence }}%</small>
+        <small>记录 {{ row.recordId }} · </small>
         <small>来源会话：{{ row.sourceChatId || '未记录' }} · 版本 {{ row.version }}</small>
         <small v-if="row.expiresAtEpochMs !== null"> · 有效期 {{ localTime.format(row.expiresAtEpochMs) }}（北京时间）</small>
         <div class="actions">
@@ -182,6 +229,11 @@ defineExpose({ refresh: () => run() })
 .memory-item { background: var(--surface); border: 1px solid var(--border, #d7dce3); border-radius: 8px; padding: .8rem; margin: .7rem 0; }
 .memory-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .6rem; }
+.item-header { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; font-size: var(--fs-sm); }
+.item-header input { width: 17px; height: 17px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+.category { border-radius: var(--radius-sm); padding: 2px 7px; background: var(--primary-soft); color: var(--primary); }
+.batch { font-size: var(--fs-sm); padding: .5rem 0; }
+.evidence { display: block; margin-bottom: .25rem; }
 h3 { font-size: var(--fs-base); margin: 1rem 0 .5rem; }
 button { min-height: 32px; cursor: pointer; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px 9px; background: var(--surface); color: var(--text); font-size: var(--fs-sm); }
 button:hover, button[aria-pressed=true] { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }

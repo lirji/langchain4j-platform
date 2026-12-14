@@ -28,7 +28,8 @@ public interface UserProfileStoreMapper {
         @Param("memoryType") String memoryType,
         @Param("createdAt") Long createdAt,
         @Param("sourceChatId") String sourceChatId,
-        @Param("memoryState") String memoryState);
+        @Param("memoryState") String memoryState,
+        @Param("confidence") Integer confidence);
     /** 保留原readInsert1操作的条件与影响行数契约。 */
     List<Long> readInsert1(@Param("ownerKey") String ownerKey);
     /** 保留原writeClear1操作的条件与影响行数契约。 */
@@ -39,6 +40,7 @@ public interface UserProfileStoreMapper {
         @Param("memoryType") String memoryType,
         @Param("pinned") Boolean pinned,
         @Param("expiresAt") Long expiresAt,
+        @Param("edited") boolean edited,
         @Param("ownerKey") String ownerKey,
         @Param("recordId") Long recordId,
         @Param("revision") Long revision);

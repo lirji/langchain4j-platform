@@ -453,4 +453,66 @@ class JdbcUserProfileStoreTest {
         store.settings(tenant, "alice", 0, false);
         assertThat(controller.indexPool().facts()).isEmpty();
     }
+
+    @Test
+    void batchRejectsMalformedInputAndPreservesAuthorizationAndEvidence() throws Exception {
+        var store = new JdbcUserProfileStore(source, 10);
+        var beans = new StaticListableBeanFactory();
+        beans.addBean("profiles", store);
+        var mvc = MockMvcBuilders.standaloneSetup(new AgentMemoryController(
+                beans.getBeanProvider(UserProfileStore.class), 12)).build();
+        var path = "/internal/agent-memory/batch";
+        var body = """
+                {"chatId":"chat-1","generation":0,"facts":[
+                    {"text":"我是后端工程师","type":"work","confidence":91},
+                    {"text":"我喜欢 Java","type":"technology","confidence":88}]}
+                """;
+        TenantContext.set(new TenantContext.Tenant(tenant, "alice", Set.of("chat")));
+        mvc.perform(post(path).contentType("application/json").content(body)).andExpect(status().isForbidden());
+        TenantContext.set(new TenantContext.Tenant(tenant, "alice", Set.of("agent", "chat")));
+        for (String invalid : List.of(body.replace("88", "101"), body.replace("technology", "admin"),
+                body.replace("我喜欢 Java", "密码是 abc123"), body.replace("我喜欢 Java", "  "))) {
+            mvc.perform(post(path).contentType("application/json").content(invalid)).andExpect(status().isBadRequest());
+        }
+        assertThat(store.snapshot(tenant, "alice").items()).isEmpty();
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(path).contentType("application/json").content(body))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.pending").value(true));
+        }
+        var rows = store.snapshot(tenant, "alice").items();
+        assertThat(rows).hasSize(2);
+        assertThat(rows.getFirst().confidence()).isEqualTo(91);
+        assertThat(rows.getLast().type()).isEqualTo("technology");
+        assertThat(rows.getLast().sourceChatId()).isEqualTo("chat-1");
+        assertThat(store.audit(tenant, "alice", Long.MAX_VALUE, 10)).hasSize(2);
+        assertThat(store.list(tenant, "alice")).isEmpty();
+        assertThat(store.snapshot(tenant, "bob").items()).isEmpty();
+        assertThat(store.snapshot(tenant + "-other", "alice").items()).isEmpty();
+        store.decide(tenant, "alice", rows.getFirst().recordId(), new GovernedProfileStore.Decision(
+                0L, GovernedProfileStore.Action.UPDATE, "我做应用开发", "work", null));
+        assertThat(store.snapshot(tenant, "alice").items().getFirst().confidence()).isNull();
+        mvc.perform(post(path).contentType("application/json").content(body)).andExpect(status().isOk());
+        assertThat(store.snapshot(tenant, "alice").items()).hasSize(2);
+        store.clear(tenant, "alice");
+        mvc.perform(post(path).contentType("application/json").content(body))
+                .andExpect(jsonPath("$.pending").value(false));
+        assertThat(store.snapshot(tenant, "alice").items()).isEmpty();
+    }
+
+    @Test
+    void concurrentBatchesRespectCapacityAndNeverEvictConfirmedFacts() throws Exception {
+        var store = new JdbcUserProfileStore(source, 3);
+        store.add(tenant, "alice", item("x", "置顶之外的已确认事实", 1));
+        var batch = new MemoryProposalBatch("demo", 0L, List.of(
+                new MemoryProposalBatch.Fact("喜欢中文", "communication", 91),
+                new MemoryProposalBatch.Fact("喜欢中文。", "communication", 80),
+                new MemoryProposalBatch.Fact("正在学习编程", "goal", 75),
+                new MemoryProposalBatch.Fact("每周游泳", "habit", 60)));
+        runTogether(4, i -> assertThat(store.offerBatch(tenant, "alice", batch)).isTrue());
+        assertThat(store.snapshot(tenant, "alice").items()).extracting(GovernedProfileStore.Entry::text)
+                .containsExactly("置顶之外的已确认事实", "喜欢中文", "正在学习编程");
+        assertThat(store.list(tenant, "alice")).hasSize(1);
+        store.settings(tenant, "alice", 0, false);
+        assertThat(store.offerBatch(tenant, "alice", batch)).isFalse();
+    }
 }

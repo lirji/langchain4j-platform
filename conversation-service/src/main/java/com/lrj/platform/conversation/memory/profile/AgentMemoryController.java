@@ -74,6 +74,14 @@ public class AgentMemoryController {
         return new Proposal(store().offer(owner.tenantId(), owner.userId(), item, request.generation()));
     }
 
+    /** 新版自动提取走批量入口，保留原单条入口供显式偏好和旧客户端使用。 */
+    @PostMapping("/batch")
+    public Proposal proposeBatch(@RequestBody MemoryProposalBatch batch) {
+        var owner = owner();
+        if (!batch.valid()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        return new Proposal(store().offerBatch(owner.tenantId(), owner.userId(), batch));
+    }
+
     private TenantContext.Tenant owner() {
         var owner = TenantContext.current();
         if (!owner.hasScope("agent") || !owner.hasScope("chat")) {
