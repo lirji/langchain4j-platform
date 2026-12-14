@@ -208,6 +208,19 @@ function fmtDate(iso: string): string {
   return knowledgeDate(iso)
 }
 
+const searchText = ref('')
+const keyword = ref('')
+async function searchDocuments(value: string) {
+  keyword.value = searchText.value = value.trim()
+  page.value = 1
+  pendingDelete.value = null
+  docs.value = []
+  total.value = 0
+  totalPages.value = 1
+  docsLoaded.value = false
+  await loadDocs()
+}
+
 async function loadDocs(): Promise<void> {
   if (!session.hasCredential) return
   const my = ++docsSeq
@@ -221,6 +234,7 @@ async function loadDocs(): Promise<void> {
       page.value,
       pageSize.value,
       session.runContext(docsAbort.fresh().signal),
+      keyword.value,
     )
     if (my !== docsSeq) return // 已被更新的请求取代 → 丢弃陈旧结果，绝不覆盖新 tab
     docs.value = result.items
@@ -230,6 +244,7 @@ async function loadDocs(): Promise<void> {
     docsLoaded.value = true
     if (!result.total) {
       docsNote.value =
+        keyword.value ? '没有匹配的文档，请修改搜索词或重置。' :
         reqVis === 'public' ? '共享知识库暂无文档。' : '当前租户下暂无文档。上传后可在此管理与检索。'
     }
   } catch (e) {
@@ -529,6 +544,9 @@ watch(() => props.capId, () => {
       <RouterLink to="/m/rag/rag.ingestions.get">入库任务</RouterLink>
       <RouterLink to="/m/rag/rag.documents.list">文档库</RouterLink>
       <RouterLink to="/m/rag/rag.query">知识检索</RouterLink>
+      <RouterLink to="/work/sources">数据源同步</RouterLink>
+      <RouterLink to="/work/review">审核与发布</RouterLink>
+      <RouterLink to="/work/quality">质量评测</RouterLink>
     </nav>
     <div v-if="!capId || capId === 'rag.upload.file' || capId === 'rag.ingestions.get' || uploadRequested" ref="uploadAnchor" data-rag-section="ingestion">
       <KnowledgeIngestionPanel :show-upload="capId !== 'rag.ingestions.get' || uploadRequested" @ready="onReady" @open-document="openIngestedDocument" />
@@ -562,6 +580,13 @@ watch(() => props.capId, () => {
           <form v-if="capId === 'rag.documents.get'" class="rag__lookup" @submit.prevent="viewDetail(typedDocumentId.trim())">
             <label>文档 ID<input v-model="typedDocumentId" class="form-control" required aria-label="查询文档 ID" /></label>
             <button class="btn btn--primary" :disabled="!session.hasCredential || !typedDocumentId.trim()">查看文档详情</button>
+          </form>
+          <form class="rag__lookup" @submit.prevent="searchDocuments(searchText)">
+            <label>搜索文档<input v-model="searchText" class="form-control" type="search" maxlength="128"
+              placeholder="名称、文档 ID 或分类" /></label>
+            <button class="btn btn--primary" :disabled="docsBusy || !session.hasCredential">搜索</button>
+            <button v-if="keyword || searchText" class="btn btn--ghost" type="button" :disabled="docsBusy"
+              @click="searchDocuments('')">重置</button>
           </form>
           <!-- 可见性分区 tabs：租户库 / 共享库（共享仅 sharedTabEnabled 时出现） -->
           <div class="rag__tabs" role="tablist" aria-label="文档库可见性">

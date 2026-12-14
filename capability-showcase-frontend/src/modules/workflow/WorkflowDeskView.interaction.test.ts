@@ -39,7 +39,10 @@ function detailButton(wrapper: ReturnType<typeof mount>, text: string) {
 }
 
 describe('WorkflowDeskView interaction', () => {
-  beforeEach(() => setupCatalog())
+  beforeEach(() => {
+    setupCatalog()
+    vi.stubGlobal('confirm', vi.fn(() => true))
+  })
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -111,6 +114,22 @@ describe('WorkflowDeskView interaction', () => {
     expect(unclaimUrl).toBe('/workflow/tasks/t-1/unclaim')
     expect(unclaimInit.method).toBe('POST')
     expect(wrapper.get('.wf__detail-card').text()).toContain('未认领')
+    wrapper.unmount()
+  })
+
+  it('放弃审批确认时不发请求，保留意见', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse([task('alice')]))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('confirm', vi.fn(() => false))
+    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow', inboxOnly: true } })
+    await settle()
+    const comment = wrapper.get('[aria-label="任务 t-1 审批意见"]')
+    await comment.setValue('待核实')
+    await detailButton(wrapper, '通过').trigger('click')
+    await settle()
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('待核实'))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect((comment.element as HTMLTextAreaElement).value).toBe('待核实')
     wrapper.unmount()
   })
 

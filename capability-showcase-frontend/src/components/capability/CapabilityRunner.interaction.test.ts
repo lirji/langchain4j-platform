@@ -58,8 +58,8 @@ const EXPECTED: Record<string, Contract> = {
   'async.create': ['POST', '/async/tasks', 'json', 'ready'],
   'async.list': ['GET', '/async/tasks', 'none', 'ready'],
   'async.get': ['GET', '/async/tasks/{taskId}', 'none', 'ready'],
-  'async.status.update': ['PATCH', '/async/tasks/{taskId}/status', 'json', 'ready'],
-  'async.lease': ['POST', '/async/tasks/{taskId}/lease', 'json', 'ready'],
+  'async.status.update': ['PATCH', '/async/tasks/{taskId}/status', 'json', 'display-only'],
+  'async.lease': ['POST', '/async/tasks/{taskId}/lease', 'json', 'display-only'],
   'async.cancel': ['DELETE', '/async/tasks/{taskId}', 'none', 'ready'],
   'async.stream': ['GET', '/async/tasks/{taskId}/stream', 'sse', 'ready'],
   'async.deadletter': ['GET', '/async/webhook-outbox/dead', 'none', 'ready'],
@@ -156,6 +156,16 @@ describe('CapabilityRunner 58 项合同', () => {
     await flushPromises()
     const button = executeButton(wrapper)
 
+    if (id === 'workflow.tasks.complete') vi.stubGlobal('confirm', vi.fn(() => true))
+    if (id === 'async.lease' || id === 'async.status.update') {
+      expect(button.attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).toContain('内部工作节点')
+      expect(wrapper.find('.runner__confirm').exists()).toBe(false)
+      await button.trigger('click')
+      expect(fetchMock).not.toHaveBeenCalled()
+      wrapper.unmount()
+      return
+    }
     if (cap.state === 'flag-off') {
       // flag-off：按钮禁用、reason 暴露精确 featureFlag、强行点击也必须 0 fetch。
       expect(button.attributes('disabled')).toBeDefined()

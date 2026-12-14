@@ -11,6 +11,12 @@ import RagWorkspaceView from './rag/RagWorkspaceView.vue'
 import AgentLabView from './agent/AgentLabView.vue'
 import AnalyticsLabView from './analytics/AnalyticsLabView.vue'
 
+import { useRoute } from 'vue-router'
+const route = useRoute()
+const taskId = computed(() => {
+  const id = route.query.taskId
+  return (props.capId === 'agent.tasks.stream' || props.capId === 'async.stream') && typeof id === 'string' && /^[A-Za-z0-9._:-]{1,180}$/.test(id) ? id : undefined
+})
 const props = defineProps<{ moduleId: string; capId?: string }>()
 
 // 有状态 / 领域专用视图；其余走数据驱动的 GenericModuleView。
@@ -30,5 +36,5 @@ const view = computed<Component>(() => SPECIALIZED[props.moduleId] ?? GenericMod
 </script>
 
 <template>
-  <component :is="view" :key="moduleId" :module-id="moduleId" :cap-id="capId" />
+  <component :is="view" :key="JSON.stringify([moduleId, taskId])" v-bind="taskId ? { taskId } : {}"  :module-id="moduleId" :cap-id="capId" />
 </template>

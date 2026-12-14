@@ -79,11 +79,11 @@ export const CASDOOR_POST_LOGOUT_PATH: string = env.VITE_CASDOOR_POST_LOGOUT_PAT
 export const CASDOOR_SILENT_PATH: string = env.VITE_CASDOOR_SILENT_PATH ?? 'oidc-silent'
 
 /**
- * 业务 scope allowlist —— 与 edge `edge.casdoor.scope-allowlist` **逐字同步**（11 项）。
+ * 业务 scope allowlist —— 与 edge `edge.casdoor.scope-allowlist` **逐字同步**（12 项）。
  * 前端解 access_token 的 `permissions[].name` 后 ∩ 本表，保证前端预判与 edge 换发的内部 JWT scopes 零漂移。
  * 改动须与 `edge-gateway/application.yml` 的 scope-allowlist 同步。
  */
 export const SCOPE_ALLOWLIST: readonly string[] = [
   'chat', 'ingest', 'approve', 'agent', 'channel', 'eval',
-  'vision', 'voice', 'analytics', 'role-admin', 'public-ingest',
+  'vision', 'voice', 'analytics', 'role-admin', 'public-ingest', 'usage.read',
 ]

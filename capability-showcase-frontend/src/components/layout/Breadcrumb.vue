@@ -19,9 +19,10 @@ interface Crumb {
 const crumbs = computed<Crumb[]>(() => {
   const moduleId = String(route.params.moduleId ?? '')
   const capId = String(route.params.capId ?? '')
-  const atHome = !moduleId
+  const atHome = route.name === 'overview'
   const list: Crumb[] = [{ label: '首页', to: atHome ? undefined : '/', current: atHome }]
 
+  if (!atHome && !moduleId) list.push({label:String(route.meta.title || '记忆管理'),current:true})
   if (moduleId) {
     const m = catalog.moduleById(moduleId)
     const isCurrent = !capId

@@ -17,20 +17,25 @@ import { router } from '../router'
 const AUTH_HEADER = 'Authorization'
 
 export async function authorizedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const identity = useAuthStore().user
+  const changed = () => !!identity && (identity.tenant !== useAuthStore().user?.tenant ||
+    identity.username !== useAuthStore().user?.username)
   const res = await fetch(url, init)
-  if (res.status !== 401) return res
+  if (init.signal?.aborted || res.status !== 401) return res
 
   const headers = new Headers(init.headers as HeadersInit | undefined)
   const usedBearer = (headers.get(AUTH_HEADER) ?? '').startsWith('Bearer ')
   if (!usedBearer) return res // api-key 或匿名的 401：反应式处理，不续期
 
   const auth = useAuthStore()
+  if (changed()) return res
   const newToken = await auth.refresh() // 单飞
   if (!newToken) {
     promptRelogin()
     return res
   }
 
+  if (init.signal?.aborted || changed()) return res
   headers.set(AUTH_HEADER, `Bearer ${newToken}`)
   return fetch(url, { ...init, headers })
 }

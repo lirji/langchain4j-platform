@@ -14,6 +14,9 @@ function makeRouter(): Router {
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: 'overview', component: stub },
+      { path: '/work/:panel', component: stub },
+      { path: '/developer', component: stub },
+      { path: '/memories', component: stub },
       { path: '/m/:moduleId', name: 'module', component: stub },
       { path: '/m/:moduleId/:capId', name: 'capability', component: stub },
     ],
@@ -139,6 +142,7 @@ describe('SideNav · 模块行 = 双动作（展开/收起 + 跳转模块工作�
 
   it('点击模块行：展开能力并跳转 /m/:id（模块 current，总览退出高亮，不双亮）', async () => {
     const wrapper = await mountNav('/')
+    await wrapper.get('.nav-modes button:last-child').trigger('click')
     expect(wrapper.text()).not.toContain(ragCapTitle())
     await ragRow(wrapper).find('.mod__link').trigger('click')
     await flushPromises()
@@ -151,6 +155,7 @@ describe('SideNav · 模块行 = 双动作（展开/收起 + 跳转模块工作�
 
   it('再次点击同一模块行即收起（toggle 保留，路由停留在模块工作台）', async () => {
     const wrapper = await mountNav('/')
+    await wrapper.get('.nav-modes button:last-child').trigger('click')
     // 第一次点击：展开 + 跳转
     await ragRow(wrapper).find('.mod__link').trigger('click')
     await flushPromises()

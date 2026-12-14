@@ -1,0 +1,62 @@
+import { ref, shallowRef, onMounted } from 'vue'
+import { useSessionStore } from '../../stores/session'
+import { useAbortable } from '../../composables/useAbortable'
+import { humanizeError } from '../../api/errors'
+import { governanceJson } from '../../api/governanceTransport'
+import type { RunContext } from '../../types/api'
+
+export interface Job {
+  taskId: string
+  status: string
+  kind: string
+  createdAt: string
+  updatedAt: string
+  finishedAt?: string
+  result?: unknown
+  error?: string
+}
+export const statuses: Record<string, string> = {
+  PENDING: '排队中',
+  RUNNING: '运行中',
+  SUCCEEDED: '已完成',
+  FAILED: '失败',
+  CANCELLED: '已取消',
+}
+export const active = (job: Job) => ['PENDING', 'RUNNING'].includes(job.status)
+export async function rows<T>(path: string, ctx: RunContext) {
+  const data = await governanceJson<T[]>(path, ctx)
+  if (!Array.isArray(data)) throw new Error('列表格式异常，请刷新重试。')
+  return data
+}
+
+export const listJobs = (ctx: RunContext) => rows<Job>('/async/tasks', ctx)
+
+// 每个面板各自加载，刷新和卸载时使旧响应失效。失败时不展示过期统计。
+export function useRead<T>(read: (ctx: RunContext) => Promise<T>, auto = true) {
+  const session = useSessionStore()
+  const request = useAbortable()
+  const data = shallowRef<T>()
+  const busy = ref(false)
+  const error = ref('')
+  async function load() {
+    const { signal } = request.fresh()
+    error.value = ''
+    data.value = undefined
+    if (!session.hasCredential) {
+      busy.value = false
+      error.value = '请先登录'
+      return
+    }
+    busy.value = true
+    try {
+      const value = await read(session.runContext(signal))
+      if (!signal.aborted) data.value = value
+    } catch (e) {
+      if (!signal.aborted) error.value = humanizeError(e)
+    } finally {
+      if (!signal.aborted) busy.value = false
+    }
+  }
+  if (auto) onMounted(load)
+  return { data, busy, error, load }
+}

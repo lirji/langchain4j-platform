@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
+import WorkNav from './WorkNav.vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useCatalogStore } from '../../stores/catalog'
@@ -41,6 +42,13 @@ const model = computed(() =>
   }),
 )
 const hasQuery = computed(() => model.value.hasQuery)
+const developer = ref(route.name === 'developer')
+watch(() => route.path, () => {
+  if (route.name === 'developer') developer.value = true
+  if (route.name === 'overview' || route.path.startsWith('/work/')) developer.value = false
+  clearFilter()
+  onNavigate()
+})
 
 // ── 分组折叠态（持久化，严格校验：只接受 plain object 的 boolean 值）──
 function readGroupState(): Record<string, boolean> {
@@ -126,9 +134,16 @@ function clearFilter(): void {
         <span class="nav__overview-chip" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></svg>
         </span>
-        总览 Overview
+        工作台
       </RouterLink>
 
+      <div class="nav-modes" aria-label="导航模式">
+        <button :aria-pressed="!developer && !hasQuery" @click="developer=false; clearFilter()">业务</button>
+        <button :aria-pressed="developer || hasQuery" @click="developer=true">开发者</button>
+      </div>
+      <WorkNav v-if="!developer && !hasQuery" @navigate="onNavigate" />
+      <div v-show="developer || hasQuery">
+      <RouterLink to="/developer" class="nav__overview" @click="onNavigate">开发者中心</RouterLink>
       <!-- 收藏虚拟分组：gold 强调，扁平能力行 -->
       <section v-if="model.favorites.length" class="nav__fav" data-accent="gold">
         <button
@@ -164,10 +179,11 @@ function clearFilter(): void {
         @toggle-module="onToggleModule"
         @navigate="onNavigate"
       />
+      </div>
     </div>
 
     <div class="nav__footer">
-      <div class="nav__legend" aria-label="状态图例">
+      <div v-show="developer || hasQuery" class="nav__legend" aria-label="状态图例">
         <span v-for="s in STATE_ORDER" :key="s" class="nav__lg">
           <i class="nav__lg-dot" :data-state="s" aria-hidden="true" />{{ STATE_META[s].label }}
         </span>
@@ -183,6 +199,9 @@ function clearFilter(): void {
 </template>
 
 <style scoped>
+.nav-modes { display:flex; gap:4px; background:var(--surface-2); padding:3px; margin:8px; border-radius:10px }
+.nav-modes button { flex:1; background:transparent; color:var(--text-muted); font-size:13px; border:0; padding:7px; border-radius:8px; cursor:pointer }
+.nav-modes button[aria-pressed=true] { background:var(--surface); color:var(--primary); font-weight:600; box-shadow:0 1px 4px #0f172a14 }
 .nav {
   display: flex;
   flex-direction: column;

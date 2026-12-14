@@ -39,6 +39,7 @@ export const useHistoryStore = defineStore('history', () => {
 
   function clear(): void {
     entries.value = []
+    pendingReplay.value = null
   }
 
   /** 请求重放：暂存入参，由目标能力详情页在挂载时消费。 */

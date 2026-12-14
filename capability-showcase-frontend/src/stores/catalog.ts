@@ -21,6 +21,18 @@ export const useCatalogStore = defineStore('catalog', () => {
   const error = ref<string | null>(null)
   const liveTools = ref<LiveDescriptor[]>([])
 
+  let manifest: Catalog | null = null
+  let generation = 0
+
+  function resetIdentity() {
+    generation++
+    liveTools.value = []
+    if (manifest) catalog.value = manifest
+    // 等待同一轮身份写入完成，避免用半更新的登录信息发请求。
+    const version = generation
+    queueMicrotask(() => { if (version === generation) void refreshLive() })
+  }
+
   const modules = computed<Module[]>(() =>
     [...(catalog.value?.modules ?? [])].sort((a, b) => a.order - b.order),
   )
@@ -42,7 +54,8 @@ export const useCatalogStore = defineStore('catalog', () => {
     error.value = null
     try {
       const raw = await fetchCatalog()
-      catalog.value = tagCatalogSource(raw, 'manifest')
+      manifest = tagCatalogSource(raw, 'manifest')
+      catalog.value = manifest
       status.value = 'ready'
       void refreshLive()
     } catch (e) {
@@ -57,12 +70,14 @@ export const useCatalogStore = defineStore('catalog', () => {
     const session = useSessionStore()
     if (!session.hasCredential) return
     try {
+      const version = ++generation
       const ctx = session.runContext()
       const descriptors = await discoverLive({
         apiKey: ctx.apiKey,
         accessToken: ctx.accessToken,
         edgeBaseUrl: ctx.edgeBaseUrl,
       })
+      if (version !== generation) return
       liveTools.value = descriptors
       catalog.value = mergeLive(catalog.value, descriptors)
     } catch {
@@ -86,6 +101,7 @@ export const useCatalogStore = defineStore('catalog', () => {
     moduleById,
     capabilityById,
     load,
+    resetIdentity,
     refreshLive,
     applyKnowledgeRuntime,
   }

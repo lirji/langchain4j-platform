@@ -30,6 +30,9 @@ export interface GateResult {
  * 4. scope-required → 允许执行，但给出前置提示（key 不透明，无法预判 scope，403 反应式处理）。
  */
 export function executionGate(cap: Capability, ctx: GateContext): GateResult {
+  if (cap.state === 'display-only' && cap.unavailableReason) {
+    return { allowed: false, reason: cap.unavailableReason }
+  }
   if (cap.state === 'flag-off') {
     if (cap.unavailableReason) {
       return { allowed: false, reason: cap.unavailableReason }

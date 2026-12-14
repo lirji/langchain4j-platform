@@ -46,11 +46,12 @@ function visQuery(visibility: Visibility): string {
 }
 
 /** 分页 query：public 带 visibility，始终带 page/size（后端据 page 命中分页信封重载）。 */
-function pagedQuery(visibility: Visibility, page: number, size: number): string {
+function pagedQuery(visibility: Visibility, page: number, size: number, keyword?: string): string {
   const p = new URLSearchParams()
   if (visibility === 'public') p.set('visibility', 'public')
   p.set('page', String(page))
   p.set('size', String(size))
+  if (keyword?.trim()) p.set('keyword', keyword.trim())
   return `?${p.toString()}`
 }
 
@@ -67,8 +68,9 @@ export const listDocumentsPaged = (
   page: number,
   size: number,
   ctx: RunContext,
+  keyword?: string,
 ): Promise<PagedDocuments> =>
-  edgeJson<PagedDocuments>(`/rag/documents${pagedQuery(visibility, page, size)}`, ctx)
+  edgeJson<PagedDocuments>(`/rag/documents${pagedQuery(visibility, page, size, keyword)}`, ctx)
 
 export const getDocument = (docId: string, visibility: Visibility, ctx: RunContext): Promise<DocumentInfo> =>
   edgeJson<DocumentInfo>(`/rag/documents/${encodeURIComponent(docId)}${visQuery(visibility)}`, ctx)

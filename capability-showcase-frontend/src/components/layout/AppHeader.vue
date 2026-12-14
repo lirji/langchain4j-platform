@@ -55,7 +55,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
 
     <RouterLink to="/" class="header__brand">
       <span class="header__logo" aria-hidden="true">◆</span>
-      <span class="header__title">能力展示与试用控制台</span>
+      <span class="header__title">企业 AI 工作台</span>
     </RouterLink>
 
     <Breadcrumb class="header__crumbs" />
@@ -359,6 +359,8 @@ a.header__pop-item:hover {
   }
 }
 @media (max-width: 640px) {
+  .header { gap: 6px; padding-inline: 8px; }
+  .header__crumbs { display: none; }
   .header__search-text,
   .header__search-kbd {
     display: none;

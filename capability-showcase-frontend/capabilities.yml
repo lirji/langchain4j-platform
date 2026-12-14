@@ -976,8 +976,9 @@ modules:
         requiredScopes: []
         featureFlagDefault: true
         riskLevel: caution
-        state: ready
-        executableByDefault: true
+        state: display-only
+        executableByDefault: false
+        unavailableReason: 仅限内部工作节点调用，浏览器不能执行。
       - id: async.lease
         module: tasks
         title: 租约
@@ -1001,8 +1002,9 @@ modules:
         requiredScopes: []
         featureFlagDefault: true
         riskLevel: caution
-        state: ready
-        executableByDefault: true
+        state: display-only
+        executableByDefault: false
+        unavailableReason: 仅限内部工作节点调用，浏览器不能执行。
       - id: async.cancel
         module: tasks
         title: 取消任务

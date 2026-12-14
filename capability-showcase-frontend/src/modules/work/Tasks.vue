@@ -1,0 +1,224 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { active, statuses, listJobs, useRead, type Job } from './read'
+import { knowledgeDate } from '../rag/knowledgePresentation'
+import { useSessionStore } from '../../stores/session'
+import { governanceJson } from '../../api/governanceTransport'
+import { humanizeError } from '../../api/errors'
+import { useAbortable } from '../../composables/useAbortable'
+
+const route = useRoute()
+const router = useRouter()
+const session = useSessionStore()
+const cancelRequest = useAbortable()
+const jobs = useRead(listJobs)
+const search = ref('')
+const selected = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
+const status = computed(() => String(route.query.status ?? ''))
+const kind = computed(() => String(route.query.kind ?? ''))
+const kinds = computed(() => Array.from(new Set(jobs.data.value?.map((t) => t.kind))).sort())
+const filtered = computed(() =>
+  (jobs.data.value || []).filter(
+    (t) =>
+      (status.value === 'active' ? active(t) : !status.value || t.status === status.value) &&
+      (!kind.value || t.kind === kind.value) &&
+      [t.taskId, t.kind].some((v) => v?.toLowerCase().includes(search.value.trim().toLowerCase())),
+  ),
+)
+const last = computed(() => Math.max(1, Math.ceil(filtered.value.length / 15)))
+const page = computed(() => Math.min(last.value, Math.max(1, Math.floor(Number(route.query.page)) || 1)))
+function filter(key: string, value: string) {
+  void router.replace({ query: { ...route.query, page: undefined, [key]: value || undefined } })
+}
+const cancelling = ref(false)
+const notice = ref('')
+function path(id: string) {
+  if (!id || id === '.' || id === '..' || id.length > 200) throw new Error('任务标识无效')
+  return '/async/tasks/' + encodeURIComponent(id)
+}
+const detail = useRead(async (ctx) => {
+  const task = await governanceJson<Job>(path(selected.value), ctx)
+  if (!task || task.taskId !== selected.value) throw new Error('任务详情不匹配')
+  return task
+}, false)
+watch(
+  selected,
+  (id) => {
+    notice.value = ''
+    if (id) {
+      document.getElementById('main-content')?.scrollTo?.(0, 0)
+      void detail.load()
+    }
+  },
+  { immediate: true },
+)
+async function cancel(job: Job) {
+  if (!active(job) || cancelling.value || !window.confirm('确认取消任务 ' + job.taskId + '？')) return
+  const { signal } = cancelRequest.fresh()
+  cancelling.value = true
+  try {
+    await governanceJson(path(job.taskId), session.runContext(signal), 'DELETE')
+  } catch (e) {
+    if (!signal.aborted && selected.value === job.taskId)
+      notice.value = humanizeError(e) + ' 请核对最新状态。'
+  } finally {
+    if (!signal.aborted) {
+      cancelling.value = false
+      if (selected.value === job.taskId) void detail.load()
+      void jobs.load()
+    }
+  }
+}
+function refresh() {
+  void jobs.load()
+  if (selected.value) void detail.load()
+}
+function reset() {
+  search.value = ''
+  void router.replace({ query: {} })
+}
+</script>
+<template>
+  <div class="work">
+    <header class="line">
+      <div>
+        <h1>我的任务</h1>
+        <p class="muted">当前账号的异步任务 · 北京时间</p>
+      </div>
+      <div class="row">
+        <RouterLink to="/m/tasks">开发者工具</RouterLink>
+        <button
+          class="btn btn--ghost"
+          :disabled="jobs.busy.value || cancelling"
+          @click="refresh"
+        >
+          刷新
+        </button>
+      </div>
+    </header>
+    <section v-if="selected" class="box" aria-live="polite">
+      <div class="line">
+        <h2>任务详情</h2>
+        <RouterLink :to="{ query: { ...route.query, id: undefined } }">关闭详情</RouterLink>
+      </div>
+      <p v-if="notice" class="problem">{{ notice }}</p>
+      <p v-if="detail.error.value" class="problem">{{ detail.error.value }}</p>
+      <p v-else-if="detail.busy.value">加载中…</p>
+      <div v-else-if="detail.data.value" class="stack">
+        <div class="line">
+          <strong>{{ detail.data.value.kind }} · {{ selected }}</strong>
+          <span class="state" :data-status="detail.data.value.status">{{
+            statuses[detail.data.value.status] || detail.data.value.status
+          }}</span>
+        </div>
+        <p>
+          创建于 {{ knowledgeDate(detail.data.value.createdAt) }} · 最后更新
+          {{ knowledgeDate(detail.data.value.updatedAt) }}
+        </p>
+        <p v-if="detail.data.value.error" class="problem">{{ detail.data.value.error }}</p>
+        <pre v-if="detail.data.value.result != null">{{
+          typeof detail.data.value.result === 'string'
+            ? detail.data.value.result
+            : JSON.stringify(detail.data.value.result, null, 2)
+        }}</pre>
+        <div class="row">
+          <RouterLink :to="{ path: '/m/tasks/async.stream', query: { taskId: selected } }"
+            >查看事件流</RouterLink
+          >
+          <button
+            v-if="active(detail.data.value)"
+            class="btn btn--danger"
+            :disabled="cancelling"
+            @click="cancel(detail.data.value)"
+          >
+            取消任务
+          </button>
+        </div>
+      </div>
+    </section>
+    <section class="box">
+      <div class="row">
+        <input
+          v-model="search"
+          type="search"
+          placeholder="搜索任务 ID 或类型"
+          aria-label="搜索任务 ID 或类型"
+          @input="filter('page', '')"
+        />
+        <select
+          :value="status"
+          aria-label="任务状态"
+          @change="filter('status', ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">全部状态</option>
+          <option value="active">进行中</option>
+          <option v-for="(name, code) in statuses" :key="code" :value="code">{{ name }}</option>
+        </select>
+        <select
+          :value="kind"
+          aria-label="任务类型"
+          @change="filter('kind', ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">全部类型</option>
+          <option v-for="k in kinds" :key="k">{{ k }}</option>
+        </select>
+        <button
+          class="link"
+          @click="reset"
+        >
+          重置
+        </button>
+      </div>
+      <p v-if="jobs.error.value" class="problem">{{ jobs.error.value }}</p>
+      <p v-else-if="!filtered.length" class="empty">
+        {{ jobs.busy.value ? '正在加载…' : '没有符合条件的任务' }}
+      </p>
+      <template v-else>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>任务类型</th>
+                <th>任务 ID</th>
+                <th>状态</th>
+                <th>创建时间</th>
+                <th>更新时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="t in filtered.slice((page - 1) * 15, page * 15)" :key="t.taskId">
+                <td>{{ t.kind }}</td>
+                <td>{{ t.taskId }}</td>
+                <td>
+                  <span class="state" :data-status="t.status">{{ statuses[t.status] || t.status }}</span>
+                </td>
+                <td>{{ knowledgeDate(t.createdAt) }}</td>
+                <td>{{ knowledgeDate(t.updatedAt) }}</td>
+                <td>
+                  <RouterLink
+                    :to="{ query: { ...route.query, id: t.taskId } }"
+                    @click="selected === t.taskId && detail.load()"
+                    >详情</RouterLink
+                  >
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="row stack">
+          <span>共 {{ filtered.length }} 项 · {{ page }} / {{ last }}</span>
+          <div class="row" v-if="last > 1">
+            <button class="btn btn--ghost" :disabled="page <= 1" @click="filter('page', String(page - 1))">
+              上一页
+            </button>
+            <button class="btn btn--ghost" :disabled="page >= last" @click="filter('page', String(page + 1))">
+              下一页
+            </button>
+          </div>
+        </div>
+      </template>
+    </section>
+  </div>
+</template>

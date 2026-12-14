@@ -32,7 +32,7 @@ import WorkbenchSection from '../_shared/WorkbenchSection.vue'
 import InfoNote from '../_shared/InfoNote.vue'
 import AgentStepTimeline from './AgentStepTimeline.vue'
 
-const props = defineProps<{ moduleId: string; capId?: string }>()
+const props = defineProps<{ moduleId: string; capId?: string; taskId?: string }>()
 const catalog = useCatalogStore()
 const session = useSessionStore()
 
@@ -258,7 +258,7 @@ const moreCaps = computed<Capability[]>(() =>
   />
 
   <!-- 深链：单能力聚焦 -->
-  <CapabilityRunner v-else-if="capId && focusedCap" :key="focusedCap.id" :cap="focusedCap" />
+  <CapabilityRunner v-else-if="capId && focusedCap" :key="focusedCap.id" :cap="focusedCap" :task-id="taskId" />
 
   <EmptyState
     v-else-if="capId && !focusedCap"
@@ -425,7 +425,7 @@ const moreCaps = computed<Capability[]>(() =>
             <p class="ag__async-hint">
               可在 Agent 任务流（SSE）中观测执行步骤，或用任务详情轮询状态。
             </p>
-            <RouterLink v-if="streamCap" class="btn btn--sm" to="/m/agent/agent.tasks.stream">
+            <RouterLink v-if="streamCap" class="btn btn--sm" :to="{ path: '/m/agent/agent.tasks.stream', query: { taskId: asyncTaskId } }" >
               去异步观测（SSE）
             </RouterLink>
             <div class="ag__async-raw">

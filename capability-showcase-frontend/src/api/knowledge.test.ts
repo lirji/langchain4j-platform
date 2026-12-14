@@ -63,6 +63,14 @@ describe('api/knowledge —— 双模凭证 + visibility', () => {
     expect(paged.totalPages).toBe(1)
   })
 
+  it('文档搜索词仅作为一个参数传递，不得改变可见性', async () => {
+    nextResponse = () => res(200, { items: [], total: 0 })
+    await listDocumentsPaged('tenant', 1, 10, bearerCtx(), '  月报&visibility=public ')
+    const query = new URL(calls[0].url, 'http://localhost').searchParams
+    expect(query.get('keyword')).toBe('月报&visibility=public')
+    expect(query.has('visibility')).toBe(false)
+  })
+
   it('listDocumentsPaged public 带 visibility=public + page/size', async () => {
     nextResponse = () => res(200, { items: [], page: 1, size: 20, total: 0, totalPages: 1 })
     await listDocumentsPaged('public', 1, 20, bearerCtx())

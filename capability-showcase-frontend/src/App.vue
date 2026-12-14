@@ -15,11 +15,25 @@ import { useGlobalShortcuts } from './composables/useGlobalShortcuts'
 import { useIsDesktop } from './composables/useIsDesktop'
 import { useFocusTrap } from './composables/useFocusTrap'
 
+import { useHistoryStore } from './stores/history'
+import { useKnowledgeScope } from './modules/rag/useKnowledgeScope'
+
 const catalog = useCatalogStore()
+const history = useHistoryStore()
+const identityVersion = ref(0)
+// 只用递增版本重建业务区，凭证绝不进入 DOM、路由或 VNode key。
+watch(useKnowledgeScope(), () => {
+  identityVersion.value++
+  history.clear()
+  catalog.resetIdentity()
+}, { flush: 'sync' })
 const ui = useUiStore()
 const route = useRoute()
 const { status, error } = storeToRefs(catalog)
 const { isDesktop } = useIsDesktop()
+watch(() => route.path, () => {
+  document.getElementById('main-content')?.scrollTo?.(0, 0)
+}, { flush: 'post' })
 
 const navRef = ref<ComponentPublicInstance | null>(null)
 const navContainer = computed<HTMLElement | null>(
@@ -133,7 +147,7 @@ onUnmounted(() => {
             action-label="重试"
             @action="catalog.load()"
           />
-          <RouterView v-else v-slot="{ Component }">
+          <RouterView v-else :key="identityVersion" v-slot="{ Component }">
             <Transition name="route">
               <component :is="Component" />
             </Transition>
@@ -159,7 +173,9 @@ onUnmounted(() => {
   isolation: isolate;
   background: var(--gradient-app);
   background-attachment: fixed;
+  /* 背景光晕超出视口，聚焦表单时不能让整个壳层跟随滚动。 */
   overflow: hidden;
+  overflow: clip;
 }
 /* 极光光晕层：固定在背景、不拦截交互，缓慢漂移（仅 transform 动画） */
 .app-shell::before {
@@ -201,7 +217,7 @@ onUnmounted(() => {
 
 .app-header {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-header);
 }
 
 .app-body {

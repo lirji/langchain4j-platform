@@ -5,8 +5,6 @@ import {
   type RouteLocationRaw,
   type RouteRecordRaw,
 } from 'vue-router'
-import OverviewView from '../modules/OverviewView.vue'
-import ModuleHost from '../modules/ModuleHost.vue'
 import LoginView from '../modules/auth/LoginView.vue'
 import { REQUIRE_LOGIN, CASDOOR_REDIRECT_PATH } from '../config'
 import { useAuthStore } from '../stores/auth'
@@ -21,6 +19,8 @@ declare module 'vue-router' {
   }
 }
 
+// 业务首页无需预载开发者工具和全部调试面板。
+const ModuleHost = () => import('../modules/ModuleHost.vue')
 const routes: RouteRecordRaw[] = [
   { path: "/memories", name: "memories", component: () => import("../modules/chat/MemoryCenter.vue") },
   { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
@@ -39,7 +39,18 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../modules/auth/CallbackView.vue'),
     meta: { public: true, bypassCatalog: true },
   },
-  { path: '/', name: 'overview', component: OverviewView },
+  { path: '/', name: 'overview', component: () => import('../modules/work/Home.vue') },
+  { path: '/developer', name: 'developer', component: () => import('../modules/OverviewView.vue'), meta: { title: '开发者中心' } },
+  { path: '/work/agents', component: () => import('../modules/work/Agents.vue'), meta: { title: '我的智能体' } },
+  { path: '/work/tasks', component: () => import('../modules/work/Tasks.vue'), meta: { title: '我的任务' } },
+  { path: '/work/approvals', component: () => import('../modules/workflow/WorkflowDeskView.vue'),
+    props: route => ({ moduleId:'workflow', inboxOnly:true, initialId:typeof route.query.id === 'string' ? route.query.id : '' }),
+    meta: { title: '审批待办' } },
+  ...Object.entries({ sources:'数据源同步', review:'知识审核与发布', quality:'质量评测' }).map(([panel,title]) => ({
+    path: '/work/' + panel, component: () => import('../modules/work/Knowledge.vue'), props:{ panel }, meta:{ title },
+  })),
+  { path: '/work/access', component: () => import('../modules/work/Access.vue'), meta: { title: '账号与权限' } },
+  { path: '/work/usage', component: () => import('../modules/work/Usage.vue'), meta: { title: '用量与费用' } },
   { path: '/m/:moduleId', name: 'module', component: ModuleHost, props: true },
   {
     path: '/m/:moduleId/:capId',

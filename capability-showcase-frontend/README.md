@@ -1,4 +1,16 @@
-# 能力展示与试用控制台（独立前端）
+# 企业 AI 工作台与开发者中心
+
+首页 `/` 显示当前身份的任务、审批和文档统计。原能力目录位于 `/developer`，既有 `/m/...` 深链接保留。
+切换账号、租户、API Key 或网关时，将清空页面中的业务数据和调试历史。单点登录有效时优先使用 Bearer。
+
+## 工作台上线说明
+
+1. 先用现有独立迁移流程执行 conversation 库的 `V7__personal_agent_templates.sql`，再更新 conversation-service、knowledge-service、edge-gateway 和前端。运行账号沿用画像库 DML 权限。未启用 JDBC 画像时不注册模板接口。
+2. `/work/agents` 需要 `agent`。目标提示词存入个人模板，调试调用当前编辑内容，运行读取最近的本人发布版。恢复历史版本后需保存或发布才会生成新版本。调试和运行均可能调用真实模型。
+3. `/work/usage` 调用 `GET /chat/usage`，需显式授予 `usage.read` 并重新登录。网关允许该权限，既有账号不会自动获得。成本估算要求启用 `app.cost.enabled` 并配置单价。页面按计数器范围展示当天数据，无法读取时返回 503。
+4. `/work/access` 只读展示身份和权限。持有 `role-admin` 可查本地目录，Casdoor 组织仍由外部系统管理。
+5. 文档分页接口支持 `GET /rag/documents?page=1&size=10&keyword=月报`。有关键词时遍历授权可见的元数据，不搜索正文。空查询沿用原分页路径。
+6. 退款申请响应不明时，在当前浏览器会话中核对原始回执。待核对内容只保存在内存，刷新或切换身份前请记下幂等 ID。没有确认原申请结果时请勿换 ID 重发。
 
 langchain4j-platform 各服务能力的展示与试用控制台。**前后端分离**：本工程是纯静态 SPA（Vue3 + TS + Vite），不属于后端 Maven 构建，可独立部署到任意静态托管（nginx / Netlify / CDN / 对象存储）。
 

@@ -57,9 +57,9 @@ async function doLogout(): Promise<void> {
       </span>
 
       <details v-if="showApiKeyUi" class="authctl__adv">
-        <summary class="authctl__advbtn" title="高级：直连 API Key（可选覆盖登录会话）">高级</summary>
+        <summary class="authctl__advbtn" title="高级：直连 API Key">高级</summary>
         <div class="authctl__panel">
-          <p class="authctl__hint">可选：填写 X-Api-Key 以指定凭证直连（存在时覆盖登录会话）。</p>
+          <p class="authctl__hint">{{ AUTH_MODE === 'dual' ? '单点登录优先，未登录时才使用 API Key。' : '填写 X-Api-Key 后将覆盖登录会话。' }}</p>
           <ApiKeyInput />
         </div>
       </details>
@@ -244,15 +244,22 @@ async function doLogout(): Promise<void> {
   background: var(--danger-soft);
 }
 
-/* 手机档：身份 chip 收敛（藏租户段，用户名+凭证徽章保留，租户仍在 title）；
+/* 手机档：身份 chip 收敛（藏租户段，保留用户名，租户仍在 title）；
    浮层（高级面板/覆盖警告条）宽度钳到视口内 */
 @media (max-width: 640px) {
+  .authctl { white-space: nowrap; }
+  .authctl__name { overflow: hidden; text-overflow: ellipsis; max-width: 15vw; }
+  .authctl__cred { display: none; }
   .authctl__tenant,
   .authctl__sep {
     display: none;
   }
   .authctl__panel,
   .authctl__warn {
+    position: fixed;
+    top: calc(var(--header-h) + 4px);
+    right: var(--page-px);
+    white-space: normal;
     max-width: calc(100vw - 2 * var(--page-px));
   }
 }

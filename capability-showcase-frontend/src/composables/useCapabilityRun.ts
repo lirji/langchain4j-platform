@@ -185,7 +185,7 @@ export function useCapabilityRun(capSource: MaybeRefOrGetter<Capability>) {
     streamHandle = null
   }
 
-  onScopeDispose(abort)
+  onScopeDispose(() => { generation++; abort() })
 
   return {
     cap,

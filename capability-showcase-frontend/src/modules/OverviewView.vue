@@ -55,7 +55,7 @@ const coreCaps = computed(() =>
     <!-- Hero -->
     <header class="ov__hero">
       <p class="eyebrow">Capability Console</p>
-      <h1 class="ov__title">能力展示与试用控制台</h1>
+      <h1 class="ov__title">开发者中心</h1>
       <p class="ov__lede">
         直连式（direct mode）试用后端已落地的能力：每个能力诚实呈现其
         <strong>方法 / 请求形态 / scope / feature flag / 风险 / 来源</strong>，
@@ -88,7 +88,7 @@ const coreCaps = computed(() =>
     <section class="ov__stats" aria-label="能力概览统计">
       <StatCard label="模块" :value="modules.length" tone="primary" sub="按领域分组" />
       <StatCard label="能力总数" :value="totalCaps" tone="primary" sub="已收录端点" />
-      <StatCard label="就绪" :value="globalCounts.ready" tone="success" sub="可直接执行" />
+      <StatCard label="就绪" :value="globalCounts.ready" tone="success" sub="目录声明，执行时校验权限" />
       <StatCard
         label="需授权"
         :value="globalCounts['scope-required']"

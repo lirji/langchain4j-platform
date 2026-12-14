@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, ref } from 'vue'
 import { useAbortable } from '../../composables/useAbortable'
 import { useCatalogStore } from '../../stores/catalog'
 import { useSessionStore } from '../../stores/session'
@@ -14,7 +14,7 @@ import ModuleHeader from '../../components/layout/ModuleHeader.vue'
 import WorkbenchSection from '../_shared/WorkbenchSection.vue'
 import InfoNote from '../_shared/InfoNote.vue'
 
-const props = defineProps<{ moduleId: string; capId?: string }>()
+const props = defineProps<{ moduleId: string; capId?: string; inboxOnly?: boolean; initialId?: string }>()
 const catalog = useCatalogStore()
 const session = useSessionStore()
 
@@ -53,14 +53,19 @@ interface InboxTask {
 const startedItems = ref<StartedItem[]>([])
 const inboxTasks = ref<InboxTask[]>([])
 const inboxLoaded = ref(false)
-const selectedTaskId = ref<string | null>(null)
+const selectedTaskId = ref<string | null>(props.initialId || null)
+const search = ref('')
+const unclaimed = ref(false)
+const visibleTasks = computed(() => inboxTasks.value.filter(t =>
+  (!unclaimed.value || !t.assignee) &&
+  [t.taskId,t.name,t.summary,t.assignee,t.instanceId].some(v => v?.toLowerCase().includes(search.value.trim().toLowerCase()))))
 const actionError = ref<string | null>(null)
 const actionNote = ref<string | null>(null)
 const busyKey = ref<string | null>(null)
 const comments = reactive<Record<string, string>>({})
 
 const selectedTask = computed<InboxTask | null>(
-  () => inboxTasks.value.find((t) => t.taskId === selectedTaskId.value) ?? null,
+  () => visibleTasks.value.find((t) => t.taskId === selectedTaskId.value) ?? null,
 )
 
 function asStr(v: unknown): string | undefined {
@@ -99,7 +104,7 @@ async function exec(
   key: string,
   opts: { clearMessages?: boolean } = {},
 ): Promise<unknown> {
-  if (!cap) return undefined
+  if (disposed || !cap) return undefined
   const gate = executionGate(cap, { ...session.permissionContext(), confirmed: false })
   if (!gate.allowed) {
     actionError.value = gate.reason ?? '当前不可执行。'
@@ -113,7 +118,7 @@ async function exec(
   const controller = actionAbort.fresh()
   try {
     const res = await runCapability(cap, values, session.runContext(controller.signal))
-    return res.data
+    return controller.signal.aborted ? undefined : res.data
   } catch (e) {
     if (isAbortError(e) || controller.signal.aborted) return undefined
     actionError.value = humanizeError(e, cap)
@@ -153,6 +158,9 @@ function parseInbox(data: unknown): InboxTask[] {
     .filter((t) => t.taskId)
 }
 
+let disposed = false
+onScopeDispose(() => { disposed = true })
+
 /** 拉取待办。clearMessages=false（动作后的静默刷新）不清除也不覆盖动作消息。 */
 async function loadInbox(clearMessages: boolean): Promise<void> {
   const data = await exec(tasksListCap.value, {}, 'list', { clearMessages })
@@ -161,7 +169,10 @@ async function loadInbox(clearMessages: boolean): Promise<void> {
     inboxLoaded.value = true
     // 保持选中；若选中项已不在列表则回退到首项，便于连续审批。
     if (!inboxTasks.value.some((t) => t.taskId === selectedTaskId.value)) {
-      selectedTaskId.value = inboxTasks.value[0]?.taskId ?? null
+      if (props.inboxOnly && selectedTaskId.value) {
+        selectedTaskId.value = null
+        if (clearMessages) actionNote.value = '该任务已不在待办列表，请重新选择。'
+      } else selectedTaskId.value = visibleTasks.value[0]?.taskId ?? null
     }
     // 空清单提示只在手动刷新时给出，避免覆盖动作成功/失败消息（issue-01）。
     if (!inboxTasks.value.length && clearMessages) actionNote.value = '当前没有待办审批任务。'
@@ -186,6 +197,10 @@ async function unclaim(taskId: string): Promise<void> {
 }
 async function complete(taskId: string, approved: boolean): Promise<void> {
   const comment = comments[taskId]?.trim()
+  const item = inboxTasks.value.find(t => t.taskId === taskId) ?? startedItems.value.find(t => t.taskId === taskId)
+  const summary = item && ('summary' in item ? item.summary : 'reply' in item ? item.reply : '')
+  if (!window.confirm(['确认' + (approved ? '通过' : '驳回') + '本次审批？', summary, '任务 ' + taskId,
+    '流程 ' + (item?.instanceId || '未提供'), '审批意见：' + (comment || '未填写')].filter(Boolean).join('\n'))) return
   const values: FormValues = { taskId, approved }
   if (comment) values.comment = comment
   const data = await exec(completeCap.value, values, `complete:${taskId}`)
@@ -196,7 +211,9 @@ async function complete(taskId: string, approved: boolean): Promise<void> {
   await loadInbox(false)
 }
 
-const canAct = computed(() => session.hasCredential && busyKey.value === null)
+const canAct = computed(() => session.hasCredential && busyKey.value === null &&
+  !!tasksListCap.value && executionGate(tasksListCap.value, session.permissionContext()).allowed)
+onMounted(() => { if (props.inboxOnly && canAct.value) void refreshInbox() })
 const approveScopeHint = computed(() => {
   const scopes = tasksListCap.value?.requiredScopes ?? []
   return scopes.length ? scopes.join(' / ') : 'approve'
@@ -223,11 +240,11 @@ const approveScopeHint = computed(() => {
 
   <!-- 工作台着陆：发起 → 待办工作台(主从) → 实例 → 危险区 -->
   <div v-else class="wf">
-    <ModuleHeader :module-id="moduleId" />
+    <ModuleHeader v-if="!inboxOnly" :module-id="moduleId" />
 
     <!-- ① 发起退款流程（可折叠） -->
     <WorkbenchSection
-      v-if="startCap"
+      v-if="!inboxOnly && startCap"
       title="① 发起退款流程"
       subtitle="启动退款审批 BPMN；成功后返回的实例 / 任务会记入下方「本会话」列表，便于直接认领与审批。"
       collapsible
@@ -288,7 +305,7 @@ const approveScopeHint = computed(() => {
     <!-- ② 待办清单（主从工作台：左列表 / 右详情+审批动作） -->
     <WorkbenchSection
       v-if="tasksListCap"
-      title="② 待办清单"
+      :title="inboxOnly ? '审批待办' : '② 待办清单'"
       subtitle="拉取待办后在左侧选择任务，右侧填写审批意见并认领 / 通过 / 驳回；taskId 自动带入，无需手填。"
     >
       <template #actions>
@@ -298,7 +315,7 @@ const approveScopeHint = computed(() => {
       </template>
       <template #notice>
         <InfoNote tone="warning">
-          审批相关能力需 <strong>{{ approveScopeHint }}</strong> scope；若当前 API Key 不具备，将返回 403（已翻译为人话提示）。
+          审批需要 <strong>{{ approveScopeHint }}</strong> 权限。仅处理当前租户的申请。
         </InfoNote>
         <InfoNote v-if="actionError" tone="danger" role="alert">{{ actionError }}</InfoNote>
         <InfoNote v-else-if="actionNote" tone="success">{{ actionNote }}</InfoNote>
@@ -309,8 +326,12 @@ const approveScopeHint = computed(() => {
       <div class="wf__md">
         <!-- 主：待办清单 -->
         <div class="wf__master">
-          <ul v-if="inboxTasks.length" class="wf__tasklist" aria-live="polite" role="listbox">
-            <li v-for="t in inboxTasks" :key="t.taskId">
+          <div v-if="inboxOnly" class="wf__row-actions">
+            <input class="form-control" v-model="search" type="search" placeholder="搜索任务、摘要或认领人" aria-label="搜索待办" />
+            <label><input type="checkbox" v-model="unclaimed" /> 仅待认领</label>
+          </div>
+          <ul v-if="visibleTasks.length" class="wf__tasklist" aria-live="polite" role="listbox">
+            <li v-for="t in visibleTasks" :key="t.taskId">
               <button
                 type="button"
                 class="wf__task"
@@ -335,8 +356,8 @@ const approveScopeHint = computed(() => {
             v-else-if="inboxLoaded"
             variant="empty"
             icon="✅"
-            title="没有待办任务"
-            description="当前租户下暂无待认领 / 待处理的审批任务。"
+            :title="inboxTasks.length ? '无匹配待办' : '没有待办任务'"
+            :description="inboxTasks.length ? '请调整筛选条件。' : '当前租户下暂无待认领 / 待处理的审批任务。'"
           />
           <EmptyState
             v-else
@@ -444,7 +465,7 @@ const approveScopeHint = computed(() => {
 
     <!-- ③ 实例查询 -->
     <WorkbenchSection
-      v-if="instancesGetCap"
+      v-if="!inboxOnly && instancesGetCap"
       title="③ 实例查询"
       subtitle="用上方列表中的 instanceId 查询流程实例状态与 reply。"
     >
@@ -453,7 +474,7 @@ const approveScopeHint = computed(() => {
 
     <!-- ④ 危险区（保持锁定） -->
     <WorkbenchSection
-      v-if="purgeCap"
+      v-if="!inboxOnly && purgeCap"
       title="④ 危险区"
       subtitle="合规删除会不可逆地清理工作流数据。"
     >

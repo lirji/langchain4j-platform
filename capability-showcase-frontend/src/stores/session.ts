@@ -81,7 +81,7 @@ export const useSessionStore = defineStore('session', () => {
   /** 构造调用上下文（把凭证传给 client/sse 的唯一注入路径）：api-key 显式覆盖优先，否则登录会话 Bearer。 */
   function runContext(signal?: AbortSignal): RunContext {
     return {
-      apiKey: apiKey.value.trim(),
+      apiKey: credentialMode.value === 'api-key' ? apiKey.value.trim() : '',
       accessToken: useAuthStore().accessToken,
       edgeBaseUrl: edgeBaseUrl.value,
       signal,

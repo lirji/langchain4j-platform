@@ -31,7 +31,7 @@ import InfoNote from '../_shared/InfoNote.vue'
 import ResultTable from '../_shared/ResultTable.vue'
 import AsyncTaskTimeline from './AsyncTaskTimeline.vue'
 
-const props = defineProps<{ moduleId: string; capId?: string }>()
+const props = defineProps<{ moduleId: string; capId?: string; taskId?: string }>()
 const catalog = useCatalogStore()
 const session = useSessionStore()
 
@@ -237,7 +237,8 @@ async function loadDeadletter(): Promise<void> {
   <div v-else class="mon">
     <!-- 选中能力：通用运行器（结果回流到时间线） -->
     <template v-if="capId && cap">
-      <CapabilityRunner :key="cap.id" :cap="cap" @result="onRunnerResult" />
+      <InfoNote v-if="cap.state === 'display-only' && cap.unavailableReason">{{ cap.title }} · {{ cap.unavailableReason }}</InfoNote>
+      <CapabilityRunner v-else :key="cap.id" :cap="cap" :task-id="taskId" @result="onRunnerResult" />
     </template>
 
     <EmptyState

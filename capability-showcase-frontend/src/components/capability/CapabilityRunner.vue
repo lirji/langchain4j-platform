@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, toRef, watch } from 'vue'
 import type { Capability, ParamSpec } from '../../types/catalog'
 import type { FormValues } from '../../utils/validation'
+import { requestUuid } from '../../utils/requestUuid'
 import { useSessionStore } from '../../stores/session'
 import { useHistoryStore } from '../../stores/history'
 import { useBreakpoint } from '../../composables/useBreakpoint'
@@ -18,7 +19,39 @@ import SseStageConsole from './SseStageConsole.vue'
 import SseEventTimeline from './SseEventTimeline.vue'
 import CopyButton from '../common/CopyButton.vue'
 
-const props = defineProps<{ cap: Capability }>()
+import { useRefundStore } from '../../modules/workflow/refund'
+import { governanceJson } from '../../api/governanceTransport'
+import { buildJsonBody } from '../../api/client'
+import { useAbortable } from '../../composables/useAbortable'
+import { ApiError } from '../../api/errors'
+
+const props = defineProps<{ cap: Capability; taskId?: string }>()
+const refund = useRefundStore()
+const lookup = useAbortable()
+const receiptNote = ref('')
+const checking = ref(false)
+const isRefund = computed(() => props.cap.id === 'workflow.refund.start')
+async function checkReceipt() {
+  const original = refund.pending
+  if (!original || checking.value || !session.hasCredential || run.running.value) return
+  const { signal } = lookup.fresh()
+  checking.value = true
+  try {
+    const data = await governanceJson<{ instanceId: string }>('/workflow/refund/receipt',
+      session.runContext(signal), 'POST', buildJsonBody(props.cap.params, original))
+    if (signal.aborted || original !== refund.pending) return
+    if (!data?.instanceId) throw new Error()
+    receiptNote.value = '已确认原申请，流程实例 ' + data.instanceId
+    refund.pending = null
+    run.reset()
+    emit('result', { cap: props.cap, data, status: 200 })
+  } catch (e) {
+    receiptNote.value = e instanceof ApiError && e.status === 409
+      ? '原申请参数不符，请联系管理员核对。' : '暂未确认原申请，请稍后再次核对，避免重复发起。'
+  } finally {
+    checking.value = false
+  }
+}
 const emit = defineEmits<{ result: [payload: { cap: Capability; data: unknown; status: number | null }] }>()
 
 const session = useSessionStore()
@@ -33,7 +66,8 @@ const showCurl = ref(false)
 const { isPhone } = useBreakpoint()
 const resEl = ref<HTMLElement | null>(null)
 
-const isDanger = computed(() => !props.cap.executableByDefault)
+const internalOnly = computed(() => props.cap.state === 'display-only' && !!props.cap.unavailableReason)
+const isDanger = computed(() => !props.cap.executableByDefault && !internalOnly.value)
 const gate = computed(() => {
   // 合并凭证模式 + 有效 scopes：Bearer 缺 scope 精确禁用，api-key 保持 unknown（反应式提示）。
   const pc = session.permissionContext()
@@ -151,11 +185,27 @@ function scrollResponseIntoView(): void {
 }
 
 async function execute(): Promise<void> {
+  if (run.running.value || !gate.value.allowed || (isRefund.value && refund.pending)) return
   const errs = formRef.value?.validate() ?? {}
   if (Object.keys(errs).length > 0) return
   recordSnapshot = { ...values.value }
+  if (props.cap.id === 'workflow.tasks.complete' && !window.confirm(
+    '确认' + (recordSnapshot.approved ? '通过' : '驳回') + '任务 ' + recordSnapshot.taskId +
+    '？\n审批意见：' + (recordSnapshot.comment || '未填写'))) return
+  if (isRefund.value) {
+    receiptNote.value = ''
+    if (!String(recordSnapshot.dedupeId ?? '').trim()) {
+      recordSnapshot.dedupeId = requestUuid()
+      // 同一表单再次提交沿用原标识，避免成功响应后连点产生第二笔申请。
+      values.value = { ...recordSnapshot }
+    }
+    refund.pending = recordSnapshot
+  }
+  const attempt = refund.pending
   pendingRecord = true
-  await run.run(values.value, { confirmed: confirmed.value })
+  await run.run(recordSnapshot, { confirmed: confirmed.value })
+  if (isRefund.value && attempt === refund.pending && (run.phase.value === 'success' ||
+      [400, 401, 403, 422, 429].includes(run.httpStatus.value ?? 0))) refund.pending = null
   // 手机档单列堆叠：响应区在表单下方屏外，执行返回（SSE 为流开始）后自动滚过去。
   if (isPhone.value) scrollResponseIntoView()
   if (run.phase.value === 'success' && run.result.value) {
@@ -172,7 +222,17 @@ async function execute(): Promise<void> {
 onMounted(() => {
   const replay = history.consumeReplay(props.cap.id)
   if (replay) values.value = { ...replay }
+  if (props.taskId) values.value = { ...values.value, taskId: props.taskId }
+  if (isRefund.value && refund.pending) values.value = { ...refund.pending }
 })
+
+function releaseReceipt() {
+  if (!window.confirm('原申请可能已经生效。确认已人工核实并结束本次核对？')) return
+  refund.pending = null
+  receiptNote.value = ''
+  values.value = {}
+  run.reset()
+}
 
 function onKeydown(e: KeyboardEvent): void {
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -195,6 +255,15 @@ function onKeydown(e: KeyboardEvent): void {
         <h2 class="runner__h">请求</h2>
         <DynamicForm ref="formRef" v-model="values" :params="cap.params" :id-prefix="cap.id" />
 
+        <div v-if="isRefund" role="status">
+          <p>留空时自动生成幂等 ID。核实上一笔结果后，清空 ID 可发起新申请。</p>
+          <template v-if="refund.pending && !run.running.value">
+            <p>申请结果待确认 · {{ refund.pending.dedupeId }}。核对使用原始内容，修改表单不会改变原申请。</p>
+            <button type="button" class="btn btn--primary" :disabled="checking || !session.hasCredential" @click="checkReceipt">核对原申请回执</button>
+            <button type="button" class="btn btn--ghost" :disabled="checking" @click="releaseReceipt">结束核对</button>
+          </template>
+          <p v-if="receiptNote">{{ receiptNote }}</p>
+        </div>
         <div class="runner__actions">
           <template v-if="run.running.value">
             <button type="button" class="btn btn--danger" @click="run.abort()">停止 (Esc)</button>
@@ -218,7 +287,7 @@ function onKeydown(e: KeyboardEvent): void {
               type="button"
               class="btn"
               :class="run.isSse.value ? 'btn--stream' : 'btn--primary'"
-              :disabled="!gate.allowed"
+              :disabled="!gate.allowed || (isRefund && !!refund.pending)"
               @click="execute"
             >
               {{ run.isSse.value ? '开始流式 ⌘⏎' : '执行 ⌘⏎' }}
