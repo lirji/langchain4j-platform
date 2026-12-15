@@ -33,6 +33,8 @@ class KnowledgeOperationsHttpTest {
         TenantContext.set(admin);
         mvc.perform(post("/rag/operations/candidates/" + c.id() + "/evaluate").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
+        mvc.perform(post("/rag/operations/candidates/" + c.id() + "/assign").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
         var evaluated = service.evaluate(admin, c.id(), 0); var approved = publication.approve(admin, c.id(), evaluated.version());
         mvc.perform(post("/rag/operations/candidates/" + c.id() + "/publish").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"expectedVersion\":" + approved.version() + "}"))

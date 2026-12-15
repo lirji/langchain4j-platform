@@ -35,6 +35,28 @@ class KnowledgeOperationsServiceTest {
                 Set.of(com.lrj.platform.knowledge.ingest.job.IngestionSink.VECTOR, com.lrj.platform.knowledge.ingest.job.IngestionSink.REGISTRY));
         publication = new KnowledgePublicationService(service, store, submissions, jobs, registry, Clock.systemUTC());
     }
+    @Test void qualitySummaryCountsOnlyTenantFeedbackAndVerifiedResolutions() {
+        var other = new TenantContext.Tenant("other", "bob", Set.of("ingest"));
+        var member = new TenantContext.Tenant(admin.tenantId(), "bob", Set.of());
+        service.feedback(other, new FeedbackInput("a", "other", Reason.HELPFUL, null, null));
+        service.feedback(member, new FeedbackInput("a", "answer", Reason.HELPFUL, null, null));
+        service.feedback(member, new FeedbackInput("b", "question", Reason.NO_ANSWER, null, null));
+        assertThatThrownBy(() -> service.quality(member, 7)).isInstanceOf(OperationsException.class);
+        assertThatThrownBy(() -> service.quality(admin, 31)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(service.quality(admin, 7)).isEqualTo(new KnowledgeOperationsService.Quality(2,1,1,0,false,false));
+    }
+
+    @Test void assignmentChecksTenantPermissionAndVersion() {
+        var c = service.create(admin, new CandidateInput("assign", null, draft));
+        var other = new TenantContext.Tenant("other", "bob", Set.of("ingest"));
+        var member = new TenantContext.Tenant(admin.tenantId(), "bob", Set.of());
+        assertThatThrownBy(() -> service.assign(other, c.id(), 0, null)).isInstanceOf(OperationsException.class);
+        assertThatThrownBy(() -> service.assign(member, c.id(), 0, null)).isInstanceOf(OperationsException.class);
+        assertThat(service.assign(admin, c.id(), 0, null).assignee()).isEqualTo("editor");
+        assertThatThrownBy(() -> service.assign(admin, c.id(), 0, "late")).isInstanceOf(OperationsException.class);
+        assertThat(service.evaluate(admin, c.id(), 1).assignee()).isEqualTo("editor");
+    }
+
     @Test void publicationRequiresEvidenceAndWaitsForRealJobReady() {
         var c = service.create(admin, new CandidateInput("publish", null, draft));
         assertThatThrownBy(() -> publication.approve(admin, c.id(), c.version())).isInstanceOf(OperationsException.class);

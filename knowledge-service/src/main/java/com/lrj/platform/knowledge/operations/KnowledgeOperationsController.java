@@ -64,6 +64,20 @@ public class KnowledgeOperationsController {
     public Candidate edit(@PathVariable String id, @RequestBody Edit command) {
         return available(operations).edit(TenantContext.current(), id, version(command.expectedVersion()), command.draft());
     }
+    /** 仅向拥有知识运营权限的用户返回汇总，避免转交反馈原文。 */
+    @GetMapping("/quality-summary")
+    public KnowledgeOperationsService.Quality quality(@RequestParam(defaultValue = "7") int days) {
+        return available(operations).quality(TenantContext.current(), days);
+    }
+
+    public record Assignment(Long expectedVersion, String assignee) {}
+
+    /** 负责人仅用于分工，写入仍需认证用户的 ingest 权限。 */
+    @PostMapping("/candidates/{id}/assign")
+    public Candidate assign(@PathVariable String id, @RequestBody Assignment command) {
+        return available(operations).assign(TenantContext.current(), id, version(command.expectedVersion()), command.assignee());
+    }
+
     /** 检查由服务端执行，不接收客户端的通过标志。 */
     @PostMapping("/candidates/{id}/evaluate")
     public Candidate evaluate(@PathVariable String id, @RequestBody Version command) {
