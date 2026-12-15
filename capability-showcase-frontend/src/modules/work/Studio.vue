@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
+import {pageSize} from '../_shared/pagination'
 import ReleasePreview from './ReleasePreview.vue'
 import ReleaseImpact from './ReleaseImpact.vue'
 import AssetPicker from './AssetPicker.vue'
@@ -386,7 +388,7 @@ function clearRuns() {
         <div v-if="filtered?.length" class="cards">
           <button
             class="card"
-            v-for="v in filtered"
+            v-for="v in filtered.slice(0,pageSize)"
             :key="v.id"
             :aria-pressed="v.id === draft?.id"
             :disabled="busy"
@@ -399,9 +401,9 @@ function clearRuns() {
         <p v-if="!filtered?.length && !items.error.value" class="muted">
           {{ items.busy.value ? '正在加载…' : '本页暂无匹配配置' }}
         </p>
-        <div class="row" v-if="offset || filtered?.length === 50">
-          <button class="link" :disabled="offset === 0" @click="turn(offset - 50)">上一页</button
-          ><button class="link" :disabled="items.data.value?.length !== 50" @click="turn(offset + 50)">
+        <div class="row" v-if="offset || (filtered?.length??0)>pageSize">
+          <button class="link" :disabled="offset === 0" @click="turn(offset - pageSize)">上一页</button
+          >第 {{offset/pageSize+1}} 页<button class="link" :disabled="(filtered?.length??0)<=pageSize" @click="turn(offset + pageSize)">
             下一页
           </button>
         </div>
@@ -649,7 +651,7 @@ function clearRuns() {
             :key="draft.id + draft.revision"
             :id="draft.id"
           />
-          <details v-for="v in versions" v-show="!guided || tab === steps[0]" :key="v.revision">
+          <PagedList v-if="!guided || tab === steps[0]" :rows="versions ?? []" label="配置版本" v-slot="{items:subset}"><details v-for="v in subset" :key="v.revision">
             <summary>v{{ v.revision }} · {{ states[v.state] }} · {{ knowledgeDate(v.createdAt) }}</summary>
             <div class="comparison" v-if="v.config.prompt">
               <section>
@@ -666,7 +668,7 @@ function clearRuns() {
               <pre>{{ JSON.stringify(v.config, null, 2) }}</pre>
             </details>
             <button class="link" :disabled="busy" @click="restore(v)">恢复到编辑区</button>
-          </details>
+          </details></PagedList>
           <section class="stack" v-if="kind === 'app' && tab === '调用与密钥'">
             <p v-if="!live">应用发布生效后可查看调用示例并生成密钥。</p>
             <template v-else>

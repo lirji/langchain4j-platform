@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 import { computed, ref } from 'vue'
 import type { TrackedTask } from './types'
 
@@ -101,8 +102,8 @@ function isTerminal(status: string): boolean {
 
       <p v-if="!visibleTasks.length" class="tl__empty">当前过滤下没有任务。</p>
 
-      <ul v-else class="tl__list">
-        <li v-for="t in visibleTasks" :key="t.taskId" class="tl__item">
+      <PagedList v-else :key="activeFilter ?? 'all'"  :rows="visibleTasks ?? []" label="异步任务" v-slot="{items:subset}"><ul class="tl__list">
+        <li v-for="t in subset" :key="t.taskId" class="tl__item">
         <div class="tl__row">
           <code class="tl__id" :title="t.taskId">{{ t.taskId }}</code>
           <span v-if="t.kind" class="tl__kind">{{ t.kind }}</span>
@@ -164,7 +165,7 @@ function isTerminal(status: string): boolean {
           {{ t.events.length }} 事件 · 最近：{{ t.events[t.events.length - 1].event }}<template v-if="t.dropped"> · 已丢弃 {{ t.dropped }}</template>
         </p>
         </li>
-      </ul>
+      </ul></PagedList>
     </template>
   </div>
 </template>

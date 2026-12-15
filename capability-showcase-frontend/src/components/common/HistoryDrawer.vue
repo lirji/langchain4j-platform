@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../../modules/_shared/PagedList.vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUiStore } from '../../stores/ui'
@@ -125,8 +126,8 @@ useFocusTrap({
             <p class="drawer__empty-desc">本会话内运行能力后，记录会出现在这里（仅内存，刷新即清空）。</p>
           </div>
 
-          <ul v-else class="drawer__list">
-            <li v-for="e in filtered" :key="e.id" class="entry">
+          <PagedList v-else :key="filter" :rows="filtered ?? []" label="调试记录" v-slot="{items:subset}"><ul class="drawer__list">
+            <li v-for="e in subset" :key="e.id" class="entry">
               <div class="entry__row">
                 <span class="entry__dot" :data-ok="e.ok" aria-hidden="true" />
                 <span class="entry__status">{{ e.status ?? '—' }}</span>
@@ -149,7 +150,7 @@ useFocusTrap({
                 <CopyButton :text="curlFor(e)" label="复制 curl" compact />
               </div>
             </li>
-          </ul>
+          </ul></PagedList>
         </aside>
       </div>
     </Transition>

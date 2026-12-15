@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import { computed, ref } from 'vue'
+import { type FlowRecord, outcomeText, recordLink } from './flowHistory'
+import { usePagination, pageSize } from '../_shared/pagination'
+import PageNav from '../_shared/PageNav.vue'
 import { useRead, listJobs, rows, statuses, taskName } from './read'
 import { inAlarm, type ModelHealth } from './alerts'
 import { root } from './assets'
@@ -27,12 +30,6 @@ interface Approval {
   taskId: string
   summary: string
   name: string
-}
-interface Flow {
-  id: string
-  finished: string
-  outcome: string
-  summary: string
 }
 interface Quota {
   tenantLimit: number
@@ -125,20 +122,13 @@ const { busy, error, data, load } = useRead(async (ctx) => {
         })
     })
   await part('审批结果', async () => {
-    for (const f of await rows<Flow>('/workflow/history', ctx))
+    for (const f of await rows<FlowRecord>('/workflow/history', ctx))
       if (f.finished)
         items.push({
           id: 'flow:' + f.id,
-          title:
-            '申请已办结 · ' +
-            (
-              { granted: '通过', rejected: '驳回', timeout: '超时', auto: '自动受理' } as Record<
-                string,
-                string
-              >
-            )[f.outcome],
+          title: '申请已办结 · ' + outcomeText(f),
           summary: f.summary || f.id,
-          link: '/work/history',
+          link: recordLink(f.id),
         })
   })
   await part('任务', async () => {
@@ -204,6 +194,9 @@ const selected = computed(() =>
 )
 const unread = computed(() => selected.value.filter((n) => !isRead(n.id)))
 const visible = computed(() => (onlyUnread.value ? unread.value : selected.value))
+const { items: pageItems, page, go } = usePagination(() => visible.value)
+const pageUnread = computed(() => pageItems.value.filter((n) => !isRead(n.id)))
+watch([onlyUnread, category], () => go(1))
 async function mark(ids: string[]) {
   if (saving.value || !ids.length) return
   const { signal } = request.fresh()
@@ -251,8 +244,12 @@ onUnmounted(() => {
       </nav>
       <div class="line">
         <label><input type="checkbox" v-model="onlyUnread" /> 只看未读（{{ unread.length }}）</label
-        ><button class="link" :disabled="saving || !unread.length" @click="mark(unread.map((v) => v.id))">
-          {{ category === '全部' ? '本页全部已读' : '本类全部已读' }}
+        ><button
+          class="link"
+          :disabled="saving || !pageUnread.length"
+          @click="mark(pageUnread.map((v) => v.id))"
+        >
+          {{ category === '全部' || visible.length > pageSize ? '本页全部已读' : '本类全部已读' }}
         </button>
       </div>
       <details>
@@ -266,7 +263,7 @@ onUnmounted(() => {
       <p class="problem" v-for="issue in data?.issues" :key="issue">{{ issue }}</p>
       <p v-if="busy">正在读取…</p>
       <p v-else-if="data && !visible.length">当前没有匹配的通知</p>
-      <article class="line divider" v-for="n in visible" :key="n.id">
+      <article class="line divider" v-for="n in pageItems" :key="n.id">
         <div class="notice">
           <b :class="{ muted: isRead(n.id) }"
             ><span v-if="attention(n.id)" class="priority">需关注</span>{{ n.title }}</b
@@ -279,6 +276,7 @@ onUnmounted(() => {
           ><button v-else class="btn btn--ghost" :disabled="saving" @click="mark([n.id])">标为已读</button>
         </div>
       </article>
+      <PageNav label="通知" :page="page" :count="visible.length" @change="go" />
     </section>
   </div>
 </template>

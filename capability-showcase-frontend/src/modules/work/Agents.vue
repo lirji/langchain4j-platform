@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
+import {pageSize} from '../_shared/pagination'
 import { computed, ref } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { requestUuid } from '../../utils/requestUuid'
@@ -169,7 +171,7 @@ function turnPage(delta: number) {
         </p>
         <div class="stack">
           <button
-            v-for="item in list.data.value"
+            v-for="item in list.data.value?.slice(0,pageSize)"
             :key="item.id"
             :disabled="busy"
             class="item"
@@ -182,18 +184,19 @@ function turnPage(delta: number) {
               {{ item.published ? '已发布' : '草稿' }}</small
             >
           </button>
-          <div class="line" v-if="offset || list.data.value?.length === 20">
+          <div class="line" v-if="offset || (list.data.value?.length??0)>pageSize">
             <button
               class="btn btn--ghost"
               :disabled="!offset || list.busy.value"
-              @click="turnPage(-20)"
+              @click="turnPage(-pageSize)"
             >
               上一页
             </button>
+            第 {{offset/pageSize+1}} 页
             <button
               class="btn btn--ghost"
-              :disabled="list.data.value?.length !== 20"
-              @click="turnPage(20)"
+              :disabled="(list.data.value?.length??0)<=pageSize"
+              @click="turnPage(pageSize)"
             >
               下一页
             </button>
@@ -239,7 +242,7 @@ function turnPage(delta: number) {
                 {{ versions.length ? '更早版本' : '版本历史' }}
               </button>
             </div>
-            <div v-for="v in versions" :key="v.revision" class="divider">
+            <PagedList  :rows="versions ?? []" label="模板版本" v-slot="{items:subset}"><div v-for="v in subset" :key="v.revision" class="divider">
               <div class="line">
                 <span
                   >v{{ v.revision }} {{ v.published ? '已发布' : '草稿' }} ·
@@ -251,7 +254,7 @@ function turnPage(delta: number) {
                 <summary>{{ v.name }} · {{ modes[v.capability] }}</summary>
                 <pre>{{ v.prompt }}</pre>
               </details>
-            </div>
+            </div></PagedList>
             <label class="divider"
               >本次输入（不保存）<textarea
                 class="form-control"

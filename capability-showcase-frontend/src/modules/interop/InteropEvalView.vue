@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 /**
  * Interop & Eval Tools —— 互操作与评测工作台（module=interop-eval）。
  *
@@ -472,8 +473,8 @@ watch(
       <div class="ie__mcp">
         <!-- 主：工具列表 -->
         <div class="ie__mcp-master">
-          <ul v-if="tools && tools.length" class="ie__toollist" role="listbox">
-            <li v-for="t in tools" :key="t.name">
+          <PagedList v-if="tools && tools.length" :rows="tools ?? []" label="工具" v-slot="{items:subset}"><ul class="ie__toollist" role="listbox">
+            <li v-for="t in subset" :key="t.name">
               <button
                 type="button"
                 class="ie__tool"
@@ -486,7 +487,7 @@ watch(
                 <span v-if="t.description" class="ie__tool-desc">{{ t.description }}</span>
               </button>
             </li>
-          </ul>
+          </ul></PagedList>
           <EmptyState
             v-else-if="tools && !tools.length"
             variant="empty"

@@ -1,49 +1,42 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed, watch } from 'vue'
+import { pageSize } from '../_shared/pagination'
+import FlowReceipt from './FlowReceipt.vue'
+import { type FlowRecord, outcomeText, recordLink } from './flowHistory'
 import { useSessionStore } from '../../stores/session'
 import { useAuthStore } from '../../stores/auth'
 import { rows, useRead } from './read'
 import { knowledgeDate } from '../rag/knowledgePresentation'
 import ResultTable from '../_shared/ResultTable.vue'
 const canApprove = useSessionStore().credentialMode !== 'bearer' || useAuthStore().hasScope('approve')
-const handled = ref(false),
-  offset = ref(0)
-interface RecordRow {
-  id: string
-  summary: string
-  outcome: string
-  started: string
-  finished: string
-  reviewer: string
-  comment: string
-}
+const props = defineProps<{ id?: string; reviewed?: boolean; position?: number }>()
+const handled = computed(() => !!props.reviewed && canApprove)
+const offset = computed(() => {
+  const n = props.position ?? 0
+  return Number.isSafeInteger(n) && n > 0 && n <= 2147483600 && n % pageSize === 0 ? n : 0
+})
 const { data, error, busy, load } = useRead((ctx) =>
-  rows<RecordRow>('/workflow/history?handled=' + handled.value + '&offset=' + offset.value, ctx),
+  rows<FlowRecord>(
+    '/workflow/history?handled=' + handled.value + '&offset=' + offset.value + '&limit=' + (pageSize + 1),
+    ctx,
+  ),
 )
-const names: Record<string, string> = {
-  auto: '自动受理',
-  granted: '已通过',
-  rejected: '已驳回',
-  timeout: '超时驳回',
-  WAITING_APPROVAL: '待审批',
+watch([handled, offset], load)
+function listLink(reviewed: boolean, n = 0) {
+  return { path: '/work/history', query: { handled: reviewed ? 'true' : undefined, offset: n || undefined } }
 }
 const records = computed(
   () =>
-    data.value?.map((r) => ({
+    data.value?.slice(0, pageSize).map((r) => ({
       流程: r.id,
       申请摘要: r.summary,
-      结果: names[r.outcome] || r.outcome,
+      结果: outcomeText(r),
       发起时间: knowledgeDate(r.started),
       办结时间: r.finished ? knowledgeDate(r.finished) : '—',
       审批人: r.reviewer,
       意见: r.comment,
     })) || [],
 )
-function page(v: boolean, n: number) {
-  handled.value = v
-  offset.value = n
-  void load()
-}
 </script>
 <template>
   <div class="work">
@@ -52,6 +45,11 @@ function page(v: boolean, n: number) {
       <RouterLink v-if="canApprove" to="/work/approvals">审批待办</RouterLink
       ><RouterLink v-else to="/work/access">查看我的权限</RouterLink>
     </header>
+    <p v-if="reviewed && !canApprove" class="box problem">当前账号无权查阅已审批记录。下方仅显示本人申请。</p>
+    <template v-else-if="id">
+      <FlowReceipt :key="String(handled) + id" :id="id" :handled="handled" />
+      <RouterLink :to="listLink(handled, offset)">收起详情</RouterLink>
+    </template>
     <section class="box stack">
       <div class="row">
         <button
@@ -60,21 +58,35 @@ function page(v: boolean, n: number) {
           :disabled="!!i && !canApprove"
           class="btn"
           :class="handled === !!i ? 'btn--primary' : 'btn--ghost'"
-          @click="page(!!i, 0)"
+          @click="$router.push(listLink(!!i))"
         >
           {{ t }}
         </button>
       </div>
       <small v-if="!canApprove">查看已审批记录需要流程审批权限。</small
       ><small>按发起时间倒序 · 我已审批仅包含启用审批人记录后本人处理的流程</small>
-      <p v-if="error" class="problem">{{ error }}</p>
+      <p v-if="error" class="problem">{{ error }} <button class="link" @click="load">重试</button></p>
       <p v-else-if="busy">正在查询…</p>
-      <ResultTable v-else-if="records.length" :rows="records" />
+      <ResultTable v-else-if="records.length" :rows="records">
+        <template #first="{ row }"
+          ><RouterLink :to="recordLink(String(row.流程), handled, offset)"
+            >查看 · {{ row.流程 }}</RouterLink
+          ></template
+        >
+      </ResultTable>
       <p v-else>本页暂无流程</p>
       <div class="row">
-        <button class="link" :disabled="busy || !offset" @click="page(handled, offset - 30)">上一页</button
-        >{{ offset / 30 + 1
-        }}<button class="link" :disabled="busy || records.length < 30" @click="page(handled, offset + 30)">
+        <button
+          class="btn btn--ghost"
+          :disabled="busy || !offset"
+          @click="$router.push(listLink(handled, offset - pageSize))"
+        >
+          上一页</button
+        >第 {{ offset / pageSize + 1 }} 页<button
+          class="btn btn--ghost"
+          :disabled="busy || (data?.length ?? 0) <= pageSize"
+          @click="$router.push(listLink(handled, offset + pageSize))"
+        >
           下一页
         </button>
       </div>

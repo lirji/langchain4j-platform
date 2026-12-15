@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 import { ref } from 'vue'
 import { governanceJson } from '../../api/governanceTransport'
 import { humanizeError } from '../../api/errors'
@@ -51,39 +52,43 @@ async function toggle(p: Plugin) {
     <p v-if="error || msg || catalog.error.value" class="problem">
       {{ error || msg || catalog.error.value }}
     </p>
-    <section class="box stack" v-for="p in data" :key="p.id">
-      <div class="line">
-        <h2>{{ p.name }}</h2>
-        <span class="state">{{ !p.available ? '服务未配置' : p.enabled ? '已启用' : '已停用' }}</span>
-      </div>
-      <p>{{ p.description }}</p>
-      <div class="row">
-        <RouterLink v-if="p.enabled" to="/work/studio">绑定智能体 →</RouterLink>
-        <button
-          v-if="catalog.data.value?.admin"
-          class="btn btn--ghost"
-          :disabled="!p.available || submitting"
-          @click="toggle(p)"
+    <PagedList :rows="data ?? []" label="插件" v-slot="{ items: subset }"
+      ><section class="box stack" v-for="p in subset" :key="p.id">
+        <div class="line">
+          <h2>{{ p.name }}</h2>
+          <span class="state">{{ !p.available ? '服务未配置' : p.enabled ? '已启用' : '已停用' }}</span>
+        </div>
+        <p>{{ p.description }}</p>
+        <div class="row">
+          <RouterLink v-if="p.enabled" to="/work/studio">绑定智能体 →</RouterLink>
+          <button
+            v-if="catalog.data.value?.admin"
+            class="btn btn--ghost"
+            :disabled="!p.available || submitting"
+            @click="toggle(p)"
+          >
+            {{ p.enabled ? '停用' : '启用' }}
+          </button>
+          <button
+            v-if="p.id === 'mcp' && p.available && catalog.data.value?.admin"
+            class="btn btn--ghost"
+            :disabled="tools.busy.value"
+            @click="tools.load"
+          >
+            检查连接与工具
+          </button>
+        </div>
+        <template v-if="p.id === 'mcp'"
+          ><p v-if="!p.available" class="muted">需先在对话服务配置可信 MCP 服务并通过启动握手。</p>
+          <p v-if="tools.error.value" class="problem">{{ tools.error.value }}</p>
+          <p v-if="tools.data.value">连接正常 · {{ tools.data.value.length }} 个工具</p>
+          <PagedList :rows="tools.data.value ?? []" label="插件工具" v-slot="{ items: toolPage }"
+            ><ul>
+              <li v-for="name in toolPage" :key="name">{{ name }}</li>
+            </ul></PagedList
+          ></template
         >
-          {{ p.enabled ? '停用' : '启用' }}
-        </button>
-        <button
-          v-if="p.id === 'mcp' && p.available && catalog.data.value?.admin"
-          class="btn btn--ghost"
-          :disabled="tools.busy.value"
-          @click="tools.load"
-        >
-          检查连接与工具
-        </button>
-      </div>
-      <template v-if="p.id === 'mcp'"
-        ><p v-if="!p.available" class="muted">需先在对话服务配置可信 MCP 服务并通过启动握手。</p>
-        <p v-if="tools.error.value" class="problem">{{ tools.error.value }}</p>
-        <p v-if="tools.data.value">连接正常 · {{ tools.data.value.length }} 个工具</p>
-        <ul>
-          <li v-for="name in tools.data.value" :key="name">{{ name }}</li>
-        </ul></template
-      >
-    </section>
+      </section></PagedList
+    >
   </div>
 </template>

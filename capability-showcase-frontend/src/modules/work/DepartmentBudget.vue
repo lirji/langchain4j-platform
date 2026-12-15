@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { usePagination } from '../_shared/pagination'
+import PageNav from '../_shared/PageNav.vue'
 import { computed, ref, watch } from 'vue'
 import { useSessionStore } from '../../stores/session'
 import { useAbortable } from '../../composables/useAbortable'
@@ -48,6 +50,8 @@ const visible = computed(() =>
 const alreadyPending = computed(() =>
   pending.data.value?.some((r) => r.request.department === budget.data.value?.department),
 )
+const { items: reviews, page, go } = usePagination(() => visible.value)
+watch(reviewFilter, () => go(1))
 watch(budget.data, (value) => {
   if (value?.admin) void pending.load()
 })
@@ -160,7 +164,7 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
           </button>
           <span v-if="!visible.length">没有匹配的待复核申请</span>
         </div>
-        <div class="line divider" v-for="{ request: r, mine } in visible" :key="r.id">
+        <div class="line divider" v-for="{ request: r, mine } in reviews" :key="r.id">
           <div>
             <b>{{ r.department }} · {{ label(r.expected) }} → {{ label(r.limit) }}</b>
             <p>{{ r.author }} 申请 · {{ knowledgeDate(r.expires) }} 到期</p>
@@ -171,8 +175,14 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
             ><button class="btn btn--primary" :disabled="saving" @click="change('APPROVE', r)">批准</button>
           </div>
         </div>
-      </template></template
-    >
+        <PageNav
+          label="预算复核"
+          :count="visible.length"
+          :page="page"
+          :disabled="saving"
+          @change="go"
+        /> </template
+    ></template>
     <p role="status">{{ note }}</p>
   </section>
 </template>

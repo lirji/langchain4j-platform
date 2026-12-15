@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
+import {pageSize} from '../_shared/pagination'
 import RetrievalFeedback from './RetrievalFeedback.vue'
 import ReleaseImpact from './ReleaseImpact.vue'
 import { computed, ref, watch } from 'vue'
@@ -23,9 +25,9 @@ const page = ref(1),
 const filter = ref('')
 const libs = useRead((ctx) => list('library', ctx, offset.value))
 const matches = computed(() =>
-  (libs.data.value || []).filter((l) => l.title.toLowerCase().includes(filter.value.trim().toLowerCase())),
+  (libs.data.value || []).slice(0,pageSize).filter((l) => l.title.toLowerCase().includes(filter.value.trim().toLowerCase())),
 )
-const docs = useRead((ctx) => listDocumentsPaged('tenant', page.value, 20, ctx, term.value))
+const docs = useRead((ctx) => listDocumentsPaged('tenant', page.value, pageSize, ctx, term.value))
 const snapshots = useRead((ctx) => history(current.value!.id, ctx), false)
 const baseline = ref(0)
 const ids = computed(() => current.value?.config.documents ?? [])
@@ -234,9 +236,10 @@ function loadVersions() {
           >
         </button>
       </div>
-      <div v-if="offset || libs.data.value?.length === 50" class="row">
-        <button v-if="offset" class="link" @click="turn(offset - 50)">上一页</button>
-        <button v-if="libs.data.value?.length === 50" class="link" @click="turn(offset + 50)">下一页</button>
+      <div v-if="offset || (libs.data.value?.length??0)>pageSize" class="row">
+        <button :disabled="!offset || libs.busy.value" class="btn btn--ghost" @click="turn(offset - pageSize)">上一页</button>
+        第 {{ offset/pageSize+1 }} 页
+        <button  :disabled="(libs.data.value?.length??0)<=pageSize" class="btn btn--ghost" @click="turn(offset + pageSize)">下一页</button>
       </div>
       <p class="muted">集合只引用原文档。共享后，成员仍只能检索有权查看的内容。维护集合需要文档入库权限。</p>
     </section>
@@ -291,7 +294,7 @@ function loadVersions() {
           <p>从 v{{ baseline }} 到 v{{ current.revision }} 的文档 ID 变化</p>
           <details v-for="(changes, label) in delta" :key="label">
             <summary>{{ label }} {{ changes.length }} 份</summary>
-            <p v-for="id in changes" :key="id">{{ id }}</p>
+            <PagedList  :rows="changes ?? []" label="文档变更" v-slot="{items:subset}"><p v-for="id in subset" :key="id">{{ id }}</p></PagedList>
           </details>
         </div>
       </details>

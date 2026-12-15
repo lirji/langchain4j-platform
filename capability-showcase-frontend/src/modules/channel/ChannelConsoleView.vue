@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 /**
  * Channel Console —— 出站投递 + 回调桥工作台（module=channel）。
  *
@@ -215,15 +216,15 @@ watch(
         <InfoNote v-if="discoveryError" tone="danger" role="alert">{{ discoveryError }}</InfoNote>
       </template>
 
-      <ul v-if="channels && channels.length" class="ch__channels" aria-live="polite">
-        <li v-for="(c, i) in channels" :key="i" class="ch__channel">
+      <PagedList v-if="channels && channels.length" :rows="channels ?? []" label="渠道" v-slot="{items:subset}"><ul class="ch__channels" aria-live="polite">
+        <li v-for="(c, i) in subset" :key="i" class="ch__channel">
           <span class="ch__channel-dot" aria-hidden="true" />
           <div class="ch__channel-main">
             <strong class="ch__channel-name">{{ c.label }}</strong>
             <span v-if="c.detail" class="ch__channel-detail">{{ c.detail }}</span>
           </div>
         </li>
-      </ul>
+      </ul></PagedList>
       <EmptyState
         v-else-if="channels && !channels.length"
         variant="empty"

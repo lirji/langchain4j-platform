@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pageSize } from '../_shared/pagination'
 import { computed, ref } from 'vue'
 import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
@@ -22,7 +23,7 @@ const tabs = { users: '成员', roles: '角色', groups: '用户组', tenants: '
 type Tab = keyof typeof tabs
 const tab = ref<Tab>('users')
 const offset = ref(0)
-const pageSize = 50
+
 interface Entry {
   version: number
   username?: string
@@ -46,11 +47,12 @@ const { data, busy, load, error } = useRead(
     rows<Entry>(
       '/auth/admin/' +
         tab.value +
-        (tab.value === 'users' ? '?offset=' + offset.value + '&limit=' + pageSize : ''),
+        (tab.value === 'users' ? '?offset=' + offset.value + '&limit=' + (pageSize + 1) : ''),
       ctx,
     ),
   false,
 )
+const entries = computed(() => (tab.value === 'users' ? data.value?.slice(0, pageSize) : data.value))
 function select(key: Tab, position = 0) {
   if (writing.value || !discard()) return
   target.value = ''
@@ -288,7 +290,7 @@ async function commit() {
           >编辑{{ tab === 'users' ? '成员角色' : '角色权限' }}
           <select :disabled="writing" :value="target" @change="choose">
             <option value="">选择本页记录</option>
-            <option v-for="entry in data" :key="entry.username || entry.name">
+            <option v-for="entry in entries" :key="entry.username || entry.name">
               {{ entry.username || entry.name }}
             </option>
           </select></label
@@ -329,7 +331,7 @@ async function commit() {
       <p v-if="busy">正在读取…</p>
       <p v-else-if="error" class="problem">{{ error }}</p>
       <p v-else-if="!data">选择上方类别加载目录</p>
-      <ResultTable v-else-if="data.length" :rows="data.map(present)" />
+      <ResultTable v-else-if="entries?.length" :rows="entries.map(present)" />
       <p v-else class="empty">本页暂无记录</p>
       <div v-if="tab === 'users' && data" class="row">
         <button class="btn btn--ghost" :disabled="offset === 0" @click="select('users', offset - pageSize)">
@@ -338,7 +340,7 @@ async function commit() {
         第 {{ offset / pageSize + 1 }} 页
         <button
           class="btn btn--ghost"
-          :disabled="data.length < pageSize"
+          :disabled="data.length <= pageSize"
           @click="select('users', offset + pageSize)"
         >
           下一页

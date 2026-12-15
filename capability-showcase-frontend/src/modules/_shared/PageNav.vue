@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { pageSize } from './pagination'
+const props = defineProps<{ page: number; count: number; label: string; disabled?: boolean }>()
+const emit = defineEmits<{ change: [page: number] }>()
+const destination = ref<HTMLInputElement>()
+const last = computed(() => Math.ceil(props.count / pageSize))
+function jump() {
+  if (!props.disabled && destination.value?.reportValidity()) emit('change', destination.value.valueAsNumber)
+}
+</script>
+<template>
+  <nav v-if="last > 1" class="list-pages" :aria-label="label + '分页'">
+    <button
+      type="button"
+      class="btn btn--ghost"
+      :disabled="disabled || page <= 1"
+      @click="emit('change', page - 1)"
+    >
+      上一页
+    </button>
+    <span aria-live="polite">第 {{ page }} / {{ last }} 页 · {{ count }} 条</span>
+    <button
+      type="button"
+      class="btn btn--ghost"
+      :disabled="disabled || page >= last"
+      @click="emit('change', page + 1)"
+    >
+      下一页
+    </button>
+    <div v-if="last > 5" class="jump">
+      <input
+        :key="page"
+        ref="destination"
+        @keydown.enter.prevent="jump"
+        type="number"
+        required
+        :min="1"
+        :max="last"
+        :aria-label="label + '目标页'"
+        :value="page"
+      />
+      <button type="button" @click="jump" class="btn btn--ghost" :disabled="disabled">跳转</button>
+    </div>
+  </nav>
+</template>
+<style scoped>
+.list-pages,
+.list-pages .jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+}
+.list-pages {
+  margin: 12px 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.list-pages input {
+  max-width: 82px;
+}
+.list-pages .btn {
+  padding: 6px 9px;
+  font-size: 13px;
+}
+</style>

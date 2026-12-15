@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 import OperationsReport from './OperationsReport.vue'
 import { useAuthStore } from '../../stores/auth'
 import DepartmentBudget from './DepartmentBudget.vue'
@@ -157,8 +158,8 @@ function turn(n: number) {
           <button class="link" @click="turn(0)">刷新</button>
         </div>
         <small
-          >已认证网关访问与对话服务模型调用，最多保留最近 30 天的 1 万条记录，每页 500
-          条。筛选仅作用于当前页。可将请求标识粘贴到下方查询调用链。</small
+          >已认证网关访问与对话服务模型调用，最多保留最近 30 天的 1 万条记录，每批 500
+          条。筛选和导出仅作用于当前批次。可将请求标识粘贴到下方查询调用链。</small
         >
         <label v-if="mode === '模型失败'"
           >失败范围
@@ -172,16 +173,16 @@ function turn(n: number) {
         <p v-if="events.error.value" class="problem">{{ events.error.value }}</p>
         <p v-else-if="events.busy.value">正在读取…</p>
         <ResultTable v-else-if="records.length" :key="mode + offset + windowDays" :rows="records" />
-        <p v-else>本页没有匹配的记录</p>
-        <div v-if="events.data.value" class="row">
-          <button class="link" :disabled="!offset" @click="turn(offset - 500)">上一页</button
+        <p v-else>本批没有匹配的记录</p>
+        <div v-if="events.data.value && (offset || events.data.value.length === 500)" class="row">
+          <button class="link" :disabled="!offset" @click="turn(offset - 500)">上一批</button
           >{{ offset / 500 + 1
           }}<button
             class="link"
             :disabled="events.data.value?.length !== 500 || offset >= 9500"
             @click="turn(offset + 500)"
           >
-            下一页
+            下一批
           </button>
         </div>
       </section>
@@ -201,12 +202,14 @@ function turn(n: number) {
         <p class="problem" v-if="chain.error.value">{{ chain.error.value }}</p>
         <small v-if="chain.data.value">调用 {{ trace }} · 按完成时间排列，仅显示账本保留的模型记录</small>
         <p v-if="chain.data.value?.length === 0">没有匹配记录，请核对调用标识和保留期限。</p>
-        <ol v-if="chain.data.value?.length">
-          <li v-for="(e, i) in chain.data.value" :key="i">
-            {{ knowledgeDate(e.at) }} · {{ e.model || '未标记' }} · {{ e.status }} · {{ e.elapsed }} ms ·
-            {{ e.tokens ?? '未上报' }} Token
-          </li>
-        </ol>
+        <PagedList :rows="chain.data.value ?? []" label="调用链" v-slot="{ items: subset }"
+          ><ol v-if="chain.data.value?.length">
+            <li v-for="(e, i) in subset" :key="i">
+              {{ knowledgeDate(e.at) }} · {{ e.model || '未标记' }} · {{ e.status }} · {{ e.elapsed }} ms ·
+              {{ e.tokens ?? '未上报' }} Token
+            </li>
+          </ol></PagedList
+        >
       </section>
     </template>
     <section id="quota" tabindex="-1" class="box stack">

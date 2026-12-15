@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 import { knowledgeDate } from './knowledgePresentation'
 import { ref, watch, onUnmounted } from 'vue'
 import WorkbenchSection from '../_shared/WorkbenchSection.vue'
@@ -166,7 +167,7 @@ function reason(code: string) {
       </dl>
       <p v-if="result.gate && result.gate.recallDelta !== null">相对基线：召回 {{ delta(result.gate.recallDelta) }}；精确率 {{ delta(result.gate.precisionDelta) }}；MRR {{ result.gate.mrrDelta?.toFixed(3) }}；命中率 {{ delta(result.gate.hitRateDelta) }}；P95 {{ result.gate.p95DeltaMs }} ms。</p>
       <ul v-if="result.gate"><li v-for="item in result.gate.reasons" :key="item">{{ reason(item) }}</li></ul>
-      <div class="table-scroll"><table><caption>逐题结果（相关文档按范围和ID匹配，重复片段不重复计数）</caption><thead><tr><th>问题</th><th>相关文档</th><th>命中文档 / 版本</th><th>召回率</th><th>耗时</th></tr></thead><tbody><tr v-for="item in result.results" :key="item.caseId"><td>{{ result.snapshot.cases.find(c => c.id === item.caseId)?.question }}</td><td><div v-for="target in result.snapshot.cases.find(c => c.id === item.caseId)?.relevant" :key="`${target.visibility}:${target.docId}`">{{ target.visibility === 'public' ? '共享' : '租户' }} / {{ target.docId }}</div></td><td><div v-for="hit in item.retrieved" :key="`${hit.document.visibility}:${hit.document.docId}`">{{ hit.document.visibility === 'public' ? '共享' : '租户' }} / {{ hit.document.docId }} / v{{ hit.version || '未知' }}</div><span v-if="!item.retrieved.length">未命中文档</span></td><td>{{ percent(item.recall) }}</td><td>{{ item.latencyMs }} ms</td></tr></tbody></table></div>
+      <PagedList  :rows="result.results ?? []" label="逐题结果" v-slot="{items:subset}"><div class="table-scroll"><table><caption>逐题结果（相关文档按范围和ID匹配，重复片段不重复计数）</caption><thead><tr><th>问题</th><th>相关文档</th><th>命中文档 / 版本</th><th>召回率</th><th>耗时</th></tr></thead><tbody><tr v-for="item in subset" :key="item.caseId"><td>{{ result.snapshot.cases.find(c => c.id === item.caseId)?.question }}</td><td><div v-for="target in result.snapshot.cases.find(c => c.id === item.caseId)?.relevant" :key="`${target.visibility}:${target.docId}`">{{ target.visibility === 'public' ? '共享' : '租户' }} / {{ target.docId }}</div></td><td><div v-for="hit in item.retrieved" :key="`${hit.document.visibility}:${hit.document.docId}`">{{ hit.document.visibility === 'public' ? '共享' : '租户' }} / {{ hit.document.docId }} / v{{ hit.version || '未知' }}</div><span v-if="!item.retrieved.length">未命中文档</span></td><td>{{ percent(item.recall) }}</td><td>{{ item.latencyMs }} ms</td></tr></tbody></table></div></PagedList>
       <p class="governance-muted">精确率以实际返回的不同文档数为分母；小样本延迟仅用于本次比较。运行说明是人工备注，不代表模型或索引版本已固定。</p>
     </article>
   </WorkbenchSection>

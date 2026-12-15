@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import WorkbenchSection from '../_shared/WorkbenchSection.vue'
 import InfoNote from '../_shared/InfoNote.vue'
@@ -16,6 +17,7 @@ const feedbacks = ref<api.Feedback[]>([]), candidates = ref<api.Candidate[]>([])
 const inboxReason=ref<api.FeedbackReason | ''>('')
 const inboxSearch=ref('')
 const moreFeedback=ref(false)
+const cursors=ref<string[]>([])
 // 仅合并空白和大小写差异，保留原始反馈供修订时精确关联。
 const normalizeQuestion=(s:string)=>s.trim().replace(/\s+/g,' ').toLowerCase()
 const groups=computed(()=>{
@@ -46,7 +48,7 @@ function key(kind: string, payload: unknown) {
 }
 function reset() {
   sequence++; controller?.abort(); busy.value = false; opened.value = false; error.value = ''; notice.value = ''
-  moreFeedback.value=false; inboxSearch.value=''; inboxReason.value=''
+  cursors.value=[];moreFeedback.value=false; inboxSearch.value=''; inboxReason.value=''
   baseline.value=null
   feedbacks.value = []; candidates.value = []; selected.value = null; history.value = []; summary.value = null
   question.value = ''; comment.value = ''; documentId.value = ''; reason.value = 'NO_ANSWER'; intents.clear(); clearDraft()
@@ -79,9 +81,13 @@ function loadFeedback(next = false) {
     opened.value=true
   })
 }
-function loadCandidates(next = false) {
-  const before = next ? candidates.value.at(-1)?.id || '~' : '~'
-  return run(ctx => api.listCandidates(before, ctx), rows => { candidates.value = rows; opened.value = true })
+function loadCandidates(direction = 0) {
+  const next = direction>0 ? [...cursors.value,candidates.value.at(-1)!.id] : direction<0 ? cursors.value.slice(0,-1) : []
+  return run(ctx => api.listCandidates(next.at(-1) || '~', ctx), rows => {
+    cursors.value=next
+    candidates.value=rows
+    opened.value=true
+  })
 }
 function select(row: api.Candidate) { selected.value = row; history.value = []; summary.value = null; editing.value = false }
 function clearDraft() {
@@ -184,20 +190,21 @@ const reasonNames: Record<api.FeedbackReason, string> = { NO_ANSWER: '未找到�
         </select></label>
         <label>搜索已加载问题<input type="search" v-model="inboxSearch" class="form-control"/></label>
         <p>匹配 {{groups.length}} 个问题，按反馈次数排列。相同问题忽略大小写和连续空格。</p>
-        <ul class="ops-list">
-          <li v-for="group in groups" :key="group[0].id">
+        <PagedList :key="JSON.stringify([inboxSearch,inboxReason])" :rows="groups ?? []" label="反馈问题" v-slot="{items:subset}"><ul class="ops-list">
+          <li v-for="group in subset" :key="group[0].id">
             <b>{{group[0].input.question}} · {{group.length}} 次</b>
-            <div v-for="row in group" :key="row.id">
+            <PagedList  :rows="group ?? []" label="反馈" v-slot="{items:feedbackPage}"><div v-for="row in feedbackPage" :key="row.id">
               <p>{{reasonNames[row.input.reason]}} {{row.input.documentId || ''}}</p>
               <p>{{row.input.comment}}</p>
               <button class="btn btn--ghost" :disabled="busy" @click="newDraft(row)">基于此反馈修订</button>
-            </div>
+            </div></PagedList>
           </li>
-        </ul>
+        </ul></PagedList>
         <button class="btn btn--ghost" v-if="moreFeedback" :disabled="busy" @click="loadFeedback(true)">下一页反馈</button>
       </section>
       <ul v-if="candidates.length" class="ops-list"><li v-for="row in candidates" :key="row.id"><button class="btn btn--ghost" :disabled="busy" @click="select(row)">{{ row.draft.title }} · {{ statusNames[row.status] }}</button></li></ul>
-      <button class="btn btn--ghost" v-if="candidates.length === 20" :disabled="busy" @click="loadCandidates(true)">下一页候选</button>
+      <button class="btn btn--ghost" v-if="cursors.length" :disabled="busy" @click="loadCandidates(-1)">上一页候选</button>
+      <button class="btn btn--ghost" v-if="candidates.length === 10" :disabled="busy" @click="loadCandidates(1)">下一页候选</button>
       <p v-if="!feedbacks.length && !candidates.length" class="governance-empty">暂无记录，可提交反馈或新建草稿。</p>
     </div>
     <article v-if="selected" class="ops-detail governance-block">
@@ -230,7 +237,7 @@ const reasonNames: Record<api.FeedbackReason, string> = { NO_ANSWER: '未找到�
         <ul><li v-for="(check, index) in evidence!.results" :key="index">{{ check.passed ? '通过' : '未通过' }} · {{ check.question }} · {{ check.reason }}</li></ul>
       </div>
       <p v-if="summary">关联文档主动反馈：未找到答案 {{ summary.NO_ANSWER || 0 }} · 内容不正确 {{ summary.INCORRECT || 0 }} · 有帮助 {{ summary.HELPFUL || 0 }}（不等于完整线上质量指标）</p>
-      <ol v-if="history.length" class="ops-history"><li v-for="event in history" :key="event.id">{{ event.action }} · {{ event.actor }} · 修订 {{ event.version }} · {{ new Date(event.occurredAt).toLocaleString() }}</li></ol>
+      <PagedList  :rows="history ?? []" label="审核历史" v-slot="{items:subset}"><ol v-if="history.length" class="ops-history"><li v-for="event in subset" :key="event.id">{{ event.action }} · {{ event.actor }} · 修订 {{ event.version }} · {{ new Date(event.occurredAt).toLocaleString() }}</li></ol></PagedList>
     </article>
     <form v-if="editing" class="governance-block" aria-label="知识草稿" @submit.prevent="save">
       <h3>{{ selected ? '编辑草稿' : '新建草稿' }}</h3><p v-if="feedbackId" class="ops-hint">来源反馈：{{ feedbackId }}</p>

@@ -7,6 +7,16 @@ try {
   page.setDefaultTimeout(6000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
+  let many = false
+  const receipt = (i) => ({
+    id: 'W-' + i,
+    started: '2026-12-14T00:00:00Z',
+    finished: '2026-12-14T00:30:00Z',
+    summary: '退款申请 ' + i,
+    reviewer: 'alice',
+    outcome: 'granted',
+    comment: '已核对凭证 ' + i,
+  })
   const calls = []
   const writes = []
   const agent = {
@@ -65,6 +75,26 @@ try {
     if (path.endsWith('/effective-permissions'))
       return reply({ effectiveScopes: ['chat'], sources: { chat: ['role:reader', 'group:sales:assistant'] } })
     if (path === '/auth/admin/roles') return reply([{ name: 'reader' }, { name: 'reviewer' }])
+    if (many && path === '/workflow/history') {
+      if (!url.searchParams.has('limit')) return reply([receipt(12)])
+      const offset = Number(url.searchParams.get('offset'))
+      return reply(
+        Array.from({ length: 12 }, (_, i) => receipt(i + 1)).slice(
+          offset,
+          offset + Number(url.searchParams.get('limit')),
+        ),
+      )
+    }
+    if (many && path === '/workflow/history/W-12') return reply(receipt(12))
+    if (many && path === '/workflow/tasks')
+      return reply(
+        Array.from({ length: 13 }, (_, i) => ({
+          taskId: 'T-' + (i + 1),
+          name: '申请审批 ' + (i + 1),
+          summary: '核对申请 ' + (i + 1),
+          instanceId: 'W-' + (i + 1),
+        })),
+      )
     if (path === '/workflow/tasks')
       return reply([
         { taskId: 'T-1', name: '退款审批', summary: '核对订单退款', priority: 'P0', instanceId: 'W-1' },
@@ -150,7 +180,8 @@ try {
     if (path.endsWith('/quota')) return reply({ userUsed: 9, userLimit: 10 })
     if (path.endsWith('/documents')) {
       const items =
-        url.searchParams.get('size') === '20'
+        ['10', '20'].includes(url.searchParams.get('size')) &&
+        new URL(page.url()).pathname === '/work/libraries'
           ? [
               { docId: 'doc-1', displayName: '员工手册', version: 2, category: '制度' },
               { docId: 'doc-2', displayName: '报销须知', version: 1, category: '财务' },
@@ -175,6 +206,16 @@ try {
         costStore: 'redis',
         currency: 'USD',
       })
+    if (many && path.endsWith('/events'))
+      return reply(
+        Array.from({ length: 63 }, (_, i) => ({
+          operation: 'MODEL',
+          status: 200,
+          at: Date.now(),
+          model: 'check-' + (i + 1),
+          elapsed: 100 + i,
+        })),
+      )
     if (path.endsWith('/events'))
       return reply([
         { at: Date.now(), operation: 'MODEL', model: 'failed-model', status: 503, elapsed: 10 },
@@ -417,6 +458,60 @@ try {
     await page.waitForFunction(() => !document.querySelector('.wf textarea')?.value)
     await page.getByLabel('任务 T-1 审批意见').waitFor()
     assert.equal(await page.getByLabel('任务 T-1 审批意见').inputValue(), '')
+  }
+  many = true
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await open('operations')
+    const table = page.locator('.work .rt').first()
+    await table.getByLabel('结果目标页').fill('7')
+    await table.getByText('跳转', { exact: true }).click()
+    assert.equal(await table.locator('tbody tr').count(), 3)
+    await table.getByText('check-63', { exact: true }).waitFor()
+    await table.locator('input[type=search]').fill('check-1')
+    assert.equal(await table.locator('tbody tr').count(), 10)
+    const download = page.waitForEvent('download')
+    await table.getByText('导出筛选结果 JSON').click()
+    const file = await download
+    const stream = await file.createReadStream()
+    let content = ''
+    stream.setEncoding('utf8')
+    for await (const chunk of stream) content += chunk
+    assert.equal(JSON.parse(content).length, 11)
+    await file.delete()
+    assert(
+      await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
+      'table pager overflow',
+    )
+    await open('notifications')
+    await page.getByRole('button', { name: '审批', exact: true }).click()
+    await page.locator('[aria-label="通知分页"]').getByText('下一页').click()
+    await page.locator('a[href="/work/approvals?id=T-12"]').click()
+    await page.getByLabel('任务 T-12 审批意见').waitFor()
+    assert.equal(await page.locator('.wf__task').count(), 3)
+    await page.getByLabel('搜索待办').fill('核对申请 3')
+    await page.locator('.wf__task').getByText('任务 T-3').waitFor()
+    assert.equal(await page.locator('.wf__detail-card').count(), 0)
+    await open('notifications')
+    await page.getByRole('button', { name: '审批', exact: true }).click()
+    await page.locator('[aria-label="通知分页"]').getByText('下一页').click()
+    await page.getByText('查看流程 →').click()
+    await page.getByText(/审批意见 · 已核对凭证 12/).waitFor()
+    assert.equal(await page.locator('.work tbody tr').count(), 10)
+    await page.getByText('下一页', { exact: true }).click()
+    await page.getByText('查看 · W-12', { exact: true }).waitFor()
+    assert.equal(await page.locator('.work tbody tr').count(), 2)
+    await page.getByText('查看 · W-12', { exact: true }).click()
+    await page.getByText(/审批意见 · 已核对凭证 12/).waitFor()
+    assert(
+      await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
+      'flow history overflow',
+    )
+    if (process.env.REPORT_SHOTS)
+      await page.screenshot({ path: process.env.REPORT_SHOTS + '/history' + width + '.png' })
+    await page.goBack()
+    await page.getByText('收起详情').waitFor({ state: 'hidden' })
+    assert.equal(await page.locator('.work tbody tr').count(), 2)
   }
   assert.deepEqual(errors, [])
   console.log('PASS workspace picker, scope search, mobile layout, model and quota status')

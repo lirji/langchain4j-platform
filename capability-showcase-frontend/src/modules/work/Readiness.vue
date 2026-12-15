@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 import { computed, watch, ref, onMounted, onUnmounted } from 'vue'
 import { alarmThreshold, inAlarm } from './alerts'
 import { governanceJson } from '../../api/governanceTransport'
@@ -166,15 +167,17 @@ onUnmounted(() => clearInterval(timer))
         <small>依据账本保留的实际调用，最多 1 万条事件。无调用时无法判断模型可用性。</small>
         <p v-if="report.data.value.problem" class="problem">{{ report.data.value.problem }}</p>
         <p v-else-if="!report.data.value.models.length">暂无模型调用记录</p>
-        <div v-for="m in models" class="line divider" :key="m.label">
-          <b>{{ m.label }}{{ inAlarm(m) ? ' · 告警' : '' }}</b
-          ><span v-if="!m.calls">暂无调用</span
-          ><span v-else :class="{ problem: inAlarm(m) }"
-            >{{ m.calls }} 次 · {{ m.failures }} 失败 · 成功率
-            {{ ((1 - m.failures / m.calls) * 100).toFixed(1) }}% · 平均
-            {{ Math.round(m.elapsed / m.calls) }} ms</span
-          >
-        </div>
+        <PagedList :rows="models ?? []" label="模型表现" v-slot="{ items: subset }"
+          ><div v-for="m in subset" class="line divider" :key="m.label">
+            <b>{{ m.label }}{{ inAlarm(m) ? ' · 告警' : '' }}</b
+            ><span v-if="!m.calls">暂无调用</span
+            ><span v-else :class="{ problem: inAlarm(m) }"
+              >{{ m.calls }} 次 · {{ m.failures }} 失败 · 成功率
+              {{ ((1 - m.failures / m.calls) * 100).toFixed(1) }}% · 平均
+              {{ Math.round(m.elapsed / m.calls) }} ms</span
+            >
+          </div></PagedList
+        >
       </section>
     </template>
   </div>

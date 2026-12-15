@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSessionStore } from '../../stores/session'
 import { useAuthStore } from '../../stores/auth'
@@ -268,7 +269,7 @@ defineExpose({ refresh: () => run() })
         </div>
         <p v-if="!visible.length">没有匹配的记忆。<button @click="clearSearch">清除筛选</button></p>
       </template>
-      <article v-for="row in visible" :key="row.recordId" class="memory-item">
+      <PagedList :key="JSON.stringify([filter,keyword,focus])" :rows="visible ?? []" label="记忆" v-slot="{items:subset}"><article v-for="row in subset" :key="row.recordId" class="memory-item">
         <div class="item-header">
           <input v-if="row.state === 'PENDING' && pending.length > 1" v-model="selected" type="checkbox"
             :value="row.recordId" :aria-label="`选择记录 ${row.recordId} ${row.text}`"
@@ -298,8 +299,8 @@ defineExpose({ refresh: () => run() })
         </div>
         <div v-if="historyRow === row.recordId" class="inset">
           <p v-if="!versions.length">暂无正文修订。</p>
-          <p v-for="v in versions" :key="v.version">v{{ v.version }} · {{ localTime.format(v.occurredAtEpochMs) }} · {{ v.text }}
-            <button @click="edit(row); draft = v.text">载入编辑</button></p>
+          <PagedList  :rows="versions ?? []" label="正文修订" v-slot="{items:versionPage}"><p v-for="v in versionPage" :key="v.version">v{{ v.version }} · {{ localTime.format(v.occurredAtEpochMs) }} · {{ v.text }}
+            <button @click="edit(row); draft = v.text">载入编辑</button></p></PagedList>
           <button @click="historyRow = undefined">收起历史</button>
         </div>
         <form v-if="sharing === row.recordId" class="inset" @submit.prevent="run(ctx => memoryAccess(row, scope, audience, ctx))">
@@ -341,9 +342,9 @@ defineExpose({ refresh: () => run() })
           <label>有效期（北京时间，可留空）<input v-model="expiry" step="1" type="datetime-local" /></label>
           <button :disabled="busy || !draft.trim()">{{ row.state === 'PENDING' ? '保存并确认' : '保存修改' }}</button><button type="button" :disabled="busy" @click="editing = null">取消编辑</button>
         </form>
-      </article>
+      </article></PagedList>
       <h3 v-if="audit.length">操作时间线 · 最近 50 次</h3>
-      <ol v-if="audit.length" aria-label="操作记录"><li v-for="event in audit" :key="event.auditId">{{ localTime.format(event.occurredAtEpochMs) }}（北京时间） · {{ actionNames[event.action] || event.action }} · 记录 {{ event.recordId || '全部' }}</li></ol>
+      <PagedList  :rows="audit ?? []" label="操作记录" v-slot="{items:subset}"><ol v-if="audit.length" aria-label="操作记录"><li v-for="event in subset" :key="event.auditId">{{ localTime.format(event.occurredAtEpochMs) }}（北京时间） · {{ actionNames[event.action] || event.action }} · 记录 {{ event.recordId || '全部' }}</li></ol></PagedList>
     </template>
   </section>
 </template>

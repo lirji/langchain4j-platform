@@ -17,5 +17,5 @@ export const listSources = (ctx: RunContext) => governanceJson<SourceStatus[]>(b
 export const getSource = (id: string, ctx: RunContext) => governanceJson<SourceStatus>(source(id), ctx)
 export const control = (row: SourceStatus, action: 'pause' | 'resume' | 'poll' | 'retry', ctx: RunContext) =>
   governanceJson<SourceStatus>(`${source(row.sourceId)}/${action}`, ctx, 'POST', action === 'pause' || action === 'resume' ? { expectedRevision: row.controlRevision } : undefined)
-export const listRuns = (id: string, before: string | null, ctx: RunContext) => governanceJson<RunPage>(`${source(id)}/runs?limit=20${before ? `&before=${encodeURIComponent(before)}` : ''}`, ctx)
+export const listRuns = (id: string, before: string | null, ctx: RunContext) => governanceJson<RunPage>(`${source(id)}/runs?limit=10${before ? `&before=${encodeURIComponent(before)}` : ''}`, ctx)
 export const getRun = (id: string, runId: string, ctx: RunContext) => governanceJson<SyncRun>(`${source(id)}/runs/${encodeURIComponent(runId)}`, ctx)

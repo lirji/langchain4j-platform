@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 import { governanceJson } from '../../api/governanceTransport'
 import { root, states, type Asset } from './assets'
 import { useRead } from './read'
@@ -31,10 +32,12 @@ const preview = useRead(async (ctx) => {
       依赖未确认，请检查发布状态与权限。{{ preview.error.value }}
     </p>
     <template v-else-if="preview.data.value">
-      <div v-for="v in preview.data.value" :key="v.id" class="line divider">
-        <span>{{ names[v.kind] }} · {{ v.title }}</span
-        ><span>v{{ v.revision }} · {{ states[v.state] }}</span>
-      </div>
+      <PagedList :rows="preview.data.value ?? []" label="发布依赖" v-slot="{ items: subset }"
+        ><div v-for="v in subset" :key="v.id" class="line divider">
+          <span>{{ names[v.kind] }} · {{ v.title }}</span
+          ><span>v{{ v.revision }} · {{ states[v.state] }}</span>
+        </div></PagedList
+      >
       <p v-if="preview.data.value.some((v) => v.state !== 'TEAM')" class="problem">
         含个人发布的资源。共享给租户前，请先共享这些资源或改用已共享的版本。
       </p>

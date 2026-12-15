@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import {usePagination} from '../_shared/pagination'
+import PageNav from '../_shared/PageNav.vue'
+import {recordLink} from '../work/flowHistory'
 import { computed, watch, nextTick, onMounted, onScopeDispose, reactive, ref } from 'vue'
 import { useAbortable } from '../../composables/useAbortable'
 import { useCatalogStore } from '../../stores/catalog'
@@ -70,13 +73,20 @@ watch(() => props.initialId, id => {
 const visibleTasks = computed(() => inboxTasks.value.filter(t =>
   (!unclaimed.value || !t.assignee) &&
   [t.taskId,t.name,t.summary,t.assignee,t.instanceId].some(v => v?.toLowerCase().includes(search.value.trim().toLowerCase()))))
+const {items:taskPage,page,go,locate}=usePagination(()=>visibleTasks.value)
+watch([search,unclaimed],()=>go(1))
+function turnPage(n:number){
+  go(n)
+  selectedTaskId.value=null
+}
+const receiptId=ref('')
 const actionError = ref<string | null>(null)
 const actionNote = ref<string | null>(null)
 const busyKey = ref<string | null>(null)
 const comments = reactive<Record<string, string>>({})
 
 const selectedTask = computed<InboxTask | null>(
-  () => visibleTasks.value.find((t) => t.taskId === selectedTaskId.value) ?? null,
+  () => taskPage.value.find((t) => t.taskId === selectedTaskId.value) ?? null,
 )
 
 function asStr(v: unknown): string | undefined {
@@ -125,6 +135,7 @@ async function exec(
   if (opts.clearMessages !== false) {
     actionError.value = null
     actionNote.value = null
+    receiptId.value = ''
   }
   const controller = actionAbort.fresh()
   try {
@@ -193,8 +204,10 @@ async function loadInbox(clearMessages: boolean): Promise<void> {
       if (props.inboxOnly && selectedTaskId.value) {
         selectedTaskId.value = null
         if (clearMessages) actionNote.value = '该任务已不在待办列表，请重新选择。'
-      } else selectedTaskId.value = visibleTasks.value[0]?.taskId ?? null
+      } else selectedTaskId.value = taskPage.value[0]?.taskId ?? null
     }
+    const index=visibleTasks.value.findIndex(t=>t.taskId===selectedTaskId.value)
+    if(index>=0) locate(index)
     if (props.inboxOnly && props.initialId && selectedTaskId.value === props.initialId && clearMessages) {
       await nextTick()
       detailPanel.value?.focus()
@@ -241,6 +254,7 @@ async function complete(taskId: string, approved: boolean): Promise<void> {
   const data = await exec(completeCap.value, values, `complete:${taskId}`)
   if (data !== undefined) {
     actionNote.value = `任务 ${taskId} 已${approved ? '通过' : '驳回'}。`
+    receiptId.value=item?.instanceId||''
     comments[taskId] = ''
   }
   await loadInbox(false)
@@ -358,7 +372,9 @@ const approveScopeHint = computed(() => {
           审批需要 <strong>{{ approveScopeHint }}</strong> 权限。仅处理当前租户的申请。
         </InfoNote>
         <InfoNote v-if="actionError" tone="danger" role="alert">{{ actionError }}</InfoNote>
-        <InfoNote v-if="actionNote" tone="success">{{ actionNote }}</InfoNote>
+        <InfoNote v-if="actionNote" tone="success">{{ actionNote }}
+          <RouterLink v-if="inboxOnly && receiptId" :to="recordLink(receiptId,true)">查看办理记录 →</RouterLink>
+        </InfoNote>
       </template>
 
       <p v-if="!session.hasCredential" class="wf__nokey">请先登录 才能拉取待办。</p>
@@ -373,7 +389,7 @@ const approveScopeHint = computed(() => {
             <span v-if="search || unclaimed">匹配 {{ visibleTasks.length }} 项</span>
           </div>
           <ul v-if="visibleTasks.length" class="wf__tasklist" aria-live="polite" role="listbox">
-            <li v-for="t in visibleTasks" :key="t.taskId">
+            <li v-for="t in taskPage" :key="t.taskId">
               <button
                 type="button"
                 class="wf__task"
@@ -411,6 +427,7 @@ const approveScopeHint = computed(() => {
             title="尚未拉取待办"
             description="点击右上「刷新待办」拉取当前租户下的审批任务。"
           />
+          <PageNav label="审批待办" :page="page" :count="visibleTasks.length" :disabled="!!busyKey" @change="turnPage"/>
         </div>
 
         <!-- 从：任务详情 + 审批动作（桌面吸顶） -->

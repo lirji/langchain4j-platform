@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 import { ref, watch, onUnmounted } from 'vue'
 import WorkbenchSection from '../_shared/WorkbenchSection.vue'
 import InfoNote from '../_shared/InfoNote.vue'
@@ -11,13 +12,14 @@ import './rag-governance.css'
 const session = useSessionStore(), auth = useAuthStore()
 const busy = ref(false), loaded = ref(false), error = ref(''), notice = ref(''), historyLoaded = ref(false)
 const sources = ref<api.SourceStatus[]>([]), selected = ref<api.SourceStatus | null>(null)
+const cursors=ref<string[]>([])
 const runs = ref<api.SyncRun[]>([]), detail = ref<api.SyncRun | null>(null), nextCursor = ref<string | null>(null)
 let sequence = 0, controller: AbortController | undefined
 function reset() {
   sequence++; controller?.abort(); busy.value = false; loaded.value = false; error.value = ''; notice.value = ''
   sources.value = []; selected.value = null; clearHistory()
 }
-function clearHistory() { runs.value = []; detail.value = null; historyLoaded.value = false; nextCursor.value = null }
+function clearHistory() { cursors.value=[]; runs.value = []; detail.value = null; historyLoaded.value = false; nextCursor.value = null }
 watch(() => [session.apiKey, session.edgeBaseUrl, auth.accessToken], reset)
 onUnmounted(reset)
 async function request<T>(work: (ctx: RunContext) => Promise<T>, apply: (value: T) => void) {
@@ -51,9 +53,11 @@ function action(kind: 'pause' | 'resume' | 'poll' | 'retry') {
     clearHistory()
   })
 }
-function history(next = false) {
+function history(direction = 0) {
   const row = selected.value; if (!row) return
-  return request(ctx => api.listRuns(row.sourceId, next ? nextCursor.value : null, ctx), page => {
+  const next = direction>0 ? [...cursors.value,nextCursor.value!] : direction<0 ? cursors.value.slice(0,-1) : []
+  return request(ctx => api.listRuns(row.sourceId, next.at(-1) ?? null, ctx), page => {
+    cursors.value=next
     runs.value = page.items; nextCursor.value = page.nextCursor; historyLoaded.value = true; detail.value = null
   })
 }
@@ -85,9 +89,9 @@ function reason(code: string | null) {
     <p v-if="loaded && !sources.length" class="governance-empty">暂无可管理的数据源。请确认来源配置、当前租户与运营授权。</p>
     <div v-if="sources.length" class="sync-layout">
       <nav class="sync-sources" aria-label="HTTP 数据源">
-        <button v-for="row in sources" :key="row.sourceId" class="sync-source" :aria-pressed="selected?.sourceId === row.sourceId" @click="select(row)">
+        <PagedList  :rows="sources ?? []" label="数据源" v-slot="{items:subset}"><button v-for="row in subset" :key="row.sourceId" class="sync-source" :aria-pressed="selected?.sourceId === row.sourceId" @click="select(row)">
           <strong>{{ row.sourceId }}</strong><span>{{ label(row.status) }}</span><small>最后成功：{{ date(row.lastSuccessAt) }}</small>
-        </button>
+        </button></PagedList>
       </nav>
       <article v-if="selected" class="sync-detail" aria-label="来源详情">
         <div class="governance-section-head"><h3>{{ selected.sourceId }}</h3><span class="governance-tag">{{ label(selected.status) }}</span></div>
@@ -108,7 +112,8 @@ function reason(code: string | null) {
             <span>新增 {{ run.created }} / 更新 {{ run.updated }} / 删除 {{ run.deleted }} / 跳过 {{ run.skipped }} / 失败 {{ run.failed }}</span>
           </li>
         </ul>
-        <button v-if="nextCursor" class="btn btn--ghost" :disabled="busy" @click="history(true)">下一页运行记录</button>
+        <button v-if="cursors.length" class="btn btn--ghost" :disabled="busy" @click="history(-1)">上一页运行记录</button>
+        <button v-if="nextCursor" class="btn btn--ghost" :disabled="busy" @click="history(1)">下一页运行记录</button>
       </article>
       <p v-else class="governance-empty">选择数据源查看详情。</p>
     </div>
@@ -119,11 +124,11 @@ function reason(code: string | null) {
       <InfoNote v-if="detail.errorCode" tone="danger">{{ reason(detail.errorCode) }}</InfoNote>
       <p class="governance-muted">等待和重试沿用本次运行；统计按每条记录的最新结果计算。</p>
       <p v-if="detail.legacyConfirmed" class="governance-muted">包含 {{ detail.legacyConfirmed }} 条升级前已确认的记录，原操作分类未保存，不计入新增或更新数量。</p>
-      <ul class="sync-records"><li v-for="record in detail.records" :key="record.externalId">
+      <PagedList :key="detail.id" :rows="detail.records ?? []" label="同步明细" v-slot="{items:subset}"><ul class="sync-records"><li v-for="record in subset" :key="record.externalId">
         <div class="governance-section-head"><strong>{{ record.externalId }} · 版本 {{ record.sourceRevision }}</strong><span>{{ label(record.action) }} · {{ label(record.status) }}</span></div>
         <p v-if="record.errorCode">{{ reason(record.errorCode) }}</p>
         <p class="governance-muted">文档：{{ record.documentId }}<span v-if="record.jobId"> · 入库任务：{{ record.jobId }}</span></p>
-      </li></ul>
+      </li></ul></PagedList>
       <p v-if="!detail.records.length" class="governance-muted">暂未产生逐条处理结果；抓取或校验失败请查看本次运行错误。</p>
     </article>
   </WorkbenchSection>

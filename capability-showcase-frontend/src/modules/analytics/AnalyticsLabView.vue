@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 /**
  * Analytics Lab —— Schema 浏览 + NL2SQL 双区工作台（module=analytics）。
  *
@@ -304,8 +305,8 @@ async function runSql(): Promise<void> {
           <div class="al__schema">
             <!-- 表清单 -->
             <div class="al__tables">
-              <ul v-if="tables.length" class="al__tablelist" role="listbox" aria-label="表清单">
-                <li v-for="t in tables" :key="t.name">
+              <PagedList v-if="tables.length" :rows="tables ?? []" label="数据表" v-slot="{items:subset}"><ul class="al__tablelist" role="listbox" aria-label="表清单">
+                <li v-for="t in subset" :key="t.name">
                   <button
                     type="button"
                     class="al__table-item"
@@ -318,7 +319,7 @@ async function runSql(): Promise<void> {
                     <span class="al__table-name">{{ t.name }}</span>
                   </button>
                 </li>
-              </ul>
+              </ul></PagedList>
               <EmptyState
                 v-else-if="tablesLoaded"
                 variant="empty"

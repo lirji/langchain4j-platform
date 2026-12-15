@@ -403,7 +403,7 @@ it('缺少审批权限时不查询待办、已办或管理目录，仍能看本�
   expect(inbox.text()).toContain('联系组织管理员')
   expect(access.text()).not.toContain('平台本地账号目录')
   expect(buttonByText(history, '我已审批').attributes('disabled')).toBeDefined()
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/workflow/history?handled=false&offset=0'])
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/workflow/history?handled=false&offset=0&limit=11'])
   for (const view of [inbox, history, access]) view.unmount()
 })
 it('审批深链失效时不自动切换到其他待办，刷新失败移除过期操作', async () => {
@@ -438,4 +438,78 @@ it('审批深链失效时不自动切换到其他待办，刷新失败移除过�
   expect(view.find('.wf__detail-card').exists()).toBe(false)
   expect(view.find('[role=alert]').exists()).toBe(true)
   view.unmount()
+})
+it('结果按完整数据排序和筛选，末页缩短后回退，跳页不接受越界值', async () => {
+  const rows = Array.from({ length: 63 }, (_, i) => ({ 编号: 63 - i }))
+  const view = mount(ResultTable, { props: { rows } })
+  expect(view.findAll('tbody tr')).toHaveLength(10)
+  const jump = async (n: number) => {
+    await view.get('input[type=number]').setValue(n)
+    await buttonByText(view, '跳转').trigger('click')
+  }
+  await jump(8)
+  expect(view.get('td').text()).toBe('63')
+  await jump(7)
+  expect(view.findAll('tbody tr')).toHaveLength(3)
+  await view.get('th button').trigger('click')
+  expect(view.get('td').text()).toBe('1')
+  await jump(7)
+  await view.setProps({ rows: rows.slice(0, 12) })
+  expect(view.findAll('tbody tr')).toHaveLength(2)
+  await view.get('input[type=search]').setValue('52')
+  expect(view.get('td').text()).toBe('52')
+  expect(view.find('nav').exists()).toBe(false)
+  view.unmount()
+})
+it('通知只标记当前页，未读末页清空后回到上一页', async () => {
+  const tasks = Array.from({ length: 13 }, (_, i) => ({
+    status: 'FAILED',
+    taskId: 't' + i,
+    kind: 'analysis',
+  }))
+  const writes: string[][] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, options: RequestInit) => {
+      if (url === '/async/tasks') return jsonResponse(tasks)
+      if (url.endsWith('mark=true')) {
+        const ids = JSON.parse(String(options.body))
+        writes.push(ids)
+        return jsonResponse(ids)
+      }
+      return jsonResponse([])
+    }),
+  )
+  const view = mount(Notifications, { global })
+  await flushPromises()
+  await view.get('input[type=checkbox]').setValue(true)
+  await buttonByText(view, '下一页').trigger('click')
+  expect(view.findAll('article')).toHaveLength(3)
+  await buttonByText(view, '本页全部已读').trigger('click')
+  await flushPromises()
+  expect(writes).toEqual([['task:t10:FAILED', 'task:t11:FAILED', 'task:t12:FAILED']])
+  expect(view.findAll('article')).toHaveLength(10)
+  view.unmount()
+})
+it('流程详情只显示目标记录，未授权的已办链接不会发出详情请求', async () => {
+  const fetch = vi.fn(async (url: string) =>
+    url.includes('/history/') ? jsonResponse({ id: 'unrelated', comment: '不得展示' }) : jsonResponse([]),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const view = mount(History, { global, props: { id: 'W-2' } })
+  await flushPromises()
+  expect(view.text()).toContain('流程编号不匹配')
+  expect(view.text()).not.toContain('不得展示')
+  view.unmount()
+  useSessionStore().setApiKey('')
+  useAuthStore().accessToken = 'member'
+  useAuthStore().user = { username: 'member', tenant: 'demo', scopes: ['chat'] }
+  fetch.mockClear()
+  const denied = mount(History, { global, props: { id: 'W-2', reviewed: true } })
+  await flushPromises()
+  expect(denied.text()).toContain('无权查阅')
+  expect(fetch.mock.calls.some(([path]) => path.includes('handled=true') || path.includes('/history/'))).toBe(
+    false,
+  )
+  denied.unmount()
 })

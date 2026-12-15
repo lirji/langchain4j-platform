@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PagedList from '../_shared/PagedList.vue'
 /**
  * RAG Workspace：异步入库、任务恢复、文档与检索来源纵向工作台。
  *
@@ -833,8 +834,8 @@ watch([() => props.capId, identity], ([cap]) => {
               <span v-if="submittedQuery !== query.trim() || optionSummary !== submittedOptions">输入已更改，请重新检索以更新结果。</span>
             </div>
             <!-- 结果卡（分数排序） -->
-            <ul v-if="hits && hits.length" class="rag__hits" aria-live="polite">
-              <li v-for="(h, i) in hits" :key="i" class="rag__hit">
+            <PagedList v-if="hits && hits.length" :rows="hits ?? []" label="检索命中" v-slot="{items:subset}"><ul class="rag__hits" aria-live="polite">
+              <li v-for="(h, i) in subset" :key="i" class="rag__hit">
                 <div class="rag__hit-head">
                   <span class="rag__score" :title="`相关度分数 ${h.score ?? '未知'}`">
                     {{ fmtScore(h.score) }}
@@ -863,7 +864,7 @@ watch([() => props.capId, identity], ([cap]) => {
                   查看文档
                 </button>
               </li>
-            </ul>
+            </ul></PagedList>
             <EmptyState
               v-else-if="hits && !hits.length"
               variant="empty"

@@ -4,7 +4,9 @@
  * 输入为一组行对象；列由行键并集推导（或显式传入）。纯展示，横向可滚动、AA 语义化表格。
  * 值为对象/数组时以紧凑 JSON 呈现；null/undefined 显示为「—」。不臆造任何字段。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import PageNav from './PageNav.vue'
+import { usePagination } from './pagination'
 
 const props = defineProps<{
   rows: Record<string, unknown>[]
@@ -52,6 +54,8 @@ const results = computed(() => {
         return direction.value * fmt(left).localeCompare(fmt(right), 'zh-CN', { numeric: true })
       })
 })
+const { items, page, go } = usePagination(() => results.value)
+watch([query, sort, direction], () => go(1))
 function download() {
   const output = results.value.map((row) => Object.fromEntries(cols.value.map((c) => [c, row[c]])))
   const link = document.createElement('a')
@@ -69,37 +73,47 @@ function download() {
       <span>{{ results.length }} / {{ rows.length }} 条</span>
       <button class="btn btn--ghost" :disabled="!results.length" @click="download">导出筛选结果 JSON</button>
     </div>
-    <table class="rt__table">
-      <caption v-if="caption" class="rt__caption">
-        {{
-          caption
-        }}
-      </caption>
-      <thead>
-        <tr>
-          <th
-            v-for="c in cols"
-            :key="c"
-            scope="col"
-            class="rt__th"
-            :aria-sort="sort === c ? (direction === 1 ? 'ascending' : 'descending') : 'none'"
-          >
-            <button class="rt__order" @click="order(c)">
-              {{ c }}<span aria-hidden="true">{{ sort === c ? (direction === 1 ? ' ↑' : ' ↓') : '' }}</span>
-            </button>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="(row, i) in results" :key="i" class="rt__tr">
-          <td v-for="c in cols" :key="c" class="rt__td" :title="fmt(row[c])">{{ fmt(row[c]) }}</td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="rt__scroll" tabindex="0" aria-label="横向浏览结果">
+      <table class="rt__table">
+        <caption v-if="caption" class="rt__caption">
+          {{
+            caption
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th
+              v-for="c in cols"
+              :key="c"
+              scope="col"
+              class="rt__th"
+              :aria-sort="sort === c ? (direction === 1 ? 'ascending' : 'descending') : 'none'"
+            >
+              <button class="rt__order" @click="order(c)">
+                {{ c }}<span aria-hidden="true">{{ sort === c ? (direction === 1 ? ' ↑' : ' ↓') : '' }}</span>
+              </button>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(row, i) in items" :key="i" class="rt__tr">
+            <td v-for="c in cols" :key="c" class="rt__td" :title="fmt(row[c])">
+              <slot v-if="c === cols[0]" name="first" :row="row">{{ fmt(row[c]) }}</slot
+              ><template v-else>{{ fmt(row[c]) }}</template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <PageNav :label="caption || '结果'" :page="page" :count="results.length" @change="go" />
   </div>
 </template>
 
 <style scoped>
+.rt__scroll {
+  overflow: auto;
+  max-width: 100%;
+}
 .rt__tools {
   display: flex;
   flex-wrap: wrap;

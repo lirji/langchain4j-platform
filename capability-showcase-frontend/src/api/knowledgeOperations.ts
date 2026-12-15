@@ -19,7 +19,7 @@ const base = '/rag/operations'
 const item = (id: string) => `${base}/candidates/${encodeURIComponent(id)}`
 export const submitFeedback = (input: FeedbackInput, ctx: RunContext) => governanceJson<Feedback>(`${base}/feedback`, ctx, 'POST', input)
 export const listFeedback = (inbox: boolean, before: string, ctx: RunContext) => governanceJson<Feedback[]>(`${base}/feedback${inbox ? '/inbox' : ''}?limit=20&before=${encodeURIComponent(before)}`, ctx)
-export const listCandidates = (before: string, ctx: RunContext) => governanceJson<Candidate[]>(`${base}/candidates?limit=20&before=${encodeURIComponent(before)}`, ctx)
+export const listCandidates = (before: string, ctx: RunContext) => governanceJson<Candidate[]>(`${base}/candidates?limit=10&before=${encodeURIComponent(before)}`, ctx)
 export const getCandidate = (id: string, ctx: RunContext) => governanceJson<Candidate>(item(id), ctx)
 export const createCandidate = (idempotencyKey: string, feedbackId: string | null, draft: KnowledgeDraft, ctx: RunContext) => governanceJson<Candidate>(`${base}/candidates`, ctx, 'POST', { idempotencyKey, feedbackId, draft })
 export const editCandidate = (id: string, expectedVersion: number, draft: KnowledgeDraft, ctx: RunContext) => governanceJson<Candidate>(item(id), ctx, 'PUT', { expectedVersion, draft })
