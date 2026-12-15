@@ -8,6 +8,7 @@ export interface KnowledgeDraft { title: string; content: string; category: stri
 export interface Evidence { kind: string; contentHash: string; total: number; passed: number; checkedAt: number; results: { question: string; passed: boolean; reason: string }[] }
 export type CandidateStatus = 'DRAFT' | 'EVALUATED' | 'APPROVED' | 'PUBLISHING' | 'PUBLISH_FAILED' | 'PUBLISHED'
 export interface Candidate {
+  assignee?:string
   id: string; tenantId: string; feedbackId: string | null; rollbackOf: string | null; documentId: string
   draft: KnowledgeDraft; status: CandidateStatus; version: number; evaluation: Evidence | null; probe: Evidence | null
   release: { documentVersion: number; reviewer: string; publisher: string | null; jobId: string | null } | null
@@ -27,3 +28,4 @@ export const actOnCandidate = (row: Candidate, action: CandidateAction, ctx: Run
 export const rollbackCandidate = (id: string, idempotencyKey: string, ctx: RunContext) => governanceJson<Candidate>(`${item(id)}/rollback-draft`, ctx, 'POST', { idempotencyKey })
 export const candidateHistory = (id: string, ctx: RunContext) => governanceJson<OperationAudit[]>(`${item(id)}/history?limit=50`, ctx)
 export const candidateFeedback = (id: string, ctx: RunContext) => governanceJson<Partial<Record<FeedbackReason, number>>>(`${item(id)}/feedback-summary`, ctx)
+export const assignCandidate=(row:Candidate,assignee:string,ctx:RunContext)=>governanceJson<Candidate>(item(row.id)+'/assign',ctx,'POST',{expectedVersion:row.version,assignee})

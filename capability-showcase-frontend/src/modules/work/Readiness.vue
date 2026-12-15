@@ -16,6 +16,7 @@ const canReadUsage =
   session.credentialMode !== 'bearer' || auth.hasScope('role-admin') || auth.hasScope('usage.read')
 type Check = { name: string; to: string; state: string; info: string; ms: number }
 type Model = { label: string; calls: number; failures: number; elapsed: number }
+const attention = ref(false)
 const auto = ref(false)
 async function inspect(
   ctx: RunContext,
@@ -153,7 +154,18 @@ onUnmounted(() => clearInterval(timer))
     <template v-if="report.data.value">
       <section class="box stack">
         <h2>业务检查 · {{ checks.filter(needsAttention).length }} 项需关注 · {{ report.data.value.at }}</h2>
-        <RouterLink class="line divider" v-for="c in checks" :key="c.name" :to="c.to">
+        <label><input type="checkbox" v-model="attention" />仅看需关注项</label>
+        <progress
+          aria-label="无需关注的检查项"
+          :value="checks.filter((c) => !needsAttention(c)).length"
+          :max="checks.length || 1"
+        />
+        <RouterLink
+          class="line divider"
+          v-for="c in attention ? checks.filter(needsAttention) : checks"
+          :key="c.name"
+          :to="c.to"
+        >
           <div>
             <b :class="{ problem: needsAttention(c) }">{{ c.name }} · {{ c.state }}</b>
             <p class="muted">{{ c.info }}</p>

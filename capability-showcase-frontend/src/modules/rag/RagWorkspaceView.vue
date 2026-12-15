@@ -466,9 +466,14 @@ function segmentsFor(text: string): { text: string; hit: boolean }[] {
   return highlightSegments(text, submittedQuery.value)
 }
 
+import {submitFeedback} from '../../api/knowledgeOperations'
+import {requestUuid} from '../../utils/requestUuid'
+const collectMiss=ref(false),missNote=ref('')
 async function runSearch(): Promise<void> {
   if (!canSearch.value) return
   const trimmed = query.value.trim()
+  const collect=collectMiss.value
+  missNote.value=''
   submittedQuery.value = trimmed
   submittedOptions.value = optionSummary.value
   searched.value = false
@@ -490,6 +495,13 @@ async function runSearch(): Promise<void> {
     return
   }
   searchResult.value = data ?? null
+  if(collect && hits.value?.length===0){
+    if(trimmed.length>2000){missNote.value='问题超出反馈长度限制，请手动摘录。';return}
+    try{
+      await submitFeedback({question:trimmed,reason:'NO_ANSWER',comment:'知识检索未命中',documentId:null,idempotencyKey:requestUuid()},session.runContext(controller.signal))
+      if(!controller.signal.aborted)missNote.value='未命中问题已发送到知识运营收件箱。'
+    }catch(e){if(!controller.signal.aborted)missNote.value='反馈回执未确认，请核对收件箱。'+humanizeError(e)}
+  }
 }
 
 function cancelSearch(): void {
@@ -507,6 +519,7 @@ const ingestScopeHint = computed(() => {
   return scopes.length ? scopes.join(' / ') : 'ingest'
 })
 watch(identity, () => {
+  collectMiss.value=false;missNote.value=''
   configAbort.abort(); docsAbort.abort(); detailAbort.abort(); deleteAbort.abort(); searchAbort.abort()
   docsSeq += 1; detailSeq += 1
   ragConfig.value = null; docs.value = []; docsLoaded.value = false; docsBusy.value = false
@@ -818,6 +831,8 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
             <p v-if="topKError" class="rag__field-err" role="alert">{{ topKError }}</p>
             <p v-if="minScoreError" class="rag__field-err" role="alert">{{ minScoreError }}</p>
 
+            <label><input type="checkbox" v-model="collectMiss" :disabled="searchBusy"/>无命中时自动将本次问题发给租户知识运营人员，请勿填写敏感信息</label>
+            <p v-if="missNote" role="status">{{missNote}}</p>
             <div class="rag__search-actions">
               <button
                 v-if="searchBusy"

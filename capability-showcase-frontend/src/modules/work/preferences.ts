@@ -8,6 +8,8 @@ import { useRoute, useRouter } from 'vue-router'
 export const sizes = [10, 20, 50, 100]
 const defaults = () => ({
   size: 10,
+  fixed: [] as string[],
+  density: 'standard',
   start: '/',
   guide: true,
   layout: 'cards',
@@ -57,7 +59,7 @@ export function providePreferences() {
         storage = 'workspace.v1.' + JSON.stringify([auth.user.tenant, auth.user.username])
         try {
           const v = JSON.parse(localStorage.getItem(storage) || '{}')
-          for (const name of ['recent', 'pins', 'steps', 'stars'] as const) {
+          for (const name of ['fixed', 'recent', 'pins', 'steps', 'stars'] as const) {
             if (Array.isArray(v[name]))
               fresh[name] = v[name]
                 .filter(
@@ -65,6 +67,7 @@ export function providePreferences() {
                 )
                 .slice(0, 200)
           }
+          if (['standard', 'compact', 'roomy'].includes(v.density)) fresh.density = v.density
           if (sizes.includes(v.size)) fresh.size = v.size
           if (valid(v.start)) fresh.start = v.start
           fresh.guide = v.guide !== false
@@ -97,4 +100,5 @@ export function providePreferences() {
     },
     { immediate: true, flush: 'post' },
   )
+  return prefs
 }

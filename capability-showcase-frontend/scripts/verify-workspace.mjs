@@ -107,6 +107,13 @@ try {
         },
       ])
     if (path.startsWith('/auth/')) return route.fulfill({ status: 401, json: {} })
+    if (path.endsWith('/audience'))
+      return reply({ active: 18, previous: 16, returning: 12, firstSeen: 4, calls: 647 })
+    if (path.includes('/compare/route/'))
+      return reply({
+        answer: { model: path.split('/').at(-1), elapsed: 320, input: 14, output: 70, reply: '模拟回答' },
+        usd: null,
+      })
     if (path.endsWith('/catalog')) return reply({ admin: true, models: ['demo'], rag: true, mcp: false })
     if (request.method() === 'PUT' && path.includes('/workspace/assets/')) {
       const data = request.postDataJSON()
@@ -118,6 +125,15 @@ try {
     if (path.endsWith('/assets/app1')) return route.fulfill({ status: 404, json: {} })
     if (path.includes('/workspace/assets/') && liveAssets[path.split('/').at(-1)])
       return reply(liveAssets[path.split('/').at(-1)])
+    if (path.endsWith('/run/a1'))
+      return reply({
+        reply: '请核对订单号',
+        trace: 'test',
+        elapsed: 32,
+        sources: [
+          { document: 'doc-1', title: '退款说明', segment: '3', version: '2', excerpt: '核对订单号后再申请' },
+        ],
+      })
     if (path.endsWith('/test/a1')) return reply({ reply: '已核对政策', model: 'demo', elapsed: 25 })
     if (path.endsWith('/assets')) {
       const kind = url.searchParams.get('kind')
@@ -462,7 +478,7 @@ try {
     await page.getByLabel('分析指标').selectOption('usd')
     await page.locator('.bar').getByText('未计价').waitFor()
     assert.equal(await page.locator('.bar span').first().innerText(), 'demo')
-    await page.locator('.report summary').click()
+    await page.locator('.report summary').filter({ hasText: '明细' }).click()
     await page.locator('.report input[type=search]').fill('beta')
     assert.equal(await page.locator('.report tbody tr').count(), 1)
     await page.getByLabel('统计范围').selectOption('1')
@@ -614,6 +630,62 @@ try {
     await page.getByText('收起详情').waitFor({ state: 'hidden' })
     assert.equal(await page.locator('.work tbody tr').count(), 2)
   }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await open('studio')
+  await page.locator('.desk-tabs summary').click()
+  await page.getByText('固定当前标签', { exact: true }).click()
+  await page.locator('.desk-tabs summary').click()
+  await page.getByText('管理模型路由 →').click()
+  await page.locator('.duel summary').click()
+  await page.locator('.duel select').nth(0).selectOption('r1')
+  await page.locator('.duel select').nth(1).selectOption('r2')
+  await page.getByLabel('对比问题').fill('退款时效')
+  await page.getByText('运行两条路由').click()
+  await page.locator('.confirm-box button').last().click()
+  await page.locator('.duel').getByText('模拟回答').nth(1).waitFor()
+  assert.equal(calls.filter((u) => u.pathname.includes('/compare/route/')).length, 2)
+  await page.locator('.desk-tabs a').filter({ hasText: '智能体配置' }).click()
+  await page.locator('.work h1').getByText('智能体配置').waitFor()
+  await page.keyboard.press('Alt+]')
+  await page.locator('.duel summary').waitFor()
+  await page.goto('http://127.0.0.1:5187/m/chat')
+  await page.locator('.chat__textarea').waitFor()
+  await page.evaluate(async () =>
+    (await import('/src/stores/session.ts')).useSessionStore().setApiKey('test-fixture'),
+  )
+  await page.locator('.agent-query summary').click()
+  await page.locator('.agent-query select').selectOption('a1')
+  await page.locator('.chat__textarea').fill('如何申请退款')
+  await page.getByText('将输入框问题发给智能体').click()
+  await page.locator('.confirm-box button').last().click()
+  await page.getByText(/检索参考 · 退款说明/).click()
+  await page.getByText('核对订单号后再申请').waitFor()
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    assert(
+      await page.locator('.chat').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
+      'chat overflow ' + width,
+    )
+    await page.getByText('请核对订单号', { exact: true }).scrollIntoViewIfNeeded()
+    const answer = await page.getByText('请核对订单号', { exact: true }).boundingBox()
+    const composer = await page.locator('.chat__composer').boundingBox()
+    assert(
+      answer && composer && answer.y > 40 && answer.y + answer.height < composer.y,
+      'message hidden ' + width,
+    )
+    if (process.env.REPORT_SHOTS)
+      await page.screenshot({ path: process.env.REPORT_SHOTS + '/chat68-' + width + '.png' })
+  }
+  await page.getByText('新会话', { exact: true }).click()
+  await page.getByText('会话记录', { exact: true }).click()
+  await page.getByLabel('搜索会话').fill('退款')
+  await page.getByText(/继续会话 · 2 条/).click()
+  await page.getByText('请核对订单号', { exact: true }).waitFor()
+  await page.evaluate(async () =>
+    (await import('/src/stores/session.ts')).useSessionStore().setApiKey('second-fixture'),
+  )
+  await page.getByText('会话记录', { exact: true }).click()
+  await page.getByText('没有匹配的会话').waitFor()
   assert.deepEqual(errors, [])
   console.log('PASS workspace picker, scope search, mobile layout, model and quota status')
 } finally {

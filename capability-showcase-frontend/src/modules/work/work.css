@@ -301,3 +301,18 @@ dialog::backdrop{background:rgb(12 25 46 / 42%)}
 .work .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:12px}
 .work .stats>div{background:var(--surface-2);padding:14px;border-radius:10px}
 .work .stats strong{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.app-shell[data-density="compact"] :is(.work,.rt){--space-2:4px;--space-3:8px}
+.app-shell[data-density="roomy"] :is(.work,.rt){--space-2:14px;--space-3:18px}
+[data-density="compact"] .work :is(td,th){padding-block:5px}
+[data-density="roomy"] .work :is(td,th){padding-block:16px}
+[data-density="compact"] .work .stack{gap:8px}
+[data-density="roomy"] .work .stack{gap:20px}
+@media(min-width:1440px){.app-main>.work{max-width:min(92%,1760px)}}
+@media(prefers-reduced-motion:no-preference){
+.work button{transition:background-color .14s,transform .14s}
+.work button:active:not(:disabled){transform:translateY(1px)}
+.work.sheet[open]{animation:appear .17s ease-out}
+@keyframes appear{from{opacity:.25;transform:translateX(18px)}}
+.work [aria-busy=true]{background:linear-gradient(100deg,var(--surface-2),var(--surface),var(--surface-2));background-size:220%;animation:skeleton 1.6s infinite}
+@keyframes skeleton{to{background-position:220%}}
+}

@@ -96,6 +96,8 @@ function schedule() {
     else schedule()
   }, POLL_INTERVAL_MS)
 }
+import BatchIngest from '../work/BatchIngest.vue'
+function accepted(job:IngestionJobView){accept(job);state.selectedId=job.jobId;resume()}
 function resume() { rounds = 0; paused.value = false; schedule() }
 
 async function submit() {
@@ -199,6 +201,7 @@ onBeforeUnmount(() => {
       <p class="ki-hint">{{ OCR_HINT }}</p>
       <p class="ki-hint">{{ INGESTION_DEDUP_HINT }}</p>
     </details>
+    <BatchIngest :allowed="gate.allowed && state.phase!=='submitting'" @accepted="accepted"/>
     <form class="ki-form" @submit.prevent="submit">
       <fieldset :disabled="state.locked" class="ki-fields">
         <div class="ki-field ki-wide"><label for="ingestion-file">文件（必填）</label><FileField field-id="ingestion-file" v-model="state.file" :accept="DOCUMENT_ACCEPT" /></div>
@@ -246,6 +249,9 @@ onBeforeUnmount(() => {
     </template>
     <article v-if="selected" class="ki-detail" aria-label="入库任务详情">
       <h3>{{ jobLabel(selected.status) }}</h3>
+      <ol class="ki-steps" aria-label="任务进度">
+      <li>上传已受理</li><li>解析、分段与向量生成 · {{ selected.status===IngestionStatus.Ready||Object.values(selected.sinks||{}).some(s=>s==='SUCCEEDED')?'已完成':selected.failedStage==='PREPARE'?'失败':'待确认' }}</li>
+      <li>索引与发布 · {{Object.values(selected.sinks||{}).filter(s=>s==='SUCCEEDED').length}} / {{Object.keys(selected.sinks||{}).length||'—'}}</li></ol>
       <dl class="ki-facts"><dt>任务 ID</dt><dd>{{ selected.jobId }}</dd><dt>文档 ID</dt><dd>{{ selected.documentId }}</dd><dt>文档版本</dt><dd>{{ selected.documentVersion }}</dd><dt v-if="selected.failedStage">失败阶段</dt><dd v-if="selected.failedStage">{{ stageLabel(selected.failedStage) }}</dd></dl>
       <InfoNote v-if="selected.errorCode" tone="warning"><p>{{ ingestionErrorHint(selected.errorCode) }}</p><p>错误码：{{ selected.errorCode }}</p></InfoNote>
       <p v-if="selected.status === IngestionStatus.Ready" class="ki-hint">该版本已发布，可以查询文档并测试检索。</p>

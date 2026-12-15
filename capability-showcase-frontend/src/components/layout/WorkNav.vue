@@ -7,7 +7,15 @@ defineEmits<{ navigate: []; clear: [] }>()
 const props = defineProps<{ query: string }>()
 import { usePreferences, toggle as pin } from '../../modules/work/preferences'
 const prefs = usePreferences()
+import { useAuthStore } from '../../stores/auth'
+const auth = useAuthStore()
 const route = useRoute()
+function visible(path: string) {
+  if (!auth.user || term.value) return true
+  if (path === '/work/approvals') return auth.hasScope('approve')
+  if (path === '/work/models') return auth.hasScope('role-admin')
+  return true
+}
 const open = reactive(new Set(['业务中心']))
 watch(
   () => route.path,
@@ -22,7 +30,9 @@ const matches = computed(() =>
   groups
     .map((g) => ({
       ...g,
-      items: g.items.filter(([label]) => (g.name + label).toLowerCase().includes(term.value)),
+      items: g.items.filter(
+        ([label, path]) => visible(path) && (g.name + label).toLowerCase().includes(term.value),
+      ),
     }))
     .filter((g) => g.items.length),
 )

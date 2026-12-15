@@ -4,6 +4,7 @@ import type { RunContext } from '../../types/api'
 export const root = '/chat/workspace'
 export interface Config {
   documents?: string[]
+  locations?: Record<string,{folder:string;tags:string}>
   pins?: Record<string, number>
   prompt?: string
   model?: string

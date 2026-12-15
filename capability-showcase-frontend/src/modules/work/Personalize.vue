@@ -23,6 +23,13 @@ function move(i: number) {
     <div class="stack">
       <p class="muted">登录账号的偏好保存在当前浏览器。使用密钥时仅在当前会话生效。</p>
       <label class="line"
+        >页面密度<select v-model="prefs.density">
+          <option value="compact">紧凑</option>
+          <option value="standard">标准</option>
+          <option value="roomy">舒适</option>
+        </select></label
+      >
+      <label class="line"
         >登录后默认入口<select v-model="prefs.start">
           <option value="/">工作台</option>
           <option v-for="m in menus" :key="m.path" :value="m.path">{{ m.label }}</option>

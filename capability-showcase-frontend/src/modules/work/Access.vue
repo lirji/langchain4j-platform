@@ -67,6 +67,16 @@ const { data, busy, load, error } = useRead(
     ),
   false,
 )
+const compare = ref<string[]>([])
+const matrix = computed(() => {
+  const roles = (data.value || []).filter(
+    (v) => v.name && (!compare.value.length || compare.value.includes(v.name)),
+  )
+  return [...new Set(roles.flatMap((r) => r.scopes || []))].sort().map((scope) => ({
+    权限项: scope,
+    ...Object.fromEntries(roles.map((r) => ['角色 · ' + r.name, r.scopes?.includes(scope) ? '有' : '—'])),
+  }))
+})
 const entries = computed(() => (tab.value === 'users' ? data.value?.slice(0, pageSize.value) : data.value))
 function select(key: Tab, position = 0) {
   if (writing.value || !discard()) return
@@ -306,6 +316,16 @@ async function commit() {
     <section v-show="!personal" v-if="identity?.scopes?.includes('role-admin')" class="box stack">
       <h2>平台本地账号目录</h2>
       <p class="muted">这里只修改平台本地目录，不会变更 Casdoor 组织权限。保存需要服务端开启管理写入。</p>
+      <details v-if="tab === 'roles' && data?.length">
+        <summary>角色权限矩阵</summary>
+        <p>勾选要比较的角色，留空展示全部本地角色。成员最终权限请到成员详情核对。</p>
+        <div class="row">
+          <label v-for="r in data" :key="r.name"
+            ><input type="checkbox" :value="r.name" v-model="compare" />{{ r.name }}</label
+          >
+        </div>
+        <ResultTable :rows="matrix" caption="角色对比" />
+      </details>
       <form class="row toolbar" v-if="tab === 'users'" @submit.prevent="select('users')">
         <input
           type="search"

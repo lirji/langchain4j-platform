@@ -36,6 +36,20 @@ describe('ChatConsoleView interaction', () => {
     cleanup()
   })
 
+  it('新会话保留上次草稿，可按分组和标题找回', async()=>{
+    const view=mount(ChatConsoleView,{props:{moduleId:'chat',capId:'chat.sync'}})
+    await view.get('.chat__textarea').setValue('未提交内容')
+    await buttonByText(view,'新会话').trigger('click')
+    expect((view.get('.chat__textarea').element as HTMLTextAreaElement).value).toBe('')
+    await buttonByText(view,'会话记录').trigger('click')
+    await view.get('[aria-label="会话标题"]').setValue('售后')
+    await view.get('[aria-label="会话分组"]').setValue('客服')
+    await view.get('[aria-label="搜索会话"]').setValue('客服')
+    await buttonByText(view,'继续会话').trigger('click')
+    expect((view.get('.chat__textarea').element as HTMLTextAreaElement).value).toBe('未提交内容')
+    view.unmount()
+  })
+
   it('同步：参数表单映射到 query/body，成功形成用户/助手气泡并消毒 HTML', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ reply: '<img src=x onerror="boom()">**ok**' }))
     vi.stubGlobal('fetch', fetchMock)

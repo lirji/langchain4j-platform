@@ -18,6 +18,12 @@ import {
 import ResultTable from '../_shared/ResultTable.vue'
 
 const emit = defineEmits<{ failures: [days: number, model?: string] }>()
+import AudiencePanel from './AudiencePanel.vue'
+const audience = ref<InstanceType<typeof AudiencePanel>>()
+function refresh() {
+  void load()
+  audience.value?.refresh()
+}
 const group = ref<Dimension>('date')
 const metric = ref<Metric>('calls')
 const expanded = ref(false)
@@ -54,13 +60,14 @@ const details = computed(() =>
           <option :value="7">近 7 天</option>
           <option :value="30">近 30 天</option>
         </select>
-        <button class="btn btn--ghost" :disabled="busy" @click="load">刷新报表</button>
+        <button class="btn btn--ghost" :disabled="busy" @click="refresh">刷新报表</button>
       </div>
     </div>
     <small
       >仅统计租户账本内的对话服务模型调用。账本最多保留近 30 天的 1
       万条事件。时间从查询时刻往前推，按北京时间分日，首尾可能不足一天。</small
     >
+    <AudiencePanel ref="audience" :days="days" :sum="sum" />
     <div class="line divider">
       <div class="row">
         <button
@@ -118,7 +125,23 @@ const details = computed(() =>
         >有调用的用户 · {{ sorted.filter((r) => r.label !== '未标记').length }} 位</small
       >
       <div class="chart" :class="{ failure: metric === 'failures' }">
-        <div v-for="r in bars" :key="r.label" class="bar">
+        <div
+          v-for="r in bars"
+          :key="r.label"
+          class="bar"
+          :title="
+            r.label +
+            ' · ' +
+            metrics[metric] +
+            ' ' +
+            valueText(r, metric) +
+            ' · 成功率 ' +
+            success(r) +
+            ' · 平均 ' +
+            average(r) +
+            ' ms'
+          "
+        >
           <span
             ><button
               v-if="group === 'model' && r.failures"
@@ -206,6 +229,11 @@ summary {
   .bar {
     font-size: 13px;
     gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .track i {
+    transition: width 0.25s ease;
   }
 }
 </style>

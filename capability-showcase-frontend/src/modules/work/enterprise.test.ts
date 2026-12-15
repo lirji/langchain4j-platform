@@ -304,15 +304,17 @@ it('切换分组拒收旧响应，刷新失败清空旧数据，重试可显示�
     tokens: 0,
     usd: 0,
   }
-  vi.stubGlobal(
-    'fetch',
-    vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse([row]))
-      .mockReturnValueOnce(pending)
-      .mockResolvedValueOnce(jsonResponse([{ ...row, label: 'new-app' }]))
-      .mockResolvedValueOnce(jsonResponse({}, 503))
-      .mockResolvedValueOnce(jsonResponse([])),
+  const summary = vi
+    .fn()
+    .mockResolvedValueOnce(jsonResponse([row]))
+    .mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(jsonResponse([{ ...row, label: 'new-app' }]))
+    .mockResolvedValueOnce(jsonResponse({}, 503))
+    .mockResolvedValueOnce(jsonResponse([]))
+  vi.stubGlobal('fetch', (url: string) =>
+    String(url).includes('/audience?')
+      ? Promise.resolve(jsonResponse({ active: 5, previous: 4, returning: 3, firstSeen: 2, calls: 10 }))
+      : summary(),
   )
   const view = mount(OperationsReport)
   await flushPromises()
@@ -321,6 +323,7 @@ it('切换分组拒收旧响应，刷新失败清空旧数据，重试可显示�
   await flushPromises()
   release(jsonResponse([{ ...row, label: 'old-model' }]))
   await flushPromises()
+  expect(view.text()).toContain('75.0%')
   expect(view.get('.bar').text()).toContain('new-app')
   await buttonByText(view, '刷新报表').trigger('click')
   await flushPromises()
@@ -574,5 +577,89 @@ it('按字段筛选，跨页选择，隐藏列后清除不可见的筛选条件'
   await view.get('input[type=search]').setValue('')
   expect(view.findAll('tbody tr')).toHaveLength(20)
   expect(view.find('tbody').text()).not.toContain('甲')
+  view.unmount()
+})
+
+import DraftSegments from './DraftSegments.vue'
+import FolderTree from './FolderTree.vue'
+it('目录子路径筛选支持跨目录移动，根目录外文档不误选', async () => {
+  const asset: Asset = {
+    id: 'L',
+    title: '集合',
+    kind: 'library',
+    mine: true,
+    state: 'DRAFT',
+    revision: 1,
+    createdAt: 1,
+    config: { documents: ['a', 'b'], locations: { a: { folder: '财务/采购', tags: '待查' } } },
+  }
+  const view = mount(FolderTree, { props: { asset, busy: false } })
+  await view.get('[aria-label="集合目录"]').setValue('财务')
+  expect(view.findAll('input[type=checkbox]')).toHaveLength(1)
+  await view.get('input[type=checkbox]').setValue(true)
+  await view.get('[placeholder^=目标]').setValue('售后/核对')
+  await buttonByText(view, '保存目录草稿').trigger('click')
+  expect(view.emitted('move')?.[0]).toEqual([['a'], '售后/核对', ''])
+  view.unmount()
+})
+it('分段编辑保留相邻内容，应用前不写入正文', async () => {
+  const view = mount(DraftSegments, { props: { modelValue: '前'.repeat(500) + '后段' } })
+  await buttonByText(view, '重新切分正文').trigger('click')
+  await view.get('textarea').setValue('已修订')
+  expect(view.emitted('update:modelValue')).toBeUndefined()
+  await buttonByText(view, '应用到正文').trigger('click')
+  expect(view.emitted('update:modelValue')?.[0]).toEqual(['已修订\n\n后段'])
+  view.unmount()
+})
+it('列表命名视图恢复字段筛选和结果', async () => {
+  const view = mount(ResultTable, {
+    props: {
+      rows: [
+        { 名称: '订单', 分类: '已解决' },
+        { 名称: '使用', 分类: '需跟进' },
+      ],
+    },
+  })
+  await view.get('[aria-label="筛选字段"]').setValue('分类')
+  await view.get('input[type=search]').setValue('需跟进')
+  await view.get('[aria-label="视图名称"]').setValue('我的跟进')
+  await buttonByText(view, '保存视图').trigger('click')
+  await buttonByText(view, '清除筛选').trigger('click')
+  expect(view.findAll('tbody tr')).toHaveLength(2)
+  await buttonByText(view, '我的跟进').trigger('click')
+  expect(view.findAll('tbody tr')).toHaveLength(1)
+  expect(view.get('tbody').text()).toContain('使用')
+  view.unmount()
+})
+
+import BatchIngest from './BatchIngest.vue'
+it('批量入库回执不全时保留提交身份，重试跳过已受理文件', async () => {
+  vi.stubGlobal('confirm', () => true)
+  const attempts: { id: string; key: string | null }[] = []
+  vi.stubGlobal('fetch', async (_: unknown, init: RequestInit) => {
+    const form = init.body as FormData
+    const id = String(form.get('documentId'))
+    attempts.push({ id, key: new Headers(init.headers).get('Idempotency-Key') })
+    return jsonResponse(
+      attempts.length === 2
+        ? {}
+        : { jobId: 'job-' + id, documentId: id, documentVersion: 1, status: 'RECEIVED' },
+    )
+  })
+  const view = mount(BatchIngest, { props: { allowed: true } })
+  const input = view.get('input[type=file]')
+  Object.defineProperty(input.element, 'files', {
+    value: [new File(['a'], 'one.txt'), new File(['b'], 'two.txt')],
+  })
+  await input.trigger('change')
+  await buttonByText(view, '提交剩余文件').trigger('click')
+  await flushPromises()
+  expect(view.emitted('accepted')).toHaveLength(1)
+  await buttonByText(view, '提交剩余文件').trigger('click')
+  await flushPromises()
+  expect(attempts).toHaveLength(3)
+  expect(attempts[1].key).toBeTruthy()
+  expect(attempts[1]).toEqual(attempts[2])
+  expect(view.emitted('accepted')).toHaveLength(2)
   view.unmount()
 })

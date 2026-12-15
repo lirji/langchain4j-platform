@@ -11,7 +11,6 @@ import type { Capability } from '../../types/catalog'
 import type { FormValues } from '../../utils/validation'
 import CapabilityRunner from '../../components/capability/CapabilityRunner.vue'
 import EmptyState from '../../components/common/EmptyState.vue'
-import ModuleHeader from '../../components/layout/ModuleHeader.vue'
 import CopyButton from '../../components/common/CopyButton.vue'
 import ChatToolsPanel from './ChatToolsPanel.vue'
 
@@ -44,13 +43,9 @@ function modeLabelFor(id: string): string {
   return MODES.find((m) => m.id === id)?.label ?? id
 }
 
-const selectedCap = computed(() =>
-  props.capId ? catalog.capabilityById(props.capId) : undefined,
-)
+const selectedCap = computed(() => (props.capId ? catalog.capabilityById(props.capId) : undefined))
 /** 非对话模式（抽取/画像/缓存等）走通用运行器，侧栏才能整页跳到指定能力。 */
-const delegateToRunner = computed(
-  () => !!selectedCap.value && !CHAT_MODE_IDS.includes(selectedCap.value.id),
-)
+const delegateToRunner = computed(() => !!selectedCap.value && !CHAT_MODE_IDS.includes(selectedCap.value.id))
 
 function pickInitialMode(): string {
   if (props.capId && CHAT_MODE_IDS.includes(props.capId)) return props.capId
@@ -67,6 +62,7 @@ watch(
   },
 )
 
+import { RouterLink } from 'vue-router'
 const activeCap = computed(() => catalog.capabilityById(modeId.value))
 // activeCap 恒为对话模式能力；无对话能力时下方 EmptyState 兜底，run.* 不会被访问。
 const run = useCapabilityRun(() => activeCap.value as Capability)
@@ -78,7 +74,45 @@ const activeGate = computed(() =>
 )
 
 // ── 对话流 ──
+import { useDesk } from '../work/desk'
+import Drawer from '../work/Drawer.vue'
+import ModelDuel from '../work/ModelDuel.vue'
+import PagedList from '../_shared/PagedList.vue'
+import { submitFeedback } from '../../api/knowledgeOperations'
+import { requestUuid } from '../../utils/requestUuid'
+import { useConfirmation } from '../work/confirmation'
+import { useAbortable } from '../../composables/useAbortable'
+import { humanizeError } from '../../api/errors'
+const ask = useConfirmation(),
+  feedback = useAbortable()
+import { governanceJson } from '../../api/governanceTransport'
+import AssetPicker from '../work/AssetPicker.vue'
+import { root } from '../work/assets'
+interface Source {
+  document: string
+  title: string
+  version?: string
+  segment: string
+  excerpt: string
+}
+interface AgentAnswer {
+  reply: string
+  elapsed: number
+  trace: string
+  sources?: Source[]
+}
+const agentPanel = ref(false),
+  agentId = ref(''),
+  agentBusy = ref(false),
+  agentRequest = useAbortable()
+const working = computed(() => run.running.value || agentBusy.value)
 interface ChatMsg {
+  sources?: Source[]
+  agentId?: string
+  vote?: string
+  pending?: boolean
+  failure?: string
+  feedbackKey?: string
   id: number
   role: 'user' | 'assistant' | 'system'
   text: string
@@ -201,9 +235,11 @@ function finalizeIfTerminal(phase: RunPhase): void {
           run.result.value?.text ||
           (data ? JSON.stringify(data, null, 2) : '')
         m.text = String(reply)
-        if (Array.isArray(data?.memoryReferences)) m.memoryReferences = data.memoryReferences.filter(Number.isSafeInteger)
+        if (Array.isArray(data?.memoryReferences))
+          m.memoryReferences = data.memoryReferences.filter(Number.isSafeInteger)
         if (data?.preferenceStatus === 'pending') m.memoryNotice = '新记忆待确认，确认后才能跨会话使用。'
-        if (data?.preferenceStatus === 'declined') m.memoryNotice = '本轮未新增记忆，可查看已有记录和记忆设置。'
+        if (data?.preferenceStatus === 'declined')
+          m.memoryNotice = '本轮未新增记忆，可查看已有记录和记忆设置。'
         if (data?.preferenceStatus === 'unknown') m.memoryNotice = '保存结果暂时未知，请先核对记忆列表。'
       }
       m.html = renderMarkdown(m.text)
@@ -237,14 +273,65 @@ function startAssistant(cap: Capability, values: FormValues): void {
   scrollToBottom(true)
 }
 
-const canSend = computed(
-  () => activeGate.value.allowed && !run.running.value && message.value.trim().length > 0,
-)
+const canSend = computed(() => activeGate.value.allowed && !working.value && message.value.trim().length > 0)
 
+async function consult(id: string, text: string, repeat = false) {
+  if (!id || working.value || !text || text.length > 4000) return
+  if (
+    !(await ask('将本条问题发送给已发布的智能体，不携带会话历史。可能产生费用并调用已配置工具，确认继续？'))
+  )
+    return
+  const { signal } = agentRequest.fresh()
+  agentBusy.value = true
+  agentPanel.value = false
+  if (!repeat) {
+    messages.value.push({ id: ++seq, role: 'user', text })
+    message.value = ''
+  }
+  const current = ++seq
+  messages.value.push({
+    id: current,
+    role: 'assistant',
+    agentId: id,
+    mode: '智能体',
+    text: '',
+    streaming: true,
+    src: { message: text },
+  })
+  scrollToBottom(true)
+  try {
+    const answer = await governanceJson<AgentAnswer>(
+      root + '/run/' + encodeURIComponent(id),
+      session.runContext(signal),
+      'POST',
+      { question: text },
+    )
+    if (!signal.aborted)
+      patch(current, (m) => {
+        m.text = answer.reply
+        m.html = renderMarkdown(answer.reply)
+        m.sources = answer.sources
+        m.elapsedMs = answer.elapsed
+        m.traceId = answer.trace
+      })
+  } catch (e) {
+    patch(current, (m) => {
+      m.aborted = signal.aborted
+      m.error = !signal.aborted
+      m.text = signal.aborted ? '已停止等待，请核对实际执行状态' : humanizeError(e)
+    })
+  } finally {
+    agentBusy.value = false
+    patch(current, (m) => {
+      m.streaming = false
+    })
+    scrollToBottom()
+  }
+}
 async function send(): Promise<void> {
   const cap = activeCap.value
   const text = message.value.trim()
-  if (!cap || !text || run.running.value || !activeGate.value.allowed) return
+  if (!cap || !text || working.value || !activeGate.value.allowed) return
   const values = buildValues(cap, text)
   messages.value.push({ id: ++seq, role: 'user', text })
   message.value = ''
@@ -253,17 +340,140 @@ async function send(): Promise<void> {
 }
 
 async function regenerate(src: ChatMsg): Promise<void> {
+  if (src.agentId) return consult(src.agentId, String(src.src?.message || ''), true)
   const cap = activeCap.value
-  if (!cap || run.running.value || !src.src || !activeGate.value.allowed) return
+  if (!cap || working.value || !src.src || !activeGate.value.allowed) return
   startAssistant(cap, src.src)
   await run.run(src.src)
 }
 
 function stop(): void {
+  agentRequest.abort()
   run.abort()
 }
 const sessionEpoch = ref(0)
+type Thread = {
+  key: symbol
+  title: string
+  group: string
+  pinned: boolean
+  id: string
+  mode: string
+  draft: string
+  category: string
+  items: ChatMsg[]
+}
+const archive = useDesk('chats', () => ref<Thread[]>([]))
+const opened = ref(false),
+  term = ref(''),
+  filter = ref(''),
+  duel = ref(false)
+let threadKey = Symbol()
+const threads = computed(() =>
+  archive.value
+    .filter(
+      (t) =>
+        (!filter.value || filter.value === t.group) &&
+        [t.title, t.group, ...t.items.map((m) => m.text)].some((s) =>
+          s.toLowerCase().includes(term.value.trim().toLowerCase()),
+        ),
+    )
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned)),
+)
+function showThreads() {
+  stash()
+  term.value = ''
+  filter.value = ''
+  opened.value = true
+}
+function stash() {
+  const prev = archive.value.find((t) => t.key === threadKey)
+  if (!messages.value.length && !message.value.trim() && !prev) return
+  const t = {
+    key: threadKey,
+    title: prev?.title || messages.value.find((m) => m.role === 'user')?.text.slice(0, 36) || '未发送草稿',
+    group: prev?.group || '',
+    pinned: prev?.pinned || false,
+    id: chatId.value,
+    mode: modeId.value,
+    draft: message.value,
+    category: category.value,
+    items: messages.value.map((m) => ({
+      ...m,
+      pending: false,
+      streaming: false,
+      aborted: m.aborted || m.streaming || m.id === activeAsstId.value,
+    })),
+  }
+  archive.value = [t, ...archive.value.filter((v) => v.key !== threadKey)]
+}
+function resume(t?: Thread) {
+  if (working.value) return
+  stash()
+  if (t) {
+    threadKey = t.key
+    messages.value = t.items
+    chatId.value = t.id
+    category.value = t.category
+    message.value = t.draft
+    seq = Math.max(seq, ...t.items.map((m) => m.id))
+    if (availableModes.value.some((m) => m.id === t.mode)) modeId.value = t.mode
+    sessionEpoch.value++
+    extractSeed.value = ''
+    scrollToBottom(true)
+  } else {
+    threadKey = Symbol()
+    clearAll()
+    message.value = ''
+    category.value = ''
+  }
+  opened.value = false
+}
+async function rate(m: ChatMsg, good: boolean) {
+  const question = String(m.src?.message || '')
+  if (question.length > 2000) {
+    m.failure = '问题超过反馈长度限制，请在知识反馈页手动摘录。'
+    return
+  }
+  if (
+    m.pending ||
+    m.vote ||
+    !question ||
+    !(await ask('将本次问题与评价发送到租户知识反馈收件箱。请确认问题不含敏感信息。'))
+  )
+    return
+  const { signal } = feedback.fresh()
+  m.pending = true
+  m.failure = ''
+  try {
+    m.feedbackKey ??= requestUuid()
+    await submitFeedback(
+      {
+        question,
+        reason: good ? 'HELPFUL' : 'NO_ANSWER',
+        comment: '对话评价',
+        documentId: null,
+        idempotencyKey: m.feedbackKey + (good ? 'a' : 'b'),
+      },
+      session.runContext(signal),
+    )
+    if (!signal.aborted) m.vote = good ? '有帮助' : '未解决'
+  } catch (e) {
+    if (!signal.aborted) m.failure = humanizeError(e)
+  } finally {
+    m.pending = false
+  }
+}
+onUnmounted(stash)
+function editQuestion(text: string) {
+  if (message.value.trim() && !confirm('替换编辑框里的草稿？')) return
+  message.value = text
+  void nextTick(() => document.querySelector<HTMLTextAreaElement>('.chat__textarea')?.focus())
+}
 function clearAll(): void {
+  agentRequest.abort()
+  archive.value = archive.value.filter((t) => t.key !== threadKey)
+  threadKey = Symbol()
   run.abort()
   messages.value = []
   activeAsstId.value = null
@@ -343,11 +553,7 @@ onUnmounted(() => run.abort())
 
 <template>
   <!-- 非会话能力（如结构化抽取 / 画像读写深链）→ 通用运行器 -->
-  <CapabilityRunner
-    v-if="delegateToRunner && selectedCap"
-    :key="selectedCap.id"
-    :cap="selectedCap"
-  />
+  <CapabilityRunner v-if="delegateToRunner && selectedCap" :key="selectedCap.id" :cap="selectedCap" />
 
   <EmptyState
     v-else-if="capId && !selectedCap"
@@ -365,41 +571,84 @@ onUnmounted(() => run.abort())
 
   <div v-else class="chat">
     <div class="chat__top">
-      <ModuleHeader :module-id="moduleId">
-        <template #actions>
-          <button
-            type="button"
-            class="btn btn--ghost btn--sm"
-            :disabled="!messages.length"
-            title="导出为 Markdown"
-            @click="exportMarkdown"
-          >
-            导出 md
-          </button>
-          <button
-            type="button"
-            class="btn btn--ghost btn--sm"
-            :disabled="!messages.length"
-            title="导出为 JSON"
-            @click="exportJson"
-          >
-            导出 json
-          </button>
-          <button
-            type="button"
-            class="btn btn--ghost btn--sm"
-            :disabled="!messages.length"
-            @click="clearAll"
-          >
-            清空
-          </button>
-        </template>
-      </ModuleHeader>
-      <p class="chat__session" aria-label="当前会话">
-        <span>会话</span>
-        <code :title="chatId">{{ chatId }}</code>
-      </p>
+      <div class="chat-bar">
+        <button class="btn btn--ghost" :disabled="working" @click="showThreads">会话记录</button>
+        <button class="btn btn--ghost" :disabled="working" @click="resume()">新会话</button>
+        <button class="btn btn--ghost" @click="duel = true">模型对比</button>
+        <details class="chat-more">
+          <summary aria-label="导出与清空会话">···</summary>
+          <div>
+            <p class="chat__session" aria-label="当前会话">
+              <span>会话</span>
+              <code :title="chatId">{{ chatId }}</code>
+            </p>
 
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm"
+              :disabled="!messages.length"
+              title="导出为 Markdown"
+              @click="exportMarkdown"
+            >
+              导出 md
+            </button>
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm"
+              :disabled="!messages.length"
+              title="导出为 JSON"
+              @click="exportJson"
+            >
+              导出 json
+            </button>
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm"
+              :disabled="!messages.length"
+              @click="clearAll"
+            >
+              清空
+            </button>
+          </div>
+        </details>
+      </div>
+      <Drawer wide v-if="duel" title="模型对比" @close="duel = false"><ModelDuel open /></Drawer>
+      <Drawer v-if="opened" title="会话记录" @close="opened = false"
+        ><div class="stack">
+          <p>仅保留在当前工作台会话。刷新或切换身份后清空。</p>
+          <input aria-label="搜索会话" type="search" v-model="term" placeholder="搜索标题、分组、消息" />
+          <select aria-label="按分组筛选" v-model="filter">
+            <option value="">全部分组</option>
+            <option v-for="g in new Set(archive.map((t) => t.group).filter(Boolean))" :key="g">
+              {{ g }}
+            </option>
+          </select>
+          <PagedList :rows="threads" label="会话" v-slot="{ items }"
+            ><section v-for="t in items" :key="t.key" class="stack box">
+              <input aria-label="会话标题" v-model="t.title" maxlength="80" /><input
+                aria-label="会话分组"
+                v-model="t.group"
+                maxlength="32"
+                placeholder="输入分组"
+              />
+              <div class="row">
+                <button class="link" @click="resume(t)">继续会话 · {{ t.items.length }} 条</button>
+                <button class="link" @click="t.pinned = !t.pinned">
+                  {{ t.pinned ? '取消置顶' : '置顶' }}
+                </button>
+                <button
+                  v-if="t.key !== threadKey"
+                  class="link"
+                  @click="archive = archive.filter((a) => a.key !== t.key)"
+                >
+                  移出记录
+                </button>
+              </div>
+            </section></PagedList
+          >
+          <p v-if="!threads.length">没有匹配的会话</p>
+        </div></Drawer
+      >
       <!-- 统一模式选择器（分段） -->
       <div class="chat__rail" role="tablist" aria-label="对话模式">
         <button
@@ -410,7 +659,7 @@ onUnmounted(() => run.abort())
           class="chat__mode"
           :class="{ active: m.id === modeId, 'is-off': m.cap.state === 'flag-off' }"
           :aria-selected="m.id === modeId"
-          :disabled="run.running.value"
+          :disabled="working"
           :title="m.cap.state === 'flag-off' ? `未启用：需开启 ${m.cap.featureFlag}` : m.cap.description"
           @click="modeId = m.id"
         >
@@ -422,7 +671,14 @@ onUnmounted(() => run.abort())
 
       <p v-if="activeCap" class="chat__hint">
         <code>{{ activeCap.method }} {{ activeCap.path }}</code>
-        <button v-if="modeId === 'chat.memory' && memGetCap" type="button" class="btn btn--sm" @click="tools?.openMemory()">管理记忆</button>
+        <button
+          v-if="modeId === 'chat.memory' && memGetCap"
+          type="button"
+          class="btn btn--sm"
+          @click="tools?.openMemory()"
+        >
+          管理记忆
+        </button>
         <a v-if="modeId === 'chat.memory'" href="/memories" target="_blank" rel="noopener">记忆中心</a>
         <span class="chat__hint-desc">{{ activeCap.description }}</span>
       </p>
@@ -466,38 +722,64 @@ onUnmounted(() => run.abort())
 
         <div class="msg__bubble">
           <!-- 助手：定稿后渲染 markdown（已消毒）；流式 / 未定稿显示纯文本 -->
-          <div
-            v-if="m.role === 'assistant' && m.html && !m.streaming"
-            class="msg__md"
-            v-html="m.html"
-          />
+          <div v-if="m.role === 'assistant' && m.html && !m.streaming" class="msg__md" v-html="m.html" />
           <template v-else>
             <span v-if="m.text" class="msg__text">{{ m.text }}</span>
             <span v-else-if="m.streaming" class="msg__typing">等待响应…</span>
           </template>
-          <span
-            v-if="m.streaming && m.text"
-            class="msg__cursor"
-            aria-hidden="true"
-          >▋</span>
+          <span v-if="m.streaming && m.text" class="msg__cursor" aria-hidden="true">▋</span>
         </div>
 
+        <details v-for="s in m.sources" :key="s.document + ':' + s.segment" class="chat__hint">
+          <summary>
+            检索参考 · {{ s.title || s.document }} · 片段 {{ s.segment }}
+            {{ s.version ? ' · v' + s.version : '' }}
+          </summary>
+          <p style="white-space: pre-wrap">{{ s.excerpt }}</p>
+          <RouterLink :to="{ path: '/m/rag/rag.documents.list', query: { doc: s.document } }"
+            >查看文档信息</RouterLink
+          >
+        </details>
         <div v-if="m.memoryReferences?.length" class="chat__hint">
           本轮召回
-          <a v-for="id in m.memoryReferences" :key="id" :href="`/memories?record=${id}`" target="_blank" rel="noopener">#{{ id }} 查看与纠正</a>
+          <a
+            v-for="id in m.memoryReferences"
+            :key="id"
+            :href="`/memories?record=${id}`"
+            target="_blank"
+            rel="noopener"
+            >#{{ id }} 查看与纠正</a
+          >
         </div>
         <div v-if="m.memoryNotice" class="chat__hint">
           {{ m.memoryNotice }}
           <button type="button" class="btn btn--sm" @click="tools?.openMemory()">查看记忆</button>
         </div>
 
+        <button v-if="m.role === 'user'" class="msg__act" :disabled="working" @click="editQuestion(m.text)">
+          编辑后重发
+        </button>
+        <div
+          v-if="m.role === 'assistant' && !m.streaming && m.text && m.src?.message && !m.error && !m.aborted"
+        >
+          <small v-if="m.vote">已反馈 · {{ m.vote }}</small>
+          <template v-else
+            ><button class="msg__act" :disabled="messages.some((v) => v.pending)" @click="rate(m, true)">
+              有帮助
+            </button>
+            <button class="msg__act" :disabled="messages.some((v) => v.pending)" @click="rate(m, false)">
+              未解决
+            </button></template
+          >
+          <small role="alert" v-if="m.failure">{{ m.failure }}</small>
+        </div>
         <!-- 助手气泡消息级操作（hover 显现） -->
         <div v-if="m.role === 'assistant' && !m.streaming && m.text" class="msg__actions">
           <CopyButton :text="m.text" compact label="复制" />
           <button
             type="button"
             class="msg__act"
-            :disabled="run.running.value || !activeGate.allowed || !m.src"
+            :disabled="working || !activeGate.allowed || !m.src"
             title="用当前入参重新生成"
             @click="regenerate(m)"
           >
@@ -562,6 +844,24 @@ onUnmounted(() => run.abort())
         </label>
       </div>
 
+      <details
+        class="agent-query"
+        :open="agentPanel"
+        @toggle="agentPanel = ($event.target as HTMLDetailsElement).open"
+      >
+        <summary>向智能体单独提问 · 查看检索片段</summary>
+        <div v-if="agentPanel" class="work stack chat-agent">
+          <AssetPicker kind="agent" label="已发布智能体" empty="选择智能体" v-model="agentId" />
+          <button
+            class="btn btn--ghost"
+            :disabled="working || !agentId || !message.trim() || message.trim().length > 4000"
+            @click="consult(agentId, message.trim())"
+          >
+            将输入框问题发给智能体
+          </button>
+          <small>最多 4000 字。下方发送键仍使用对话模式。检索参考仅表示模型收到的资料。</small>
+        </div>
+      </details>
       <div class="chat__input-row">
         <textarea
           v-model="message"
@@ -571,16 +871,8 @@ onUnmounted(() => run.abort())
           @keydown="onComposerKey"
         />
         <div class="chat__btns">
-          <button v-if="run.running.value" type="button" class="btn btn--danger" @click="stop">
-            停止
-          </button>
-          <button
-            v-else
-            type="button"
-            class="btn btn--primary chat__send"
-            :disabled="!canSend"
-            @click="send"
-          >
+          <button v-if="working" type="button" class="btn btn--danger" @click="stop">停止</button>
+          <button v-else type="button" class="btn btn--primary chat__send" :disabled="!canSend" @click="send">
             发送 ⌘⏎
           </button>
         </div>
@@ -601,10 +893,66 @@ onUnmounted(() => run.abort())
 </template>
 
 <style scoped>
+.chat-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+.chat-bar button,
+.chat-more summary {
+  padding: 7px 12px;
+  font-size: 13px;
+}
+.chat-more {
+  margin-left: auto;
+}
+.chat-more summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: 16px;
+}
+.chat-more div {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  display: grid;
+  gap: 8px;
+  z-index: 10;
+  padding: 14px;
+  max-width: 100%;
+  background: var(--surface);
+  box-shadow: var(--shadow-glass);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.chat-more code {
+  overflow-wrap: anywhere;
+}
+.chat-agent {
+  padding: 8px;
+  display: grid;
+  gap: 8px;
+  max-height: 35dvh;
+  overflow: auto;
+}
+.chat-agent :deep(fieldset) {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+.agent-query {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+.agent-query summary {
+  cursor: pointer;
+}
 .chat {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  height: calc(100% - 52px);
   max-width: var(--content-max);
   margin: 0 auto;
   width: 100%;
@@ -669,8 +1017,11 @@ onUnmounted(() => run.abort())
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-pill);
   cursor: pointer;
-  transition: color var(--dur) var(--ease), background var(--dur) var(--ease),
-    border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  transition:
+    color var(--dur) var(--ease),
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
 }
 .chat__mode:hover:not(:disabled) {
   color: var(--text);
@@ -726,7 +1077,7 @@ onUnmounted(() => run.abort())
 /* 转录区（唯一滚动区） */
 .chat__transcript {
   flex: 1;
-  min-height: 0;
+  min-height: 220px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1050,6 +1401,23 @@ onUnmounted(() => run.abort())
 
 /* 手机档：模式 chips 单行横滚、气泡放宽、参数输入弹性化 */
 @media (max-width: 640px) {
+  .chat {
+    padding: 10px 10px 0;
+  }
+  .chat-bar {
+    gap: 4px;
+  }
+  .chat-bar button,
+  .chat-more summary {
+    padding: 7px 8px;
+  }
+  .chat__top .chat__hint-desc {
+    display: none;
+  }
+  .chat__composer {
+    position: relative;
+    padding: 10px;
+  }
   .chat__rail {
     flex-wrap: nowrap;
     overflow-x: auto;

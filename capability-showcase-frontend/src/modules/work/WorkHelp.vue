@@ -5,6 +5,11 @@ import Drawer from './Drawer.vue'
 const route = useRoute(),
   shown = ref(false)
 const guides: Record<string, string[]> = {
+  chat: [
+    '找回会话与核对资料',
+    '在会话记录中搜索、分组或置顶。记录随本次浏览器会话保存，刷新前可在右上角更多菜单导出。',
+    '单独向智能体提问可查看本次检索参考。模型对比会分别请求两条路由。',
+  ],
   operations: [
     '从失败次数追查调用',
     '选定时间范围，按模型查看排行。点击有失败记录的模型，再打开记录详情追踪请求。',
@@ -64,6 +69,7 @@ watch(
   <Drawer v-if="shown" title="使用帮助" @close="shown = false"
     ><div class="stack">
       <h2>{{ guide[0] }}</h2>
+      <p>使用 Alt + [ 或 ] 切换工作标签。表格的「我的视图」可暂存筛选和列设置。工作台偏好可调整页面密度。</p>
       <p>{{ guide[1] }}</p>
       <h2>操作提示</h2>
       <p>{{ guide[2] }}</p>

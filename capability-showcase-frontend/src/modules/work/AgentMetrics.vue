@@ -11,7 +11,28 @@ interface Run {
   matched: number
   tools: number
 }
+import { governanceJson } from '../../api/governanceTransport'
+interface Quality {
+  feedback: number
+  helpful: number
+  problems: number
+  resolved: number
+  feedbackLimited: boolean
+  candidatesLimited: boolean
+}
 const days = ref(7)
+const quality = useRead(
+  (ctx) => governanceJson<Quality>('/rag/operations/quality-summary?days=' + days.value, ctx),
+  false,
+)
+const showQuality = ref(false)
+watch(days, () => {
+  if (showQuality.value) void quality.load()
+})
+function inspect() {
+  showQuality.value = true
+  void quality.load()
+}
 const { data, error, busy, load } = useRead((ctx) =>
   rows<Run>(root + '/agent-metrics?days=' + days.value, ctx),
 )
@@ -54,6 +75,32 @@ const records = computed(() =>
         ><button class="btn btn--ghost" :disabled="busy" @click="load">刷新执行统计</button>
       </div>
     </div>
+    <div class="row">
+      <button class="link" :disabled="quality.busy.value" @click="inspect">查看知识反馈效果</button>
+      <small>需要知识运营权限 · 最近 {{ days }} 天，最多各取 100 条反馈和修订</small>
+    </div>
+    <p v-if="quality.error.value" class="problem">{{ quality.error.value }}</p>
+    <p v-if="quality.busy.value" aria-busy="true">正在核对反馈与复查记录…</p>
+    <section v-if="quality.data.value" class="divider">
+      <p>
+        反馈有帮助占比 · {{ percent(quality.data.value.helpful, quality.data.value.feedback) }}（{{
+          quality.data.value.helpful
+        }}
+        / {{ quality.data.value.feedback }}）
+      </p>
+      <p>
+        问题复查解决率 · {{ percent(quality.data.value.resolved, quality.data.value.problems) }}（{{
+          quality.data.value.resolved
+        }}
+        / {{ quality.data.value.problems }}）
+      </p>
+      <small
+        >只统计已提交反馈，含主动开启的未命中收集。关联修订发布后通过检索复查计为解决，不能推断所有对话满意度。</small
+      >
+      <p v-if="quality.data.value.feedbackLimited || quality.data.value.candidatesLimited" class="problem">
+        样本达到上限，较早记录可能未纳入。
+      </p>
+    </section>
     <small
       >当前租户 · 含平台智能体调试和应用调用。仅统计升级后最近 1 万次执行，最长 30
       天。检索返回至少一条可见片段即为命中，工具统计北京时间注入和 MCP 执行尝试。</small

@@ -117,6 +117,7 @@ watch(
   },
   { immediate: true },
 )
+import AuditHistory from './AuditHistory.vue'
 const traceInput = ref(''),
   trace = ref('')
 const chain = useRead((ctx) => rows<Event>(root + '/traces/' + trace.value, ctx), false)
@@ -260,6 +261,7 @@ function turn(n: number) {
         <ResultTable v-else-if="records.length" :key="mode + offset + windowDays" :rows="records">
           <template #detail="{ row }"
             ><div class="stack">
+              <AuditHistory v-if="typeof row.模块==='string' && /^workspace\/assets\/[a-f0-9-]{36}$/i.test(row.模块)" :id="row.模块.split('/')[2]" />
               <RouterLink v-if="row.模型" to="/work/models">检查模型路由 →</RouterLink>
               <button
                 v-if="

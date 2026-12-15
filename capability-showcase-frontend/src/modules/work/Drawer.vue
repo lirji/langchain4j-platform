@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
-defineProps<{ title: string }>()
+defineProps<{ title: string; wide?: boolean }>()
 defineEmits<{ close: [] }>()
 const panel = ref<HTMLDialogElement>()
 onMounted(() => panel.value?.showModal?.())
 onBeforeUnmount(() => panel.value?.close?.())
 </script>
 <template>
-  <dialog ref="panel" class="work sheet" :aria-label="title" @cancel.prevent="$emit('close')">
+  <dialog
+    ref="panel"
+    class="work sheet"
+    :class="{ wide }"
+    :aria-label="title"
+    @cancel.prevent="$emit('close')"
+  >
     <header class="line">
       <h2>{{ title }}</h2>
       <button type="button" class="btn btn--ghost" @click="$emit('close')" autofocus>关闭详情</button>
@@ -30,6 +36,9 @@ onBeforeUnmount(() => panel.value?.close?.())
   background: var(--surface);
   color: var(--text);
   box-shadow: -12px 0 48px #10244420;
+}
+.work.sheet.wide {
+  width: min(1040px, 100%);
 }
 header {
   position: sticky;

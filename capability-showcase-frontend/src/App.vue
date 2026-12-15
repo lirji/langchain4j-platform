@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import {provideFeed} from "./modules/work/feed"
-provideFeed()
-import {provideConfirmation} from "./modules/work/confirmation"
-provideConfirmation()
-import {providePreferences} from "./modules/work/preferences"
-providePreferences()
+import { provideFeed } from './modules/work/feed'
+import { provideConfirmation } from './modules/work/confirmation'
+import { providePreferences } from './modules/work/preferences'
+import { provideDesk } from './modules/work/desk'
+import DeskTabs from './modules/work/DeskTabs.vue'
 import { computed, onMounted, onUnmounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
@@ -24,6 +23,10 @@ import { useFocusTrap } from './composables/useFocusTrap'
 import { useHistoryStore } from './stores/history'
 import { useKnowledgeScope } from './modules/rag/useKnowledgeScope'
 
+provideFeed()
+provideConfirmation()
+const prefs = providePreferences()
+provideDesk()
 const catalog = useCatalogStore()
 const history = useHistoryStore()
 const identityVersion = ref(0)
@@ -114,7 +117,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="shellEl" class="app-shell">
+  <div ref="shellEl" class="app-shell" :data-density="prefs.density">
     <!-- 公开页（登录）：全屏，无壳层 -->
     <RouterView v-if="isAuthRoute" />
 
@@ -139,6 +142,7 @@ onUnmounted(() => {
         />
 
         <main class="app-main" id="main-content">
+          <DeskTabs :key="identityVersion" />
           <!-- 仅依赖能力目录的路由才受 catalog 状态门禁；register/callback（bypassCatalog）直接渲染。 -->
           <EmptyState
             v-if="needsCatalog && status === 'loading'"

@@ -106,6 +106,65 @@ async function retry(job: Job) {
     cancelling.value = false
   }
 }
+import { useDesk } from './desk'
+import ResultTable from '../_shared/ResultTable.vue'
+const batch = ref<string[]>([]),
+  batchLog = useDesk('tasks-log', () => ref<Record<string, string>[]>([]))
+const pending = ref(0)
+watch([search, kind, status], () => {
+  batch.value = []
+})
+async function dispatch(retry: boolean) {
+  const targets = filtered.value.filter(
+    (t) =>
+      batch.value.includes(t.taskId) &&
+      (retry ? t.status === 'FAILED' && t.kind.startsWith('agent.readonly.') : active(t)),
+  )
+  if (!targets.length || cancelling.value) return
+  if (
+    !(await ask(
+      (retry ? '重新派发只读任务，可能产生费用' : '取消进行中的任务') +
+        ' · ' +
+        targets.length +
+        ' 项，其他状态跳过。\n' +
+        targets.map((t) => t.taskId).join('、'),
+    ))
+  )
+    return
+  const { signal } = cancelRequest.fresh()
+  cancelling.value = true
+  pending.value = targets.length
+  try {
+    for (const t of targets) {
+      if (signal.aborted) break
+      let result = '回执未知，请核对最新状态'
+      try {
+        const reply = await governanceJson<Job>(
+          path(t.taskId) + (retry ? '/retry' : ''),
+          session.runContext(signal),
+          retry ? 'POST' : 'DELETE',
+        )
+        result = retry ? (reply?.taskId ? '新任务 ' + reply.taskId : result) : '取消请求已受理，刷新核对终态'
+      } catch (e) {
+        if (!signal.aborted) result = humanizeError(e) + '，重试前请核对'
+      }
+      batchLog.value = [
+        {
+          时间: knowledgeDate(new Date().toISOString()),
+          任务: t.taskId,
+          操作: retry ? '重试' : '取消',
+          回执: result,
+        },
+        ...batchLog.value,
+      ].slice(0, 100)
+      pending.value--
+    }
+  } finally {
+    cancelling.value = false
+    batch.value = []
+    if (!signal.aborted) void jobs.load()
+  }
+}
 function refresh() {
   void jobs.load()
   if (selected.value) void detail.load()
@@ -212,6 +271,34 @@ function reset() {
           重置
         </button>
       </div>
+      <details v-if="batchLog.length">
+        <summary>本次会话批量操作记录 · {{ batchLog.length }}</summary>
+        <ResultTable :rows="batchLog" />
+      </details>
+      <div v-if="batch.length" class="row">
+        <span>已选 {{ batch.length }} 项 {{ cancelling ? ' · 剩余 ' + pending : '' }}</span>
+        <button
+          class="link"
+          :disabled="cancelling || !filtered.some((t) => batch.includes(t.taskId) && active(t))"
+          @click="dispatch(false)"
+        >
+          取消进行中的任务
+        </button>
+        <button
+          class="link"
+          :disabled="
+            cancelling ||
+            !filtered.some(
+              (t) =>
+                batch.includes(t.taskId) && t.status === 'FAILED' && t.kind.startsWith('agent.readonly.'),
+            )
+          "
+          @click="dispatch(true)"
+        >
+          重试失败的只读任务
+        </button>
+        <button class="link" :disabled="cancelling" @click="batch = []">清空选择</button>
+      </div>
       <p v-if="jobs.error.value" class="problem">{{ jobs.error.value }}</p>
       <p v-else-if="!filtered.length" class="empty">
         {{ jobs.busy.value ? '正在加载…' : '没有符合条件的任务' }}
@@ -221,6 +308,7 @@ function reset() {
           <table class="actions">
             <thead>
               <tr>
+                <th>选择</th>
                 <th>任务类型</th>
                 <th>任务 ID</th>
                 <th>状态</th>
@@ -231,6 +319,18 @@ function reset() {
             </thead>
             <tbody>
               <tr v-for="t in filtered.slice((page - 1) * pageSize, page * pageSize)" :key="t.taskId">
+                <td data-label="选择">
+                  <input
+                    type="checkbox"
+                    :aria-label="'选择任务 ' + t.taskId"
+                    v-model="batch"
+                    :disabled="
+                      cancelling ||
+                      !(active(t) || (t.status === 'FAILED' && t.kind.startsWith('agent.readonly.')))
+                    "
+                    :value="t.taskId"
+                  />
+                </td>
                 <td data-label="任务类型" :title="t.kind">{{ taskName(t.kind) }}</td>
                 <td data-label="任务 ID">{{ t.taskId }}</td>
                 <td data-label="状态">

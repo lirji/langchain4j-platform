@@ -46,7 +46,7 @@ function key(kind: string, payload: unknown) {
   if (old?.fingerprint === fingerprint) return old.key
   const value = crypto.randomUUID(); intents.set(kind, { fingerprint, key: value }); return value
 }
-function reset() {
+function reset() { assignee.value='';
   sequence++; controller?.abort(); busy.value = false; opened.value = false; error.value = ''; notice.value = ''
   cursors.value=[];moreFeedback.value=false; inboxSearch.value=''; inboxReason.value=''
   baseline.value=null
@@ -89,7 +89,18 @@ function loadCandidates(direction = 0) {
     opened.value=true
   })
 }
-function select(row: api.Candidate) { selected.value = row; history.value = []; summary.value = null; editing.value = false }
+import DraftSegments from '../work/DraftSegments.vue'
+const assignee=ref('')
+function assign(){
+ const row=selected.value
+ if(!row)return
+ return run(ctx=>api.assignCandidate(row,assignee.value.trim(),ctx),v=>{select(v);notice.value='负责人已更新'})
+}
+function resolved(row:api.Candidate){
+ return row.status==='PUBLISHED'&&!!row.probe&&row.probe.total>0&&row.probe.passed===row.probe.total
+}
+function select(row: api.Candidate) { assignee.value='';
+ candidates.value=candidates.value.map(c=>c.id===row.id?row:c); selected.value = row; history.value = []; summary.value = null; editing.value = false }
 function clearDraft() {
   title.value = ''; content.value = ''; category.value = ''; feedbackId.value = null
   checks.value = [{ question: '', requiredText: '' }]; editing.value = false
@@ -189,6 +200,7 @@ const reasonNames: Record<api.FeedbackReason, string> = { NO_ANSWER: '未找到�
           <option v-for="(name,value) in reasonNames" :value="value" :key="value">{{name}}</option>
         </select></label>
         <label>搜索已加载问题<input type="search" v-model="inboxSearch" class="form-control"/></label>
+        <p>已加载主动反馈中有帮助 {{feedbacks.filter(f=>f.input.reason==='HELPFUL').length}} / {{feedbacks.length}} 条。当前候选页已复查通过 {{candidates.filter(resolved).length}} / {{candidates.length}} 项。</p>
         <p>匹配 {{groups.length}} 个问题，按反馈次数排列。相同问题忽略大小写和连续空格。</p>
         <PagedList :key="JSON.stringify([inboxSearch,inboxReason])" :rows="groups ?? []" label="反馈问题" v-slot="{items:subset}"><ul class="ops-list">
           <li v-for="group in subset" :key="group[0].id">
@@ -210,6 +222,10 @@ const reasonNames: Record<api.FeedbackReason, string> = { NO_ANSWER: '未找到�
     <article v-if="selected" class="ops-detail governance-block">
       <h3>{{ selected.draft.title }} · {{ statusNames[selected.status] }}</h3>
       <p class="ops-hint">修订 {{ selected.version }} · 文档 {{ selected.documentId }}</p>
+      <p>负责人 · {{selected.assignee||'未分派'}} · {{resolved(selected)?'已复查通过，问题已关闭':'等待验证'}}</p>
+      <div v-if="!editing&&!resolved(selected)&&selected.status!=='PUBLISHING'" class="ki-actions">
+      <input v-model="assignee" maxlength="128" placeholder="负责人账号，留空认领" aria-label="知识修订负责人"/>
+      <button class="btn btn--ghost" :disabled="busy" @click="assign">{{assignee.trim()?'分派修订':'认领修订'}}</button><small>只记录分工，不授予权限</small></div>
       <p v-if="selected.rollbackOf">旧内容来源：{{ selected.rollbackOf }}；重新发布将生成新的文档版本。</p>
       <p v-if="selected.release">文档版本 {{ selected.release.documentVersion || '待分配' }} · 审核人 {{ selected.release.reviewer }} · 入库任务 {{ selected.release.jobId || '尚未确认' }}</p>
       <button class="btn btn--ghost" @click="baseline=selected">设为对比基准，再选择另一版本</button>
@@ -243,7 +259,7 @@ const reasonNames: Record<api.FeedbackReason, string> = { NO_ANSWER: '未找到�
       <h3>{{ selected ? '编辑草稿' : '新建草稿' }}</h3><p v-if="feedbackId" class="ops-hint">来源反馈：{{ feedbackId }}</p>
       <label>标题<input class="form-control" v-model="title" required maxlength="200" /></label>
       <label>类目（可选）<input class="form-control" v-model="category" maxlength="128" /></label>
-      <label>正文<textarea class="form-control" v-model="content" required maxlength="50000" rows="8" /></label>
+      <label>正文<textarea class="form-control" v-model="content" required maxlength="50000" rows="8" /></label><DraftSegments :key="selected?.id || feedbackId || 0" v-model="content"/>
       <fieldset><legend>内容与检索检查用例（最多 20 项）</legend>
         <div v-for="(check, index) in checks" :key="index" class="ops-check">
           <label>检查问题<input class="form-control" v-model="check.question" required maxlength="500" /></label>

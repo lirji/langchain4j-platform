@@ -86,6 +86,54 @@ watch(cols, () => {
   if (!cols.value.includes(field.value)) field.value = ''
   if (!cols.value.includes(sort.value)) sort.value = ''
 })
+import { useDesk } from '../work/desk'
+import { reactive } from 'vue'
+const widths = ref<Record<string, number>>({})
+const frozen = ref(false),
+  name = ref('')
+const snapshot = () => ({
+  query: query.value,
+  field: field.value,
+  sort: sort.value,
+  direction: direction.value,
+  hidden: [...hidden.value],
+  widths: { ...widths.value },
+  frozen: frozen.value,
+  size: listSize.value,
+})
+type View = ReturnType<typeof snapshot>
+const store = useDesk('views', () => reactive(new Map<string, Map<string, View>>()))
+const views = computed(() => {
+  const key = JSON.stringify([location.pathname, props.caption, allCols.value])
+  if (!store.has(key)) store.set(key, new Map())
+  return store.get(key)!
+})
+function apply(v: View) {
+  query.value = v.query
+  field.value = v.field
+  sort.value = v.sort
+  direction.value = v.direction
+  hidden.value = [...v.hidden]
+  widths.value = { ...v.widths }
+  frozen.value = v.frozen
+  listSize.value = v.size
+  go(1)
+}
+function resize(e: PointerEvent, c: string) {
+  const el = e.currentTarget as HTMLElement,
+    origin = el.parentElement!.offsetWidth
+  el.setPointerCapture(e.pointerId)
+  el.onpointermove = (ev) => {
+    widths.value[c] = Math.min(720, Math.max(88, origin + ev.clientX - e.clientX))
+  }
+  el.onlostpointercapture = () => {
+    el.onpointermove = null
+  }
+}
+function style(c: string) {
+  const w = widths.value[c]
+  return w ? { width: w + 'px', minWidth: w + 'px', maxWidth: w + 'px' } : undefined
+}
 function showDetail(row: Record<string, unknown>) {
   detail.value = row
   copied.value = ''
@@ -112,7 +160,7 @@ function download(onlySelected = false) {
 </script>
 
 <template>
-  <div class="rt" role="region" :aria-label="caption ?? '结果表格'" tabindex="0">
+  <div class="rt" :class="{ frozen }" role="region" :aria-label="caption ?? '结果表格'" tabindex="0">
     <div class="rt__tools">
       <input type="search" aria-label="筛选已加载数据" v-model="query" placeholder="筛选已加载数据" />
       <details v-if="allCols.length > 1">
@@ -126,6 +174,21 @@ function download(onlySelected = false) {
             />
             {{ c }}</label
           >
+        </div>
+      </details>
+      <details>
+        <summary>我的视图</summary>
+        <div class="rt__options">
+          <label><input type="checkbox" v-model="frozen" />固定首列</label>
+          <button class="link" @click="widths = {}">重置列宽</button>
+          <input aria-label="视图名称" v-model.trim="name" maxlength="30" placeholder="仅本次会话" />
+          <button class="link" :disabled="!name" @click="views.set(name, snapshot())">
+            {{ views.has(name) ? '更新视图' : '保存视图' }}
+          </button>
+          <div v-for="[k, v] in views" :key="k">
+            <button class="link" @click="apply(v)">{{ k }}</button>
+            <button class="link" @click="views.delete(k)">移除</button>
+          </div>
         </div>
       </details>
       <select v-if="cols.length > 1" v-model="field" aria-label="筛选字段">
@@ -159,11 +222,15 @@ function download(onlySelected = false) {
               :key="c"
               scope="col"
               class="rt__th"
+              :style="style(c)"
               :aria-sort="sort === c ? (direction === 1 ? 'ascending' : 'descending') : 'none'"
             >
               <button type="button" class="rt__order" @click="order(c)">
-                {{ c }}<span aria-hidden="true">{{ sort === c ? (direction === 1 ? ' ↑' : ' ↓') : '' }}</span>
-              </button>
+                {{ c
+                }}<span aria-hidden="true">{{
+                  sort === c ? (direction === 1 ? ' ↑' : ' ↓') : ''
+                }}</span></button
+              ><i class="resize" title="拖动调整列宽" @pointerdown.prevent="resize($event, c)" />
             </th>
             <th class="rt__action">操作</th>
           </tr>
@@ -178,7 +245,7 @@ function download(onlySelected = false) {
                 :value="row"
               />
             </td>
-            <td v-for="c in cols" :key="c" class="rt__td" :title="fmt(row[c])">
+            <td v-for="c in cols" :key="c" class="rt__td" :style="style(c)" :title="fmt(row[c])">
               <slot v-if="c === cols[0]" name="first" :row="row">{{ fmt(row[c]) }}</slot
               ><template v-else>{{ fmt(row[c]) }}</template>
             </td>
@@ -336,6 +403,22 @@ function download(onlySelected = false) {
 @media (max-width: 640px) {
   .rt__td {
     max-width: 24ch;
+  }
+}
+.resize {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  border-right: 1px solid var(--border);
+}
+@media (min-width: 720px) {
+  .frozen :is(td, th):nth-child(2) {
+    position: sticky;
+    left: 0;
+    background: var(--surface);
+    z-index: 2;
   }
 }
 </style>

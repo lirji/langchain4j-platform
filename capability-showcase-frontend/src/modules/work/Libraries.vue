@@ -123,6 +123,27 @@ const delta = computed(() => {
     移出: [...before].filter((id) => !after.has(id)),
   }
 })
+import FolderTree from './FolderTree.vue'
+import { submitFeedback } from '../../api/knowledgeOperations'
+const capture = ref(false),
+  captured = ref('')
+const checks = ref(0),
+  counts = ref<Record<string, number>>({})
+const health = computed(() => {
+  const items = docs.data.value?.items || []
+  return items.flatMap((d) => {
+    const notes = []
+    if (!d.sizeBytes || !d.segmentCount) notes.push('空内容或无分段')
+    if (
+      items.some((a) => a.docId !== d.docId && a.sizeBytes === d.sizeBytes && a.displayName === d.displayName)
+    )
+      notes.push('本页同名同大小，待核查')
+    if (Date.now() - Date.parse(d.uploadedAt) > 180 * 86400000) notes.push('超过 180 天，建议复核')
+    if (checks.value >= 3 && ids.value.includes(d.docId) && !counts.value[d.docId])
+      notes.push('本轮 ' + checks.value + ' 次均未召回')
+    return notes.length ? [{ 文档: d.displayName, 编号: d.docId, 检查: notes.join(' · ') }] : []
+  })
+})
 const checked = ref<string[]>([])
 const changes = computed(() => ({
   add: checked.value.filter((id) => !ids.value.includes(id)).length,
@@ -141,6 +162,10 @@ watch([query, a, b, threshold], () => {
   comparison.value = ''
 })
 function select(item?: Asset) {
+  capture.value = false
+  captured.value = ''
+  checks.value = 0
+  counts.value = {}
   if (current.value?.id !== item?.id) query.value = ''
   comparison.value = ''
   savedTitle.value = item?.title ?? ''
@@ -177,7 +202,11 @@ function turn(n: number) {
   offset.value = n
   void libs.load()
 }
-async function update(state: string, action = '') {
+async function move(keys: string[], folder: string, tags: string) {
+  if (!(await ask('将为 ' + keys.length + ' 个文档更新目录和标签，当前集合名称也会保存到草稿。'))) return
+  await update('DRAFT', '', Object.fromEntries(keys.map((id) => [id, { folder, tags }])))
+}
+async function update(state: string, action = '', moved?: Asset['config']['locations']) {
   const v = current.value
   if (!v || busy.value || !v.mine) return
   const values =
@@ -201,7 +230,14 @@ async function update(state: string, action = '') {
   msg.value = ''
   const { signal } = request.fresh()
   try {
-    const saved = await save({ ...v, config: { documents: values } }, state, session.runContext(signal))
+    const locations = Object.fromEntries(
+      Object.entries({ ...v.config.locations, ...moved }).filter(([id]) => values.includes(id)),
+    )
+    const saved = await save(
+      { ...v, config: { documents: values, ...(Object.keys(locations).length ? { locations } : {}) } },
+      state,
+      session.runContext(signal),
+    )
     if (signal.aborted) return
     select(saved)
     msg.value = '已保存 v' + saved.revision
@@ -244,6 +280,27 @@ async function compare() {
         .map((h) => ({ 方案: 'B', 文档: h.displayName, 评分: h.score, 片段: h.text })),
     ]
     const unique = new Map(hits.map((h) => [h.docId, h.displayName]))
+    checks.value++
+    for (const id of unique.keys()) counts.value[id] = (counts.value[id] || 0) + 1
+    captured.value = ''
+    if (!hits.length && capture.value) {
+      try {
+        await submitFeedback(
+          {
+            question,
+            reason: 'NO_ANSWER',
+            comment: '集合检索未命中',
+            documentId: null,
+            idempotencyKey: requestUuid(),
+          },
+          session.runContext(signal),
+        )
+        captured.value = '未命中问题已进入反馈收件箱'
+      } catch (e) {
+        captured.value = '自动记录未确认，请先核对收件箱。' + humanizeError(e)
+      }
+      if (signal.aborted) return
+    }
     review.value = { question, documents: Array.from(unique, ([id, name]) => ({ id, name })) }
     comparison.value = hits.length
       ? '候选覆盖 ' +
@@ -489,6 +546,12 @@ function loadVersions() {
           <h2>选择文档</h2>
           <span class="muted">租户文档 · 已选 {{ checked.length }} 份</span>
         </div>
+        <FolderTree :key="current.id + ':' + current.revision" :asset="current" :busy="busy" @move="move" />
+        <details v-if="docs.data.value">
+          <summary>本页质量检查 · {{ health.length }} 份待核查</summary>
+          <p>同名同大小仅提示疑似重复，超过 180 天建议人工复核。低命中按本次集合检索样本计算。</p>
+          <ResultTable v-if="health.length" :rows="health" />
+        </details>
         <form class="row" @submit.prevent="browse(1, true)">
           <input
             v-model="text"
@@ -575,6 +638,14 @@ function loadVersions() {
         </div>
       </section>
       <section v-show="section === '检索对比'" class="box stack">
+        <label
+          ><input
+            type="checkbox"
+            v-model="capture"
+            :disabled="busy"
+          />自动将本集合未命中问题发送到租户反馈收件箱，请勿输入敏感信息</label
+        >
+        <p v-if="captured" role="status">{{ captured }}</p>
         <div class="line">
           <h2>检索对比</h2>
           <RouterLink to="/m/rag/rag.query">常规知识检索 →</RouterLink>

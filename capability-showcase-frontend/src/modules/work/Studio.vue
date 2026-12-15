@@ -43,7 +43,24 @@ const plugins = useRead(
   props.kind === 'agent',
 )
 const available = (id: string) => plugins.data.value?.some((v) => v.id === id && v.enabled)
-const term = ref(String(route.query.term || ''))
+import { useDesk } from './desk'
+import ModelDuel from './ModelDuel.vue'
+import { onBeforeUnmount } from 'vue'
+const memo = useDesk('studio:' + props.kind, () => ({
+  term: '',
+  offset: 0,
+  sort: 'updated',
+  state: '',
+  size: pageSize.value,
+  drafts: ref<Asset[]>([]),
+}))
+if (!route.query.term) {
+  offset.value = memo.offset
+  sortOrder.value = memo.sort
+  scopeFilter.value = memo.state
+  pageSize.value = memo.size
+}
+const term = ref(String(route.query.term ?? memo.term))
 const market = ref(false)
 const items = useRead((ctx) =>
   list(
@@ -94,6 +111,53 @@ const question = ref(''),
   error = ref(''),
   output = ref(''),
   search = ref(term.value)
+const backups = memo.drafts
+function discard(id: string) {
+  backups.value = backups.value.filter((a) => a.id !== id)
+}
+function resume(v: Asset) {
+  if (choose(v)) dirty.value = true
+}
+watch(
+  [draft, dirty],
+  () => {
+    const a = draft.value
+    if (!dirty.value || !a?.mine) return
+    backups.value = [JSON.parse(JSON.stringify(a)), ...backups.value.filter((v) => v.id !== a.id)].slice(
+      0,
+      12,
+    )
+  },
+  { deep: true },
+)
+onBeforeUnmount(() =>
+  Object.assign(memo, {
+    term: term.value,
+    offset: offset.value,
+    sort: sortOrder.value,
+    state: scopeFilter.value,
+    size: pageSize.value,
+  }),
+)
+function changes(a: Asset, b: Asset) {
+  const values = (v: Asset): Record<string, unknown> => ({
+    名称: v.title,
+    状态: states[v.state],
+    模型或依赖: v.config.model,
+    提示词: v.config.prompt,
+    工具: v.config.tool,
+    知识集合: v.config.library,
+    供应商: v.config.provider,
+    备用模型: v.config.fallback,
+    每分钟限额: v.config.rpm,
+    锁定版本: JSON.stringify(v.config.pins),
+  })
+  const old = values(a),
+    next = values(b)
+  return Object.keys(old)
+    .filter((k) => old[k] !== next[k])
+    .map((k) => ({ key: k, from: old[k], to: next[k] }))
+}
 const filtered = items.data
 const permitted = computed(() => props.kind !== 'route' || catalog.data.value?.admin)
 const valid = computed(
@@ -261,6 +325,7 @@ interface Reply {
   input?: number
   output?: number
   trace?: string
+  sources?: { document: string; title: string; segment: string; version?: string; excerpt: string }[]
   steps?: { stage: string; millis: number; hits?: number }[]
   fallback: boolean
 }
@@ -374,6 +439,7 @@ async function act(action: string) {
       keyState.value = ''
       draft.value = updated
       dirty.value = false
+      discard(v.id)
       versions.value = []
       market.value = false
       if (guided) {
@@ -442,6 +508,16 @@ function clearRuns() {
     <p v-if="catalog.error.value || items.error.value || plugins.error.value" class="problem">
       {{ catalog.error.value || items.error.value || plugins.error.value }}
     </p>
+    <ModelDuel v-if="kind === 'route' || kind === 'prompt'" />
+    <details v-if="backups.length" class="box">
+      <summary>本次会话自动暂存 · {{ backups.length }} 份</summary>
+      <small>仅保留最近 12 份，刷新后清空。恢复时保留原版本号，保存时校验冲突。</small>
+      <div class="line" v-for="a in backups" :key="a.id">
+        <span>{{ a.title || '未命名' }} · v{{ a.revision }}</span>
+        <button class="link" @click="resume(a)">恢复暂存</button
+        ><button class="link" @click="discard(a.id)">移除</button>
+      </div>
+    </details>
     <div class="line stack-actions">
       <button v-if="draft" class="link" :disabled="busy" @click="toggleList">
         {{ choosing ? '返回编辑' : '切换配置' }}
@@ -780,6 +856,11 @@ function clearRuns() {
                 <summary>
                   v{{ v.revision }} · {{ states[v.state] }} · {{ knowledgeDate(v.createdAt) }}
                 </summary>
+                <p v-if="!changes(v, draft).length">与当前配置一致</p>
+                <div v-for="d in changes(v, draft)" :key="d.key" class="divider">
+                  <b>{{ d.key }}</b>
+                  <p>{{ d.from ?? '未设置' }} → {{ d.to ?? '未设置' }}</p>
+                </div>
                 <div class="comparison" v-if="v.config.prompt">
                   <section>
                     <b>历史 v{{ v.revision }}</b>
@@ -851,87 +932,118 @@ Content-Type: application/json
               <code>{{ secret }}</code> <button class="link" @click="secret = ''">关闭显示</button>
             </div>
           </section>
-          <p v-if="kind === 'agent' && tab === '调试效果'" class="muted">
-            {{
-              !draft.revision || dirty
-                ? '请先在基础配置中保存草稿，再测试修改。'
-                : '测试会读取服务器最新保存版。运行发布版使用当前生效的配置，可能与草稿不同。两种方式均可能产生费用。'
-            }}
-          </p>
-          <template v-if="((kind === 'agent' && tab === '调试效果') || kind === 'prompt') && draft.revision">
-            <div class="row" v-if="kind === 'prompt' && draft.mine">
-              <select v-model.number="sample">
-                <option :value="0">先加载版本历史，再选择基准</option>
-                <option
-                  v-for="v in versions.filter((v) => v.revision !== draft?.revision)"
-                  :key="v.revision"
-                  :value="v.revision"
-                >
-                  v{{ v.revision }}
-                </option>
-              </select>
-              <button
-                class="btn btn--ghost"
-                :disabled="!sample || !question.trim() || busy || dirty"
-                @click="act('compare')"
+          <div :class="{ lab: kind === 'agent' && tab === '调试效果' }">
+            <aside class="box stack" v-if="kind === 'agent' && tab === '调试效果'">
+              <h2>编辑区 · v{{ draft.revision }}</h2>
+              <strong>{{ draft.title }}</strong>
+              <p>{{ draft.config.prompt }}</p>
+              <small>工具 · {{ draft.config.tool }}</small
+              ><small>知识集合 · {{ draft.config.library || '未绑定' }}</small>
+              <button class="link" @click="switchStep(steps[0])">调整配置</button>
+            </aside>
+            <div class="stack">
+              <p v-if="kind === 'agent' && tab === '调试效果'" class="muted">
+                {{
+                  !draft.revision || dirty
+                    ? '请先在基础配置中保存草稿，再测试修改。'
+                    : '测试会读取服务器最新保存版。运行发布版使用当前生效的配置，可能与草稿不同。两种方式均可能产生费用。'
+                }}
+              </p>
+              <template
+                v-if="((kind === 'agent' && tab === '调试效果') || kind === 'prompt') && draft.revision"
               >
-                与本版比较（调用两次）
-              </button>
+                <div class="row" v-if="kind === 'prompt' && draft.mine">
+                  <select v-model.number="sample">
+                    <option :value="0">先加载版本历史，再选择基准</option>
+                    <option
+                      v-for="v in versions.filter((v) => v.revision !== draft?.revision)"
+                      :key="v.revision"
+                      :value="v.revision"
+                    >
+                      v{{ v.revision }}
+                    </option>
+                  </select>
+                  <button
+                    class="btn btn--ghost"
+                    :disabled="!sample || !question.trim() || busy || dirty"
+                    @click="act('compare')"
+                  >
+                    与本版比较（调用两次）
+                  </button>
+                </div>
+                <textarea
+                  class="form-control"
+                  :disabled="busy"
+                  aria-label="本次测试问题"
+                  v-model="question"
+                  maxlength="4000"
+                  placeholder="本次测试问题"
+                />
+                <div class="row">
+                  <button
+                    class="btn btn--ghost"
+                    v-if="draft.mine"
+                    :disabled="dirty || busy || !question.trim()"
+                    @click="act('test')"
+                  >
+                    测试已保存版本</button
+                  ><button
+                    class="btn btn--primary"
+                    :disabled="busy || !question.trim() || (guided && (!live || dirty))"
+                    @click="act('run')"
+                  >
+                    运行发布版
+                  </button>
+                </div></template
+              >
+              <template v-if="!guided || tab === '调试效果'">
+                <p v-if="output && runs[0]?.inputQuestion">
+                  {{ runs[0].label }} · 本次提问 · {{ runs[0].inputQuestion }}
+                </p>
+                <pre v-if="output">{{ output }}</pre>
+                <details v-for="s in runs[0]?.reply.sources" :key="s.document + ':' + s.segment">
+                  <summary>检索参考 · {{ s.title }} · 片段 {{ s.segment }}</summary>
+                  <p>{{ s.excerpt }}</p>
+                  <RouterLink :to="{ path: '/m/rag/rag.documents.list', query: { doc: s.document } }"
+                    >查看文档信息</RouterLink
+                  >
+                </details>
+              </template>
             </div>
-            <textarea
-              class="form-control"
-              :disabled="busy"
-              aria-label="本次测试问题"
-              v-model="question"
-              maxlength="4000"
-              placeholder="本次测试问题"
-            />
-            <div class="row">
-              <button
-                class="btn btn--ghost"
-                v-if="draft.mine"
-                :disabled="dirty || busy || !question.trim()"
-                @click="act('test')"
+            <aside class="stack" v-if="!guided || tab === '调试效果'">
+              <template v-if="kind === 'agent'"
+                ><h2>执行轨迹</h2>
+                <p v-if="!runs.length">运行后显示各阶段耗时与检索命中。</p>
+                <div v-for="(step, i) in runs[0]?.reply.steps" :key="i" class="line divider">
+                  <b>{{ stages[step.stage] || step.stage }}</b
+                  ><span>{{ step.millis }} ms {{ step.hits == null ? '' : ' · ' + step.hits + ' 条' }}</span>
+                </div></template
               >
-                测试已保存版本</button
-              ><button
-                class="btn btn--primary"
-                :disabled="busy || !question.trim() || (guided && (!live || dirty))"
-                @click="act('run')"
-              >
-                运行发布版
-              </button>
-            </div></template
-          >
-          <template v-if="!guided || tab === '调试效果'">
-            <p v-if="output && runs[0]?.inputQuestion">
-              {{ runs[0].label }} · 本次提问 · {{ runs[0].inputQuestion }}
-            </p>
-            <pre v-if="output">{{ output }}</pre>
-            <section class="stack" v-if="runs.length">
-              <div class="line">
-                <h2>本次调试记录</h2>
-                <button class="link" @click="clearRuns">清空</button>
-              </div>
-              <small>仅在本页保留最近 6 次成功结果。切换配置时清空。</small>
-              <details v-for="({ label, reply, inputQuestion }, i) in runs" :key="i">
-                <summary>
-                  {{ label }} · {{ reply.model }} · {{ reply.elapsed }} ms
-                  {{ reply.fallback ? ' · 备用模型' : '' }}
-                </summary>
-                <p v-if="inputQuestion">提问 · {{ inputQuestion }}</p>
-                <p>输入 {{ reply.input ?? '未上报' }} / 输出 {{ reply.output ?? '未上报' }} Token</p>
-                <p v-if="reply.trace">调用标识 {{ reply.trace }}</p>
-                <ol v-if="reply.steps?.length">
-                  <li v-for="step in reply.steps" :key="step.stage">
-                    {{ stages[step.stage] || step.stage }} · {{ step.millis }} ms
-                    <span v-if="step.hits != null"> · {{ step.hits }} 条片段</span>
-                  </li>
-                </ol>
-                <pre>{{ reply.reply }}</pre>
-              </details>
-            </section>
-          </template>
+              <section class="stack" v-if="runs.length">
+                <div class="line">
+                  <h2>本次调试记录</h2>
+                  <button class="link" @click="clearRuns">清空</button>
+                </div>
+                <small>仅在本页保留最近 6 次成功结果。切换配置时清空。</small>
+                <details v-for="({ label, reply, inputQuestion }, i) in runs" :key="i">
+                  <summary>
+                    {{ label }} · {{ reply.model }} · {{ reply.elapsed }} ms
+                    {{ reply.fallback ? ' · 备用模型' : '' }}
+                  </summary>
+                  <p v-if="inputQuestion">提问 · {{ inputQuestion }}</p>
+                  <p>输入 {{ reply.input ?? '未上报' }} / 输出 {{ reply.output ?? '未上报' }} Token</p>
+                  <p v-if="reply.trace">调用标识 {{ reply.trace }}</p>
+                  <ol v-if="reply.steps?.length">
+                    <li v-for="step in reply.steps" :key="step.stage">
+                      {{ stages[step.stage] || step.stage }} · {{ step.millis }} ms
+                      <span v-if="step.hits != null"> · {{ step.hits }} 条片段</span>
+                    </li>
+                  </ol>
+                  <pre>{{ reply.reply }}</pre>
+                </details>
+              </section>
+            </aside>
+          </div>
         </template>
       </section>
     </div>
@@ -1114,6 +1226,22 @@ summary {
   }
   .editor {
     padding: 14px;
+  }
+}
+</style>
+
+<style scoped>
+.lab {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+.lab > * {
+  min-width: 0;
+}
+@media (min-width: 1150px) {
+  .lab {
+    grid-template-columns: minmax(180px, 1fr) minmax(280px, 2fr) minmax(210px, 1fr);
   }
 }
 </style>
