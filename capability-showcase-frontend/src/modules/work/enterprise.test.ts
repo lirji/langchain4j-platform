@@ -7,6 +7,9 @@ import {
   setupCatalog,
   RouterLinkStub,
 } from '../../test/interactionHarness'
+import Access from './Access.vue'
+import History from './History.vue'
+import WorkflowDeskView from '../workflow/WorkflowDeskView.vue'
 import Governance from './Governance.vue'
 import OperationsReport from './OperationsReport.vue'
 import { useAuthStore } from '../../stores/auth'
@@ -255,7 +258,12 @@ it('部门限额变更区分本人撤回与他人复核，取消确认不写入'
   const view = mount(DepartmentBudget)
   await flushPromises()
   expect(view.findAll('button').filter((v) => v.text() === '批准')).toHaveLength(1)
+  expect(view.text()).toContain('该部门已有待复核申请')
+  await buttonByText(view, '我申请的').trigger('click')
+  expect(view.findAll('button').some((b) => b.text() === '批准')).toBe(false)
   await buttonByText(view, '撤回').trigger('click')
+  await buttonByText(view, '待我复核').trigger('click')
+  expect(view.findAll('button').some((b) => b.text() === '撤回')).toBe(false)
   expect(calls.mock.calls.some(([, init]) => init.method === 'POST')).toBe(false)
   await buttonByText(view, '批准').trigger('click')
   await flushPromises()
@@ -321,5 +329,113 @@ it('切换分组拒收旧响应，刷新失败清空旧数据，重试可显示�
   await buttonByText(view, '刷新报表').trigger('click')
   await flushPromises()
   expect(view.text()).toContain('尚无模型调用')
+  view.unmount()
+})
+it('成员角色冲突后保留增删与他人新授权，仅在重读确认后按新版本提交', async () => {
+  let version = 3
+  const writes: { version: string | null; roles: string[] }[] = []
+  vi.stubGlobal(
+    'confirm',
+    vi.fn(() => true),
+  )
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: RequestInit) => {
+      if (url === '/auth/me')
+        return jsonResponse({ username: 'admin', tenant: 'demo', scopes: ['role-admin'] })
+      if (url.startsWith('/auth/admin/users?'))
+        return jsonResponse([{ username: 'alice', roles: ['reader'] }])
+      if (url.endsWith('/users/alice'))
+        return jsonResponse({ version, roles: version === 3 ? ['reader'] : ['reader', 'auditor'] })
+      if (url.endsWith('/effective-permissions'))
+        return jsonResponse({
+          effectiveScopes: ['chat'],
+          sources: { chat: ['group:sales:helper', 'role:reader'] },
+        })
+      if (init.method === 'PUT') {
+        writes.push({
+          version: new Headers(init.headers).get('If-Match'),
+          roles: JSON.parse(String(init.body)).roles,
+        })
+        version = 4
+        return jsonResponse({}, writes.length === 1 ? 409 : 200)
+      }
+      return jsonResponse([{ name: 'reader' }, { name: 'reviewer' }, { name: 'auditor' }])
+    }),
+  )
+  const view = mount(Access, { global })
+  await flushPromises()
+  await buttonByText(view, '成员').trigger('click')
+  await flushPromises()
+  await view.get('select').setValue('alice')
+  await flushPromises()
+  expect(view.text()).toContain('用户组 sales · 角色 helper')
+  expect(buttonByText(view, '确认更新').attributes('disabled')).toBeDefined()
+  await view.get('input[value=reader]').setValue(false)
+  await view.get('input[value=reviewer]').setValue(true)
+  await buttonByText(view, '确认更新').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('草稿已保留')
+  expect(buttonByText(view, '确认更新').attributes('disabled')).toBeDefined()
+  await buttonByText(view, '重读详情').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('服务端新增 auditor')
+  expect(writes).toHaveLength(1)
+  await buttonByText(view, '确认更新').trigger('click')
+  await flushPromises()
+  expect(writes).toEqual([
+    { version: '"3"', roles: ['reviewer'] },
+    { version: '"4"', roles: ['auditor', 'reviewer'] },
+  ])
+  expect(view.text()).toContain('alice 已更新')
+  view.unmount()
+})
+it('缺少审批权限时不查询待办、已办或管理目录，仍能看本人申请', async () => {
+  useSessionStore().setApiKey('')
+  useAuthStore().accessToken = 'test'
+  useAuthStore().user = { username: 'member', tenant: 'demo', scopes: ['chat'] }
+  const fetch = vi.fn(async (_url: string) => jsonResponse([]))
+  vi.stubGlobal('fetch', fetch)
+  const inbox = mount(WorkflowDeskView, { props: { moduleId: 'workflow', inboxOnly: true }, global })
+  const history = mount(History, { global })
+  const access = mount(Access, { global })
+  await flushPromises()
+  expect(inbox.text()).toContain('联系组织管理员')
+  expect(access.text()).not.toContain('平台本地账号目录')
+  expect(buttonByText(history, '我已审批').attributes('disabled')).toBeDefined()
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/workflow/history?handled=false&offset=0'])
+  for (const view of [inbox, history, access]) view.unmount()
+})
+it('审批深链失效时不自动切换到其他待办，刷新失败移除过期操作', async () => {
+  const tasks = [
+    { taskId: 'A', summary: '申请一' },
+    { taskId: 'B', assignee: 'alice', summary: '申请二' },
+  ]
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(tasks))
+      .mockResolvedValueOnce(jsonResponse(tasks))
+      .mockResolvedValueOnce(jsonResponse(tasks))
+      .mockResolvedValueOnce(jsonResponse({}, 503)),
+  )
+  const view = mount(WorkflowDeskView, {
+    props: { moduleId: 'workflow', inboxOnly: true, initialId: 'gone' },
+    global,
+  })
+  await flushPromises()
+  expect(view.text()).toContain('已不在待办列表')
+  expect(view.find('.wf__detail-card').exists()).toBe(false)
+  await buttonByText(view, '刷新待办').trigger('click')
+  await flushPromises()
+  expect(view.find('.wf__detail-card').exists()).toBe(false)
+  await view.setProps({ initialId: 'B' })
+  await flushPromises()
+  expect(view.get('.wf__detail-card').text()).toContain('申请二')
+  await buttonByText(view, '刷新待办').trigger('click')
+  await flushPromises()
+  expect(view.find('.wf__detail-card').exists()).toBe(false)
+  expect(view.find('[role=alert]').exists()).toBe(true)
   view.unmount()
 })

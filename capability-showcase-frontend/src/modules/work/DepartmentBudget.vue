@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useSessionStore } from '../../stores/session'
 import { useAbortable } from '../../composables/useAbortable'
 import { governanceJson } from '../../api/governanceTransport'
@@ -39,6 +39,15 @@ const budget = useRead((ctx) =>
   ),
 )
 const pending = useRead((ctx) => rows<Review>(api + '/pending', ctx), false)
+const reviewFilter = ref('全部')
+const visible = computed(() =>
+  (pending.data.value ?? []).filter(
+    (r) => reviewFilter.value === '全部' || (r.mine ? '我申请的' : '待我复核') === reviewFilter.value,
+  ),
+)
+const alreadyPending = computed(() =>
+  pending.data.value?.some((r) => r.request.department === budget.data.value?.department),
+)
 watch(budget.data, (value) => {
   if (value?.admin) void pending.load()
 })
@@ -83,7 +92,15 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
       item ? undefined : body,
     )
     if (signal.aborted) return
-    note.value = item ? '操作成功' : '申请已提交，等待另一位管理员复核。'
+    note.value =
+      entry.department +
+      ' · ' +
+      {
+        REQUEST: '申请已提交，等待另一位管理员复核。',
+        APPROVE: '已批准，日上限调整为 ' + label(entry.limit) + '。',
+        REJECT: '已驳回，日上限未调整。',
+        CANCEL: '已撤回，日上限未调整。',
+      }[action]
     edit.value = ''
     await budget.load()
   } catch (e) {
@@ -112,7 +129,8 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
           <label>部门 ID <input v-model="target" maxlength="256" placeholder="留空查本人部门" /></label
           ><button class="btn btn--ghost" :disabled="saving">查询部门</button>
         </form>
-        <form v-if="budget.data.value.department" class="row" @submit.prevent="change('REQUEST')">
+        <p v-if="alreadyPending">该部门已有待复核申请，请先处理或等待复核。</p>
+        <form v-else-if="budget.data.value.department" class="row" @submit.prevent="change('REQUEST')">
           <label
             >新上限（0 为不限）<input type="number" min="0" max="100000000" required v-model.number="edit"
           /></label>
@@ -128,7 +146,21 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
         <h3>待复核 · {{ pending.data.value?.length ?? '…' }}</h3>
         <small>每个部门同时只接受一笔申请，7 天后过期。申请人可以撤回，另一位管理员可批准或驳回。</small>
         <p v-if="pending.error.value" class="problem">{{ pending.error.value }}</p>
-        <div class="line divider" v-for="{ request: r, mine } in pending.data.value" :key="r.id">
+        <p v-else-if="pending.busy.value">正在读取申请…</p>
+        <div v-else-if="pending.data.value" class="row">
+          <button
+            v-for="f in ['全部', '待我复核', '我申请的']"
+            :key="f"
+            class="btn"
+            :class="reviewFilter === f ? 'btn--primary' : 'btn--ghost'"
+            :aria-pressed="reviewFilter === f"
+            @click="reviewFilter = f"
+          >
+            {{ f }}
+          </button>
+          <span v-if="!visible.length">没有匹配的待复核申请</span>
+        </div>
+        <div class="line divider" v-for="{ request: r, mine } in visible" :key="r.id">
           <div>
             <b>{{ r.department }} · {{ label(r.expected) }} → {{ label(r.limit) }}</b>
             <p>{{ r.author }} 申请 · {{ knowledgeDate(r.expires) }} 到期</p>

@@ -53,6 +53,29 @@ try {
         },
       })
     if (request.method() === 'OPTIONS') return reply({})
+    if (path === '/auth/me')
+      return reply({
+        username: '管理员',
+        tenant: '示例组织',
+        scopes: ['role-admin', 'approve', 'usage.read'],
+      })
+    if (path === '/auth/admin/users')
+      return reply([{ username: 'alice', roles: ['reader'], tenant: '示例组织', enabled: true }])
+    if (path === '/auth/admin/users/alice') return reply({ username: 'alice', roles: ['reader'], version: 3 })
+    if (path.endsWith('/effective-permissions'))
+      return reply({ effectiveScopes: ['chat'], sources: { chat: ['role:reader', 'group:sales:assistant'] } })
+    if (path === '/auth/admin/roles') return reply([{ name: 'reader' }, { name: 'reviewer' }])
+    if (path === '/workflow/tasks')
+      return reply([
+        { taskId: 'T-1', name: '退款审批', summary: '核对订单退款', priority: 'P0', instanceId: 'W-1' },
+        {
+          taskId: 'T-2',
+          name: '退款审批',
+          summary: '已退货，请检查入库记录',
+          assignee: 'alice',
+          priority: 'P1',
+        },
+      ])
     if (path.startsWith('/auth/')) return route.fulfill({ status: 401, json: {} })
     if (path.endsWith('/catalog')) return reply({ admin: true, models: ['demo'], rag: true, mcp: false })
     if (request.method() === 'PUT' && path.includes('/workspace/assets/')) {
@@ -358,6 +381,43 @@ try {
     'readiness overflow',
   )
   assert(!calls.some((u) => u.pathname.includes('/probe')))
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await open('access')
+    await page.getByRole('button', { name: '成员', exact: true }).click()
+    await page.locator('.work select').selectOption('alice')
+    await page.getByText('个人角色 · reader').waitFor()
+    await page.getByLabel('reviewer', { exact: true }).check()
+    await page.getByText(/新增 · reviewer/).waitFor()
+    page.once('dialog', (d) => d.dismiss())
+    await page.getByText('确认更新', { exact: true }).click()
+    assert(!calls.some((u) => u.pathname.endsWith('/alice/roles')))
+    assert(
+      await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
+      'access overflow',
+    )
+    if (process.env.REPORT_SHOTS)
+      await page.screenshot({ path: process.env.REPORT_SHOTS + '/access' + width + '.png' })
+    await page.getByText('处理审批 →', { exact: true }).click()
+    await page.getByText('租户待办 2 · 待认领 1').waitFor()
+    await page.getByLabel('仅待认领').check()
+    assert.equal(await page.locator('.wf__task').count(), 1)
+    await page.locator('.wf__task').first().click()
+    await page.getByLabel('任务 T-1 审批意见').fill('核对退货凭据')
+    page.once('dialog', (d) => d.dismiss())
+    await page.locator('.wf__detail-actions').getByText('✓ 通过').click()
+    assert(!calls.some((u) => u.pathname.endsWith('/T-1/complete')))
+    assert(await page.locator('.wf').evaluate((el) => el.scrollWidth <= el.clientWidth + 2), 'inbox overflow')
+    if (process.env.REPORT_SHOTS)
+      await page.screenshot({ path: process.env.REPORT_SHOTS + '/inbox' + width + '.png' })
+    await page.evaluate(async () => {
+      const { useSessionStore } = await import('/src/stores/session.ts')
+      useSessionStore().setApiKey('other-fixture')
+    })
+    await page.waitForFunction(() => !document.querySelector('.wf textarea')?.value)
+    await page.getByLabel('任务 T-1 审批意见').waitFor()
+    assert.equal(await page.getByLabel('任务 T-1 审批意见').inputValue(), '')
+  }
   assert.deepEqual(errors, [])
   console.log('PASS workspace picker, scope search, mobile layout, model and quota status')
 } finally {

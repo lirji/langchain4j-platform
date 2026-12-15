@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, reactive, ref } from 'vue'
+import { computed, watch, nextTick, onMounted, onScopeDispose, reactive, ref } from 'vue'
 import { useAbortable } from '../../composables/useAbortable'
 import { useCatalogStore } from '../../stores/catalog'
 import { useSessionStore } from '../../stores/session'
@@ -56,6 +56,17 @@ const inboxLoaded = ref(false)
 const selectedTaskId = ref<string | null>(props.initialId || null)
 const search = ref('')
 const unclaimed = ref(false)
+const detailPanel = ref<HTMLElement>()
+const available = computed(() => inboxTasks.value.filter(t => !t.assignee).length)
+const listGate = computed(() => tasksListCap.value && executionGate(tasksListCap.value, session.permissionContext()))
+const denied = computed(() => props.inboxOnly && session.hasCredential && !listGate.value?.allowed)
+watch(() => props.initialId, id => {
+  if (!props.inboxOnly) return
+  search.value = ''
+  unclaimed.value = false
+  selectedTaskId.value = id || null
+  if (canAct.value) void refreshInbox()
+})
 const visibleTasks = computed(() => inboxTasks.value.filter(t =>
   (!unclaimed.value || !t.assignee) &&
   [t.taskId,t.name,t.summary,t.assignee,t.instanceId].some(v => v?.toLowerCase().includes(search.value.trim().toLowerCase()))))
@@ -121,7 +132,10 @@ async function exec(
     return controller.signal.aborted ? undefined : res.data
   } catch (e) {
     if (isAbortError(e) || controller.signal.aborted) return undefined
-    actionError.value = humanizeError(e, cap)
+    const failure = humanizeError(e, cap)
+    actionError.value = opts.clearMessages === false
+      ? [actionError.value, '待办刷新失败，请重新加载后核对。', failure].filter(Boolean).join(' ')
+      : failure
     return undefined
   } finally {
     if (!controller.signal.aborted) busyKey.value = null
@@ -164,18 +178,29 @@ onScopeDispose(() => { disposed = true })
 /** 拉取待办。clearMessages=false（动作后的静默刷新）不清除也不覆盖动作消息。 */
 async function loadInbox(clearMessages: boolean): Promise<void> {
   const data = await exec(tasksListCap.value, {}, 'list', { clearMessages })
+  if (!Array.isArray(data) && props.inboxOnly) {
+    inboxTasks.value = []
+    inboxLoaded.value = false
+    if (!actionError.value) actionError.value = '待办格式异常，请刷新重试。'
+    return
+  }
   if (data !== undefined) {
     inboxTasks.value = parseInbox(data)
     inboxLoaded.value = true
-    // 保持选中；若选中项已不在列表则回退到首项，便于连续审批。
+    // 深链过期后即使再次刷新，也不替用户选中另一笔审批。
+    if (props.inboxOnly && !selectedTaskId.value && props.initialId) selectedTaskId.value = props.initialId
     if (!inboxTasks.value.some((t) => t.taskId === selectedTaskId.value)) {
       if (props.inboxOnly && selectedTaskId.value) {
         selectedTaskId.value = null
         if (clearMessages) actionNote.value = '该任务已不在待办列表，请重新选择。'
       } else selectedTaskId.value = visibleTasks.value[0]?.taskId ?? null
     }
+    if (props.inboxOnly && props.initialId && selectedTaskId.value === props.initialId && clearMessages) {
+      await nextTick()
+      detailPanel.value?.focus()
+    }
     // 空清单提示只在手动刷新时给出，避免覆盖动作成功/失败消息（issue-01）。
-    if (!inboxTasks.value.length && clearMessages) actionNote.value = '当前没有待办审批任务。'
+    if (!inboxTasks.value.length && clearMessages && !actionNote.value) actionNote.value = '当前没有待办审批任务。'
   }
 }
 
@@ -183,16 +208,26 @@ function refreshInbox(): Promise<void> {
   return loadInbox(true)
 }
 
-function selectTask(taskId: string): void {
+async function selectTask(taskId: string) {
   selectedTaskId.value = taskId
+  if (props.inboxOnly) {
+    await nextTick()
+    detailPanel.value?.focus()
+  }
 }
 
 async function claim(taskId: string): Promise<void> {
   await exec(claimCap.value, { taskId }, `claim:${taskId}`)
+  if (props.inboxOnly && !actionError.value) {
+    unclaimed.value = false
+    actionNote.value = '已认领任务 ' + taskId + '。'
+  }
   await loadInbox(false)
 }
 async function unclaim(taskId: string): Promise<void> {
+  if (props.inboxOnly && !window.confirm('确认取消任务 ' + taskId + ' 的认领？当前认领人 ' + selectedTask.value?.assignee)) return
   await exec(unclaimCap.value, { taskId }, `unclaim:${taskId}`)
+  if (props.inboxOnly && !actionError.value) actionNote.value = '已取消认领任务 ' + taskId + '。'
   await loadInbox(false)
 }
 async function complete(taskId: string, approved: boolean): Promise<void> {
@@ -200,7 +235,7 @@ async function complete(taskId: string, approved: boolean): Promise<void> {
   const item = inboxTasks.value.find(t => t.taskId === taskId) ?? startedItems.value.find(t => t.taskId === taskId)
   const summary = item && ('summary' in item ? item.summary : 'reply' in item ? item.reply : '')
   if (!window.confirm(['确认' + (approved ? '通过' : '驳回') + '本次审批？', summary, '任务 ' + taskId,
-    '流程 ' + (item?.instanceId || '未提供'), '审批意见：' + (comment || '未填写')].filter(Boolean).join('\n'))) return
+    '当前认领人 ' + (item && 'assignee' in item && item.assignee || '未认领'), '流程 ' + (item?.instanceId || '未提供'), '审批意见：' + (comment || '未填写')].filter(Boolean).join('\n'))) return
   const values: FormValues = { taskId, approved }
   if (comment) values.comment = comment
   const data = await exec(completeCap.value, values, `complete:${taskId}`)
@@ -212,7 +247,7 @@ async function complete(taskId: string, approved: boolean): Promise<void> {
 }
 
 const canAct = computed(() => session.hasCredential && busyKey.value === null &&
-  !!tasksListCap.value && executionGate(tasksListCap.value, session.permissionContext()).allowed)
+  !!listGate.value?.allowed)
 onMounted(() => { if (props.inboxOnly && canAct.value) void refreshInbox() })
 const approveScopeHint = computed(() => {
   const scopes = tasksListCap.value?.requiredScopes ?? []
@@ -306,7 +341,7 @@ const approveScopeHint = computed(() => {
     <WorkbenchSection
       v-if="tasksListCap"
       :title="inboxOnly ? '审批待办' : '② 待办清单'"
-      subtitle="拉取待办后在左侧选择任务，右侧填写审批意见并认领 / 通过 / 驳回；taskId 自动带入，无需手填。"
+      subtitle="选择待办，核对申请摘要与认领人，再提交审批意见。认领用于分工，其他有审批权限的成员仍可处理。"
     >
       <template #actions>
         <button type="button" class="btn btn--primary" :disabled="!canAct" @click="refreshInbox">
@@ -314,21 +349,28 @@ const approveScopeHint = computed(() => {
         </button>
       </template>
       <template #notice>
-        <InfoNote tone="warning">
+        <div v-if="inboxOnly" class="wf__row-actions">
+          <RouterLink to="/work/history">流程记录</RouterLink>
+          <RouterLink to="/work/access">查看我的权限</RouterLink>
+        </div>
+        <InfoNote v-if="denied" tone="warning">{{ listGate?.reason || '当前身份无审批权限。' }} 如需处理，请联系组织管理员。</InfoNote>
+        <InfoNote v-else-if="!inboxOnly" tone="warning">
           审批需要 <strong>{{ approveScopeHint }}</strong> 权限。仅处理当前租户的申请。
         </InfoNote>
         <InfoNote v-if="actionError" tone="danger" role="alert">{{ actionError }}</InfoNote>
-        <InfoNote v-else-if="actionNote" tone="success">{{ actionNote }}</InfoNote>
+        <InfoNote v-if="actionNote" tone="success">{{ actionNote }}</InfoNote>
       </template>
 
       <p v-if="!session.hasCredential" class="wf__nokey">请先登录 才能拉取待办。</p>
 
-      <div class="wf__md">
+      <div v-if="!denied && (!inboxOnly || session.hasCredential)" class="wf__md">
         <!-- 主：待办清单 -->
         <div class="wf__master">
-          <div v-if="inboxOnly" class="wf__row-actions">
+          <div v-if="inboxOnly && inboxLoaded" class="wf__row-actions">
+            <strong>租户待办 {{ inboxTasks.length }} · 待认领 {{ available }}</strong>
             <input class="form-control" v-model="search" type="search" placeholder="搜索任务、摘要或认领人" aria-label="搜索待办" />
             <label><input type="checkbox" v-model="unclaimed" /> 仅待认领</label>
+            <span v-if="search || unclaimed">匹配 {{ visibleTasks.length }} 项</span>
           </div>
           <ul v-if="visibleTasks.length" class="wf__tasklist" aria-live="polite" role="listbox">
             <li v-for="t in visibleTasks" :key="t.taskId">
@@ -338,6 +380,7 @@ const approveScopeHint = computed(() => {
                 :class="{ 'is-selected': t.taskId === selectedTaskId }"
                 role="option"
                 :aria-selected="t.taskId === selectedTaskId"
+                :disabled="!!busyKey"
                 @click="selectTask(t.taskId)"
               >
                 <span class="wf__task-top">
@@ -346,7 +389,8 @@ const approveScopeHint = computed(() => {
                   </span>
                   <strong class="wf__task-name">{{ t.name ?? '审批任务' }}</strong>
                 </span>
-                <code class="wf__id wf__id--block">task: {{ t.taskId }}</code>
+                <span v-if="inboxOnly && t.summary" class="wf__summary">{{ t.summary }}</span>
+                <code class="wf__id wf__id--block">任务 {{ t.taskId }}</code>
                 <span v-if="t.assignee" class="wf__assignee">已认领 @{{ t.assignee }}</span>
                 <span v-else class="wf__unassigned">未认领</span>
               </button>
@@ -359,8 +403,9 @@ const approveScopeHint = computed(() => {
             :title="inboxTasks.length ? '无匹配待办' : '没有待办任务'"
             :description="inboxTasks.length ? '请调整筛选条件。' : '当前租户下暂无待认领 / 待处理的审批任务。'"
           />
+          <p v-else-if="inboxOnly && busyKey" role="status">正在读取待办…</p>
           <EmptyState
-            v-else
+            v-else-if="!inboxOnly || !actionError"
             variant="empty"
             icon="📥"
             title="尚未拉取待办"
@@ -370,7 +415,7 @@ const approveScopeHint = computed(() => {
 
         <!-- 从：任务详情 + 审批动作（桌面吸顶） -->
         <div class="wf__detail">
-          <div v-if="selectedTask" class="wf__detail-card">
+          <div v-if="selectedTask" ref="detailPanel" tabindex="-1" class="wf__detail-card">
             <div class="wf__detail-head">
               <span
                 v-if="selectedTask.priority"
@@ -404,6 +449,7 @@ const approveScopeHint = computed(() => {
               审批意见（可选）
               <textarea
                 v-model="comments[selectedTask.taskId]"
+                :disabled="!!busyKey"
                 class="form-control wf__comment-area"
                 rows="2"
                 placeholder="填写审批意见，将随「通过 / 驳回」一并提交…"
@@ -413,7 +459,7 @@ const approveScopeHint = computed(() => {
 
             <div class="wf__detail-actions">
               <button
-                v-if="claimCap"
+                v-if="claimCap && (!inboxOnly || !selectedTask.assignee)"
                 type="button"
                 class="btn wf__btn"
                 :disabled="!canAct"
@@ -422,7 +468,7 @@ const approveScopeHint = computed(() => {
                 {{ busyKey === `claim:${selectedTask.taskId}` ? '认领中…' : '认领' }}
               </button>
               <button
-                v-if="unclaimCap"
+                v-if="unclaimCap && (!inboxOnly || selectedTask.assignee)"
                 type="button"
                 class="btn wf__btn"
                 :disabled="!canAct"
@@ -457,7 +503,7 @@ const approveScopeHint = computed(() => {
             variant="empty"
             icon="👈"
             title="选择一个待办任务"
-            description="从左侧待办清单选中任务后，在此查看详情并执行审批动作。"
+            description="从待办清单中选择任务，在此查看详情并处理。"
           />
         </div>
       </div>
@@ -634,7 +680,20 @@ const approveScopeHint = computed(() => {
 .wf__master {
   min-width: 0;
 }
+.wf__summary {
+  text-align: left;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.wf__master .wf__row-actions { margin: 0 0 var(--space-3); }
 .wf__tasklist {
+  padding: 2px;
+  margin: 0;
+  max-height: 50vh;
+  overflow: auto;
   list-style: none;
   display: flex;
   flex-direction: column;

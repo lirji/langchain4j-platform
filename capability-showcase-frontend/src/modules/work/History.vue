@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useSessionStore } from '../../stores/session'
+import { useAuthStore } from '../../stores/auth'
 import { rows, useRead } from './read'
 import { knowledgeDate } from '../rag/knowledgePresentation'
 import ResultTable from '../_shared/ResultTable.vue'
+const canApprove = useSessionStore().credentialMode !== 'bearer' || useAuthStore().hasScope('approve')
 const handled = ref(false),
   offset = ref(0)
 interface RecordRow {
@@ -46,13 +49,15 @@ function page(v: boolean, n: number) {
   <div class="work">
     <header class="line">
       <h1>流程记录</h1>
-      <RouterLink to="/work/approvals">审批待办</RouterLink>
+      <RouterLink v-if="canApprove" to="/work/approvals">审批待办</RouterLink
+      ><RouterLink v-else to="/work/access">查看我的权限</RouterLink>
     </header>
     <section class="box stack">
       <div class="row">
         <button
           v-for="(t, i) in ['我的申请', '我已审批']"
           :key="t"
+          :disabled="!!i && !canApprove"
           class="btn"
           :class="handled === !!i ? 'btn--primary' : 'btn--ghost'"
           @click="page(!!i, 0)"
@@ -60,7 +65,8 @@ function page(v: boolean, n: number) {
           {{ t }}
         </button>
       </div>
-      <small>按发起时间倒序 · 我已审批仅包含启用审批人记录后本人处理的流程</small>
+      <small v-if="!canApprove">查看已审批记录需要流程审批权限。</small
+      ><small>按发起时间倒序 · 我已审批仅包含启用审批人记录后本人处理的流程</small>
       <p v-if="error" class="problem">{{ error }}</p>
       <p v-else-if="busy">正在查询…</p>
       <ResultTable v-else-if="records.length" :rows="records" />
