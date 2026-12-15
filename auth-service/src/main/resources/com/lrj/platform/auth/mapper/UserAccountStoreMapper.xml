@@ -79,4 +79,13 @@
     <update id="updateRoles">
         UPDATE USERS SET ROLES=#{roles}, VERSION=VERSION+1 WHERE DELETED=0 AND (USERNAME=#{username} <if test="expectedVersion != null">AND VERSION=#{expectedVersion}</if>)
     </update>
+    <sql id="matchingUsers">
+        FROM USERS WHERE DELETED=0 AND (LOCATE(#{term}, LOWER(USERNAME))>0 OR LOCATE(#{term}, LOWER(TENANT))>0)
+    </sql>
+    <select id="searchUsers" resultType="com.lrj.platform.auth.mapper.UserAccountStoreRow">
+        SELECT * <include refid="matchingUsers"/> ORDER BY USERNAME LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="countMatching" resultType="int">
+        SELECT COUNT(*) <include refid="matchingUsers"/>
+    </select>
 </mapper>

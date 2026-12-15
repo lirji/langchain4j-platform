@@ -111,4 +111,16 @@ public interface UserAccountStore {
     default boolean touchVersionIfVersion(String username, long expectedVersion) {
         throw new UnsupportedOperationException("touchVersionIfVersion not supported by this store");
     }
+
+    /** 内存实现使用相同的字面匹配规则，数据库实现将过滤下推。 */
+    default List<UserAccount> search(String term, int offset, int limit) {
+        return findAll().stream().filter(u -> u.username().toLowerCase(java.util.Locale.ROOT).contains(term)
+                || (u.tenant() != null && u.tenant().toLowerCase(java.util.Locale.ROOT).contains(term)))
+                .sorted(java.util.Comparator.comparing(UserAccount::username)).skip(offset).limit(limit).toList();
+    }
+
+    /** 搜索命中总数。 */
+    default int countMatching(String term) {
+        return search(term, 0, Integer.MAX_VALUE).size();
+    }
 }

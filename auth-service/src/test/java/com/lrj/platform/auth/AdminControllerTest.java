@@ -106,6 +106,8 @@ class AdminControllerTest {
     @Test
     void listUsers_returnsSeededAccounts_withTotalCount() {
         asRoleAdmin();
+        assertThat(controller.listUsers(0, 1, "ALICE").getHeaders().getFirst("X-Total-Count")).isEqualTo("1");
+        assertThatThrownBy(() -> controller.listUsers(0, 1, "x".repeat(121))).isInstanceOf(AuthException.class);
         ResponseEntity<List<UserAdminView>> resp = controller.listUsers(0, 50);
         assertThat(resp.getBody()).extracting(UserAdminView::username).contains("alice", "bob", "analyst-a");
         assertThat(resp.getHeaders().getFirst("X-Total-Count")).isEqualTo("3");

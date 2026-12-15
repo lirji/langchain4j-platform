@@ -30,6 +30,11 @@ class JdbcStoresTest {
         assertThat(alice.get().scopes()).contains("chat", "ingest");
         assertThat(hasher.matches("demo12345", alice.get().passwordHash())).isTrue();
 
+        assertThat(store.search("lice", 0, 1)).extracting(UserAccount::username).containsExactly("alice");
+        assertThat(store.search("lice", 1, 1)).isEmpty();
+        assertThat(store.countMatching("acme")).isPositive();
+        assertThat(store.countMatching("%")).isZero();
+
         // 大小写不敏感 + 未知用户
         assertThat(store.findByUsername("ALICE")).isPresent();
         assertThat(store.findByUsername("ghost")).isEmpty();

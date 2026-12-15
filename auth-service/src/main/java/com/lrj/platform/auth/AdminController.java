@@ -60,15 +60,23 @@ public class AdminController {
 
     // ---- 用户 ----
 
+    ResponseEntity<List<UserAdminView>> listUsers(int offset, int limit) {
+        return listUsers(offset, limit, "");
+    }
+
+    /** 仅目录管理员可搜索，按用户名或租户字面匹配，计数与分页使用同一范围。 */
     @GetMapping("/users")
     public ResponseEntity<List<UserAdminView>> listUsers(
             @RequestParam(defaultValue = "0") int offset,
-            @RequestParam(defaultValue = "50") int limit) {
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(defaultValue = "") String term) {
         requireRoleAdmin();
+        if (term.length() > 120) throw new AuthException(400, "invalid_term", "搜索词不能超过 120 个字符");
+        term = term.trim().toLowerCase(java.util.Locale.ROOT);
         int capped = Math.min(Math.max(1, limit), 200);
-        List<UserAdminView> body = admin.listUsers(Math.max(0, offset), capped).stream()
+        List<UserAdminView> body = admin.listUsers(Math.max(0, offset), capped, term).stream()
                 .map(this::toUserView).toList();
-        return ResponseEntity.ok().header("X-Total-Count", String.valueOf(admin.countUsers())).body(body);
+        return ResponseEntity.ok().header("X-Total-Count", String.valueOf(admin.countUsers(term))).body(body);
     }
 
     @GetMapping("/users/{username}")

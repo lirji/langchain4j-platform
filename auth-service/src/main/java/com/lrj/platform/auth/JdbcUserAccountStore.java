@@ -261,4 +261,14 @@ public class JdbcUserAccountStore implements UserAccountStore {
         }
         return out;
     }
+
+    @Override
+    public List<UserAccount> search(String term, int offset, int limit) {
+        return Rows.map(db.searchUsers(term, offset, limit), this::mapUser);
+    }
+
+    @Override
+    public int countMatching(String term) {
+        return db.countMatching(term);
+    }
 }

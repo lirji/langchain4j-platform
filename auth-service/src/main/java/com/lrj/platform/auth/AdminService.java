@@ -261,6 +261,16 @@ public class AdminService {
         return userStore.findPage(offset, limit);
     }
 
+    /** 只读取匹配页所需的账号。 */
+    public List<UserAccount> listUsers(int offset, int limit, String term) {
+        return term.isEmpty() ? listUsers(offset, limit) : userStore.search(term, offset, limit);
+    }
+
+    /** 过滤后的目录总数。 */
+    public int countUsers(String term) {
+        return term.isEmpty() ? countUsers() : userStore.countMatching(term);
+    }
+
     public int countUsers() {
         return userStore.count();
     }

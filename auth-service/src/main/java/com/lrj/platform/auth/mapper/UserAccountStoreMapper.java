@@ -105,4 +105,10 @@ public interface UserAccountStoreMapper {
     List<UserAccountStoreRow> findUsers4(@Param("tenant") String tenant);
     /** 绑定参数执行updateRoles，保持既有条件和事务边界。 */
     int updateRoles(@Param("roles") String roles, @Param("username") String username, @Param("expectedVersion") Long expectedVersion);
+
+    /** 先筛选再按用户名稳定分页。 */
+    List<UserAccountStoreRow> searchUsers(@Param("term") String term, @Param("offset") int offset, @Param("limit") int limit);
+
+    /** 搜索与计数复用同一过滤片段。 */
+    int countMatching(@Param("term") String term);
 }
