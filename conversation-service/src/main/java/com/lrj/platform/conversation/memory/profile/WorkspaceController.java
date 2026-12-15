@@ -46,8 +46,14 @@ public class WorkspaceController {
         if (!valid) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     }
 
+    /** 目录和标签只组织集合中的引用，不变更原文权限。 */
+    public record Placement(String folder, String tags) {}
     public record Config(List<String> documents, String prompt, String model, String library, String tool,
-                         String fallback, Integer rpm, String provider, Map<String,Long> pins) {
+                         String fallback, Integer rpm, String provider, Map<String,Long> pins, Map<String,Placement> locations) {
+        public Config(List<String> documents, String prompt, String model, String library, String tool,
+                      String fallback, Integer rpm, String provider, Map<String,Long> pins) {
+            this(documents, prompt, model, library, tool, fallback, rpm, provider, pins, null);
+        }
         public Config(List<String> documents, String prompt, String model, String library, String tool,
                       String fallback, Integer rpm, String provider) {
             this(documents, prompt, model, library, tool, fallback, rpm, provider, null);
@@ -123,6 +129,14 @@ public class WorkspaceController {
         var c = body.config();
         if ("library".equals(body.kind())) {
             require("ingest");
+            if (c.locations() != null) {
+                check(c.documents() != null && c.locations().size() <= 500
+                        && c.documents().containsAll(c.locations().keySet()));
+                for (var placement : c.locations().values()) {
+                    check(placement != null && placement.folder() != null && placement.folder().length() <= 120
+                            && placement.tags() != null && placement.tags().length() <= 120);
+                }
+            }
             check(c.documents()!=null && c.documents().size()<=500 && c.documents().stream()
                     .allMatch(s -> s!=null && s.matches("[a-zA-Z0-9._:-]{1,128}")));
         }
@@ -177,7 +191,7 @@ public class WorkspaceController {
             }
         }
         return new Config(c.documents(), c.prompt(), c.model(), c.library(), c.tool(), c.fallback(),
-                c.rpm(), c.provider(), pins);
+                c.rpm(), c.provider(), pins, "library".equals(body.kind()) ? c.locations() : null);
     }
 
     /** 旧版本恢复也追加新行，禁止覆盖已有历史。 */

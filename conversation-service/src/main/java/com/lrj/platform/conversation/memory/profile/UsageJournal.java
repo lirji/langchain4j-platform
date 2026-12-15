@@ -37,17 +37,19 @@ final class UsageJournal implements ChatModelListener {
         var usage=ctx.chatResponse().tokenUsage();
         String model=ctx.chatRequest().parameters().modelName();
         if(model==null)model=ctx.chatResponse().metadata().modelName();
-        Double cost=null;
-        if(usage!=null&&usage.inputTokenCount()!=null&&usage.outputTokenCount()!=null&&pricing.isPresent()) {
-            var props=pricing.get();
-            var rate=props.resolveRate(model);
-            if(props.isEnabled() && "USD".equalsIgnoreCase(props.getCurrency()) && (rate.getInput()>0||rate.getOutput()>0)) {
-                cost=new CostCalculator(props).compute(model,CostCalculator.Tokens.of(
-                        usage.inputTokenCount(),usage.outputTokenCount())).totalUsd();
-            }
-        }
+        Double cost = usage == null ? null : estimate(model, usage.inputTokenCount(), usage.outputTokenCount());
         record(ctx.attributes().get(ORIGIN),model,200,usage==null||usage.totalTokenCount()==null?null:
                 usage.totalTokenCount().longValue(),cost);
+    }
+
+    /** 与运营账本共享价格配置，缺少任一计量字段时保留未知。 */
+    Double estimate(String model, Integer input, Integer output) {
+        if (input == null || output == null || pricing.isEmpty()) return null;
+        var props = pricing.get();
+        var rate = props.resolveRate(model);
+        if (!props.isEnabled() || !"USD".equalsIgnoreCase(props.getCurrency())
+                || (rate.getInput() <= 0 && rate.getOutput() <= 0)) return null;
+        return new CostCalculator(props).compute(model, CostCalculator.Tokens.of(input, output)).totalUsd();
     }
 
     @Override public void onError(ChatModelErrorContext ctx) {

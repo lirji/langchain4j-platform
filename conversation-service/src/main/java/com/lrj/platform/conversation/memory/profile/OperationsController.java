@@ -131,6 +131,45 @@ public class OperationsController {
         return totals.values().stream().sorted(Comparator.comparingLong(AgentMetric::runs).reversed()).toList();
     }
 
+    public record Audience(int active, int previous, int returning, int firstSeen, int calls,
+                           int failures, long elapsed, boolean capped) {}
+
+    /** 比较相邻等长窗口。首次出现只基于有限账本，不能推断用户注册日期。 */
+    @GetMapping("/audience")
+    public Audience audience(@RequestParam(defaultValue = "7") int days) {
+        if (!actor().hasScope("role-admin")) require("usage.read");
+        check(days >= 1 && days <= 15);
+        var now = Instant.now();
+        long start = now.minus(Duration.ofDays(days)).toEpochMilli();
+        long baseline = now.minus(Duration.ofDays(days * 2L)).toEpochMilli();
+        var lines = redis.opsForList().range(WorkspaceLedger.prefix(actor().tenantId()) + "events",
+                0, WorkspaceLedger.CAPACITY - 1L);
+        Set<String> current = new HashSet<>(), previous = new HashSet<>(), seen = new HashSet<>();
+        int calls = 0, failures = 0;
+        long elapsed = 0;
+        for (String line : lines) {
+            var event = json.readValue(line, WorkspaceLedger.Event.class);
+            if (!"MODEL".equals(event.operation())) continue;
+            if (event.at() >= start) {
+                calls++;
+                elapsed += event.elapsed();
+                if (event.status() >= 400) failures++;
+            }
+            if (event.user() == null || event.user().isBlank()) continue;
+            if (event.at() >= start) current.add(event.user());
+            else {
+                seen.add(event.user());
+                if (event.at() >= baseline) previous.add(event.user());
+            }
+        }
+        int prior = previous.size();
+        previous.retainAll(current);
+        int active = current.size();
+        current.removeAll(seen);
+        return new Audience(active, prior, previous.size(), current.size(), calls, failures, elapsed,
+                lines.size() >= WorkspaceLedger.CAPACITY);
+    }
+
     public record Quota(String user,long tenantLimit,long tenantUsed,long userLimit,long userUsed,boolean admin) {}
     public record Change(String user,long expected,long limit) {}
 

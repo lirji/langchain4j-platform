@@ -25,6 +25,7 @@ class OperationsControllerTest {
         assertThatThrownBy(() -> api.trace(trace)).isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> api.events(0,"a",true,1)).isInstanceOf(ResponseStatusException.class);
         assertThatThrownBy(() -> api.agentMetrics(1)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> api.audience(7)).isInstanceOf(ResponseStatusException.class);
         verifyNoInteractions(redis);
         TenantContext.set(new TenantContext.Tenant("one","user",Set.of("usage.read")));
         when(redis.opsForList()).thenReturn(ops);
@@ -44,6 +45,8 @@ class OperationsControllerTest {
                 json.writeValueAsString(new UsageJournal.Run(0,"a",true,2,1))));
         assertThat(api.agentMetrics(7)).containsExactly(new OperationsController.AgentMetric("a",2,1,2,1,2));
         assertThat(api.summary("department",1).getFirst().label()).isEqualTo("未标记");
+        assertThatThrownBy(() -> api.audience(16)).isInstanceOf(ResponseStatusException.class);
+        assertThat(api.audience(7)).isEqualTo(new OperationsController.Audience(1,0,0,0,501,1,5005,false));
         var total = api.summary("model",7).getFirst();
         assertThat(total.calls()).isEqualTo(501);
         assertThat(total.failures()).isOne();

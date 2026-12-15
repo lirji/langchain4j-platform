@@ -37,6 +37,7 @@ class StudioRuntimeTest {
         var route=UUID.randomUUID();
         var in=new StudioRuntime.Input("test");
         assertThatThrownBy(()->studio.run(agent,in)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> studio.compareRoute(route, in)).isInstanceOf(ResponseStatusException.class);
         TenantContext.set(new TenantContext.Tenant("a","b",Set.of("agent")));
         when(controller.live(agent)).thenReturn(new View(agent.toString(),1,"agent","a",
                 new Config(null,"prompt",route.toString(),null,"clock",null,null,null),"TEAM",1,false));
@@ -49,6 +50,9 @@ class StudioRuntimeTest {
         var chat=mock(ChatModel.class);
         when(factory.build("secondary",0.2)).thenReturn(chat);
         when(chat.chat(any(ChatRequest.class))).thenReturn(ChatResponse.builder().aiMessage(AiMessage.from("ok")).build());
+        assertThat(studio.compareRoute(route, in).answer().reply()).isEqualTo("ok");
+        when(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),anyList())).thenReturn(1L,2L);
+        clearInvocations(chat, factory);
         var result = studio.run(agent,in);
         assertThat(result.reply()).isEqualTo("ok");
         assertThat(result.trace()).isNotBlank();

@@ -33,7 +33,11 @@ class WorkspaceControllerTest {
         TenantContext.set(reader);
         assertThrows(ResponseStatusException.class,()->c.save(id,first));
         TenantContext.set(writer);
-        c.save(id,first);
+        var placement = new WorkspaceController.Placement("财务/对账", "待复核");
+        var organized = new WorkspaceController.Config(List.of("d"), null, null, null, null, null, null,
+                null, null, java.util.Map.of("d", placement));
+        assertThat(c.save(id, new WorkspaceController.Save(0, "library", "公开版本", organized, "TEAM"))
+                .config().locations().get("d")).isEqualTo(placement);
         assertThat(assertThrows(ResponseStatusException.class,()->c.save(id,first)).getStatusCode().value()).isEqualTo(409);
         c.save(id,new WorkspaceController.Save(1,"library","私有草稿",config,"DRAFT"));
         assertThat(c.list("library",0).getFirst().revision()).isEqualTo(2);
