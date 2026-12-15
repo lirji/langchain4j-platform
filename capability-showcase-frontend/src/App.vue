@@ -164,6 +164,17 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.app-shell:has(.work, .wf) {
+  background: var(--surface-2);
+}
+.app-shell:has(.work, .wf)::before {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .app-nav.nav--business {
+    --sidenav-w: 228px;
+  }
+}
 .app-shell {
   display: flex;
   flex-direction: column;

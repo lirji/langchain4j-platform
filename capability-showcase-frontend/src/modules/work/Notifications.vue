@@ -155,7 +155,7 @@ const { busy, error, data, load } = useRead(async (ctx) => {
   return { items, issues, read }
 })
 const isRead = (id: string) => marked.value.includes(id) || data.value?.read.includes(id)
-const filters = ['全部', '需关注', '审批', '任务']
+const filters = ['全部', '需关注', '审批', '任务', '模型与配额']
 const category = ref('全部')
 function attention(id: string) {
   return !id.startsWith('flow:') && (!id.startsWith('task:') || id.endsWith(':FAILED'))
@@ -184,6 +184,8 @@ const selected = computed(() =>
           return attention(id)
         case '审批':
           return /^(review|approve|flow):/.test(id)
+        case '模型与配额':
+          return !/^(review|approve|flow|task):/.test(id)
         case '任务':
           return id.startsWith('task:')
         default:
@@ -237,7 +239,7 @@ onUnmounted(() => {
       ><small>页面可见时每分钟更新</small>
     </header>
     <section class="box stack">
-      <nav class="filters" aria-label="通知分类">
+      <nav class="work-tabs" aria-label="通知分类">
         <button v-for="f in filters" :key="f" :aria-pressed="category === f" @click="category = f">
           {{ f }}
         </button>
@@ -252,6 +254,7 @@ onUnmounted(() => {
           {{ category === '全部' || visible.length > pageSize ? '本页全部已读' : '本类全部已读' }}
         </button>
       </div>
+      <small>已读仅表示看过通知，需关注的事项仍需单独处理。</small>
       <details>
         <summary>哪些通知需要关注？</summary>
         <p>
@@ -265,6 +268,12 @@ onUnmounted(() => {
       <p v-else-if="data && !visible.length">当前没有匹配的通知</p>
       <article class="line divider" v-for="n in pageItems" :key="n.id">
         <div class="notice">
+          <small
+            >{{
+              /^(review|approve|flow):/.test(n.id) ? '审批' : n.id.startsWith('task:') ? '任务' : '模型与配额'
+            }}
+            · {{ isRead(n.id) ? '已读' : '未读' }}</small
+          ><br />
           <b :class="{ muted: isRead(n.id) }"
             ><span v-if="attention(n.id)" class="priority">需关注</span>{{ n.title }}</b
           >
@@ -272,8 +281,9 @@ onUnmounted(() => {
         </div>
         <div class="row">
           <RouterLink :to="n.link">{{ action(n.id) }} →</RouterLink
-          ><span v-if="isRead(n.id)" class="muted">已读</span
-          ><button v-else class="btn btn--ghost" :disabled="saving" @click="mark([n.id])">标为已读</button>
+          ><button v-if="!isRead(n.id)" class="btn btn--ghost" :disabled="saving" @click="mark([n.id])">
+            标为已读
+          </button>
         </div>
       </article>
       <PageNav label="通知" :page="page" :count="visible.length" @change="go" />
@@ -282,25 +292,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.filters {
-  display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--border);
-}
-.filters button {
-  color: var(--text-muted);
-  background: none;
-  border: 0;
-  padding: 10px;
-  cursor: pointer;
-  font: inherit;
-  border-bottom: 2px solid transparent;
-}
-.filters [aria-pressed='true'] {
-  color: var(--primary);
-  border-color: currentColor;
-  font-weight: 600;
-}
 details {
   font-size: 13px;
   color: var(--text-muted);

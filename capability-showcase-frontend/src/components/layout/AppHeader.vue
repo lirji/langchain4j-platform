@@ -15,7 +15,7 @@ const ui = useUiStore()
 const history = useHistoryStore()
 const { isDesktop } = useIsDesktop()
 
-// 中屏以下的溢出菜单（⋯）：收纳次要项。
+// 开发辅助操作统一收进更多菜单。
 const moreOpen = ref(false)
 const moreWrap = ref<HTMLElement | null>(null)
 
@@ -24,6 +24,10 @@ function toggleMore(): void {
 }
 function closeMore(): void {
   moreOpen.value = false
+}
+function dismissMore() {
+  closeMore()
+  moreWrap.value?.querySelector('button')?.focus()
 }
 function onDocClick(e: MouseEvent): void {
   if (moreOpen.value && moreWrap.value && !moreWrap.value.contains(e.target as Node)) closeMore()
@@ -76,33 +80,12 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
 
     <div class="header__inline">
       <RouterLink to="/work/notifications" class="header__icon" title="通知中心" aria-label="通知中心"><NavModuleIcon name="bell" /></RouterLink>
-      <button
-        type="button"
-        class="header__icon"
-        aria-label="请求历史"
-        title="请求历史（⌘J）"
-        @click="ui.openHistory()"
-      >
-        <NavModuleIcon name="clock" />
-        <span v-if="history.entries.length" class="header__badge">{{ history.entries.length }}</span>
-      </button>
-      <DensityToggle />
-      <a class="header__docs" :href="CATALOG_URL" target="_blank" rel="noopener">接口目录</a>
-      <button
-        type="button"
-        class="header__icon"
-        aria-label="快捷键帮助"
-        title="快捷键帮助（⌘/）"
-        @click="ui.openShortcuts()"
-      >
-        ?
-      </button>
     </div>
 
     <AuthControl />
     <ThemeToggle />
 
-    <div ref="moreWrap" class="header__morewrap">
+    <div ref="moreWrap" class="header__morewrap" @keydown.esc.stop="dismissMore">
       <button
         type="button"
         class="header__icon header__more-btn"
@@ -277,34 +260,10 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
   color: var(--text);
   background: var(--surface-3);
 }
-.header__badge {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  font-size: 10px;
-  font-weight: var(--fw-bold);
-  line-height: 16px;
-  text-align: center;
-  color: var(--primary-fg);
-  background: var(--primary);
-  border-radius: var(--radius-pill);
-}
-.header__docs {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  color: var(--text-subtle);
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
 /* 溢出菜单 */
 .header__morewrap {
   position: relative;
-  display: none;
+  display: inline-flex;
 }
 .header__pop {
   position: absolute;
@@ -348,16 +307,10 @@ a.header__pop-item:hover {
   color: var(--text-subtle);
 }
 
-/* 中屏以下：次要项收进 ⋯ */
+/* 中屏以下保留品牌图标 */
 @media (max-width: 1023px) {
   .header__title {
     display: none;
-  }
-  .header__inline {
-    display: none;
-  }
-  .header__morewrap {
-    display: inline-flex;
   }
 }
 @media (max-width: 640px) {
@@ -370,5 +323,9 @@ a.header__pop-item:hover {
   .header__search {
     min-width: 0;
   }
+}
+@media (max-width: 375px) {
+  .header { gap: 2px; padding-inline: 4px; }
+  .header__brand { display:none; }
 }
 </style>

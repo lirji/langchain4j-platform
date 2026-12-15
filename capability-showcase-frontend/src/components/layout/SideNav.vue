@@ -107,7 +107,7 @@ function clearFilter(): void {
 </script>
 
 <template>
-  <nav class="nav" aria-label="能力导航">
+  <nav class="nav" :class="{ 'nav--business': !developer }" aria-label="能力导航">
     <div class="nav__scroll">
       <div class="nav__search">
         <svg class="nav__search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.4-3.4" /></svg>

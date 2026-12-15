@@ -70,7 +70,8 @@ function download() {
   <div class="rt" role="region" :aria-label="caption ?? '结果表格'" tabindex="0">
     <div class="rt__tools">
       <input type="search" aria-label="筛选已加载数据" v-model="query" placeholder="筛选已加载数据" />
-      <span>{{ results.length }} / {{ rows.length }} 条</span>
+      <span role="status">{{ results.length }} / {{ rows.length }} 条</span>
+      <button v-if="query" class="btn btn--ghost" @click="query = ''">清除筛选</button>
       <button class="btn btn--ghost" :disabled="!results.length" @click="download">导出筛选结果 JSON</button>
     </div>
     <div class="rt__scroll" tabindex="0" aria-label="横向浏览结果">
@@ -105,6 +106,9 @@ function download() {
         </tbody>
       </table>
     </div>
+    <p v-if="!results.length" class="rt__empty">
+      {{ query ? '已加载的数据中没有匹配结果，请修改或清除筛选。' : '暂无数据' }}
+    </p>
     <PageNav :label="caption || '结果'" :page="page" :count="results.length" @change="go" />
   </div>
 </template>
@@ -119,9 +123,16 @@ function download() {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding: 10px 4px;
+  padding: 12px;
+}
+.rt__empty {
+  padding: 20px;
+  text-align: center;
+  color: var(--text-muted);
 }
 .rt__tools input {
+  flex: 1 1 200px;
+  min-width: 0;
   border: 1px solid var(--border);
   color: var(--text);
   background: var(--surface);
@@ -144,9 +155,6 @@ function download() {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-  /* 横滚可见性提示：右缘渐隐示意还有内容（纯视觉，不改交互） */
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), rgba(0, 0, 0, 0.35));
-  mask-image: linear-gradient(to right, #000 calc(100% - 20px), rgba(0, 0, 0, 0.35));
 }
 .rt:focus-visible {
   outline: none;

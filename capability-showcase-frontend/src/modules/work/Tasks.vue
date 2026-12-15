@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageNav from '../_shared/PageNav.vue'
+import { pageSize } from '../_shared/pagination'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { active, statuses, taskName, listJobs, useRead, type Job } from './read'
@@ -23,10 +25,12 @@ const filtered = computed(() =>
     (t) =>
       (status.value === 'active' ? active(t) : !status.value || t.status === status.value) &&
       (!kind.value || t.kind === kind.value) &&
-      [t.taskId, t.kind, taskName(t.kind)].some((v) => v?.toLowerCase().includes(search.value.trim().toLowerCase())),
+      [t.taskId, t.kind, taskName(t.kind)].some((v) =>
+        v?.toLowerCase().includes(search.value.trim().toLowerCase()),
+      ),
   ),
 )
-const last = computed(() => Math.max(1, Math.ceil(filtered.value.length / 15)))
+const last = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)))
 const page = computed(() => Math.min(last.value, Math.max(1, Math.floor(Number(route.query.page)) || 1)))
 function filter(key: string, value: string) {
   void router.replace({ query: { ...route.query, page: undefined, [key]: value || undefined } })
@@ -78,7 +82,7 @@ async function retry(job: Job) {
   try {
     const next = await governanceJson<Job>(path(job.taskId) + '/retry', session.runContext(signal), 'POST')
     if (signal.aborted || selected.value !== job.taskId) return
-    await router.push({ query: { id: next.taskId } })
+    await router.push({ query: { ...route.query, id: next.taskId } })
     if (!signal.aborted) void jobs.load()
   } catch (e) {
     if (!signal.aborted && selected.value === job.taskId) notice.value = humanizeError(e)
@@ -119,7 +123,8 @@ function reset() {
       <p v-else-if="detail.busy.value">加载中…</p>
       <div v-else-if="detail.data.value" class="stack">
         <div class="line">
-          <strong>{{ taskName(detail.data.value.kind) }} · {{ selected }}</strong><small>类型代码 {{detail.data.value.kind}}</small>
+          <strong>{{ taskName(detail.data.value.kind) }} · {{ selected }}</strong
+          ><small>类型代码 {{ detail.data.value.kind }}</small>
           <span class="state" :data-status="detail.data.value.status">{{
             statuses[detail.data.value.status] || detail.data.value.status
           }}</span>
@@ -160,7 +165,7 @@ function reset() {
       </div>
     </section>
     <section class="box">
-      <div class="row">
+      <div class="row toolbar">
         <input
           v-model="search"
           type="search"
@@ -183,7 +188,9 @@ function reset() {
           @change="filter('kind', ($event.target as HTMLSelectElement).value)"
         >
           <option value="">全部类型</option>
-          <option v-for="k in kinds" :key="k" :value="k">{{ taskName(k) }}{{taskName(k)!==k ? " ("+k+")":""}}</option>
+          <option v-for="k in kinds" :key="k" :value="k">
+            {{ taskName(k) }}{{ taskName(k) !== k ? ' (' + k + ')' : '' }}
+          </option>
         </select>
         <button class="link" @click="reset">重置</button>
       </div>
@@ -192,8 +199,8 @@ function reset() {
         {{ jobs.busy.value ? '正在加载…' : '没有符合条件的任务' }}
       </p>
       <template v-else>
-        <div class="scroll">
-          <table>
+        <div class="scroll" tabindex="0" aria-label="任务列表">
+          <table class="actions">
             <thead>
               <tr>
                 <th>任务类型</th>
@@ -205,36 +212,31 @@ function reset() {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="t in filtered.slice((page - 1) * 15, page * 15)" :key="t.taskId">
-                <td :title="t.kind">{{ taskName(t.kind) }}</td>
-                <td>{{ t.taskId }}</td>
-                <td>
+              <tr v-for="t in filtered.slice((page - 1) * pageSize, page * pageSize)" :key="t.taskId">
+                <td data-label="任务类型" :title="t.kind">{{ taskName(t.kind) }}</td>
+                <td data-label="任务 ID">{{ t.taskId }}</td>
+                <td data-label="状态">
                   <span class="state" :data-status="t.status">{{ statuses[t.status] || t.status }}</span>
                 </td>
-                <td>{{ knowledgeDate(t.createdAt) }}</td>
-                <td>{{ knowledgeDate(t.updatedAt) }}</td>
-                <td>
+                <td data-label="创建时间">{{ knowledgeDate(t.createdAt) }}</td>
+                <td data-label="更新时间">{{ knowledgeDate(t.updatedAt) }}</td>
+                <td data-label="操作">
                   <RouterLink
                     :to="{ query: { ...route.query, id: t.taskId } }"
                     @click="selected === t.taskId && detail.load()"
-                    >详情</RouterLink
+                    >{{ t.status === 'FAILED' ? '查原因' : '详情' }}</RouterLink
                   >
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <div class="row stack">
-          <span>共 {{ filtered.length }} 项 · {{ page }} / {{ last }}</span>
-          <div class="row" v-if="last > 1">
-            <button class="btn btn--ghost" :disabled="page <= 1" @click="filter('page', String(page - 1))">
-              上一页
-            </button>
-            <button class="btn btn--ghost" :disabled="page >= last" @click="filter('page', String(page + 1))">
-              下一页
-            </button>
-          </div>
-        </div>
+        <PageNav
+          label="任务"
+          :page="page"
+          :count="filtered.length"
+          @change="filter('page', String($event))"
+        />
       </template>
     </section>
   </div>

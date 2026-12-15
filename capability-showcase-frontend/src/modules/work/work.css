@@ -1,7 +1,7 @@
 .work {
   max-width: 1260px;
   margin: auto;
-  padding: clamp(16px, 2.5vw, 36px);
+  padding: clamp(16px, 2.5vw, 32px);
   color: var(--text);
   font-size: 14px;
   line-height: 1.6;
@@ -11,7 +11,7 @@
   margin: 0;
 }
 .work h1 {
-  font-size: clamp(23px, 2vw, 30px);
+  font-size: clamp(24px, 2vw, 28px);
   letter-spacing: -0.025em;
   font-weight: 700;
 }
@@ -34,8 +34,8 @@
 .work .box {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  margin-top: 20px;
+  border-radius: 12px;
+  margin-top: 16px;
   padding: 20px;
   min-width: 0;
   box-shadow: 0 3px 12px #1e3a8a05;
@@ -155,5 +155,137 @@
   .work td,
   .work th {
     padding: 10px 6px;
+  }
+}
+
+.work .work-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 18px;
+  border-bottom: 1px solid var(--border);
+  margin-top: 12px;
+}
+.work .work-tabs :is(button, a) {
+  padding: 9px 2px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+}
+.work .work-tabs :is([aria-pressed='true'], .router-link-exact-active, :hover) {
+  color: var(--primary);
+  border-bottom-color: currentColor;
+  font-weight: 600;
+}
+.work :is(.row, .line, .stack) > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.work :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, .btn) {
+  min-height: 38px;
+  padding-block: 6px;
+}
+.work :is(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--primary);
+}
+.work .toolbar input[type='search'] {
+  flex: 1 1 220px;
+}
+.work .toolbar select {
+  flex: 0 1 170px;
+}
+.work .actions tr > :last-child {
+  position: sticky;
+  right: 0;
+  background: var(--surface);
+  box-shadow: -1px 0 var(--border);
+  text-align: right;
+  min-width: 68px;
+  width: 1%;
+  white-space: nowrap;
+}
+.work .actions tr > th:last-child {
+  background: var(--surface-2);
+}
+.work .actions tr:hover td:last-child {
+  background: var(--surface);
+}
+.work :focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.work .btn.btn--primary {
+  color: var(--primary-fg);
+}
+.work [tabindex='-1'] {
+  scroll-margin-top: 16px;
+}
+.work .problem {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .work .toolbar select {
+    flex: 1 1 40%;
+  }
+  .work .work-tabs {
+    column-gap: 12px;
+  }
+  .work .work-tabs :is(button, a) {
+    min-height: 42px;
+  }
+}
+
+/* 手机上把有操作的业务表格按记录排版，保留完整字段与表头语义。 */
+@media (max-width: 640px) {
+  .work .actions,
+  .work .actions tbody {
+    display: block;
+  }
+  .work .actions thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .work .actions tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-top: 1px solid var(--border);
+    padding-block: 10px;
+    row-gap: 4px;
+    align-items: center;
+  }
+  .work .actions tbody tr td {
+    grid-column: 1/-1;
+    position: static;
+    padding: 2px 0;
+    border: 0;
+    min-width: 0;
+    max-width: none;
+    width: auto;
+    white-space: normal;
+    box-shadow: none;
+    font-size: 13px;
+  }
+  .work .actions tbody td:first-child {
+    grid-column: 1;
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .work .actions tbody td:last-child {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .work .actions tbody td:last-child :is(a, button) {
+    display: inline-block;
+    padding: 7px;
+  }
+  .work .actions td:not(:first-child, :last-child)::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+    margin-right: 12px;
   }
 }

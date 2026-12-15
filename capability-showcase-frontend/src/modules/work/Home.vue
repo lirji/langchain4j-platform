@@ -33,7 +33,7 @@ const counts = computed(() => {
 })
 const cards = computed(() => [
   {
-    label: '待我审批',
+    label: '租户待审批',
     value: inbox.data.value?.length,
     source: inbox,
     denied: !canApprove,
@@ -69,7 +69,7 @@ const cards = computed(() => [
 const tab = ref('最近任务')
 const recent = computed(() =>
   [...(jobs.data.value || [])]
-    .filter((j) => tab.value !== '失败任务' || j.status === 'FAILED')
+    .filter((j) => (tab.value === '进行中' ? active(j) : tab.value !== '失败任务' || j.status === 'FAILED'))
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
     .slice(0, 5),
 )
@@ -142,29 +142,29 @@ function refresh() {
       </section>
       <p v-if="docs.error.value" class="problem">文档数量未加载 · {{ docs.error.value }}</p>
     </template>
-    <nav class="box shortcuts" aria-label="常用操作">
-      <h2>常用操作</h2>
-      <RouterLink v-for="[icon, label, to] in shortcuts" :key="to" :to="to"
-        ><Icon :name="icon" />{{ label }}</RouterLink
-      >
-    </nav>
     <div class="panes" v-if="session.hasCredential">
       <section class="box queue">
         <div class="line">
-          <h2>我的任务</h2>
+          <h2>我的任务 <small>最近更新 · 最多 5 项</small></h2>
           <RouterLink to="/work/tasks">全部任务 →</RouterLink>
         </div>
         <div class="tabs">
-          <button v-for="t in ['最近任务', '失败任务']" :key="t" :aria-pressed="tab === t" @click="tab = t">
+          <button
+            v-for="t in ['最近任务', '失败任务', '进行中']"
+            :key="t"
+            :aria-pressed="tab === t"
+            @click="tab = t"
+          >
             {{ t }}
           </button>
         </div>
         <p v-if="jobs.error.value" class="problem">{{ jobs.error.value }}</p>
         <div v-else-if="recent.length" class="scroll" tabindex="0" role="region" aria-label="任务记录">
-          <table>
+          <table class="actions">
             <thead>
               <tr>
                 <th>任务类型</th>
+                <th>任务 ID</th>
                 <th>状态</th>
                 <th>更新于（北京时间）</th>
                 <th>操作</th>
@@ -172,14 +172,15 @@ function refresh() {
             </thead>
             <tbody>
               <tr v-for="job in recent" :key="job.taskId">
-                <td>{{ taskName(job.kind) }}</td>
-                <td>
+                <td data-label="任务类型">{{ taskName(job.kind) }}</td>
+                <td data-label="任务 ID">{{ job.taskId }}</td>
+                <td data-label="状态">
                   <span class="state" :data-status="job.status">{{
                     statuses[job.status] || job.status
                   }}</span>
                 </td>
-                <td>{{ knowledgeDate(job.updatedAt) }}</td>
-                <td>
+                <td data-label="更新于（北京时间）">{{ knowledgeDate(job.updatedAt) }}</td>
+                <td data-label="操作">
                   <RouterLink
                     :to="{ path: '/work/tasks', query: { id: job.taskId } }"
                     :aria-label="'查看任务 ' + job.taskId"
@@ -191,13 +192,21 @@ function refresh() {
           </table>
         </div>
         <p v-else class="empty">
-          {{ jobs.busy.value ? '正在加载任务…' : tab === '失败任务' ? '当前列表没有失败任务' : '暂无任务' }}
+          {{
+            jobs.busy.value
+              ? '正在加载任务…'
+              : tab === '失败任务'
+                ? '当前列表没有失败任务'
+                : tab === '进行中'
+                  ? '当前没有进行中的任务'
+                  : '暂无任务'
+          }}
         </p>
       </section>
       <aside>
         <section class="box approvals" v-if="canApprove">
           <div class="line">
-            <h2>审批待办</h2>
+            <h2>租户审批待办</h2>
             <RouterLink to="/work/approvals">全部待办 →</RouterLink>
           </div>
           <div
@@ -207,7 +216,7 @@ function refresh() {
             role="region"
             aria-label="审批列表"
           >
-            <table>
+            <table class="actions">
               <thead>
                 <tr>
                   <th>事项</th>
@@ -217,9 +226,9 @@ function refresh() {
               </thead>
               <tbody>
                 <tr v-for="t in inbox.data.value.slice(0, 5)" :key="t.taskId">
-                  <td>{{ t.name || '审批' }}</td>
-                  <td>{{ t.summary || t.taskId }}</td>
-                  <td>
+                  <td data-label="事项">{{ t.name || '审批' }}</td>
+                  <td data-label="摘要">{{ t.summary || t.taskId }}</td>
+                  <td data-label="操作">
                     <RouterLink
                       :to="{ path: '/work/approvals', query: { id: t.taskId } }"
                       :aria-label="'处理审批 ' + t.taskId"
@@ -231,7 +240,7 @@ function refresh() {
             </table>
           </div>
           <p v-else :class="inbox.error.value ? 'problem' : 'empty'">
-            {{ inbox.error.value || (inbox.busy.value ? '正在加载待办…' : '暂时没有需要你审批的事项') }}
+            {{ inbox.error.value || (inbox.busy.value ? '正在加载待办…' : '租户暂无待审批事项') }}
           </p>
         </section>
         <section v-if="breakdown.length" class="box distribution">
@@ -255,6 +264,12 @@ function refresh() {
         </section>
       </aside>
     </div>
+    <nav class="box shortcuts" aria-label="常用操作">
+      <h2>常用操作</h2>
+      <RouterLink v-for="[icon, label, to] in shortcuts" :key="to" :to="to"
+        ><Icon :name="icon" />{{ label }}</RouterLink
+      >
+    </nav>
   </div>
 </template>
 <style scoped>
@@ -375,7 +390,7 @@ function refresh() {
   background: var(--primary-soft);
 }
 .panes {
-  grid-template-columns: minmax(0, 1.57fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
 .panes aside {
@@ -411,16 +426,6 @@ function refresh() {
   font-size: 13px;
   padding: 11px 8px;
   min-width: 68px;
-}
-.desk tr > :last-child {
-  position: sticky;
-  right: 0;
-  background: var(--surface);
-  text-align: right;
-  min-width: 56px;
-}
-.desk tr > th:last-child {
-  background: var(--surface-2);
 }
 .queue :is(td, th) {
   white-space: nowrap;
@@ -495,7 +500,7 @@ function refresh() {
     font-size: 13px;
   }
   .panes aside {
-    grid-row: 1;
+    grid-row: auto;
   }
 }
 @container (max-width:340px) {

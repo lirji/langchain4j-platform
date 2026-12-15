@@ -16,19 +16,6 @@ const groups = [
     ],
   },
   {
-    name: '运营与管理',
-    icon: 'pulse',
-    items: [
-      ['接入与运行检查', '/work/readiness'],
-      ['插件市场', '/work/plugins'],
-      ['运营与审计', '/work/operations'],
-      ['模型路由', '/work/models'],
-      ['用量与费用', '/work/usage'],
-      ['账号与权限', '/work/access'],
-      ['渠道管理', '/m/channel'],
-    ],
-  },
-  {
     name: 'AI 应用',
     icon: 'agent',
     items: [
@@ -55,6 +42,25 @@ const groups = [
       ['知识审核与发布', '/work/review'],
       ['知识检索', '/m/rag/rag.query'],
       ['质量评测', '/work/quality'],
+    ],
+  },
+  {
+    name: '运营分析',
+    icon: 'pulse',
+    items: [
+      ['运营与审计', '/work/operations'],
+      ['用量与费用', '/work/usage'],
+    ],
+  },
+  { name: '组织管理', icon: 'workflow', items: [['账号与权限', '/work/access']] },
+  {
+    name: '系统管理',
+    icon: 'channel',
+    items: [
+      ['接入与运行检查', '/work/readiness'],
+      ['模型路由', '/work/models'],
+      ['插件市场', '/work/plugins'],
+      ['渠道管理', '/m/channel'],
     ],
   },
 ]
@@ -148,7 +154,7 @@ a {
   align-items: center;
   color: var(--text);
   text-decoration: none;
-  padding: 8px 39px;
+  padding: 8px 4px 8px 31px;
   font-size: 14px;
   border-radius: 8px;
 }
