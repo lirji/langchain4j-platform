@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import PagedList from '../_shared/PagedList.vue'
-import {pageSize} from '../_shared/pagination'
+import { pageSize } from '../_shared/pagination'
 import ReleasePreview from './ReleasePreview.vue'
 import ReleaseImpact from './ReleaseImpact.vue'
 import AssetPicker from './AssetPicker.vue'
@@ -21,6 +21,7 @@ const noun = props.kind === 'agent' ? '智能体' : '应用'
 const steps =
   props.kind === 'agent' ? ['基础配置', '调试效果', '发布设置'] : ['绑定智能体', '发布设置', '调用与密钥']
 const tab = ref(steps[0])
+const choosing = ref(true)
 const editor = ref<HTMLElement>()
 const session = useSessionStore(),
   request = useAbortable(),
@@ -121,9 +122,15 @@ async function refreshLive() {
   }
 }
 watch(draft, refreshLive, { flush: 'sync' })
+function toggleList() {
+  choosing.value = !choosing.value
+  secret.value = ''
+  if (!choosing.value) focusEditor()
+}
 function focusEditor() {
   void nextTick(() => {
-    if (window.matchMedia?.('(max-width: 800px)').matches) editor.value?.scrollIntoView?.({ block: 'start' })
+    editor.value?.focus({ preventScroll: true })
+    editor.value?.scrollIntoView?.({ block: 'start' })
   })
 }
 function switchStep(step: string) {
@@ -138,6 +145,7 @@ function leave() {
 onBeforeRouteLeave(leave)
 function choose(v?: Asset) {
   if (busy.value || !leave()) return
+  choosing.value = false
   tab.value = steps[0]
   focusEditor()
   draft.value = v
@@ -366,11 +374,17 @@ function clearRuns() {
     <p v-if="catalog.error.value || items.error.value || plugins.error.value" class="problem">
       {{ catalog.error.value || items.error.value || plugins.error.value }}
     </p>
-    <div class="columns">
-      <section class="box stack sidebar">
+    <div class="line stack-actions">
+      <button v-if="draft" class="link" :disabled="busy" @click="toggleList">
+        {{ choosing ? '返回编辑' : '切换配置' }}
+      </button>
+      <button v-if="permitted" class="btn btn--primary" :disabled="busy" @click="choose()">新建</button>
+    </div>
+    <div>
+      <section v-show="choosing" class="box stack sidebar">
         <div class="line">
-          <button v-if="permitted" class="btn btn--primary" :disabled="busy" @click="choose()">新建</button
-          ><span v-else>管理员可维护</span><button class="link" @click="items.load">刷新</button>
+          <h2>配置列表</h2>
+          <span v-if="!permitted">管理员可维护</span><button class="link" @click="items.load">刷新</button>
         </div>
         <div class="finder">
           <input
@@ -388,7 +402,7 @@ function clearRuns() {
         <div v-if="filtered?.length" class="cards">
           <button
             class="card"
-            v-for="v in filtered.slice(0,pageSize)"
+            v-for="v in filtered.slice(0, pageSize)"
             :key="v.id"
             :aria-pressed="v.id === draft?.id"
             :disabled="busy"
@@ -401,15 +415,19 @@ function clearRuns() {
         <p v-if="!filtered?.length && !items.error.value" class="muted">
           {{ items.busy.value ? '正在加载…' : '本页暂无匹配配置' }}
         </p>
-        <div class="row" v-if="offset || (filtered?.length??0)>pageSize">
-          <button class="link" :disabled="offset === 0" @click="turn(offset - pageSize)">上一页</button
-          >第 {{offset/pageSize+1}} 页<button class="link" :disabled="(filtered?.length??0)<=pageSize" @click="turn(offset + pageSize)">
+        <div class="row" v-if="offset || (filtered?.length ?? 0) > pageSize">
+          <button class="link" :disabled="offset === 0" @click="turn(offset - pageSize)">上一页</button>第
+          {{ offset / pageSize + 1 }} 页<button
+            class="link"
+            :disabled="(filtered?.length ?? 0) <= pageSize"
+            @click="turn(offset + pageSize)"
+          >
             下一页
           </button>
         </div>
       </section>
 
-      <section class="box stack editor" ref="editor">
+      <section v-show="!choosing || !draft" class="box stack editor" ref="editor" tabindex="-1">
         <div v-if="!draft && guided" class="guide">
           <Icon :name="kind === 'agent' ? 'agent' : 'upload'" />
           <h2>{{ kind === 'agent' ? '创建一个能完成具体任务的智能体' : '把智能体发布为可调用的应用' }}</h2>
@@ -434,7 +452,6 @@ function clearRuns() {
               </p>
             </li>
           </ol>
-          <button class="btn btn--primary" @click="choose()">新建{{ noun }}</button>
         </div>
         <p v-else-if="!draft" class="empty">选择已有配置或新建{{ title }}。</p>
         <template v-else>
@@ -651,24 +668,31 @@ function clearRuns() {
             :key="draft.id + draft.revision"
             :id="draft.id"
           />
-          <PagedList v-if="!guided || tab === steps[0]" :rows="versions ?? []" label="配置版本" v-slot="{items:subset}"><details v-for="v in subset" :key="v.revision">
-            <summary>v{{ v.revision }} · {{ states[v.state] }} · {{ knowledgeDate(v.createdAt) }}</summary>
-            <div class="comparison" v-if="v.config.prompt">
-              <section>
-                <b>历史 v{{ v.revision }}</b>
-                <pre>{{ v.config.prompt }}</pre>
-              </section>
-              <section>
-                <b>当前编辑区</b>
-                <pre>{{ draft.config.prompt }}</pre>
-              </section>
-            </div>
-            <details>
-              <summary>完整配置</summary>
-              <pre>{{ JSON.stringify(v.config, null, 2) }}</pre>
-            </details>
-            <button class="link" :disabled="busy" @click="restore(v)">恢复到编辑区</button>
-          </details></PagedList>
+          <details v-if="(!guided || tab === steps[0]) && versions?.length">
+            <summary>历史版本 · {{ versions.length }}</summary>
+            <PagedList :rows="versions ?? []" label="配置版本" v-slot="{ items: subset }"
+              ><details v-for="v in subset" :key="v.revision">
+                <summary>
+                  v{{ v.revision }} · {{ states[v.state] }} · {{ knowledgeDate(v.createdAt) }}
+                </summary>
+                <div class="comparison" v-if="v.config.prompt">
+                  <section>
+                    <b>历史 v{{ v.revision }}</b>
+                    <pre>{{ v.config.prompt }}</pre>
+                  </section>
+                  <section>
+                    <b>当前编辑区</b>
+                    <pre>{{ draft.config.prompt }}</pre>
+                  </section>
+                </div>
+                <details>
+                  <summary>完整配置</summary>
+                  <pre>{{ JSON.stringify(v.config, null, 2) }}</pre>
+                </details>
+                <button class="link" :disabled="busy" @click="restore(v)">恢复到编辑区</button>
+              </details></PagedList
+            >
+          </details>
           <section class="stack" v-if="kind === 'app' && tab === '调用与密钥'">
             <p v-if="!live">应用发布生效后可查看调用示例并生成密钥。</p>
             <template v-else>
@@ -817,11 +841,9 @@ Content-Type: application/json
 .comparison pre {
   white-space: pre-wrap;
 }
-.columns {
-  display: grid;
-  grid-template-columns: minmax(210px, 1fr) minmax(0, 2.5fr);
-  gap: 18px;
-  align-items: start;
+.stack-actions {
+  margin-top: 12px;
+  justify-content: flex-end;
 }
 fieldset {
   border: 0;
@@ -847,12 +869,6 @@ label,
   border-color: var(--primary);
   background: var(--primary-soft);
 }
-@media (max-width: 800px) {
-  .columns {
-    display: block;
-  }
-}
-
 .market {
   display: flex;
   align-items: center;
@@ -860,9 +876,7 @@ label,
 .cards {
   display: grid;
   gap: 8px;
-  max-height: 55vh;
-  overflow: auto;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 }
 .finder {
   display: grid;

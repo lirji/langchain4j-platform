@@ -59,6 +59,14 @@ const inboxLoaded = ref(false)
 const selectedTaskId = ref<string | null>(props.initialId || null)
 const search = ref('')
 const unclaimed = ref(false)
+const returned = ref(false)
+const listPanel = ref<HTMLElement>()
+async function backToInbox(){
+  returned.value=true
+  selectedTaskId.value=null
+  await nextTick()
+  listPanel.value?.focus()
+}
 const detailPanel = ref<HTMLElement>()
 const available = computed(() => inboxTasks.value.filter(t => !t.assignee).length)
 const listGate = computed(() => tasksListCap.value && executionGate(tasksListCap.value, session.permissionContext()))
@@ -67,6 +75,7 @@ watch(() => props.initialId, id => {
   if (!props.inboxOnly) return
   search.value = ''
   unclaimed.value = false
+  returned.value=false
   selectedTaskId.value = id || null
   if (canAct.value) void refreshInbox()
 })
@@ -199,12 +208,12 @@ async function loadInbox(clearMessages: boolean): Promise<void> {
     inboxTasks.value = parseInbox(data)
     inboxLoaded.value = true
     // 深链过期后即使再次刷新，也不替用户选中另一笔审批。
-    if (props.inboxOnly && !selectedTaskId.value && props.initialId) selectedTaskId.value = props.initialId
+    if (props.inboxOnly && !returned.value && !selectedTaskId.value && props.initialId) selectedTaskId.value = props.initialId
     if (!inboxTasks.value.some((t) => t.taskId === selectedTaskId.value)) {
       if (props.inboxOnly && selectedTaskId.value) {
         selectedTaskId.value = null
         if (clearMessages) actionNote.value = '该任务已不在待办列表，请重新选择。'
-      } else selectedTaskId.value = taskPage.value[0]?.taskId ?? null
+      } else selectedTaskId.value = props.inboxOnly && (returned.value || inboxTasks.value.length !== 1) ? null : taskPage.value[0]?.taskId ?? null
     }
     const index=visibleTasks.value.findIndex(t=>t.taskId===selectedTaskId.value)
     if(index>=0) locate(index)
@@ -288,7 +297,7 @@ const approveScopeHint = computed(() => {
   />
 
   <!-- 工作台着陆：发起 → 待办工作台(主从) → 实例 → 危险区 -->
-  <div v-else class="wf">
+  <div v-else class="wf" :class="{ 'wf--inbox': inboxOnly }">
     <ModuleHeader v-if="!inboxOnly" :module-id="moduleId" />
 
     <!-- ① 发起退款流程（可折叠） -->
@@ -379,16 +388,30 @@ const approveScopeHint = computed(() => {
 
       <p v-if="!session.hasCredential" class="wf__nokey">请先登录 才能拉取待办。</p>
 
-      <div v-if="!denied && (!inboxOnly || session.hasCredential)" class="wf__md">
+      <div v-if="!denied && (!inboxOnly || session.hasCredential)" :class="inboxOnly ? 'work inbox' : 'wf__md'">
         <!-- 主：待办清单 -->
-        <div class="wf__master">
+        <div v-show="!inboxOnly || !selectedTask" ref="listPanel" tabindex="-1" class="wf__master">
           <div v-if="inboxOnly && inboxLoaded" class="wf__row-actions">
             <strong>租户待办 {{ inboxTasks.length }} · 待认领 {{ available }}</strong>
             <input class="form-control" v-model="search" type="search" placeholder="搜索任务、摘要或认领人" aria-label="搜索待办" />
             <label><input type="checkbox" v-model="unclaimed" /> 仅待认领</label>
             <span v-if="search || unclaimed">匹配 {{ visibleTasks.length }} 项</span>
           </div>
-          <ul v-if="visibleTasks.length" class="wf__tasklist" aria-live="polite" role="listbox">
+          <div v-if="inboxOnly && visibleTasks.length" class="scroll" tabindex="0" aria-label="租户审批列表">
+          <table class="actions">
+            <thead><tr><th>事项</th><th>认领状态</th><th>认领人</th><th>优先级</th><th>申请摘要</th><th>任务 ID</th><th>流程 ID</th><th>操作</th></tr></thead>
+            <tbody><tr v-for="t in taskPage" :key="t.taskId">
+              <td data-label="事项">{{t.name || '审批任务'}}</td>
+              <td data-label="认领状态">{{t.assignee?'已认领':'待认领'}}</td>
+              <td data-label="认领人">{{t.assignee || '—'}}</td>
+              <td data-label="优先级">{{t.priority ? prioLabel(t.priority) : '—'}}</td>
+              <td data-label="申请摘要"><span class="wf__summary">{{t.summary || '—'}}</span></td>
+              <td data-label="任务 ID">{{t.taskId}}</td><td data-label="流程 ID">{{t.instanceId || '—'}}</td>
+              <td data-label="操作"><button class="link" :disabled="!!busyKey" :aria-label="'核对任务 '+t.taskId" @click="selectTask(t.taskId)">核对</button></td>
+            </tr></tbody>
+          </table>
+          </div>
+          <ul v-else-if="visibleTasks.length" class="wf__tasklist" aria-live="polite" role="listbox">
             <li v-for="t in taskPage" :key="t.taskId">
               <button
                 type="button"
@@ -405,7 +428,6 @@ const approveScopeHint = computed(() => {
                   </span>
                   <strong class="wf__task-name">{{ t.name ?? '审批任务' }}</strong>
                 </span>
-                <span v-if="inboxOnly && t.summary" class="wf__summary">{{ t.summary }}</span>
                 <code class="wf__id wf__id--block">任务 {{ t.taskId }}</code>
                 <span v-if="t.assignee" class="wf__assignee">已认领 @{{ t.assignee }}</span>
                 <span v-else class="wf__unassigned">未认领</span>
@@ -431,9 +453,9 @@ const approveScopeHint = computed(() => {
         </div>
 
         <!-- 从：任务详情 + 审批动作（桌面吸顶） -->
-        <div class="wf__detail">
+        <div v-if="!inboxOnly || selectedTask" class="wf__detail">
           <div v-if="selectedTask" ref="detailPanel" tabindex="-1" class="wf__detail-card">
-            <div class="wf__detail-head">
+            <button v-if="inboxOnly" class="link" :disabled="!!busyKey" @click="backToInbox">← 返回待办列表</button><div class="wf__detail-head">
               <span
                 v-if="selectedTask.priority"
                 class="wf__prio"
@@ -687,6 +709,21 @@ const approveScopeHint = computed(() => {
   margin-bottom: var(--space-3);
 }
 
+.wf--inbox { max-width:1260px; padding:clamp(16px,2.5vw,32px); }
+.wf--inbox :deep(.wb-sec__title) { font-size:clamp(24px,2vw,28px); }
+.work.inbox { padding:0; max-width:none; min-width:0; }
+.inbox .wf__master {
+  background:var(--surface);
+  padding:clamp(14px,2vw,20px);
+  border:1px solid var(--border);
+  border-radius:12px;
+}
+.inbox .wf__master input[type=search] { width:auto; flex:1 1 220px; min-width:0; }
+.inbox .wf__detail-card { background:var(--surface); box-shadow:none; }
+.inbox .wf__detail-card code { overflow-wrap:anywhere; }
+.inbox .wf__detail { position:static; }
+.inbox .wf__detail-head { margin-top: 16px; }
+.inbox .actions td:nth-child(5) { min-width:180px; }
 /* ── 主从工作台布局 ── */
 .wf__md {
   display: grid;

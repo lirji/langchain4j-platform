@@ -29,7 +29,7 @@ function select(id: string) {
 <template>
   <fieldset class="stack" @input.stop @change.stop>
     <legend>{{ label }}</legend>
-    <div class="line">
+    <div class="row toolbar">
       <input
         type="search"
         v-model="text"

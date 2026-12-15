@@ -3,7 +3,7 @@ import PagedList from '../_shared/PagedList.vue'
 import OperationsReport from './OperationsReport.vue'
 import { useAuthStore } from '../../stores/auth'
 import DepartmentBudget from './DepartmentBudget.vue'
-import { computed, ref, onMounted, nextTick } from 'vue'
+import { computed, ref, watch, nextTick, inject } from 'vue'
 import { governanceJson } from '../../api/governanceTransport'
 import { humanizeError } from '../../api/errors'
 import { useSessionStore } from '../../stores/session'
@@ -12,10 +12,9 @@ import { knowledgeDate } from '../rag/knowledgePresentation'
 import { root } from './assets'
 import { rows, useRead } from './read'
 import ResultTable from '../_shared/ResultTable.vue'
-onMounted(() => {
-  const target = location.hash.slice(1)
-  if (target === 'quota' || target === 'department') document.getElementById(target)?.focus()
-})
+import { routeLocationKey, routerKey } from 'vue-router'
+const route = inject(routeLocationKey, null)
+const router = inject(routerKey, null)
 interface Event {
   at: number
   user: string
@@ -48,11 +47,33 @@ const offset = ref(0),
 const auth = useAuthStore()
 const allowed =
   session.credentialMode !== 'bearer' || auth.hasScope('usage.read') || auth.hasScope('role-admin')
-const events = useRead((ctx) => rows<Event>(root + '/events?offset=' + offset.value, ctx), allowed)
+const events = useRead((ctx) => rows<Event>(root + '/events?offset=' + offset.value, ctx), false)
+const panels = ['调用概览', '调用记录', '操作审计', '配额管理']
+const panel = ref(allowed ? '调用概览' : '配额管理')
+const visitedQuota = ref(!allowed)
+function openPanel(name: string) {
+  if (panel.value === name) return
+  panel.value = name
+  if (name === '调用记录' || name === '操作审计') selectMode(name)
+  if (route?.hash && name !== '配额管理') void router?.replace({ query: route.query, hash: '' })
+}
+watch(
+  () => route?.hash,
+  async (hash) => {
+    if (hash !== '#department' && hash !== '#quota') return
+    panel.value = '配额管理'
+    await nextTick()
+    const target = document.getElementById(hash.slice(1))
+    target?.focus()
+    target?.scrollIntoView?.({ block: 'start' })
+  },
+  { immediate: true },
+)
 const logPanel = ref<HTMLElement>()
 const windowDays = ref(1)
 const cutoff = ref(0)
 async function showFailures(days: number) {
+  panel.value = '调用记录'
   windowDays.value = days
   mode.value = '模型失败'
   turn(0)
@@ -60,8 +81,19 @@ async function showFailures(days: number) {
   logPanel.value?.focus()
   logPanel.value?.scrollIntoView({ block: 'start' })
 }
-const quota = useRead((ctx) =>
-  governanceJson<Quota>(root + '/quota?user=' + encodeURIComponent(user.value.trim()), ctx),
+const quota = useRead(
+  (ctx) => governanceJson<Quota>(root + '/quota?user=' + encodeURIComponent(user.value.trim()), ctx),
+  !allowed,
+)
+// 首次进入配额时再读取，切回概览仍保留部门查询和编辑中的上限。
+watch(
+  panel,
+  (name) => {
+    if (name !== '配额管理' || visitedQuota.value) return
+    visitedQuota.value = true
+    void quota.load()
+  },
+  { immediate: true },
 )
 const traceInput = ref(''),
   trace = ref('')
@@ -139,26 +171,35 @@ function turn(n: number) {
       <h1>运营与审计</h1>
       <RouterLink to="/work/usage">当日预算</RouterLink>
     </header>
-    <OperationsReport v-if="allowed" @failures="showFailures" />
+    <nav class="work-tabs" v-if="allowed" aria-label="运营视图">
+      <button v-for="name in panels" :key="name" :aria-pressed="panel === name" @click="openPanel(name)">
+        {{ name }}
+      </button>
+    </nav>
+    <OperationsReport v-if="allowed" v-show="panel === '调用概览'" @failures="showFailures" />
     <p v-else class="box">查看租户报表和调用记录需要 usage.read 权限或管理员角色。仍可在下方查看个人配额。</p>
-    <template v-if="allowed">
+    <template v-if="allowed && (panel === '调用记录' || panel === '操作审计')">
       <section ref="logPanel" tabindex="-1" class="box stack">
         <div class="line">
-          <div class="row">
+          <h2 v-if="panel === '操作审计'">操作审计</h2>
+          <div v-else class="row">
             <button
-              v-for="t in ['调用记录', '模型失败', '操作审计']"
+              v-for="t in ['调用记录', '模型失败']"
               :key="t"
               class="btn"
               :class="mode === t ? 'btn--primary' : 'btn--ghost'"
               @click="selectMode(t)"
             >
-              {{ t }}
+              {{ t === '调用记录' ? '全部调用' : t }}
             </button>
           </div>
           <button class="link" @click="turn(0)">刷新</button>
         </div>
         <small
-          >已认证网关访问与对话服务模型调用，最多保留最近 30 天的 1 万条记录，每批 500
+          >北京时间 ·
+          {{
+            panel === '操作审计' ? '排除 GET 请求和模型调用' : '已认证网关访问与对话服务模型调用'
+          }}，最多保留最近 30 天的 1 万条记录，每批 500
           条。筛选和导出仅作用于当前批次。可将请求标识粘贴到下方查询调用链。</small
         >
         <label v-if="mode === '模型失败'"
@@ -212,39 +253,46 @@ function turn(n: number) {
         >
       </section>
     </template>
-    <section id="quota" tabindex="-1" class="box stack">
-      <h2>每日请求配额</h2>
-      <p v-if="quota.error.value" class="problem">{{ quota.error.value }}</p>
-      <template v-if="quota.data.value"
-        ><p>
-          租户 {{ quota.data.value.tenantUsed < 0 ? '用量受限' : quota.data.value.tenantUsed }} /
-          {{ quota.data.value.tenantLimit || '不限' }}　{{ quota.data.value.user }} ·
-          {{ quota.data.value.userUsed }} / {{ quota.data.value.userLimit || '不限' }}
-        </p>
-        <small
-          >北京时间零点重置。计入对话、智能体、分析、提取、视觉与语音模块的 POST
-          请求，工作台只计生成与探测。与 Token 预算分别生效。</small
+    <div v-if="visitedQuota" v-show="panel === '配额管理'">
+      <section id="quota" tabindex="-1" class="box stack">
+        <div class="line">
+          <h2>每日请求配额</h2>
+          <button class="link" :disabled="saving || quota.busy.value" @click="quota.load">刷新配额</button>
+        </div>
+        <p v-if="quota.busy.value" role="status">正在读取配额…</p>
+        <p v-if="quota.error.value" class="problem">{{ quota.error.value }}</p>
+        <template v-if="quota.data.value"
+          ><p>
+            租户 {{ quota.data.value.tenantUsed < 0 ? '用量受限' : quota.data.value.tenantUsed }} /
+            {{ quota.data.value.tenantLimit || '不限' }}　{{ quota.data.value.user }} ·
+            {{ quota.data.value.userUsed }} / {{ quota.data.value.userLimit || '不限' }}
+          </p>
+          <small
+            >北京时间零点重置。计入对话、智能体、分析、提取、视觉与语音模块的 POST
+            请求，工作台只计生成与探测。与 Token 预算分别生效。</small
+          >
+          <template v-if="quota.data.value.admin"
+            ><form class="row" @submit.prevent="quota.load">
+              <input placeholder="用户 ID，留空查本人" v-model="user" maxlength="128" /><button
+                class="btn btn--ghost"
+                :disabled="saving"
+              >
+                查询用户
+              </button>
+            </form>
+            <div class="row">
+              <label
+                >新上限（0 为不限）
+                <input type="number" min="0" max="100000000" v-model.number="edit" /></label
+              ><button class="btn btn--ghost" :disabled="saving" @click="update(false)">
+                修改 {{ quota.data.value.user }} 配额</button
+              ><button class="btn btn--ghost" :disabled="saving" @click="update(true)">修改租户配额</button>
+            </div></template
+          ></template
         >
-        <template v-if="quota.data.value.admin"
-          ><form class="row" @submit.prevent="quota.load">
-            <input placeholder="用户 ID，留空查本人" v-model="user" maxlength="128" /><button
-              class="btn btn--ghost"
-              :disabled="saving"
-            >
-              查询用户
-            </button>
-          </form>
-          <div class="row">
-            <label
-              >新上限（0 为不限） <input type="number" min="0" max="100000000" v-model.number="edit" /></label
-            ><button class="btn btn--ghost" :disabled="saving" @click="update(false)">
-              修改 {{ quota.data.value.user }} 配额</button
-            ><button class="btn btn--ghost" :disabled="saving" @click="update(true)">修改租户配额</button>
-          </div></template
-        ></template
-      >
-      <p role="status">{{ note }}</p>
-    </section>
-    <DepartmentBudget id="department" tabindex="-1" />
+        <p role="status">{{ note }}</p>
+      </section>
+      <DepartmentBudget id="department" tabindex="-1" />
+    </div>
   </div>
 </template>

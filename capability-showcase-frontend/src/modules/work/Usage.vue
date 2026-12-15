@@ -67,7 +67,7 @@ const calls = computed(() =>
           <span>每日预算 · {{ data.enforced ? '超额拦截' : '未启用拦截' }}</span
           ><strong>{{ data.budget.toLocaleString() }} Token</strong>
         </div>
-        <p v-if="data.used != null" role="status">
+        <p v-if="data.used != null" role="status" :class="data.used >= data.budget ? 'problem' : 'state'">
           {{
             data.used >= data.budget
               ? '已达到每日预算'
@@ -76,7 +76,7 @@ const calls = computed(() =>
           <span v-if="data.budget > 0"> · 已使用 {{ Math.floor((data.used * 100) / data.budget) }}%</span>
         </p>
         <div class="line divider">
-          <span>按配置价格估算</span
+          <span>预估费用 · 不用于结算</span
           ><strong>{{
             data.usd == null
               ? '未启用成本计量或未配置单价'
@@ -85,6 +85,7 @@ const calls = computed(() =>
                 (data.currency || 'USD')
           }}</strong>
         </div>
+        <RouterLink to="/work/operations#quota">查看请求次数配额 →</RouterLink>
         <p class="muted">
           当日计数与运营账本范围不同，请勿相加。Token 统计范围为{{
             data.tokenStore === 'redis' ? '共用此 Redis 计数器的服务' : '当前服务实例'
@@ -96,14 +97,16 @@ const calls = computed(() =>
         </p>
       </template>
     </section>
-    <section class="box stack">
-      <div class="line">
-        <h2>本次会话的调试记录</h2>
-        <label><input type="checkbox" v-model="failed" /> 只看未成功</label>
+    <details class="box">
+      <summary>本次会话的调试记录 · 仅当前浏览器</summary>
+      <div class="stack">
+        <div class="line">
+          <label><input type="checkbox" v-model="failed" /> 只看未成功</label>
+        </div>
+        <p class="muted">仅当前浏览器保留通用调试器最近 50 次调用。刷新或切换身份后清空。</p>
+        <ResultTable v-if="calls.length" :rows="calls" />
+        <p v-else class="empty">没有匹配的调用记录</p>
       </div>
-      <p class="muted">仅当前浏览器保留通用调试器最近 50 次调用。刷新或切换身份后清空。</p>
-      <ResultTable v-if="calls.length" :rows="calls" />
-      <p v-else class="empty">没有匹配的调用记录</p>
-    </section>
+    </details>
   </div>
 </template>

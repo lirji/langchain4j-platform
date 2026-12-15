@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { pageSize } from '../_shared/pagination'
+import { onBeforeRouteLeave } from 'vue-router'
 import { computed, ref } from 'vue'
 import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
@@ -19,6 +20,7 @@ const me = useRead(
   !bearer,
 )
 const identity = computed(() => (bearer ? auth.user : me.data.value))
+const personal = ref(true)
 const tabs = { users: '成员', roles: '角色', groups: '用户组', tenants: '租户' }
 type Tab = keyof typeof tabs
 const tab = ref<Tab>('users')
@@ -55,6 +57,7 @@ const { data, busy, load, error } = useRead(
 const entries = computed(() => (tab.value === 'users' ? data.value?.slice(0, pageSize) : data.value))
 function select(key: Tab, position = 0) {
   if (writing.value || !discard()) return
+  personal.value = false
   target.value = ''
   editRow.value = undefined
   message.value = ''
@@ -113,6 +116,7 @@ const dirty = computed(() => !!editRow.value && !!(added.value.length || removed
 function discard() {
   return !dirty.value || confirm('离开将放弃 ' + target.value + ' 未保存的修改，确定继续？')
 }
+onBeforeRouteLeave(() => !writing.value && discard())
 const scopeNames: Record<string, string> = {
   approve: '流程审批',
   'role-admin': '目录与配额管理',
@@ -232,7 +236,19 @@ async function commit() {
 <template>
   <div class="work">
     <h1>账号与权限</h1>
-    <section class="box stack">
+    <nav class="work-tabs" aria-label="权限管理" v-if="identity?.scopes.includes('role-admin')">
+      <button :aria-pressed="personal" :disabled="writing" @click="personal = true">本人权限</button>
+      <button
+        v-for="(label, key) in tabs"
+        :key="key"
+        :aria-pressed="!personal && tab === key"
+        :disabled="writing"
+        @click="personal && tab === key && data ? (personal = false) : select(key)"
+      >
+        {{ label }}
+      </button>
+    </nav>
+    <section v-show="personal || !identity?.scopes.includes('role-admin')" class="box stack">
       <div class="line">
         <h2>当前身份</h2>
         <button class="link" v-if="!bearer" :disabled="me.busy.value || writing || dirty" @click="me.load">
@@ -271,20 +287,9 @@ async function commit() {
         }}{{ bearer ? '调整权限后请重新登录。' : '调整后请刷新身份。' }}以服务端校验为准。
       </p>
     </section>
-    <section v-if="identity?.scopes?.includes('role-admin')" class="box stack">
+    <section v-show="!personal" v-if="identity?.scopes?.includes('role-admin')" class="box stack">
       <h2>平台本地账号目录</h2>
       <p class="muted">这里只修改平台本地目录，不会变更 Casdoor 组织权限。保存需要服务端开启管理写入。</p>
-      <div class="row">
-        <button
-          v-for="(label, key) in tabs"
-          :key="key"
-          class="btn"
-          :class="tab === key ? 'btn--primary' : 'btn--ghost'"
-          @click="select(key)"
-        >
-          {{ label }}
-        </button>
-      </div>
       <template v-if="data?.length && (tab === 'users' || tab === 'roles')">
         <label
           >编辑{{ tab === 'users' ? '成员角色' : '角色权限' }}

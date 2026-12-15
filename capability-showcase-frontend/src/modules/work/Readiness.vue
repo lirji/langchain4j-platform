@@ -80,7 +80,7 @@ const report = useRead(async (ctx) => {
           count('FAILED'),
       ]
     }),
-    inspect(ctx, '个人请求配额', '/work/operations', async () => {
+    inspect(ctx, '个人请求配额', '/work/operations#quota', async () => {
       const q = await governanceJson<{ userUsed: number; userLimit: number }>(root + '/quota', ctx)
       return [
         q.userLimit && q.userUsed >= q.userLimit

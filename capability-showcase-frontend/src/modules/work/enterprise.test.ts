@@ -513,3 +513,47 @@ it('流程详情只显示目标记录，未授权的已办链接不会发出详�
   )
   denied.unmount()
 })
+
+it('多笔待办先展示列表，返回后保留筛选和按任务隔离的意见', async () => {
+  const tasks = [
+    { taskId: 'A', summary: '订单甲' },
+    { taskId: 'B', summary: '订单乙', assignee: 'alice' },
+  ]
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse(tasks)))
+  const view = mount(WorkflowDeskView, { props: { moduleId: 'workflow', inboxOnly: true }, global })
+  await flushPromises()
+  expect(view.find('textarea').exists()).toBe(false)
+  await view.get('[aria-label="搜索待办"]').setValue('订单')
+  await view.get('[aria-label="核对任务 A"]').trigger('click')
+  await view.get('textarea').setValue('甲的意见')
+  await buttonByText(view, '← 返回待办列表').trigger('click')
+  expect((view.get('[aria-label="搜索待办"]').element as HTMLInputElement).value).toBe('订单')
+  await view.get('[aria-label="核对任务 B"]').trigger('click')
+  expect((view.get('textarea').element as HTMLTextAreaElement).value).toBe('')
+  await buttonByText(view, '← 返回待办列表').trigger('click')
+  await view.get('[aria-label="核对任务 A"]').trigger('click')
+  expect((view.get('textarea').element as HTMLTextAreaElement).value).toBe('甲的意见')
+  view.unmount()
+})
+
+it('运营概览不预读事件和配额，切换审计排除模型和 GET 记录', async () => {
+  const calls = vi.fn(async (url: string) =>
+    jsonResponse(
+      url.includes('/events?')
+        ? ['GET', 'MODEL', 'PUT'].map((operation) => ({ operation, at: 1, status: 200 }))
+        : [],
+    ),
+  )
+  vi.stubGlobal('fetch', calls)
+  const view = mount(Governance, { global })
+  await flushPromises()
+  expect(calls.mock.calls.some(([url]) => /events|quota|departments/.test(url))).toBe(false)
+  await buttonByText(view, '操作审计').trigger('click')
+  await flushPromises()
+  expect(view.findAll('tbody tr')).toHaveLength(1)
+  expect(view.get('tbody').text()).toContain('PUT')
+  await buttonByText(view, '调用记录').trigger('click')
+  await flushPromises()
+  expect(view.findAll('tbody tr')).toHaveLength(3)
+  view.unmount()
+})
