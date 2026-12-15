@@ -33,6 +33,24 @@ class WorkflowControllerTest {
     }
 
     @Test
+    void historyUsesOriginalDefaultsAndRequiresApprovalForHandledRows() throws Exception {
+        var service = mock(WorkflowService.class);
+        var mvc = standaloneSetup(new WorkflowController(service)).build();
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
+        mvc.perform(get("/workflow/history")).andExpect(status().isOk());
+        verify(service).history(false, 0, 30);
+        mvc.perform(get("/workflow/history/123")).andExpect(status().isOk());
+        verify(service).historyDetail(false, "123");
+        mvc.perform(get("/workflow/history/123?handled=true")).andExpect(status().isForbidden());
+        mvc.perform(get("/workflow/history?handled=true")).andExpect(status().isForbidden());
+        TenantContext.set(new TenantContext.Tenant("acme", "bob", Set.of("approve")));
+        mvc.perform(get("/workflow/history/123?handled=true")).andExpect(status().isOk());
+        verify(service).historyDetail(true, "123");
+        mvc.perform(get("/workflow/history?handled=true&offset=10&limit=11")).andExpect(status().isOk());
+        verify(service).history(true, 10, 11);
+    }
+
+    @Test
     void tasks_withoutApproveScope_isForbidden() {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
         WorkflowController controller = new WorkflowController(mock(WorkflowService.class));

@@ -11,6 +11,7 @@ import org.flowable.engine.HistoryService;
 import org.flowable.engine.RuntimeService;
 import org.flowable.engine.TaskService;
 import org.flowable.engine.history.HistoricProcessInstance;
+import org.flowable.engine.history.HistoricProcessInstanceQuery;
 import org.flowable.engine.runtime.ProcessInstance;
 import org.flowable.task.api.Task;
 import org.flowable.variable.api.history.HistoricVariableInstance;
@@ -651,19 +652,46 @@ public class WorkflowService {
 
     /** 仅查询本人发起或亲自处理的流程，不返回原始申请正文和回调地址。 */
     public List<HistoryRow> history(boolean handled, int offset) {
+        return history(handled, offset, 30);
+    }
+
+    /** 支持小页和多取一项判断末页，旧客户端仍按每页 30 条查询。 */
+    public List<HistoryRow> history(boolean handled, int offset, int limit) {
+        if (limit < 1 || limit > 30) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid history limit");
+        }
+        return personalHistory(handled).orderByProcessInstanceStartTime().desc().orderByProcessInstanceId().desc()
+                .includeProcessVariables().listPage(Math.max(0, offset), limit).stream()
+                .map(this::historyRow).toList();
+    }
+
+    /** 按编号定位本人记录，不区分已清理、其他成员和其他租户的流程。 */
+    public HistoryRow historyDetail(boolean handled, String id) {
+        if (id == null || !id.matches("[A-Za-z0-9_-]{1,128}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid workflow id");
+        }
+        var instance = personalHistory(handled).processInstanceId(id).includeProcessVariables().singleResult();
+        if (instance == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "workflow record not found");
+        }
+        return historyRow(instance);
+    }
+
+    /** 所有查询都在引擎中同时限制流程类型、租户和本人，认领不等于已审批。 */
+    private HistoricProcessInstanceQuery personalHistory(boolean handled) {
         var actor = TenantContext.current();
         var query = historyService.createHistoricProcessInstanceQuery()
                 .processDefinitionKey(PROCESS_KEY)
                 .variableValueEquals("tenantId", actor.tenantId())
                 .variableValueEquals(handled ? "completedBy" : "userId", actor.userId());
-        if (handled) query.finished();
-        return query.orderByProcessInstanceStartTime().desc().orderByProcessInstanceId().desc()
-                .includeProcessVariables().listPage(Math.max(0, offset), 30).stream().map(instance -> {
-                    var v = instance.getProcessVariables();
-                    return new HistoryRow(instance.getId(), instance.getStartTime(), instance.getEndTime(),
-                            str(v.get("summary")), instance.getEndTime() == null ? STATUS_WAITING : str(v.get("terminalOutcome")),
-                            str(v.get("completedBy")), str(v.get("comment")));
-                }).toList();
+        return handled ? query.finished() : query;
+    }
+
+    private HistoryRow historyRow(HistoricProcessInstance instance) {
+        var v = instance.getProcessVariables();
+        return new HistoryRow(instance.getId(), instance.getStartTime(), instance.getEndTime(),
+                str(v.get("summary")), instance.getEndTime() == null ? STATUS_WAITING : str(v.get("terminalOutcome")),
+                str(v.get("completedBy")), str(v.get("comment")));
     }
 
     public record HistoryRow(String id, java.util.Date started, java.util.Date finished, String summary,

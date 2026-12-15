@@ -450,6 +450,43 @@ class WorkflowIdempotencyAtomicityTest {
         } finally { TenantContext.clear(); }
     }
 
+    @Test
+    void personalHistorySeparatesApplicantReviewerAndTenantAcrossPages() {
+        var first = start("acme", "alice", "chat-1", "退款订单 101", "refund-101");
+        start("acme", "alice", "chat-2", "退款订单 102", "refund-102");
+        String id = first.instanceId();
+        try {
+            TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
+            assertThat(service.history(false, 0, 1)).hasSize(1)
+                    .doesNotContainAnyElementsOf(service.history(false, 1, 1));
+            assertThat(service.historyDetail(false, id).finished()).isNull();
+            assertThatThrownBy(() -> service.history(false, 0, 31)).isInstanceOf(ResponseStatusException.class);
+            assertThatThrownBy(() -> service.historyDetail(false, "..")).isInstanceOf(ResponseStatusException.class);
+            TenantContext.set(new TenantContext.Tenant("acme", "bob", Set.of("approve")));
+            assertHidden(false, id);
+            assertHidden(true, id);
+            service.complete(first.taskId(), false, "待补充凭证");
+            var receipt = service.historyDetail(true, id);
+            assertThat(receipt.outcome()).isEqualTo("rejected");
+            assertThat(receipt.comment()).isEqualTo("待补充凭证");
+            TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("approve")));
+            assertThat(service.historyDetail(false, id)).isEqualTo(receipt);
+            assertHidden(true, id);
+            TenantContext.set(new TenantContext.Tenant("other", "alice", Set.of("approve")));
+            assertHidden(false, id);
+            TenantContext.set(new TenantContext.Tenant("other", "bob", Set.of("approve")));
+            assertHidden(true, id);
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    private void assertHidden(boolean handled, String id) {
+        assertThatThrownBy(() -> service.historyDetail(handled, id))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
     private WorkflowService.StartResult start(String tenantId,
                                                String userId,
                                                String chatId,

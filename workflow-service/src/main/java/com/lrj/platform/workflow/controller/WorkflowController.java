@@ -107,9 +107,18 @@ public class WorkflowController {
     /** 已办历史需要审批权限；本人申请按登录用户过滤。 */
     @GetMapping("/workflow/history")
     public List<WorkflowService.HistoryRow> history(@RequestParam(defaultValue = "false") boolean handled,
-                                                    @RequestParam(defaultValue = "0") int offset) {
+                                                    @RequestParam(defaultValue = "0") int offset,
+                                                    @RequestParam(defaultValue = "30") int limit) {
         if (handled) requireApprove();
-        return workflowService.history(handled, offset);
+        return workflowService.history(handled, offset, limit);
+    }
+
+    /** 申请人与实际审批人分开查阅，审批入口与列表共用权限要求。 */
+    @GetMapping("/workflow/history/{id}")
+    public WorkflowService.HistoryRow historyDetail(@PathVariable String id,
+                                                      @RequestParam(defaultValue = "false") boolean handled) {
+        if (handled) requireApprove();
+        return workflowService.historyDetail(handled, id);
     }
 
     private static void requireApprove() {
