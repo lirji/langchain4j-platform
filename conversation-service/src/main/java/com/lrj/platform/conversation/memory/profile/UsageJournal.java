@@ -54,10 +54,23 @@ final class UsageJournal implements ChatModelListener {
         record(ctx.attributes().get(ORIGIN),ctx.chatRequest().parameters().modelName(),502,null,null);
     }
 
+    /** 每次执行仅记一笔，不保存问题、检索片段、工具参数或输出。 */
+    record Run(long at, String agent, boolean success, Integer hits, int tools) {}
+
+    void execution(String tenant, String agent, boolean success, Integer hits, int tools) {
+        try {
+            var run = new Run(System.currentTimeMillis(), agent, success, hits, tools);
+            redis.execute(WorkspaceLedger.APPEND, List.of(WorkspaceLedger.prefix(tenant)+"agent-runs"),
+                    json.writeValueAsString(run));
+        } catch (RuntimeException ignored) {
+            org.slf4j.LoggerFactory.getLogger(getClass()).warn("智能体执行统计写入失败");
+        }
+    }
+
     private void record(Object value,String model,int status,Long tokens,Double cost) {
         if(!(value instanceof Origin o))return;
         var e=new WorkspaceLedger.Event(System.currentTimeMillis(),o.actor().userId(),"MODEL","conversation",
-                status,(System.nanoTime()-o.start())/1000000,model,o.app(),tokens,cost,o.trace());
+                status,(System.nanoTime()-o.start())/1000000,model,o.app(),tokens,cost,o.trace(),o.actor().department());
         try {
             redis.execute(WorkspaceLedger.APPEND,List.of(WorkspaceLedger.prefix(o.actor().tenantId())+"events"),
                     json.writeValueAsString(e));

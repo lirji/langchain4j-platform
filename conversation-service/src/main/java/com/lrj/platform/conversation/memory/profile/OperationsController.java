@@ -39,10 +39,23 @@ public class OperationsController {
 
     /** 限制单页大小；丢弃超过保留期的事件，禁止按用户指定租户读取。 */
     @GetMapping("/events")
-    public List<WorkspaceLedger.Event> events(@RequestParam(defaultValue="0") int offset) {
+    public List<WorkspaceLedger.Event> events(@RequestParam(defaultValue="0") int offset,
+            @RequestParam(defaultValue="") String model, @RequestParam(defaultValue="false") boolean failures,
+            @RequestParam(defaultValue="30") int days) {
         if(!actor().hasScope("role-admin"))require("usage.read");
         check(offset>=0&&offset<WorkspaceLedger.CAPACITY);
-        long cutoff=Instant.now().minus(Duration.ofDays(30)).toEpochMilli();
+        check(days >= 1 && days <= 30 && model.length() <= 256);
+        long cutoff=Instant.now().minus(Duration.ofDays(days)).toEpochMilli();
+        // 告警下钻先匹配再分页，不能把首批没有命中误报成窗口内没有故障。
+        if (failures || !model.isEmpty()) {
+            return redis.opsForList().range(WorkspaceLedger.prefix(actor().tenantId())+"events",
+                    0, WorkspaceLedger.CAPACITY-1L).stream()
+                    .map(line -> json.readValue(line, WorkspaceLedger.Event.class))
+                    .filter(e -> e.at() >= cutoff && "MODEL".equals(e.operation()))
+                    .filter(e -> !failures || e.status() >= 400)
+                    .filter(e -> model.isEmpty() || model.equals(e.model() == null || e.model().isBlank() ? "未标记" : e.model()))
+                    .skip(offset).limit(500).toList();
+        }
         return redis.opsForList().range(WorkspaceLedger.prefix(actor().tenantId())+"events",offset,offset+499L)
                 .stream().map(line->json.readValue(line,WorkspaceLedger.Event.class))
                 .filter(e->e.at()>=cutoff).toList();
@@ -70,7 +83,7 @@ public class OperationsController {
     public List<Summary> summary(@RequestParam(defaultValue="date") String group,
                                  @RequestParam(defaultValue="30") int days) {
         if (!actor().hasScope("role-admin")) require("usage.read");
-        check(Set.of("date","user","model","app").contains(group) && days >= 1 && days <= 30);
+        check(Set.of("date","user","model","app","status","department").contains(group) && days >= 1 && days <= 30);
         long cutoff = Instant.now().minus(Duration.ofDays(days)).toEpochMilli();
         var lines = redis.opsForList().range(WorkspaceLedger.prefix(actor().tenantId())+"events",
                 0, WorkspaceLedger.CAPACITY - 1L);
@@ -79,6 +92,8 @@ public class OperationsController {
             var event = json.readValue(line,WorkspaceLedger.Event.class);
             if (event.at() < cutoff || !"MODEL".equals(event.operation())) continue;
             String key = switch (group) {
+                case "department" -> event.department();
+                case "status" -> Integer.toString(event.status());
                 case "model" -> event.model();
                 case "app" -> event.app();
                 case "user" -> event.user();
@@ -93,6 +108,27 @@ public class OperationsController {
                     prev.elapsed()+event.elapsed()));
         }
         return List.copyOf(totals.values());
+    }
+
+    public record AgentMetric(String agent, long runs, long succeeded, long retrievals, long matched, long tools) {}
+
+    /** 每次智能体执行最多发起一次集合检索，失败重试和模型降级不重复累计执行次数。 */
+    @GetMapping("/agent-metrics")
+    public List<AgentMetric> agentMetrics(@RequestParam(defaultValue="7") int days) {
+        if (!actor().hasScope("role-admin")) require("usage.read");
+        check(days >= 1 && days <= 30);
+        long cutoff = Instant.now().minus(Duration.ofDays(days)).toEpochMilli();
+        var totals = new TreeMap<String,AgentMetric>();
+        for (String line : redis.opsForList().range(WorkspaceLedger.prefix(actor().tenantId())+"agent-runs",
+                0, WorkspaceLedger.CAPACITY - 1L)) {
+            var run = json.readValue(line, UsageJournal.Run.class);
+            if (run.at() < cutoff) continue;
+            var previous = totals.getOrDefault(run.agent(), new AgentMetric(run.agent(),0,0,0,0,0));
+            totals.put(run.agent(), new AgentMetric(run.agent(),previous.runs()+1,
+                    previous.succeeded()+(run.success()?1:0),previous.retrievals()+(run.hits()!=null?1:0),
+                    previous.matched()+(run.hits()!=null && run.hits()>0?1:0),previous.tools()+run.tools()));
+        }
+        return totals.values().stream().sorted(Comparator.comparingLong(AgentMetric::runs).reversed()).toList();
     }
 
     public record Quota(String user,long tenantLimit,long tenantUsed,long userLimit,long userUsed,boolean admin) {}

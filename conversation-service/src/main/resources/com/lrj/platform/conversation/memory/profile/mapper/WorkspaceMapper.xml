@@ -13,7 +13,14 @@
       </choose>)
     <if test="live">AND RELEASE_STATE!='OFF'</if>
     <if test="term != ''">AND LOCATE(#{term},TITLE)>0</if>
-    ORDER BY CREATED_AT DESC,ASSET_ID LIMIT 50 OFFSET #{offset}
+    <if test="state != ''">AND RELEASE_STATE=#{state}</if>
+    ORDER BY
+    <choose>
+      <when test="sort == 'title'">TITLE ASC,</when>
+      <when test="sort == 'oldest'">CREATED_AT ASC,</when>
+      <otherwise>CREATED_AT DESC,</otherwise>
+    </choose>
+    ASSET_ID LIMIT #{limit} OFFSET #{offset}
   </select>
   <select id="references" resultType="com.lrj.platform.conversation.memory.profile.mapper.WorkspaceMapper$Asset">
     SELECT <include refid="fields"/> FROM WORKSPACE_ASSET a

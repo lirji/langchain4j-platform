@@ -46,5 +46,11 @@ public final class WorkspaceLedger {
     }
 
     public record Event(long at,String user,String operation,String resource,int status,long elapsed,
-                        String model,String app,Long tokens,Double usd,String trace) {}
+                        String model,String app,Long tokens,Double usd,String trace,String department) {
+        /** 兼容既有网关事件及没有部门信息的历史数据。 */
+        public Event(long at,String user,String operation,String resource,int status,long elapsed,
+                     String model,String app,Long tokens,Double usd,String trace) {
+            this(at,user,operation,resource,status,elapsed,model,app,tokens,usd,trace,null);
+        }
+    }
 }

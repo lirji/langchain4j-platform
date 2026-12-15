@@ -11,7 +11,8 @@ public interface WorkspaceMapper {
     /** 个人读取最新编辑版，同租户成员只能读取仍有效的组织发布版。 */
     List<Asset> list(@Param("tenant") String tenant, @Param("owner") String owner,
                      @Param("kind") String kind, @Param("offset") int offset,
-                     @Param("term") String term, @Param("live") boolean live);
+                     @Param("term") String term, @Param("live") boolean live, @Param("limit") int limit,
+                     @Param("state") String state, @Param("sort") String sort);
 
     /** 查找可见的已发布应用和直接依赖该资源的智能体、模板。 */
     List<Asset> references(@Param("tenant") String tenant, @Param("owner") String owner, @Param("id") String id);

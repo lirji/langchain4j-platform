@@ -40,6 +40,10 @@ class WorkspaceControllerTest {
         assertThat(c.list("library",0,"公开",true)).extracting(WorkspaceController.View::revision).containsExactly(1L);
         assertThat(c.list("library",0,"草稿",true)).isEmpty();
         assertThat(c.list("library",50,"",true)).isEmpty();
+        assertThat(c.list("library",0,"",false,1,"DRAFT","title")).hasSize(1);
+        assertThat(c.list("library",0,"",true,1,"DRAFT","oldest")).isEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> c.list("library",0,"",true,102,"","title"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         TenantContext.set(reader);
         assertThat(c.live(id).revision()).isEqualTo(1);
         assertThat(c.list("library",0).getFirst().revision()).isEqualTo(1);

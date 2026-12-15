@@ -31,6 +31,8 @@ class StudioRuntimeTest {
                 beans.getBeanProvider(com.lrj.platform.conversation.KnowledgeClient.class),
                 beans.getBeanProvider(dev.langchain4j.service.tool.ToolProvider.class),
                 beans.getBeanProvider(StringRedisTemplate.class),"secondary");
+        var journal=mock(UsageJournal.class);
+        studio.setJournal(journal);
         var agent=UUID.randomUUID();
         var route=UUID.randomUUID();
         var in=new StudioRuntime.Input("test");
@@ -53,6 +55,8 @@ class StudioRuntimeTest {
         assertThat(result.steps()).extracting(StudioRuntime.Step::stage).containsExactly("ROUTE","TOOL_CONFIG","MODEL");
         assertThat(org.slf4j.MDC.get("workspaceTrace")).isNull();
         assertThatThrownBy(()->studio.run(agent,in)).isInstanceOf(ResponseStatusException.class);
+        verify(journal).execution("a",agent.toString(),true,null,1);
+        verify(journal,times(2)).execution("a",agent.toString(),false,null,0);
         verify(chat,times(1)).chat(any(ChatRequest.class));
     }
 }

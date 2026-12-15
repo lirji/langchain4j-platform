@@ -72,12 +72,20 @@ public class WorkspaceController {
         return list(kind, offset, "", false);
     }
 
+    List<View> list(String kind, int offset, String term, boolean live) {
+        return list(kind, offset, term, live, 50, "", "updated");
+    }
+
     /** 依赖选择只列出生效版本，标题搜索在分页前执行。 */
     @GetMapping("/assets")
     public List<View> list(@RequestParam String kind, @RequestParam(defaultValue="0") int offset,
-                           @RequestParam(defaultValue="") String term, @RequestParam(defaultValue="false") boolean live) {
+                           @RequestParam(defaultValue="") String term, @RequestParam(defaultValue="false") boolean live,
+                           @RequestParam(defaultValue="50") int limit, @RequestParam(defaultValue="") String state,
+                           @RequestParam(defaultValue="updated") String sort) {
+        check(limit >= 1 && limit <= 101 && Set.of("", "DRAFT", "PERSONAL", "TEAM", "OFF").contains(state)
+                && Set.of("updated", "title", "oldest").contains(sort));
         check(TYPES.contains(kind) && term.length() <= 120);
-        return db.list(tenant(), owner(), kind, Math.max(0, offset), term.trim(), live).stream().map(this::view).toList();
+        return db.list(tenant(), owner(), kind, Math.max(0, offset), term.trim(), live, limit, state, sort).stream().map(this::view).toList();
     }
 
     /** 再按结构化字段匹配，避免提示词中出现的 UUID 误判。 */
