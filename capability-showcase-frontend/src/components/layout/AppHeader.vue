@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WorkHelp from '../../modules/work/WorkHelp.vue'
+import NoticeBell from "../../modules/work/NoticeBell.vue"
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import NavModuleIcon from './navigation/NavModuleIcon.vue'
@@ -74,12 +76,12 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
       @click="ui.openCmdk()"
     >
       <span class="header__search-icon" aria-hidden="true">⌕</span>
-      <span class="header__search-text">搜索能力…</span>
+      <span class="header__search-text">搜索工作台…</span>
       <kbd class="header__search-kbd">⌘K</kbd>
     </button>
 
     <div class="header__inline">
-      <RouterLink to="/work/notifications" class="header__icon" title="通知中心" aria-label="通知中心"><NavModuleIcon name="bell" /></RouterLink>
+      <NoticeBell/>
     </div>
 
     <AuthControl />
@@ -96,7 +98,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
       >
         ⋯
       </button>
-      <div v-if="moreOpen" class="header__pop" role="menu">
+      <div v-if="moreOpen" class="header__pop" role="menu"><WorkHelp/>
         <button
           type="button"
           role="menuitem"

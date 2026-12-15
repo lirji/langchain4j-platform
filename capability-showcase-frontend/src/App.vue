@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import {provideFeed} from "./modules/work/feed"
+provideFeed()
+import {provideConfirmation} from "./modules/work/confirmation"
+provideConfirmation()
+import {providePreferences} from "./modules/work/preferences"
+providePreferences()
 import { computed, onMounted, onUnmounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'

@@ -526,6 +526,12 @@ watch(() => props.capId, () => {
 watch([() => props.capId, identity], ([cap]) => {
   if (cap === 'rag.documents.list' && session.hasCredential) void loadDocs()
 }, { immediate: true })
+import {inject} from 'vue'
+import {routeLocationKey} from 'vue-router'
+const currentRoute=inject(routeLocationKey,null)
+watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
+ if(session.hasCredential && cap==='rag.documents.list' && typeof id==='string' && id.length<=200 && id && id!=='.'&&id!=='..')void viewDetail(id,'tenant')
+},{immediate:true})
 // 异步文件入口固定当前租户；共享文件由独立兼容入口承载，不随文档列表 tab 改变。
 </script>
 

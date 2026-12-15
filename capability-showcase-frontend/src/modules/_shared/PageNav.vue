@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { pageSize } from './pagination'
-const props = defineProps<{ page: number; count: number; label: string; disabled?: boolean }>()
+const props = defineProps<{ page: number; count: number; label: string; disabled?: boolean; size?: number }>()
 const emit = defineEmits<{ change: [page: number] }>()
 const destination = ref<HTMLInputElement>()
-const last = computed(() => Math.ceil(props.count / pageSize))
+const last = computed(() => Math.ceil(props.count / (props.size ?? pageSize)))
 function jump() {
   if (!props.disabled && destination.value?.reportValidity()) emit('change', destination.value.valueAsNumber)
 }

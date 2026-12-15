@@ -17,7 +17,7 @@ import {
 } from './report'
 import ResultTable from '../_shared/ResultTable.vue'
 
-const emit = defineEmits<{ failures: [days: number] }>()
+const emit = defineEmits<{ failures: [days: number, model?: string] }>()
 const group = ref<Dimension>('date')
 const metric = ref<Metric>('calls')
 const expanded = ref(false)
@@ -109,9 +109,26 @@ const details = computed(() =>
       <small v-if="metric === 'usd' || metric === 'tokens'"
         >仅汇总已知值。分项覆盖次数见明细，费用不可用于结算。</small
       >
+      <small v-if="group === 'department'"
+        >按调用时的认证部门汇总，历史记录和缺少部门的调用均归入未标记。</small
+      >
+      <small v-if="group === 'status'">模型层记录成功或错误状态，不代表供应商返回的原始错误码。</small>
+      <small v-if="group === 'model'">点击有失败记录的模型名称，按当前时间范围排查。</small>
+      <small v-if="group === 'user'"
+        >有调用的用户 · {{ sorted.filter((r) => r.label !== '未标记').length }} 位</small
+      >
       <div class="chart" :class="{ failure: metric === 'failures' }">
         <div v-for="r in bars" :key="r.label" class="bar">
-          <span>{{ r.label }}</span>
+          <span
+            ><button
+              v-if="group === 'model' && r.failures"
+              class="link"
+              :aria-label="'排查模型 ' + r.label"
+              @click="emit('failures', days, r.label)"
+            >
+              {{ r.label }}</button
+            ><template v-else>{{ r.label }}</template></span
+          >
           <div class="track">
             <i :style="{ width: (peak ? ((amount(r, metric) ?? 0) / peak) * 100 : 0) + '%' }"></i>
           </div>

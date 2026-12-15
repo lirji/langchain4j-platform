@@ -12,6 +12,43 @@ const auth = useAuthStore()
 const session = useSessionStore()
 const bearer = session.credentialMode === 'bearer'
 const canApprove = !bearer || auth.hasScope('approve')
+import { menus } from './menus'
+import { usePreferences, toggle } from './preferences'
+import Personalize from './Personalize.vue'
+import { useFeed } from './feed'
+import { root } from './assets'
+import { type Summary, valueText } from './report'
+const prefs = usePreferences(),
+  settings = ref(false)
+const feed = useFeed()
+const alerts = computed(
+  () => feed.data.value?.items.filter((n) => feed.attention(n.id) && !n.id.startsWith('approve:')) ?? [],
+)
+const operator = !bearer || auth.hasScope('usage.read') || auth.hasScope('role-admin')
+const trend = useRead((ctx) => rows<Summary>(root + '/summary?group=date&days=7', ctx), operator)
+const today = computed(() =>
+  trend.data.value?.find(
+    (r) => r.label === new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date()),
+  ),
+)
+const comparison = computed(() => {
+  const day = (delta: number) =>
+    new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(
+      new Date(Date.now() - delta * 86400000),
+    )
+  const [latest, prior] = [1, 2].map((n) => trend.data.value?.find((r) => r.label === day(n)))
+  if (!latest || !prior?.calls) return ''
+  const change = ((latest.calls - prior.calls) * 100) / prior.calls
+  return '昨日调用较前日 ' + (change > 0 ? '+' : '') + change.toFixed(1) + '%'
+})
+const peak = computed(() => Math.max(1, ...(trend.data.value ?? []).map((r) => r.calls)))
+const guide = [
+  ['检查模型可用性', '/work/readiness'],
+  ['上传知识文档', '/m/rag/rag.upload.file'],
+  ['创建智能体', '/work/studio'],
+  ['完成首次调试', '/work/studio'],
+  ['发布应用', '/work/applications'],
+]
 const jobs = useRead(listJobs)
 const inbox = useRead(
   (ctx) => rows<{ taskId: string; name: string; summary?: string }>('/workflow/tasks', ctx),
@@ -31,7 +68,7 @@ const counts = computed(() => {
   const done = all.filter((j) => j.status === 'SUCCEEDED').length
   return { running, failed, done, other: all.length - running - failed - done }
 })
-const cards = computed(() => [
+const baseCards = computed(() => [
   {
     label: '租户待审批',
     value: inbox.data.value?.length,
@@ -66,6 +103,32 @@ const cards = computed(() => [
     tone: 'green',
   },
 ])
+const cards = computed(() => {
+  const available = baseCards.value.filter((c) => !c.denied)
+  if (!operator || !today.value) return available
+  const r = today.value
+  return [
+    ...available.filter((c) => c.tone === 'violet' || c.tone === 'red' || (!canApprove && c.tone === 'blue')),
+    {
+      label: '今日模型调用',
+      value: r.calls,
+      source: trend,
+      to: '/work/operations',
+      icon: 'pulse',
+      tone: 'blue',
+      denied: false,
+    },
+    {
+      label: '今日估算 · USD',
+      value: valueText(r, 'usd'),
+      source: trend,
+      to: '/work/usage',
+      icon: 'analytics',
+      tone: 'green',
+      denied: false,
+    },
+  ]
+})
 const tab = ref('最近任务')
 const recent = computed(() =>
   [...(jobs.data.value || [])]
@@ -83,16 +146,13 @@ const breakdown = computed(() => {
     { label: '其他', value: c.other, tone: 'gray', path: '/work/tasks' },
   ].filter((v) => v.value)
 })
-const shortcuts = [
-  ['chat', '智能对话', '/m/chat'],
-  ['search', '知识检索', '/m/rag/rag.query'],
-  ['agent', '我的智能体', '/work/agents'],
-  ['analytics', '数据问答', '/m/analytics'],
-  ['refund', '申请退款', '/m/workflow/workflow.refund.start'],
-  ['pulse', '运行检查', '/work/readiness'],
-  ['bell', '通知中心', '/work/notifications'],
-]
+function links(paths: string[]) {
+  return paths.flatMap((path) => menus.filter((m) => m.path === path).map((m) => [m.icon, m.label, m.path]))
+}
+const shortcuts = computed(() => links(prefs.pins))
 function refresh() {
+  if (operator) void trend.load()
+  if (!feed.saving.value) void feed.load()
   void docs.load()
   void jobs.load()
   if (canApprove) void inbox.load()
@@ -102,7 +162,11 @@ function refresh() {
   <div class="work desk">
     <header class="line">
       <div>
-        <h1>工作台</h1>
+        <div class="row">
+          <h1>工作台</h1>
+          <button class="link" @click="settings = true">偏好设置</button>
+        </div>
+        <Personalize v-if="settings" @close="settings = false" />
         <p class="muted">
           {{
             bearer
@@ -140,6 +204,10 @@ function refresh() {
           <span class="symbol"><Icon :name="c.icon" /></span>
         </div>
       </section>
+      <div class="alert-strip" v-if="alerts.length">
+        <RouterLink to="/work/notifications?view=attention">需关注 {{ alerts.length }} 项</RouterLink>
+        <RouterLink :to="alerts[0].link">{{ alerts[0].title }} →</RouterLink>
+      </div>
       <p v-if="docs.error.value" class="problem">文档数量未加载 · {{ docs.error.value }}</p>
     </template>
     <div class="panes" v-if="session.hasCredential">
@@ -264,15 +332,90 @@ function refresh() {
         </section>
       </aside>
     </div>
+    <nav v-if="prefs.recent.length" class="box row">
+      <h2>最近访问</h2>
+      <RouterLink v-for="[, label, to] in links(prefs.recent)" :key="to" :to="to">{{ label }}</RouterLink>
+    </nav>
     <nav class="box shortcuts" aria-label="常用操作">
       <h2>常用操作</h2>
       <RouterLink v-for="[icon, label, to] in shortcuts" :key="to" :to="to"
         ><Icon :name="icon" />{{ label }}</RouterLink
       >
     </nav>
+    <section v-if="operator" class="box stack">
+      <div class="line">
+        <h2>近 7 天模型调用</h2>
+        <RouterLink to="/work/operations">运营分析 →</RouterLink>
+      </div>
+      <p v-if="trend.busy.value" class="skeleton">正在汇总…</p>
+      <p v-else-if="trend.error.value" class="muted">{{ trend.error.value }}</p>
+      <p v-else-if="!trend.data.value?.length" class="muted">暂无可见调用，完成一次对话后可回来查看。</p>
+      <template v-else
+        ><strong v-if="comparison">{{ comparison }}</strong
+        ><small
+          >北京时间 · 按实际有调用的日期展示，首末日可能不完整。费用仅汇总已计价调用，不能用于结算。</small
+        >
+        <div v-for="r in trend.data.value" :key="r.label" class="trend">
+          <span>{{ r.label }}</span
+          ><i :style="{ width: (100 * r.calls) / peak + '%' }" /><strong>{{ r.calls }}</strong
+          ><small>{{ r.failures }} 失败</small>
+        </div></template
+      >
+    </section>
+    <details
+      v-if="prefs.guide && session.hasCredential"
+      class="box"
+      :open="docs.data.value === 0 && !jobs.data.value?.length"
+    >
+      <summary>快速上手 · 手动记录 {{ prefs.steps.length }} / {{ guide.length }}</summary>
+      <div class="stack">
+        <div v-for="[label, path] in guide" :key="label" class="line divider">
+          <label
+            ><input
+              type="checkbox"
+              :checked="prefs.steps.includes(label)"
+              @change="toggle(prefs.steps, label)"
+            />
+            {{ label }}</label
+          ><RouterLink :to="path">前往 →</RouterLink>
+        </div>
+        <button class="link" @click="prefs.guide = false">隐藏引导</button>
+      </div>
+    </details>
   </div>
 </template>
 <style scoped>
+.alert-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--primary-soft);
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.alert-strip a:last-child {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.alert-strip a:first-child {
+  flex-shrink: 0;
+}
+.trend {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 88px minmax(0, 1fr) auto auto;
+  gap: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.trend i {
+  background: var(--primary);
+  height: 9px;
+  border-radius: 5px;
+}
+
 .desk {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -330,7 +473,7 @@ function refresh() {
   margin-top: 4px;
 }
 .tile a {
-  font-size: 30px;
+  font-size: clamp(20px, 2vw, 30px);
   font-weight: 700;
   color: var(--text);
   line-height: 1.2;

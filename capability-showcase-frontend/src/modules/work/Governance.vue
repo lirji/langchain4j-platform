@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { useConfirmation } from '../work/confirmation'
+const ask = useConfirmation()
 import PagedList from '../_shared/PagedList.vue'
+import AgentMetrics from './AgentMetrics.vue'
 import OperationsReport from './OperationsReport.vue'
 import { useAuthStore } from '../../stores/auth'
 import DepartmentBudget from './DepartmentBudget.vue'
@@ -22,6 +25,7 @@ interface Event {
   resource: string
   status: number
   elapsed: number
+  department?: string
   model?: string
   app?: string
   tokens?: number
@@ -47,15 +51,25 @@ const offset = ref(0),
 const auth = useAuthStore()
 const allowed =
   session.credentialMode !== 'bearer' || auth.hasScope('usage.read') || auth.hasScope('role-admin')
-const events = useRead((ctx) => rows<Event>(root + '/events?offset=' + offset.value, ctx), false)
-const panels = ['调用概览', '调用记录', '操作审计', '配额管理']
+const selectedModel = ref('')
+const events = useRead((ctx) => {
+  const params = new URLSearchParams({ offset: String(offset.value) })
+  if (mode.value === '模型失败') {
+    params.set('failures', 'true')
+    params.set('days', String(windowDays.value))
+    if (selectedModel.value) params.set('model', selectedModel.value)
+  }
+  return rows<Event>(root + '/events?' + params, ctx)
+}, false)
+const panels = ['调用概览', '调用记录', '智能体分析', '操作审计', '配额管理']
 const panel = ref(allowed ? '调用概览' : '配额管理')
 const visitedQuota = ref(!allowed)
 function openPanel(name: string) {
   if (panel.value === name) return
   panel.value = name
   if (name === '调用记录' || name === '操作审计') selectMode(name)
-  if (route?.hash && name !== '配额管理') void router?.replace({ query: route.query, hash: '' })
+  if ((route?.hash && name !== '配额管理') || route?.query.model)
+    void router?.replace({ query: { ...route.query, model: undefined }, hash: '' })
 }
 watch(
   () => route?.hash,
@@ -72,14 +86,22 @@ watch(
 const logPanel = ref<HTMLElement>()
 const windowDays = ref(1)
 const cutoff = ref(0)
-async function showFailures(days: number) {
+watch(
+  () => route?.query.model,
+  (m) => {
+    if (allowed && typeof m === 'string' && m && m.length <= 256 && !route?.hash) void showFailures(1, m)
+  },
+  { immediate: true },
+)
+async function showFailures(days: number, model = '') {
+  selectedModel.value = model
   panel.value = '调用记录'
   windowDays.value = days
   mode.value = '模型失败'
   turn(0)
   await nextTick()
   logPanel.value?.focus()
-  logPanel.value?.scrollIntoView({ block: 'start' })
+  logPanel.value?.scrollIntoView?.({ block: 'start' })
 }
 const quota = useRead(
   (ctx) => governanceJson<Quota>(root + '/quota?user=' + encodeURIComponent(user.value.trim()), ctx),
@@ -98,6 +120,15 @@ watch(
 const traceInput = ref(''),
   trace = ref('')
 const chain = useRead((ctx) => rows<Event>(root + '/traces/' + trace.value, ctx), false)
+const tracePanel = ref<HTMLElement>()
+async function lookup(id: unknown) {
+  if (typeof id !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return
+  traceInput.value = id
+  findTrace()
+  await nextTick()
+  tracePanel.value?.focus()
+  tracePanel.value?.scrollIntoView?.({ block: 'start' })
+}
 function findTrace() {
   trace.value = traceInput.value.trim().toLowerCase()
   void chain.load()
@@ -106,12 +137,17 @@ const records = computed(() =>
   (events.data.value || [])
     .filter(
       (e) =>
-        mode.value !== '模型失败' || (e.operation === 'MODEL' && e.status >= 400 && e.at >= cutoff.value),
+        mode.value !== '模型失败' ||
+        (e.operation === 'MODEL' &&
+          e.status >= 400 &&
+          e.at >= cutoff.value &&
+          (!selectedModel.value || (e.model?.trim() ? e.model : '未标记') === selectedModel.value)),
     )
     .filter((e) => (mode.value === '操作审计' ? e.operation !== 'MODEL' && e.operation !== 'GET' : true))
     .map((e) => ({
       时间: knowledgeDate(e.at),
       用户: e.user,
+      部门: e.department,
       操作: e.operation,
       模块: e.resource,
       状态: e.status,
@@ -127,13 +163,13 @@ async function update(isTenant: boolean) {
   const q = quota.data.value
   if (!q || saving.value || !Number.isInteger(edit.value) || edit.value < 0 || edit.value > 100000000) return
   if (
-    !confirm(
+    !(await ask(
       '确认修改' +
         (isTenant ? '当前租户' : q.user) +
         '的每日请求上限为' +
         (edit.value || '不限') +
         '？立即生效。',
-    )
+    ))
   )
     return
   saving.value = true
@@ -156,6 +192,9 @@ async function update(isTenant: boolean) {
   }
 }
 function selectMode(tab: string) {
+  selectedModel.value = ''
+  if (route?.query.model && tab === '模型失败')
+    void router?.replace({ query: { ...route.query, model: undefined } })
   mode.value = tab
   turn(0)
 }
@@ -178,6 +217,7 @@ function turn(n: number) {
     </nav>
     <OperationsReport v-if="allowed" v-show="panel === '调用概览'" @failures="showFailures" />
     <p v-else class="box">查看租户报表和调用记录需要 usage.read 权限或管理员角色。仍可在下方查看个人配额。</p>
+    <AgentMetrics v-if="allowed && panel === '智能体分析'" />
     <template v-if="allowed && (panel === '调用记录' || panel === '操作审计')">
       <section ref="logPanel" tabindex="-1" class="box stack">
         <div class="line">
@@ -211,9 +251,29 @@ function turn(n: number) {
           </select>
           · 仅看状态码 ≥ 400 的模型调用</label
         >
+        <div v-if="selectedModel" class="row">
+          当前模型 · {{ selectedModel
+          }}<button class="link" @click="selectMode('模型失败')">查看所有模型</button>
+        </div>
         <p v-if="events.error.value" class="problem">{{ events.error.value }}</p>
         <p v-else-if="events.busy.value">正在读取…</p>
-        <ResultTable v-else-if="records.length" :key="mode + offset + windowDays" :rows="records" />
+        <ResultTable v-else-if="records.length" :key="mode + offset + windowDays" :rows="records">
+          <template #detail="{ row }"
+            ><div class="stack">
+              <RouterLink v-if="row.模型" to="/work/models">检查模型路由 →</RouterLink>
+              <button
+                v-if="
+                  typeof row.请求标识 === 'string' &&
+                  /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(row.请求标识)
+                "
+                class="btn btn--primary"
+                @click="lookup(row.请求标识)"
+              >
+                追踪此请求
+              </button>
+            </div></template
+          ></ResultTable
+        >
         <p v-else>本批没有匹配的记录</p>
         <div v-if="events.data.value && (offset || events.data.value.length === 500)" class="row">
           <button class="link" :disabled="!offset" @click="turn(offset - 500)">上一批</button
@@ -227,7 +287,7 @@ function turn(n: number) {
           </button>
         </div>
       </section>
-      <section class="box stack">
+      <section class="box stack" ref="tracePanel" tabindex="-1">
         <h2>模型调用追踪</h2>
         <form class="row" @submit.prevent="findTrace">
           <input

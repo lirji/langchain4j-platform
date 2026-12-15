@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useConfirmation } from '../work/confirmation'
+const ask = useConfirmation()
 import PagedList from '../_shared/PagedList.vue'
 import { ref } from 'vue'
 import { governanceJson } from '../../api/governanceTransport'
@@ -24,7 +26,9 @@ const submitting = ref(false),
 async function toggle(p: Plugin) {
   if (
     submitting.value ||
-    !confirm('确认在当前租户的智能体配置中' + (p.enabled ? '停用' : '启用') + p.name + '？变更影响后续调用。')
+    !(await ask(
+      '确认在当前租户的智能体配置中' + (p.enabled ? '停用' : '启用') + p.name + '？变更影响后续调用。',
+    ))
   )
     return
   const { signal } = req.fresh()

@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import Drawer from '../work/Drawer.vue'
+import {useConfirmation} from '../work/confirmation'
+const ask=useConfirmation()
+import { usePageSize } from '../work/preferences'
+const listSize=usePageSize()
 import {usePagination} from '../_shared/pagination'
 import PageNav from '../_shared/PageNav.vue'
 import {recordLink} from '../work/flowHistory'
@@ -53,6 +58,8 @@ interface InboxTask {
   assignee?: string
 }
 
+const previewId = ref('')
+const preview = computed(() => taskPage.value.find(t => t.taskId === previewId.value))
 const startedItems = ref<StartedItem[]>([])
 const inboxTasks = ref<InboxTask[]>([])
 const inboxLoaded = ref(false)
@@ -82,7 +89,7 @@ watch(() => props.initialId, id => {
 const visibleTasks = computed(() => inboxTasks.value.filter(t =>
   (!unclaimed.value || !t.assignee) &&
   [t.taskId,t.name,t.summary,t.assignee,t.instanceId].some(v => v?.toLowerCase().includes(search.value.trim().toLowerCase()))))
-const {items:taskPage,page,go,locate}=usePagination(()=>visibleTasks.value)
+const {items:taskPage,page,go,locate}=usePagination(()=>visibleTasks.value,listSize)
 watch([search,unclaimed],()=>go(1))
 function turnPage(n:number){
   go(n)
@@ -231,6 +238,7 @@ function refreshInbox(): Promise<void> {
 }
 
 async function selectTask(taskId: string) {
+  previewId.value = ''
   selectedTaskId.value = taskId
   if (props.inboxOnly) {
     await nextTick()
@@ -247,7 +255,7 @@ async function claim(taskId: string): Promise<void> {
   await loadInbox(false)
 }
 async function unclaim(taskId: string): Promise<void> {
-  if (props.inboxOnly && !window.confirm('确认取消任务 ' + taskId + ' 的认领？当前认领人 ' + selectedTask.value?.assignee)) return
+  if (props.inboxOnly && !await ask('确认取消任务 ' + taskId + ' 的认领？当前认领人 ' + selectedTask.value?.assignee)) return
   await exec(unclaimCap.value, { taskId }, `unclaim:${taskId}`)
   if (props.inboxOnly && !actionError.value) actionNote.value = '已取消认领任务 ' + taskId + '。'
   await loadInbox(false)
@@ -256,7 +264,7 @@ async function complete(taskId: string, approved: boolean): Promise<void> {
   const comment = comments[taskId]?.trim()
   const item = inboxTasks.value.find(t => t.taskId === taskId) ?? startedItems.value.find(t => t.taskId === taskId)
   const summary = item && ('summary' in item ? item.summary : 'reply' in item ? item.reply : '')
-  if (!window.confirm(['确认' + (approved ? '通过' : '驳回') + '本次审批？', summary, '任务 ' + taskId,
+  if (!await ask(['确认' + (approved ? '通过' : '驳回') + '本次审批？', summary, '任务 ' + taskId,
     '当前认领人 ' + (item && 'assignee' in item && item.assignee || '未认领'), '流程 ' + (item?.instanceId || '未提供'), '审批意见：' + (comment || '未填写')].filter(Boolean).join('\n'))) return
   const values: FormValues = { taskId, approved }
   if (comment) values.comment = comment
@@ -397,6 +405,12 @@ const approveScopeHint = computed(() => {
             <label><input type="checkbox" v-model="unclaimed" /> 仅待认领</label>
             <span v-if="search || unclaimed">匹配 {{ visibleTasks.length }} 项</span>
           </div>
+          <Drawer v-if="inboxOnly && preview" title="申请摘要" @close="previewId=''">
+            <h3>{{ preview.name || '审批任务' }} · {{ preview.taskId }}</h3>
+            <p>{{ preview.assignee || '待认领' }} · {{ preview.priority ? prioLabel(preview.priority) : '未标注优先级' }}</p>
+            <p style="white-space: pre-wrap">{{ preview.summary || '暂无摘要' }}</p>
+            <button class="btn" :disabled="!!busyKey" @click="selectTask(preview.taskId)">进入核对</button>
+          </Drawer>
           <div v-if="inboxOnly && visibleTasks.length" class="scroll" tabindex="0" aria-label="租户审批列表">
           <table class="actions">
             <thead><tr><th>事项</th><th>认领状态</th><th>认领人</th><th>优先级</th><th>申请摘要</th><th>任务 ID</th><th>流程 ID</th><th>操作</th></tr></thead>
@@ -405,7 +419,7 @@ const approveScopeHint = computed(() => {
               <td data-label="认领状态">{{t.assignee?'已认领':'待认领'}}</td>
               <td data-label="认领人">{{t.assignee || '—'}}</td>
               <td data-label="优先级">{{t.priority ? prioLabel(t.priority) : '—'}}</td>
-              <td data-label="申请摘要"><span class="wf__summary">{{t.summary || '—'}}</span></td>
+              <td data-label="申请摘要"><button class="link wf__summary" :aria-label="'查看摘要 '+t.taskId" @click="previewId=t.taskId">{{t.summary || '查看摘要'}}</button></td>
               <td data-label="任务 ID">{{t.taskId}}</td><td data-label="流程 ID">{{t.instanceId || '—'}}</td>
               <td data-label="操作"><button class="link" :disabled="!!busyKey" :aria-label="'核对任务 '+t.taskId" @click="selectTask(t.taskId)">核对</button></td>
             </tr></tbody>
@@ -449,7 +463,7 @@ const approveScopeHint = computed(() => {
             title="尚未拉取待办"
             description="点击右上「刷新待办」拉取当前租户下的审批任务。"
           />
-          <PageNav label="审批待办" :page="page" :count="visibleTasks.length" :disabled="!!busyKey" @change="turnPage"/>
+          <PageNav :size="listSize" label="审批待办" :page="page" :count="visibleTasks.length" :disabled="!!busyKey" @change="turnPage"/>
         </div>
 
         <!-- 从：任务详情 + 审批动作（桌面吸顶） -->

@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { useConfirmation } from '../work/confirmation'
+const ask = useConfirmation()
+import { usePageSize } from '../work/preferences'
+const listSize = usePageSize()
 import { usePagination } from '../_shared/pagination'
 import PageNav from '../_shared/PageNav.vue'
 import { computed, ref, watch } from 'vue'
@@ -50,7 +54,7 @@ const visible = computed(() =>
 const alreadyPending = computed(() =>
   pending.data.value?.some((r) => r.request.department === budget.data.value?.department),
 )
-const { items: reviews, page, go } = usePagination(() => visible.value)
+const { items: reviews, page, go } = usePagination(() => visible.value, listSize)
 watch(reviewFilter, () => go(1))
 watch(budget.data, (value) => {
   if (value?.admin) void pending.load()
@@ -80,9 +84,9 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
   const body = { department: current.department, expected: current.limit, limit: Number(value) }
   const entry = item ?? body
   if (
-    !confirm(
+    !(await ask(
       text + '？部门 ' + entry.department + ' 的日上限 ' + label(entry.expected) + ' → ' + label(entry.limit),
-    )
+    ))
   )
     return
   const { signal } = request.fresh()
@@ -176,6 +180,7 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
           </div>
         </div>
         <PageNav
+          :size="listSize"
           label="预算复核"
           :count="visible.length"
           :page="page"

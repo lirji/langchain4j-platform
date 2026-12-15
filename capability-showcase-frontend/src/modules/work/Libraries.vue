@@ -1,6 +1,15 @@
 <script setup lang="ts">
+import { useConfirmation } from '../work/confirmation'
+const ask = useConfirmation()
 import PagedList from '../_shared/PagedList.vue'
-import { pageSize } from '../_shared/pagination'
+import { usePageSize } from './preferences'
+import AssetFilters from './AssetFilters.vue'
+import { useRoute } from 'vue-router'
+const route = useRoute()
+
+const pageSize = usePageSize(),
+  scopeFilter = ref(''),
+  sortOrder = ref('updated')
 import RetrievalFeedback from './RetrievalFeedback.vue'
 import ReleaseImpact from './ReleaseImpact.vue'
 import { computed, ref, watch } from 'vue'
@@ -37,14 +46,70 @@ function openCollection(item?: Asset) {
   section.value = '集合设置'
   if (!docs.data.value && !docs.busy.value) void docs.load()
 }
-const filter = ref('')
-const libs = useRead((ctx) => list('library', ctx, offset.value))
-const matches = computed(() =>
-  (libs.data.value || [])
-    .slice(0, pageSize)
-    .filter((l) => l.title.toLowerCase().includes(filter.value.trim().toLowerCase())),
+import { knowledgeDate } from '../rag/knowledgePresentation'
+import Drawer from './Drawer.vue'
+import type { DocumentInfo } from '../../types/knowledge'
+const preview = ref<DocumentInfo>()
+const snippetQuery = ref('')
+const snippets = useRead(async (ctx) => {
+  const id = preview.value?.docId
+  if (!id) return []
+  const result = await governanceJson<{ hits: Hit[] }>('/rag/query', ctx, 'POST', {
+    query: snippetQuery.value.trim(),
+    documentIds: [id],
+    topK: 5,
+    minScore: 0,
+  })
+  if (preview.value?.docId !== id) return []
+  return result.hits.filter((h) => h.docId === id && h.visibility !== 'public').slice(0, 5)
+}, false)
+watch(preview, (d) => {
+  snippetQuery.value = d?.displayName ?? ''
+  snippets.data.value = undefined
+  snippets.error.value = ''
+})
+async function showSnippets() {
+  if (!snippetQuery.value.trim() || snippets.busy.value) return
+  if (await ask('将对当前文档执行检索，可能产生向量模型费用。仅显示有权访问的命中片段。'))
+    void snippets.load()
+}
+const filter = ref(String(route.query.term || '')),
+  applied = ref(filter.value)
+const libs = useRead((ctx) =>
+  list(
+    'library',
+    ctx,
+    offset.value,
+    applied.value,
+    false,
+    pageSize.value + 1,
+    scopeFilter.value,
+    sortOrder.value,
+  ),
 )
-const docs = useRead((ctx) => listDocumentsPaged('tenant', page.value, pageSize, ctx, term.value), false)
+const matches = computed(() => (libs.data.value || []).slice(0, pageSize.value))
+const docSize = usePageSize()
+const docs = useRead((ctx) => listDocumentsPaged('tenant', page.value, docSize.value, ctx, term.value), false)
+function findLibraries() {
+  applied.value = filter.value.trim()
+  turn(0)
+}
+watch(
+  () => route.query.term,
+  (v) => {
+    if (typeof v === 'string') {
+      listing.value = true
+      filter.value = v
+      findLibraries()
+    }
+  },
+)
+function resetFilters() {
+  scopeFilter.value = ''
+  sortOrder.value = 'updated'
+  filter.value = ''
+  findLibraries()
+}
 const snapshots = useRead((ctx) => history(current.value!.id, ctx), false)
 const baseline = ref(0)
 const ids = computed(() => current.value?.config.documents ?? [])
@@ -127,9 +192,9 @@ async function update(state: string, action = '') {
   }
   if (
     (state === 'TEAM' || state === 'OFF' || action === 'remove') &&
-    !confirm(
+    !(await ask(
       '确认更新「' + v.title + '」？更新后共 ' + values.length + ' 份文档，发布范围为' + states[state] + '。',
-    )
+    ))
   )
     return
   busy.value = true
@@ -202,6 +267,32 @@ function loadVersions() {
 </script>
 <template>
   <div class="work">
+    <Drawer v-if="preview" title="文档预览" @close="preview = undefined"
+      ><div class="stack">
+        <h2>{{ preview.displayName }}</h2>
+        <p>v{{ preview.version }} · {{ preview.contentType }} · {{ preview.segmentCount }} 个片段</p>
+        <p>上传时间 {{ knowledgeDate(preview.uploadedAt) }} 北京时间</p>
+        <p>文档 ID · {{ preview.docId }}</p>
+        <p class="muted">输入关键词预览最多 5 条授权片段，按相关度排序。</p>
+        <form class="row toolbar" @submit.prevent="showSnippets">
+          <input
+            v-model="snippetQuery"
+            aria-label="预览关键词"
+            required
+            maxlength="256"
+            :disabled="snippets.busy.value"
+            @input="snippets.data.value = undefined"
+          /><button class="btn btn--primary" :disabled="snippets.busy.value">检索预览</button>
+        </form>
+        <p class="problem" v-if="snippets.error.value">{{ snippets.error.value }}</p>
+        <p v-if="snippets.busy.value" class="skeleton">正在检索…</p>
+        <p v-else-if="snippets.data.value?.length === 0">未找到可见片段，请调整关键词或检查版本与权限。</p>
+        <article v-for="(h, i) in snippets.data.value" :key="i" class="divider">
+          <small>片段 {{ i + 1 }} · 相关度 {{ h.score }}</small>
+          <pre>{{ h.text }}</pre>
+        </article>
+      </div></Drawer
+    >
     <header class="line">
       <div>
         <h1>知识库管理</h1>
@@ -220,22 +311,30 @@ function loadVersions() {
     <section v-show="listing" class="box stack">
       <div class="line">
         <h2>文档集合</h2>
-        <div class="row">
-          <input
-            v-if="(libs.data.value?.length || 0) > 5 || filter"
-            type="search"
-            v-model="filter"
-            placeholder="筛选本页集合"
-            aria-label="筛选本页集合"
-          />
-          <button class="link" :disabled="libs.busy.value" @click="libs.load">刷新</button>
-        </div>
+        <button class="link" :disabled="libs.busy.value" @click="libs.load">刷新</button>
       </div>
+      <form class="row toolbar" @submit.prevent="findLibraries">
+        <input
+          v-model="filter"
+          type="search"
+          aria-label="跨页搜索集合"
+          placeholder="按集合名称跨页搜索"
+          maxlength="120"
+        />
+        <button class="btn btn--ghost">查询</button
+        ><button type="button" class="link" @click="resetFilters">重置</button>
+      </form>
+      <AssetFilters
+        v-model:state="scopeFilter"
+        v-model:sort="sortOrder"
+        v-model:size="pageSize"
+        @change="turn(0)"
+      />
       <p v-if="libs.busy.value" role="status">正在读取集合…</p>
       <p v-else-if="libs.error.value" class="problem">{{ libs.error.value }}</p>
       <p v-else-if="!matches.length" class="muted">
         {{
-          filter
+          applied || scopeFilter
             ? '没有匹配的集合，请调整筛选词。'
             : offset
               ? '已到末页，请返回上一页。'
@@ -296,9 +395,14 @@ function loadVersions() {
     </section>
     <div v-if="current" v-show="!listing">
       <h2>{{ current.title || '未命名集合' }} · {{ ids.length }} 份文档</h2>
+      <p class="muted">
+        {{ states[current.state] }} · {{ current.mine ? '本人维护' : '组织共享' }} ·
+        {{ current.revision ? '最近更新 ' + knowledgeDate(current.createdAt) + ' 北京时间' : '尚未保存' }} ·
+        已选 {{ checked.length }} 份
+      </p>
       <nav class="work-tabs" aria-label="集合视图">
         <button
-          v-for="name in ['集合设置', '文档维护', '检索对比']"
+          v-for="name in ['集合设置', '文档维护', '检索对比', '运营与权限']"
           :key="name"
           :aria-pressed="section === name"
           @click="section = name"
@@ -306,6 +410,23 @@ function loadVersions() {
           {{ name }}
         </button>
       </nav>
+      <section class="box stack" v-if="section === '运营与权限'">
+        <h2>集合使用范围</h2>
+        <p>
+          当前版本引用
+          {{ ids.length }} 份文档。成员需要同时具备集合访问权和原文档读取权。集合共享不会扩大文档权限。
+        </p>
+        <ReleaseImpact v-if="current.mine && current.revision" :id="current.id" />
+        <h2>租户知识运营</h2>
+        <p class="muted">以下入口按租户和当前账号权限展示，未限定为本集合。</p>
+        <div class="row">
+          <RouterLink to="/work/sources">数据源同步</RouterLink
+          ><RouterLink to="/m/rag/rag.ingestions.get">入库进度</RouterLink
+          ><RouterLink to="/work/review">审核与版本</RouterLink
+          ><RouterLink to="/work/quality">质量评测</RouterLink
+          ><RouterLink to="/work/access">我的权限</RouterLink>
+        </div>
+      </section>
       <p v-if="msg" role="status">{{ msg }}</p>
       <section v-show="section === '集合设置'" class="box stack">
         <div class="line">
@@ -412,6 +533,7 @@ function loadVersions() {
             <thead>
               <tr>
                 <th>文档名称</th>
+                <th>预览</th>
                 <th>类目</th>
                 <th>版本</th>
                 <th>集合状态</th>
@@ -431,6 +553,7 @@ function loadVersions() {
                     {{ d.displayName }}</label
                   >
                 </td>
+                <td><button class="link" @click="preview = d">预览</button></td>
                 <td>{{ d.category || '未分类' }}</td>
                 <td>v{{ d.version }}</td>
                 <td>{{ ids.includes(d.docId) ? '已加入' : '未加入' }}</td>

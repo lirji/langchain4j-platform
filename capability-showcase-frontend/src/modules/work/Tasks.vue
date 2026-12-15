@@ -1,6 +1,11 @@
 <script setup lang="ts">
+import { useConfirmation } from '../work/confirmation'
+const ask = useConfirmation()
 import PageNav from '../_shared/PageNav.vue'
-import { pageSize } from '../_shared/pagination'
+import Drawer from './Drawer.vue'
+import { usePageSize } from './preferences'
+import SizeSelect from './SizeSelect.vue'
+const pageSize = usePageSize()
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { active, statuses, taskName, listJobs, useRead, type Job } from './read'
@@ -15,7 +20,13 @@ const router = useRouter()
 const session = useSessionStore()
 const cancelRequest = useAbortable()
 const jobs = useRead(listJobs)
-const search = ref('')
+const search = ref(String(route.query.q || ''))
+watch(
+  () => route.query.q,
+  (v) => {
+    if ((v || '') !== search.value.trim()) search.value = String(v || '')
+  },
+)
 const selected = computed(() => (typeof route.query.id === 'string' ? route.query.id : ''))
 const status = computed(() => String(route.query.status ?? ''))
 const kind = computed(() => String(route.query.kind ?? ''))
@@ -30,10 +41,17 @@ const filtered = computed(() =>
       ),
   ),
 )
-const last = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)))
+const last = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
 const page = computed(() => Math.min(last.value, Math.max(1, Math.floor(Number(route.query.page)) || 1)))
 function filter(key: string, value: string) {
-  void router.replace({ query: { ...route.query, page: undefined, [key]: value || undefined } })
+  void router.replace({
+    query: {
+      ...route.query,
+      page: undefined,
+      q: search.value.trim() || undefined,
+      [key]: value || undefined,
+    },
+  })
 }
 const cancelling = ref(false)
 const notice = ref('')
@@ -51,14 +69,13 @@ watch(
   (id) => {
     notice.value = ''
     if (id) {
-      document.getElementById('main-content')?.scrollTo?.(0, 0)
       void detail.load()
     }
   },
   { immediate: true },
 )
 async function cancel(job: Job) {
-  if (!active(job) || cancelling.value || !window.confirm('确认取消任务 ' + job.taskId + '？')) return
+  if (!active(job) || cancelling.value || !(await ask('确认取消任务 ' + job.taskId + '？'))) return
   const { signal } = cancelRequest.fresh()
   cancelling.value = true
   try {
@@ -75,8 +92,7 @@ async function cancel(job: Job) {
   }
 }
 async function retry(job: Job) {
-  if (cancelling.value || !window.confirm('按原始输入重新派发只读任务？将沿用原始输入，不重复发送回调。'))
-    return
+  if (cancelling.value || !(await ask('按原始输入重新派发只读任务？将沿用原始输入，不重复发送回调。'))) return
   const { signal } = cancelRequest.fresh()
   cancelling.value = true
   try {
@@ -113,11 +129,11 @@ function reset() {
         </button>
       </div>
     </header>
-    <section v-if="selected" class="box" aria-live="polite">
-      <div class="line">
-        <h2>任务详情</h2>
-        <RouterLink :to="{ query: { ...route.query, id: undefined } }">关闭详情</RouterLink>
-      </div>
+    <Drawer
+      v-if="selected"
+      title="任务详情"
+      @close="router.replace({ query: { ...route.query, id: undefined } })"
+    >
       <p v-if="notice" class="problem">{{ notice }}</p>
       <p v-if="detail.error.value" class="problem">{{ detail.error.value }}</p>
       <p v-else-if="detail.busy.value">加载中…</p>
@@ -133,7 +149,7 @@ function reset() {
           创建于 {{ knowledgeDate(detail.data.value.createdAt) }} · 最后更新
           {{ knowledgeDate(detail.data.value.updatedAt) }}
         </p>
-        <p v-if="detail.data.value.error" class="problem">{{ detail.data.value.error }}</p>
+        <p v-if="detail.data.value.error" class="problem">失败原因 · {{ detail.data.value.error }}</p>
         <pre v-if="detail.data.value.result != null">{{
           typeof detail.data.value.result === 'string'
             ? detail.data.value.result
@@ -163,7 +179,7 @@ function reset() {
           </button>
         </div>
       </div>
-    </section>
+    </Drawer>
     <section class="box">
       <div class="row toolbar">
         <input
@@ -192,7 +208,9 @@ function reset() {
             {{ taskName(k) }}{{ taskName(k) !== k ? ' (' + k + ')' : '' }}
           </option>
         </select>
-        <button class="link" @click="reset">重置</button>
+        <SizeSelect v-model="pageSize" @change="filter('page', '')" /><button class="link" @click="reset">
+          重置
+        </button>
       </div>
       <p v-if="jobs.error.value" class="problem">{{ jobs.error.value }}</p>
       <p v-else-if="!filtered.length" class="empty">
@@ -232,6 +250,7 @@ function reset() {
           </table>
         </div>
         <PageNav
+          :size="pageSize"
           label="任务"
           :page="page"
           :count="filtered.length"

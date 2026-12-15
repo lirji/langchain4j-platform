@@ -22,6 +22,14 @@ const history = useHistoryStore()
 const router = useRouter()
 
 const query = ref('')
+import {useWorkspaceSearch} from '../../modules/work/search'
+import {menus} from '../../modules/work/menus'
+import {usePreferences} from '../../modules/work/preferences'
+const prefs=usePreferences()
+const {hits,message}=useWorkspaceSearch(query)
+function destination(label:string,path:string,hint:string,index:number):CmdAction{
+return {kind:'action',key:'work.'+path+'.'+index,label,hint,icon:'↗',run:()=>{ui.closeCmdk();void router.push(path)}}
+}
 const activeIndex = ref(0)
 const inputEl = ref<HTMLInputElement | null>(null)
 const panelEl = ref<HTMLElement | null>(null)
@@ -162,6 +170,9 @@ const matchedActions = computed<CmdAction[]>(() =>
 
 const groups = computed<CmdGroup[]>(() => {
   const g: CmdGroup[] = []
+  const choices=q.value?menus.filter(m=>fuzzy(q.value,m.label)):prefs.recent.flatMap(p=>menus.filter(m=>m.path===p))
+  if(choices.length)g.push({id:'menus',label:q.value?'业务菜单':'最近访问',items:choices.map((m,i)=>destination(m.label,m.path,'菜单',i))})
+  if(hits.value.length)g.push({id:'workspace',label:'业务数据 · 每类最多 5 项',items:hits.value.map((h,i)=>destination(h.label,h.path,h.hint,i))})
   if (favCaps.value.length) g.push({ id: 'fav', label: '收藏', items: favCaps.value.map(toCapItem) })
   if (recentCaps.value.length)
     g.push({ id: 'recent', label: '最近', items: recentCaps.value.map(toCapItem) })
@@ -269,13 +280,14 @@ useFocusTrap({
             aria-autocomplete="list"
             autocomplete="off"
             spellcheck="false"
-            placeholder="搜索能力，或输入命令…"
+            placeholder="搜索菜单、应用、文档或任务编号…"
             @keydown="onKeydown"
           />
           <kbd class="cmdk__esc">Esc</kbd>
         </div>
 
-        <ul v-if="flat.length" id="cmdk-listbox" class="cmdk__list" role="listbox">
+        <small class="cmdk__grouphead" role="status">{{message||'输入至少两个字符可查业务数据，请勿输入凭据'}}</small>
+        <ul v-if="flat.length"  id="cmdk-listbox" class="cmdk__list" role="listbox">
           <template v-for="g in groups" :key="g.id">
             <li class="cmdk__grouphead eyebrow" role="presentation">{{ g.label }}</li>
             <li

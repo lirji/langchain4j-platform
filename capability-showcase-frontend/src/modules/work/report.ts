@@ -9,7 +9,14 @@ export interface Summary {
   elapsed: number
 }
 
-export const dimensions = { date: '日期', model: '模型', app: '应用', user: '用户' }
+export const dimensions = {
+  date: '日期',
+  model: '模型',
+  app: '应用',
+  user: '用户',
+  status: '状态码',
+  department: '部门',
+}
 export type Dimension = keyof typeof dimensions
 export const metrics = { calls: '调用次数', usd: '估算费用（美元）', tokens: 'Token', failures: '失败次数' }
 export type Metric = keyof typeof metrics

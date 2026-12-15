@@ -29,7 +29,16 @@ export const states: Record<string, string> = {
   TEAM: '租户共享',
   OFF: '已停用',
 }
-export const list = (kind: string, ctx: RunContext, offset = 0, term = '', live = false) =>
+export const list = (
+  kind: string,
+  ctx: RunContext,
+  offset = 0,
+  term = '',
+  live = false,
+  limit = 50,
+  state = '',
+  sort = 'updated',
+) =>
   rows<Asset>(
     root +
       '/assets?kind=' +
@@ -39,7 +48,13 @@ export const list = (kind: string, ctx: RunContext, offset = 0, term = '', live 
       '&live=' +
       live +
       '&term=' +
-      encodeURIComponent(term),
+      encodeURIComponent(term) +
+      '&limit=' +
+      limit +
+      '&sort=' +
+      encodeURIComponent(sort) +
+      '&state=' +
+      encodeURIComponent(state),
     ctx,
   )
 export const history = (id: string, ctx: RunContext, before?: number) =>

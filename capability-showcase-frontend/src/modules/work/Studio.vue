@@ -1,6 +1,15 @@
 <script setup lang="ts">
+import { useConfirmation } from '../work/confirmation'
+const ask = useConfirmation()
 import PagedList from '../_shared/PagedList.vue'
-import { pageSize } from '../_shared/pagination'
+import { usePageSize, usePreferences, toggle } from './preferences'
+import AssetFilters from './AssetFilters.vue'
+import { useRoute } from 'vue-router'
+const route = useRoute()
+const prefs = usePreferences()
+const pageSize = usePageSize(),
+  scopeFilter = ref(''),
+  sortOrder = ref('updated')
 import ReleasePreview from './ReleasePreview.vue'
 import ReleaseImpact from './ReleaseImpact.vue'
 import AssetPicker from './AssetPicker.vue'
@@ -34,9 +43,20 @@ const plugins = useRead(
   props.kind === 'agent',
 )
 const available = (id: string) => plugins.data.value?.some((v) => v.id === id && v.enabled)
-const term = ref('')
+const term = ref(String(route.query.term || ''))
 const market = ref(false)
-const items = useRead((ctx) => list(props.kind, ctx, offset.value, term.value, market.value))
+const items = useRead((ctx) =>
+  list(
+    props.kind,
+    ctx,
+    offset.value,
+    term.value,
+    market.value,
+    pageSize.value + 1,
+    scopeFilter.value,
+    sortOrder.value,
+  ),
+)
 const keyState = ref('')
 const member = ref('')
 async function checkKey() {
@@ -73,7 +93,7 @@ const question = ref(''),
   note = ref(''),
   error = ref(''),
   output = ref(''),
-  search = ref('')
+  search = ref(term.value)
 const filtered = items.data
 const permitted = computed(() => props.kind !== 'route' || catalog.data.value?.admin)
 const valid = computed(
@@ -171,7 +191,48 @@ function choose(v?: Asset) {
   versions.value = []
   dirty.value = false
   note.value = error.value = question.value = output.value = ''
+  return true
 }
+const templates = [
+  {
+    name: '售后客服',
+    prompt:
+      '依据已授权的售后政策回答。先确认订单状态和用户诉求，列出可行步骤。证据不足时说明需要补充的材料。',
+  },
+  {
+    name: '知识问答',
+    prompt: '只使用提供的知识库证据回答。先给结论，再列依据和来源。没有可靠证据时说明未查到。',
+  },
+  {
+    name: '会议纪要',
+    prompt: '整理输入的会议记录，分别总结决定、待办、责任人和期限。未明确的字段写待确认。',
+  },
+]
+function fromTemplate(t: (typeof templates)[number]) {
+  if (!choose()) return
+  draft.value!.title = t.name
+  draft.value!.config.prompt = t.prompt
+  dirty.value = true
+}
+function duplicate(v: Asset) {
+  if (!choose()) return
+  draft.value!.title = (v.title + ' 副本').slice(0, 120)
+  const { pins, ...config } = v.config
+  draft.value!.config = JSON.parse(JSON.stringify(config))
+  dirty.value = true
+  note.value = '已复制为独立草稿，发布前请重新确认依赖。'
+}
+watch(
+  () => route.query.term,
+  (v) => {
+    if (typeof v === 'string') {
+      search.value = v
+      choosing.value = true
+      secret.value = ''
+      searchAll()
+    }
+  },
+)
 function restore(v: Asset) {
   if (!draft.value || !leave()) return
   draft.value.config = JSON.parse(JSON.stringify(v.config))
@@ -181,6 +242,13 @@ function restore(v: Asset) {
   secret.value = ''
   output.value = ''
   note.value = '已载入 v' + v.revision + '，保存后生成新版本'
+}
+function resetFilters() {
+  scopeFilter.value = ''
+  sortOrder.value = 'updated'
+  search.value = ''
+  market.value = false
+  searchAll()
 }
 function turn(n: number) {
   offset.value = n
@@ -225,12 +293,12 @@ async function manageKey(revoke: boolean, bound = false) {
   if (
     !v ||
     busy.value ||
-    !confirm(
+    !(await ask(
       revoke
         ? '撤销当前应用密钥？'
         : (bound ? '仅允许用户 ' + user + ' 调用？' : '生成不限定用户的密钥？') +
             '旧密钥立即失效，新密钥仅显示一次。',
-    )
+    ))
   )
     return
   const { signal } = request.fresh()
@@ -259,7 +327,7 @@ async function act(action: string) {
   if (guided && action === 'run' && (dirty.value || !live.value)) return
   if (
     ['TEAM', 'PERSONAL', 'OFF'].includes(action) &&
-    !confirm(
+    !(await ask(
       '确认将「' +
         v.title +
         '」更新至' +
@@ -270,12 +338,12 @@ async function act(action: string) {
           : action === 'OFF'
             ? '现有调用将无法继续使用此发布版。'
             : '仅本人可访问，其他成员将失去访问权限。'),
-    )
+    ))
   )
     return
   if (
     ['test', 'run', 'probe', 'compare'].includes(action) &&
-    !confirm('将调用真实模型，可能产生费用。已绑定的工具可能执行操作，确认继续？')
+    !(await ask('将调用真实模型，可能产生费用。已绑定的工具可能执行操作，确认继续？'))
   )
     return
   const { signal } = request.fresh(),
@@ -386,6 +454,14 @@ function clearRuns() {
           <h2>配置列表</h2>
           <span v-if="!permitted">管理员可维护</span><button class="link" @click="items.load">刷新</button>
         </div>
+        <details v-if="kind === 'agent'">
+          <summary>从模板快速创建</summary>
+          <div class="row">
+            <button class="btn btn--ghost" v-for="t in templates" :key="t.name" @click="fromTemplate(t)">
+              {{ t.name }}
+            </button>
+          </div>
+        </details>
         <div class="finder">
           <input
             aria-label="按名称跨页搜索"
@@ -396,21 +472,50 @@ function clearRuns() {
             @keydown.enter.prevent="searchAll"
           /><button class="link" @click="searchAll">搜索</button>
         </div>
+        <div class="line">
+          <AssetFilters
+            v-model:state="scopeFilter"
+            v-model:sort="sortOrder"
+            v-model:size="pageSize"
+            @change="turn(0)"
+          />
+          <div class="row">
+            <button class="link" @click="prefs.layout = prefs.layout === 'cards' ? 'list' : 'cards'">
+              {{ prefs.layout === 'cards' ? '列表视图' : '卡片视图' }}
+            </button>
+            <button class="link" @click="resetFilters">重置</button>
+          </div>
+        </div>
         <label class="market" v-if="kind === 'app'"
           ><input type="checkbox" v-model="market" @change="turn(0)" /> 应用市场 · 仅看生效发布版</label
         >
-        <div v-if="filtered?.length" class="cards">
-          <button
-            class="card"
-            v-for="v in filtered.slice(0, pageSize)"
+        <div v-if="filtered?.length" class="cards" :class="{ compact: prefs.layout === 'list' }">
+          <article
+            v-for="v in [...filtered.slice(0, pageSize)].sort(
+              (a, b) => Number(prefs.stars.includes(b.id)) - Number(prefs.stars.includes(a.id)),
+            )"
             :key="v.id"
-            :aria-pressed="v.id === draft?.id"
-            :disabled="busy"
-            @click="choose(v)"
+            class="asset"
           >
-            <b>{{ v.title }}</b
-            ><small>v{{ v.revision }} · {{ states[v.state] }} · {{ v.mine ? '本人' : '来自组织' }}</small>
-          </button>
+            <button class="card" :aria-pressed="v.id === draft?.id" :disabled="busy" @click="choose(v)">
+              <b>{{ v.title }}</b
+              ><small>v{{ v.revision }} · {{ states[v.state] }} · {{ v.mine ? '本人' : '来自组织' }}</small>
+              <small>{{ v.createdAt ? knowledgeDate(v.createdAt) + ' 北京时间' : '暂无更新时间' }}</small>
+            </button>
+            <div class="row">
+              <button
+                class="link"
+                :aria-pressed="prefs.stars.includes(v.id)"
+                @click="toggle(prefs.stars, v.id)"
+              >
+                {{ prefs.stars.includes(v.id) ? '★ 已收藏' : '☆ 收藏' }}
+              </button>
+              <button v-if="permitted" :disabled="busy" class="link" @click="duplicate(v)">复制创建</button>
+              <button v-if="guided" class="link" :disabled="busy" @click="choose(v) && switchStep(steps[1])">
+                {{ steps[1] }}
+              </button>
+            </div>
+          </article>
         </div>
         <p v-if="!filtered?.length && !items.error.value" class="muted">
           {{ items.busy.value ? '正在加载…' : '本页暂无匹配配置' }}
@@ -576,7 +681,7 @@ function clearRuns() {
                 >
               </details>
             </template>
-            <div v-if="guided && draft.mine" class="stack">
+            <div v-if="guided && draft.mine" class="stack savebar">
               <small>{{
                 missing.length
                   ? '还需填写或选择' + missing.join('、')
@@ -593,7 +698,7 @@ function clearRuns() {
                 <button class="btn btn--ghost" @click="switchStep(steps[1])">下一步 · {{ steps[1] }}</button>
               </div>
             </div>
-            <div class="row" v-if="!guided && draft.mine && permitted">
+            <div class="row savebar" v-if="!guided && draft.mine && permitted">
               <button
                 v-for="state in ['DRAFT', 'PERSONAL', 'TEAM', 'OFF']"
                 :key="state"
@@ -833,6 +938,39 @@ Content-Type: application/json
   </div>
 </template>
 <style scoped>
+.asset {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+.asset .card {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+}
+.asset .card:hover {
+  background: var(--primary-soft);
+}
+.asset .row {
+  padding: 10px 14px;
+  font-size: 13px;
+  gap: 16px;
+}
+.cards.compact {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 900px) {
+  .compact .asset {
+    display: flex;
+    align-items: center;
+  }
+  .compact .card {
+    flex: 1;
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+}
+
 .comparison {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));

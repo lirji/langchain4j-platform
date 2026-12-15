@@ -110,8 +110,15 @@ const checks = computed(() =>
     (a, b) => Number(needsAttention(b)) - Number(needsAttention(a)),
   ),
 )
+import { inject } from 'vue'
+import { routeLocationKey } from 'vue-router'
+const route = inject(routeLocationKey, null)
 const models = computed(() =>
-  [...(report.data.value?.models || [])].sort((a, b) => Number(inAlarm(b)) - Number(inAlarm(a))),
+  [...(report.data.value?.models || [])].sort(
+    (a, b) =>
+      Number(b.label === route?.query.model) - Number(a.label === route?.query.model) ||
+      Number(inAlarm(b)) - Number(inAlarm(a)),
+  ),
 )
 const modelPanel = ref<HTMLElement>()
 watch(
@@ -169,12 +176,16 @@ onUnmounted(() => clearInterval(timer))
         <p v-else-if="!report.data.value.models.length">暂无模型调用记录</p>
         <PagedList :rows="models ?? []" label="模型表现" v-slot="{ items: subset }"
           ><div v-for="m in subset" class="line divider" :key="m.label">
-            <b>{{ m.label }}{{ inAlarm(m) ? ' · 告警' : '' }}</b
+            <b :class="{ state: m.label === route?.query.model }"
+              >{{ m.label }}{{ inAlarm(m) ? ' · 告警' : '' }}</b
             ><span v-if="!m.calls">暂无调用</span
             ><span v-else :class="{ problem: inAlarm(m) }"
               >{{ m.calls }} 次 · {{ m.failures }} 失败 · 成功率
               {{ ((1 - m.failures / m.calls) * 100).toFixed(1) }}% · 平均
               {{ Math.round(m.elapsed / m.calls) }} ms</span
+            >
+            <RouterLink v-if="m.failures" :to="{ path: '/work/operations', query: { model: m.label } }"
+              >排查失败 →</RouterLink
             >
           </div></PagedList
         >

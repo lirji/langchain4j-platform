@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { pageSize } from '../_shared/pagination'
+import { useConfirmation } from '../work/confirmation'
+const ask = useConfirmation()
+import { usePageSize } from './preferences'
+import SizeSelect from './SizeSelect.vue'
+const pageSize = usePageSize(),
+  keyword = ref(''),
+  term = ref('')
 import { onBeforeRouteLeave } from 'vue-router'
 import { computed, ref } from 'vue'
 import { useAuthStore } from '../../stores/auth'
@@ -49,14 +55,22 @@ const { data, busy, load, error } = useRead(
     rows<Entry>(
       '/auth/admin/' +
         tab.value +
-        (tab.value === 'users' ? '?offset=' + offset.value + '&limit=' + (pageSize + 1) : ''),
+        (tab.value === 'users'
+          ? '?offset=' +
+            offset.value +
+            '&limit=' +
+            (pageSize.value + 1) +
+            '&term=' +
+            encodeURIComponent(term.value)
+          : ''),
       ctx,
     ),
   false,
 )
-const entries = computed(() => (tab.value === 'users' ? data.value?.slice(0, pageSize) : data.value))
+const entries = computed(() => (tab.value === 'users' ? data.value?.slice(0, pageSize.value) : data.value))
 function select(key: Tab, position = 0) {
   if (writing.value || !discard()) return
+  if (key === 'users' && !position) term.value = keyword.value.trim()
   personal.value = false
   target.value = ''
   editRow.value = undefined
@@ -193,17 +207,19 @@ async function commit() {
     !dirty.value ||
     blocked.value ||
     writing.value ||
-    !confirm(
+    !(await ask(
       '确认更新本地' +
         tabs[tab.value] +
         ' ' +
         target.value +
-        ' 的全部' +
+        ' 原有 ' +
+        list(baseline.value) +
+        '，更新全部' +
         (tab.value === 'users' ? '角色' : '权限') +
         '为 ' +
         (picked.value.join('、') || '空') +
         '？',
-    )
+    ))
   )
     return
   const { signal } = writeRequest.fresh()
@@ -290,10 +306,21 @@ async function commit() {
     <section v-show="!personal" v-if="identity?.scopes?.includes('role-admin')" class="box stack">
       <h2>平台本地账号目录</h2>
       <p class="muted">这里只修改平台本地目录，不会变更 Casdoor 组织权限。保存需要服务端开启管理写入。</p>
+      <form class="row toolbar" v-if="tab === 'users'" @submit.prevent="select('users')">
+        <input
+          type="search"
+          v-model="keyword"
+          maxlength="120"
+          placeholder="跨页搜索账号或租户"
+          aria-label="搜索账号或租户"
+        />
+        <button class="btn btn--ghost" :disabled="writing">查询成员</button>
+        <SizeSelect v-if="!dirty && !writing" v-model="pageSize" @change="select('users')" />
+      </form>
       <template v-if="data?.length && (tab === 'users' || tab === 'roles')">
         <label
           >编辑{{ tab === 'users' ? '成员角色' : '角色权限' }}
-          <select :disabled="writing" :value="target" @change="choose">
+          <select aria-label="选择目录记录" :disabled="writing" :value="target" @change="choose">
             <option value="">选择本页记录</option>
             <option v-for="entry in entries" :key="entry.username || entry.name">
               {{ entry.username || entry.name }}
@@ -336,7 +363,7 @@ async function commit() {
       <p v-if="busy">正在读取…</p>
       <p v-else-if="error" class="problem">{{ error }}</p>
       <p v-else-if="!data">选择上方类别加载目录</p>
-      <ResultTable v-else-if="entries?.length" :rows="entries.map(present)" />
+      <ResultTable v-else-if="entries?.length" :rows="entries.map(present)" :server-page="tab === 'users'" />
       <p v-else class="empty">本页暂无记录</p>
       <div v-if="tab === 'users' && data" class="row">
         <button class="btn btn--ghost" :disabled="offset === 0" @click="select('users', offset - pageSize)">

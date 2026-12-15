@@ -2,70 +2,11 @@
 import { computed, reactive, watch } from 'vue'
 import NavModuleIcon from './navigation/NavModuleIcon.vue'
 import { RouterLink, useRoute } from 'vue-router'
-const groups = [
-  {
-    name: '业务中心',
-    icon: 'review',
-    items: [
-      ['通知中心', '/work/notifications'],
-      ['流程记录', '/work/history'],
-      ['我的任务', '/work/tasks'],
-      ['审批待办', '/work/approvals'],
-      ['发起退款', '/m/workflow/workflow.refund.start'],
-      ['流程查询', '/m/workflow/workflow.instances.get'],
-    ],
-  },
-  {
-    name: 'AI 应用',
-    icon: 'agent',
-    items: [
-      ['应用发布', '/work/applications'],
-      ['Prompt 中心', '/work/prompts'],
-      ['智能体配置', '/work/studio'],
-      ['智能对话', '/m/chat'],
-      ['我的智能体', '/work/agents'],
-      ['智能体调试', '/m/agent'],
-      ['数据问答', '/m/analytics'],
-      ['多模态助手', '/m/multimodal'],
-      ['记忆管理', '/memories'],
-    ],
-  },
-  {
-    name: '知识中心',
-    icon: 'rag',
-    items: [
-      ['知识库管理', '/work/libraries'],
-      ['文档管理', '/m/rag/rag.documents.list'],
-      ['上传文档', '/m/rag/rag.upload.file'],
-      ['入库任务', '/m/rag/rag.ingestions.get'],
-      ['数据源同步', '/work/sources'],
-      ['知识审核与发布', '/work/review'],
-      ['知识检索', '/m/rag/rag.query'],
-      ['质量评测', '/work/quality'],
-    ],
-  },
-  {
-    name: '运营分析',
-    icon: 'pulse',
-    items: [
-      ['运营与审计', '/work/operations'],
-      ['用量与费用', '/work/usage'],
-    ],
-  },
-  { name: '组织管理', icon: 'workflow', items: [['账号与权限', '/work/access']] },
-  {
-    name: '系统管理',
-    icon: 'channel',
-    items: [
-      ['接入与运行检查', '/work/readiness'],
-      ['模型路由', '/work/models'],
-      ['插件市场', '/work/plugins'],
-      ['渠道管理', '/m/channel'],
-    ],
-  },
-]
+import { groups } from '../../modules/work/menus'
 defineEmits<{ navigate: []; clear: [] }>()
 const props = defineProps<{ query: string }>()
+import { usePreferences, toggle as pin } from '../../modules/work/preferences'
+const prefs = usePreferences()
 const route = useRoute()
 const open = reactive(new Set(['业务中心']))
 watch(
@@ -101,13 +42,46 @@ function toggle(name: string) {
       </button>
     </h2>
     <div v-show="term || open.has(group.name)">
-      <RouterLink v-for="[label, path] in group.items" :key="path" :to="path" @click="$emit('navigate')">{{
-        label
-      }}</RouterLink>
+      <div class="entry" v-for="[label, path] in group.items" :key="path">
+        <RouterLink :to="path" @click="$emit('navigate')">{{ label }}</RouterLink
+        ><button
+          :aria-label="'常用入口 ' + label"
+          :aria-pressed="prefs.pins.includes(path)"
+          @click="pin(prefs.pins, path)"
+        >
+          {{ prefs.pins.includes(path) ? '★' : '☆' }}
+        </button>
+      </div>
     </div>
   </section>
 </template>
 <style scoped>
+.entry {
+  display: flex;
+  align-items: center;
+}
+.entry a {
+  flex: 1;
+  gap: 6px;
+  padding-left: 24px;
+}
+.entry button {
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 16px;
+  padding: 4px;
+}
+.entry button[aria-pressed='true'] {
+  color: var(--primary);
+}
+@media (hover: hover) {
+  .entry:not(:hover, :focus-within) button {
+    opacity: 0;
+  }
+}
+
 section {
   margin: 6px 0;
 }
