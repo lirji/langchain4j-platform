@@ -1,5 +1,7 @@
 # 接入共享 dev-infra
 
+[项目首页](../../README.md) · [English](../../README_EN.md) · [文档索引](../../docs/README.md)
+
 本目录将应用连接到相邻 `../dev-infra`，沿用旧 Compose 作为回退路径。需要 Docker Compose 支持 `!override`（2.24.4+）、Python 3、Java 21 和 Maven。凭据由 `manage.py provision` 生成到 `deploy/.dev-infra.env`（0600，Git 忽略）；不要把 `compose config` 的完整解析结果发到日志或提交。
 
 | 资源 | Docker 地址 | 项目隔离 |

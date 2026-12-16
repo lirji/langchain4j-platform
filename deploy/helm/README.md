@@ -1,9 +1,11 @@
-# langchain4j-platform Helm 部署
+# LangChain4j Platform Helm 部署
+
+[项目首页](../../README.md) · [English](../../README_EN.md) · [文档索引](../../docs/README.md)
 
 伞状（umbrella）Helm chart，把 docker-compose 的整套微服务栈翻译成 k8s 部署清单。
 纯部署清单，不含任何 Java 代码改动。
 
-```
+```text
 deploy/helm/platform/
 ├── Chart.yaml                       # 伞状 chart（依赖 vendored 库 chart platform-lib）
 ├── values.yaml                      # 全部可调参数（见下）
@@ -147,6 +149,7 @@ chart 只为 MySQL/Redis/Kafka/Qdrant/LiteLLM 建 **ExternalName** Service 指�
   `secretKeyRef` 注入这一项；禁止 envFrom 整个 Secret。
 - `edge-gateway-jwt` 携带 `PLATFORM_SECURITY_JWT_PRIVATE_KEY`（签发私钥）→ **仅 edge-gateway** envFrom。
   下游 Deployment 渲染结果不含私钥，验证：
+
   ```bash
   helm template platform deploy/helm/platform -s templates/workloads.yaml | grep -c PRIVATE_KEY   # 私钥只出现在 gateway 引用处
   ```

@@ -7,10 +7,10 @@
 | 我想… | 从这里开始 |
 | --- | --- |
 | 跑通本地环境 | [环境准备、启动与排查](参考/platform-guide.md#本地运行) · [共享基础设施](../deploy/dev-infra/README.md) |
+| 预览界面与配置登录 | [开发者中心](../README.md#预览开发者中心) · [工作台](../capability-showcase-frontend/README.md) · [多租户登录](../deploy/README-multitenant-login.md) |
 | 理解两个仓库 | [服务调用图](参考/platform-guide.md#系统架构) · [AgentScope 切换与回滚](Agent编排/agentscope-full-cutover.md) |
 | 验证一次入库 | [可靠入库协议](对话与检索/可靠入库接入.md) · [检索指南](对话与检索/rag-guide.md) |
 | 评审与发布 | [Harness 技术评审](平台工程/harness-implementation.md) · [供应链](平台工程/software-supply-chain.md) · [安全报告](../SECURITY.md) |
-
 
 ## 推荐阅读顺序
 
@@ -24,13 +24,15 @@
 
 ## 专题接入指南
 
-> 大部分专题文档由冻结单体 `LangChain4j_project/docs/` 的深度设计文档迁移并适配到微服务架构而来（端点走边缘网关 :8080、配置改环境变量、按服务启动）。
+> 专题示例中的网关端口以实际启动方式为准。标准启动脚本默认使用 18080，基础 Compose 默认使用 8080。
 
-**场景导航**
+### 场景导航
+
 - [业务场景总览](scenarios.md)：知识库问答 / 智能客服(NL2SQL+工作流+渠道+语音) / 深度 Agent / 多模态 / 互操作——各场景怎么拼、入口端点、跑到什么程度。
 - [项目优势、不足与业务接入评估（2026-10-14）](平台工程/项目优势不足与业务接入评估-20261014.md)：当前优势、已复现的 SQL 护栏问题、现有业务接入缺口、六个候选业务与建设顺序；含源码证据和隔离复现命令。
 
-**对话与检索**
+### 对话与检索
+
 - [知识库文档支持范围](对话与检索/知识库文档支持范围.md)：当前格式、样本验证程度、解析边界与证据来源。
 - [知识库文档解析生产优化](对话与检索/知识库文档解析生产优化.md)：分块正确性、解析资源边界、恢复一致性、格式优化与验收；[修复进度](delivery/knowledge-parsing-hardening/PROGRESS_STATE.md)。
 - [RAG 接入指南](对话与检索/rag-guide.md)：文档/图片上传、向量库 provider、collection-per-tenant 隔离、Docker/Helm 默认百炼 `text-embedding-v4` + `qwen3-rerank`、混合检索、GraphRAG、Obsidian 导入、语义缓存。
@@ -44,23 +46,27 @@
 - [模型级联指南](对话与检索/model-cascade.md)：便宜模型先答 → 置信门 → 升级强模型（`/chat/cascade`）；cheap/strong 逻辑模型经 LiteLLM 映射。
 - [NL2SQL / ChatBI 指南](对话与检索/nl2sql-guide.md)：自然语言 → SQL → 执行 → 解读的受控链路、六层 SQL 安全护栏、数字 grounding、多租户库隔离。
 
-**Agent 与编排**
+### Agent 与编排
+
 - [Agent 能力与编排指南](Agent编排/agent-guide.md)：深度 Agent(ReAct)、多 Agent DAG（含重规划）、数据分析/业务流程(人在环)智能体、reflexion/voting/chaining、各 ReAct 动作（含 `order_query`）与开关。
 - [意图识别与 Agent 执行原理](Agent编排/意图识别与Agent执行原理.md)：`/chat/auto` 的订单确定性快路径 + LLM Router、ReAct 的 Reasoning→Action→Observation 循环、动作注册表、DAG worker/综合/重规划调用链及当前实现边界。
 - [工作流指南](Agent编排/workflow-guide.md)：两条「workflow」线——Flowable 退款审批业务引擎（`/workflow/**` + 三种终态通知）与 LLM 编排 5 模式（chain/routing/DAG/voting/reflexion，映射到 `/agent/**`）。
 - [让 Agent 主动调接口（工具调用 / 自定义动作接入）](Agent编排/让Agent主动调接口.md)：怎么让模型在对话里自己决定调你的接口（如查订单）。两套机制——ReAct 动作 `AgentAction`（`/agent/run`，描述驱动的可插拔注册表）vs langchain4j 原生 `@Tool`（专用助手）；含 `order_query` 手把手示例、`description()` 即工具说明书、副作用双门控、租户/trace 自动透传、`@Tool` 别做成 Spring bean 的坑。
 - [Code Interpreter 动作指南](Agent编排/code-exec.md)：agent `code_exec` 动作（默认关）；默认 subprocess 子进程隔离 + 可选 JShell、denylist/超时/输出截断与威胁模型。
 
-**多模态与语音**
+### 多模态与语音
+
 - [视觉指南](多模态语音/vision-guide.md)：vision-service `/vision/caption`·`/describe` + 对话入口 `/chat/vision` + agent `browser_see`；Docker `vision-default` 默认映射百炼 `qwen3-vl-plus`。
 - [语音指南](多模态语音/voice-guide.md)：voice-service 语音闭环 `/voice/transcribe`·`/voice/chat`(+`/stream`)，ASR(whisper)→对话大脑→TTS。
 
-**互操作与渠道**
+### 互操作与渠道
+
 - [A2A 接入指南](互操作渠道/a2a-guide.md)：agent-card 发现、`/interop/a2a` JSON-RPC task 协议、`message/stream` 真流式 + push 中继、代理到 agent、live discovery。
 - [MCP 接入指南](互操作渠道/mcp-guide.md)：agent 作 MCP client（`mcp_call`）与 interop 的 MCP tool surface。
 - [钉钉知识库客服接入指南](互操作渠道/dingtalk-guide.md)：钉钉群 @机器人 → 查知识库 → 机器人回复；镜像飞书事件桥、机器人发消息 API 回复、无命中转人工兜底。
 
-**平台工程（横切）**
+### 平台工程（横切）
+
 - [AI 框架选型与 LangChain4j 评估（2026-10-20）](平台工程/AI框架选型与LangChain4j评估-20261020.md)：LangChain4j 版本与适用性、默认 AgentScope 编排现状、十组框架对比及后续评估建议。
 - [Coding Agent 工程工作手册](平台工程/coding-agent-playbook.md)：6 个仓库级 Skill、4 个只读研发 Agent、需求到 PR 的交接合同、风险审批、GoldenCase 回放与评分、团队指标和 Case 扩展方法。
 - [Coding Agent 的 Harness Engineering 实践与演进建议](平台工程/coding-agent-harness.md) 梳理现有能力、历史评测局限、终态事件试点和六个建设方向。

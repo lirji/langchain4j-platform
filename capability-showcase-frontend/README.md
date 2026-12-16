@@ -1,5 +1,9 @@
 # 企业 AI 工作台与开发者中心
 
+[项目首页](../README.md) · [English](../README_EN.md) · [文档索引](../docs/README.md)
+
+Vue 3、TypeScript 和 Vite 构建的独立静态站点，不参与 Maven 构建。能力目录随站点打包，业务请求经 `edge-gateway` 处理。
+
 首页 `/` 显示当前身份的任务、审批和文档统计。原能力目录位于 `/developer`，既有 `/m/...` 深链接保留。
 切换账号、租户、API Key 或网关时，将清空页面中的业务数据和调试历史。单点登录有效时优先使用 Bearer。
 
@@ -12,10 +16,6 @@
 5. 文档分页接口支持 `GET /rag/documents?page=1&size=10&keyword=月报`。有关键词时遍历授权可见的元数据，不搜索正文。空查询沿用原分页路径。
 6. 退款申请响应不明时，在当前浏览器会话中核对原始回执。待核对内容只保存在内存，刷新或切换身份前请记下幂等 ID。没有确认原申请结果时请勿换 ID 重发。
 
-langchain4j-platform 各服务能力的展示与试用控制台。**前后端分离**：本工程是纯静态 SPA（Vue3 + TS + Vite），不属于后端 Maven 构建，可独立部署到任意静态托管（nginx / Netlify / CDN / 对象存储）。
-
-浏览器默认携带 Casdoor Bearer Token 跨域直调 `edge-gateway` 暴露的业务能力（`/chat`、`/rag/query`、`/agent/run` …）。能力目录默认打包为静态 `catalog.json`（由 `capabilities.yml` 生成），**零后端依赖**。
-
 ## 与后端的关系
 
 - 唯一运行期依赖：`edge-gateway`（业务 API）。跨域时网关需 CORS 放行本前端来源与认证请求头（见网关 `GATEWAY_CORS_ORIGINS`）；异步文档上传还需允许 `Idempotency-Key`，因此升级此页面时需同步使用包含该白名单的网关配置。
@@ -25,7 +25,7 @@ langchain4j-platform 各服务能力的展示与试用控制台。**前后端分
 ## 本地开发
 
 ```bash
-npm install
+npm ci
 npm run dev        # http://localhost:5173 —— 业务请求经 vite 代理到 http://localhost:8080 网关
 ```
 
@@ -128,7 +128,8 @@ https://ai.example.com/login?redirect=%2F
 
 `capabilities.yml` 是目录的**唯一事实源**（能力的方法/路径/参数/scope/feature-flag/风险/五态）。`npm run gen:catalog`（dev/build 前自动执行）将其转为 `public/catalog.json`。新增/调整能力改这个文件即可。
 
-**覆盖范围**：9 个模块、83 条能力（以 `public/catalog.json` 生成结果为准），端点/入参对照真实 controller 与 protocol record 核验。
+模块与能力数量以生成的 `public/catalog.json` 为准。
+
 - P0：Chat（含 auto/cascade/mcp/memory 等高级）、RAG（含 graph/obsidian/image）、Agent（含 dag/chain/vote/reflexive/analyst/process）、Async、Analytics。
 - P1/P2：Workflow（审批串联）、Multimodal（图像/语音，含 `multipart-sse` 的 `/voice/chat/stream`）、Interop & Eval（MCP/A2A + 评测，gate 的 422 作为业务门禁结果展示）、Channel（出站默认锁定 + 回调 header 注入）。
 
@@ -172,4 +173,4 @@ PLAYWRIGHT_MODULE_URL=/path/to/playwright/index.mjs node scripts/verify-knowledg
 
 以上认证覆盖仅用于本机隔离测试，不能用作实际部署配置。截图/日志写入忽略目录 `target/knowledge-ingestion-ui/`；截图需人工查看后才能作为视觉证据。
 
-能力→前端模块拆分说明见仓库 `docs/平台工程/能力前端模块拆分建议.md`。
+能力→前端模块拆分说明见[能力前端模块拆分建议](../docs/平台工程/能力前端模块拆分建议.md)。
