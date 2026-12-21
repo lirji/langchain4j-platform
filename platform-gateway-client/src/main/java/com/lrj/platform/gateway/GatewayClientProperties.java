@@ -39,6 +39,19 @@ public class GatewayClientProperties {
         return nexusBaseUrl;
     }
     private String nexusBindings = "";
+    private String nexusPinnedModel = "";
+    public String getNexusPinnedModel() { return nexusPinnedModel; }
+    public void setNexusPinnedModel(String model) { nexusPinnedModel = model; }
+
+    /** 仅改变发往网关的型号，租户和阶段仍按原逻辑别名分配项目。 */
+    String wireModel(String alias) {
+        if (nexusPinnedModel.isEmpty()) return alias;
+        if (!nexusEnabled() || !java.util.Set.of("gpt-4.1", "gpt-4.1-mini").contains(nexusPinnedModel)) {
+            throw new IllegalArgumentException("指定 GPT 型号需要 Nexus 项目映射及受支持的模型");
+        }
+        return nexusPinnedModel;
+    }
+
     private int nexusMaxOutput = 1024;
     public String getNexusBindings() { return nexusBindings; }
     public void setNexusBindings(String file) { nexusBindings = file; }

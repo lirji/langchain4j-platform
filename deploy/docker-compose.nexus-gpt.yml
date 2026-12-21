@@ -1,0 +1,59 @@
+# 与 docker-compose.yml 和 docker-compose.nexus.yml 依次叠加，仅固定文本推理。
+# 逻辑别名用于选择项目，实际请求指定型号。错误项目、备用模型和模拟项目均不得承接流量。
+x-gpt: &gpt ${NEXUS_PINNED_MODEL:-gpt-4.1}
+x-java-text: &java-text
+  PLATFORM_GATEWAY_NEXUSPINNEDMODEL: *gpt
+  PLATFORM_GATEWAY_NEXUSBASEURL: ${NEXUS_CHAT_URL:?Set the OpenAI Nexus /v1 endpoint}
+  PLATFORM_GATEWAY_NEXUSMAXOUTPUT: ${NEXUS_CHAT_OUTPUT:-1024}
+  PLATFORM_GATEWAY_TENANTATTRIBUTION: none
+  PLATFORM_GATEWAY_TENANT_ATTRIBUTION: none
+  GATEWAY_MODEL: chat-default
+
+services:
+  conversation-service:
+    environment:
+      PLATFORM_GATEWAY_NEXUSPINNEDMODEL: *gpt
+  agentscope-orchestrator:
+    environment:
+      NEXUS_PINNED_MODEL: *gpt
+      GATEWAY_MODEL: chat-default
+      GATEWAY_STANDBY_MODEL: ""
+  analytics-service:
+    environment:
+      <<: *java-text
+      PLATFORM_GATEWAY_NEXUSBINDINGS: /run/secrets/nexus_analytics
+    secrets: [nexus_analytics]
+  workflow-service:
+    environment:
+      <<: *java-text
+      PLATFORM_GATEWAY_NEXUSBINDINGS: /run/secrets/nexus_workflow
+    secrets: [nexus_workflow]
+  knowledge-service:
+    environment:
+      <<: *java-text
+      PLATFORM_GATEWAY_NEXUSBINDINGS: /run/secrets/nexus_knowledge_text
+      RAG_LLM_MODEL: chat-default
+    secrets: [nexus_knowledge_text]
+  eval-service:
+    environment:
+      <<: *java-text
+      PLATFORM_GATEWAY_NEXUSBINDINGS: /run/secrets/nexus_eval
+      EVAL_JUDGE_MODEL: chat-judge
+    secrets: [nexus_eval]
+  agent-service:
+    environment:
+      <<: *java-text
+      PLATFORM_GATEWAY_NEXUSBINDINGS: /run/secrets/nexus_legacy
+    secrets: [nexus_legacy]
+secrets:
+  nexus_analytics:
+    file: ${NEXUS_ANALYTICS_FILE:?Set analytics bindings}
+  nexus_workflow:
+    file: ${NEXUS_WORKFLOW_FILE:?Set workflow bindings}
+  nexus_knowledge_text:
+    file: ${NEXUS_KNOWLEDGE_TEXT_FILE:?Set knowledge text bindings}
+  # 可选服务未启用时不读取文件。启用的服务缺少映射必须拒绝启动。
+  nexus_eval:
+    file: ${NEXUS_EVAL_FILE:-./secrets/nexus-eval.tsv}
+  nexus_legacy:
+    file: ${NEXUS_LEGACY_FILE:-./secrets/nexus-legacy.tsv}

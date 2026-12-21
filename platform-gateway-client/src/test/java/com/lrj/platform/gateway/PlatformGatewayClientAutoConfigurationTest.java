@@ -45,6 +45,26 @@ class PlatformGatewayClientAutoConfigurationTest {
         enabled.withClassLoader(new FilteredClassLoader(TenantContext.class)).run(ctx -> assertThat(ctx).hasFailed());
     }
 
+    /** 按 Docker 环境变量实际命名检查绑定，避免服务悄悄走原有出口。 */
+    @Test
+    void gptEnvironment(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        var file = java.nio.file.Files.writeString(temp.resolve("gpt"), "demo\t1\ttest");
+        var env = new org.springframework.core.env.SystemEnvironmentPropertySource("systemEnvironment",
+                java.util.Map.of("PLATFORM_GATEWAY_NEXUSBASEURL", "http://127.0.0.1:19120/v1",
+                        "PLATFORM_GATEWAY_NEXUSBINDINGS", file.toString(),
+                        "PLATFORM_GATEWAY_NEXUSPINNEDMODEL", "gpt-4.1"));
+        runner.withInitializer(ctx -> ctx.getEnvironment().getPropertySources().addFirst(env)).run(ctx -> {
+            var props = ctx.getBean(GatewayClientProperties.class);
+            assertThat(props.chatBaseUrl()).isEqualTo("http://127.0.0.1:19120/v1");
+            assertThat(props.wireModel("chat-judge")).isEqualTo("gpt-4.1");
+        });
+        runner.withPropertyValues("platform.gateway.nexus-pinned-model=gpt-4.1")
+                .run(ctx -> assertThat(ctx).hasFailed());
+        runner.withPropertyValues("platform.gateway.nexus-pinned-model=unknown",
+                "platform.gateway.nexus-bindings=" + file, "platform.gateway.nexus-base-url=http://localhost/v1")
+                .run(ctx -> assertThat(ctx).hasFailed());
+    }
+
     @AfterEach
     void clearTenant() {
         TenantContext.clear();

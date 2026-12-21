@@ -2,6 +2,24 @@
 
 原配置继续使用 LiteLLM。候选实例与稳定实例分别配置独立地址、租户和业务数据，先用合成客服问题验收。保留现有 Casdoor 和内部 JWT 链路，Nexus 项目密钥只挂到模型调用服务。网关契约、用量核验和资源池规划见 [Ai-Infra 设计](https://github.com/lirji/ai-infra/blob/main/docs/AI_APPLICATION_INTEGRATION.md)。
 
+## GPT 文本推理
+
+本项目联动环境选用 GPT-4.1。组合顺序如下，最后一份配置固定型号。先更新 Ai-Infra 网关和 AgentScope 镜像，再使用新的 Java 服务镜像。已有双网关的本机入口是 http://127.0.0.1:19120/v1，容器内使用实际可达的 NEXUS_CHAT_URL。指定型号要求对应密钥所在的项目已经发布相同型号。使用 GET /v1/models 检查密钥可见的型号，未列出 gpt-4.1 时不要送业务请求。
+
+~~~sh
+docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.nexus.yml -f deploy/docker-compose.nexus-gpt.yml config -q
+~~~
+
+| 服务 | 独立映射文件 |
+|---|---|
+| 对话、AgentScope | NEXUS_CHAT_FILE、NEXUS_AGENT_FILE |
+| 工作流、分析、知识文本 | NEXUS_WORKFLOW_FILE、NEXUS_ANALYTICS_FILE、NEXUS_KNOWLEDGE_TEXT_FILE |
+| 评测与旧版 Agent | 开启 evaluation 或 legacy-agent 时分别提供 NEXUS_EVAL_FILE、NEXUS_LEGACY_FILE |
+
+各文件继续使用下文的逻辑别名匹配租户和阶段。实际发出的文本请求统一指定 gpt-4.1。网关在预留和发出推理前检查密钥绑定，拒绝型号不匹配、非 OpenAI 出口及自动换模。应用不会在失败后转向 DeepSeek 或 Ollama。启用这一配置不会开启可选服务、改写项目发布或切换向量、重排、视觉和语音。模型切换前需排空旧任务。独立 Java 配置项为 platform.gateway.nexus-pinned-model，AgentScope 使用 NEXUS_PINNED_MODEL。
+
+执行 python3 deploy/test-nexus-gpt.py 检查配置和密钥隔离。移除最后一层可恢复按项目发布选择型号。仅叠加下文的基础联动文件不会锁定 GPT。
+
 ## 启用候选实例
 
 应用只读挂载 UTF-8 文件。每行用制表符分隔租户 ID、正整数项目号、项目密钥、可选别名。第四列省略表示本租户缺省路由。不同应用分开签发与挂载。以下仅为格式示意。

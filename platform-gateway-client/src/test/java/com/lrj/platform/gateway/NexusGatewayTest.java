@@ -31,6 +31,18 @@ class NexusGatewayTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageNotContaining("first");
     }
 
+    /** 保留阶段凭据，模拟项目无法执行显式 GPT 请求，也不能自动重试到其他模型。 */
+    @Test @EnabledIfEnvironmentVariable(named="NEXUS_SANDBOX_PORT", matches="[0-9]+")
+    void rejectWrongDeployment() throws Exception {
+        var props = new GatewayClientProperties();
+        props.setNexusBaseUrl("http://127.0.0.1:" + System.getenv("NEXUS_SANDBOX_PORT") + "/v1");
+        props.setNexusBindings(Files.writeString(dir.resolve("gpt"), "demo\t1\ttest\tchat-judge").toString());
+        props.setNexusPinnedModel("gpt-4.1");
+        var factory = new GatewayChatModelFactory(props, List.of(), () -> "demo", Map::of);
+        assertThatThrownBy(() -> factory.build("chat-judge", 0.0).chat("hello"))
+                .hasMessageContaining("model_binding_mismatch");
+    }
+
     /** 仅连接隔离沙箱的随机回环端口，绝不读取个人项目凭证。 */
     @Test @EnabledIfEnvironmentVariable(named="NEXUS_SANDBOX_PORT", matches="[0-9]+")
     void actualGateway() throws Exception {
