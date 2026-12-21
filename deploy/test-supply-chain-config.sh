@@ -104,8 +104,9 @@ runtime_layer() {
   sed -n '/^FROM eclipse-temurin:/,/^    .*rm -rf \/var\/lib\/apt\/lists/p' "$1" | sed '1s/ AS .*//'
 }
 reference_layer="$(runtime_layer agent-service/Dockerfile)"
-if [[ "$reference_layer" != *"--only-upgrade --no-install-recommends libc-bin libc6 libc-gconv-modules-extra locales"* ]]; then
-  echo "missing Java runtime glibc update" >&2
+if [[ "$reference_layer" != *"--only-upgrade --no-install-recommends libc-bin libc6 libc-gconv-modules-extra locales login.defs passwd"* ||
+      "$reference_layer" != *"rm -f /usr/bin/pebble"* ]]; then
+  echo "missing Java runtime package updates or unused supervisor cleanup" >&2
   exit 1
 fi
 while IFS= read -r dockerfile; do
