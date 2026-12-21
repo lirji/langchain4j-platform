@@ -1,5 +1,9 @@
 # 显式叠加。每个应用挂载自己的租户映射，向量、重排与其他应用沿用原出口。
 services:
+  capability-showcase-frontend:
+    build:
+      args:
+        VITE_NEXUS_CONSOLE_URL: ${VITE_NEXUS_CONSOLE_URL:-http://127.0.0.1:19104}
   conversation-service:
     environment:
       PLATFORM_GATEWAY_NEXUS_BASE_URL: ${NEXUS_CHAT_URL:?Set the reachable Nexus /v1 endpoint}
