@@ -4,6 +4,8 @@
 
 ## 按任务查找
 
+[Nexus 推理接入、检索对照与回退](平台工程/nexus-integration.md)
+
 | 我想… | 从这里开始 |
 | --- | --- |
 | 跑通本地环境 | [环境准备、启动与排查](参考/platform-guide.md#本地运行) · [共享基础设施](../deploy/dev-infra/README.md) |

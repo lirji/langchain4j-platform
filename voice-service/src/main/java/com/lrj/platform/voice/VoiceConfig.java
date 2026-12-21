@@ -39,7 +39,7 @@ public class VoiceConfig {
     @Bean
     @ConditionalOnProperty(name = "app.voice.provider", havingValue = "openai", matchIfMissing = true)
     SpeechService openAiSpeechService(VoiceProperties props, ObjectMapper mapper) {
-        if (props.getApiKey() == null || props.getApiKey().isBlank()) {
+        if (props.getNexusBindings().isBlank() && (props.getApiKey() == null || props.getApiKey().isBlank())) {
             LoggerFactory.getLogger(VoiceConfig.class).warn(
                     "app.voice.api-key is blank; cloud OpenAI will 401. Set OPENAI_API_KEY if not using a local gateway.");
         }

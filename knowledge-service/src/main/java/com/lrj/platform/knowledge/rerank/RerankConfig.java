@@ -68,6 +68,8 @@ public class RerankConfig {
     @ConditionalOnExpression("${app.rag.rerank.enabled:false} and '${app.rag.rerank.type:llm}'.equals('bailian')")
     Reranker bailianReranker(
             RestTemplateBuilder restTemplateBuilder,
+            @Value("${app.rag.rerank.nexus-bindings:}") String bindings,
+            @Value("${app.rag.rerank.nexus-base-url:}") String nexusUrl,
             @Value("${app.rag.rerank.bailian.base-url:}") String baseUrl,
             @Value("${app.rag.rerank.bailian.api-key:}") String apiKey,
             @Value("${app.rag.rerank.bailian.model-name:qwen3-rerank}") String modelName,
@@ -79,7 +81,9 @@ public class RerankConfig {
         log.info("RAG rerank: bailian enabled model={} (candidate x{}, min-score={}, max-documents={})",
                 modelName, multiplier, minScore, maxDocuments);
         BailianRerankClient client = new HttpBailianRerankClient(
-                restTemplateBuilder, baseUrl, apiKey, modelName, instruct, parseDuration(timeout));
+                restTemplateBuilder, bindings.isBlank() ? baseUrl : com.lrj.platform.security.NexusProjects.endpoint(nexusUrl),
+                apiKey, modelName, instruct, parseDuration(timeout),
+                bindings.isBlank() ? null : new com.lrj.platform.security.NexusProjects(bindings));
         return new BailianReranker(client, multiplier, minScore, maxDocuments);
     }
 

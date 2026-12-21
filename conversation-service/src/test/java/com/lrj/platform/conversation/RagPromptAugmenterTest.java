@@ -23,6 +23,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 来源块并透传检索参数，以及 per-request 类目覆盖 / 空白回退配置默认类目。
  */
 class RagPromptAugmenterTest {
+    @Test void byteBudgetKeepsCompleteEvidenceAndCitationSet() {
+        KnowledgeClient client = req -> new KnowledgeQueryReply(req.query(), "demo", List.of(
+                new KnowledgeHit("a", 1.0, "large", "a", "manual", "1", "大".repeat(100), "hybrid", "tenant"),
+                new KnowledgeHit("b", 0.8, "small", "b", "manual", "1", "可退货", "hybrid", "tenant")));
+        var rag = new RagPromptAugmenter(client, true, 8, 0.0, "manual", 4000);
+        rag.evidenceBudget(160);
+        var result = rag.contextWithHits("question");
+        assertThat(result.context()).contains("可退货").doesNotContain("大");
+        assertThat(result.hits()).hasSize(1);
+        rag.evidenceBudget(10);
+        assertThat(rag.contextWithHits("question").status()).isEqualTo(Status.OVER_BUDGET);
+    }
+
 
     @Test
     void disabledReturnsOriginalMessage() {

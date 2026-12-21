@@ -663,3 +663,21 @@ it('批量入库回执不全时保留提交身份，重试跳过已受理文件'
   expect(view.emitted('accepted')).toHaveLength(2)
   view.unmount()
 })
+it('模型追踪只为带合法回执的推理提供跨工作台链接', async () => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => jsonResponse(url.includes('/traces/')
+    ? [{ at: Date.now(), inferenceRequest: id, nexusProject: 7, deployment: 'mock-chat', revision: 2 },
+       { at: Date.now(), inferenceRequest: 'bad&token=x', nexusProject: 7 }]
+    : [])))
+  const view = mount(Governance, { global })
+  await buttonByText(view, '调用记录').trigger('click')
+  await flushPromises()
+  await view.get('[aria-label="调用标识"]').setValue(id)
+  await view.get('form').trigger('submit')
+  await flushPromises()
+  const links = view.findAll('a[target="_blank"]')
+  expect(links).toHaveLength(1)
+  expect(links[0].attributes('href')).toContain('/#/usage?project=7&trace=' + id)
+  expect(links[0].attributes('rel')).toBe('noopener noreferrer')
+  view.unmount()
+})

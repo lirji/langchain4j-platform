@@ -1,0 +1,29 @@
+# 显式叠加。每个应用挂载自己的租户映射，向量、重排与其他应用沿用原出口。
+services:
+  conversation-service:
+    environment:
+      PLATFORM_GATEWAY_NEXUS_BASE_URL: ${NEXUS_CHAT_URL:?Set the reachable Nexus /v1 endpoint}
+      PLATFORM_GATEWAY_NEXUS_BINDINGS: /run/secrets/nexus_chat
+      PLATFORM_GATEWAY_NEXUS_MAX_OUTPUT: ${NEXUS_CHAT_OUTPUT:-1024}
+      PLATFORM_GATEWAY_TENANT_ATTRIBUTION: none
+      CONVERSATION_SEMANTIC_CACHE_ENABLED: "false"
+      APP_CONVERSATION_RAG_EVIDENCE_BYTES: ${NEXUS_RAG_BYTES:-8192}
+    secrets: [nexus_chat]
+  agentscope-orchestrator:
+    environment:
+      NEXUS_BASE_URL: ${NEXUS_CHAT_URL}
+      NEXUS_BINDINGS: /run/secrets/nexus_agent
+      NEXUS_MAX_OUTPUT: ${NEXUS_AGENT_OUTPUT:-2048}
+      AGENT_MODEL_MAX_OUTPUT_TOKENS: ${NEXUS_AGENT_OUTPUT:-2048}
+      AGENT_DAG_MAX_ESTIMATED_USD: ${AGENT_DAG_MAX_ESTIMATED_USD:-0}
+      AGENT_DAG_COST_RATES_CONFIGURED: ${AGENT_DAG_COST_RATES_CONFIGURED:-false}
+      AGENT_DAG_MAX_MODEL_CALLS: ${AGENT_DAG_MAX_MODEL_CALLS:-64}
+      AGENT_DAG_MAX_RESERVED_TOKENS: ${AGENT_DAG_MAX_RESERVED_TOKENS:-240000}
+      AGENT_PLANNER_MAX_RETRIES: "0"
+      AGENT_MODEL_MAX_RETRIES: "0"
+    secrets: [nexus_agent]
+secrets:
+  nexus_chat:
+    file: ${NEXUS_CHAT_FILE:?Set the application binding file}
+  nexus_agent:
+    file: ${NEXUS_AGENT_FILE:?Set the agent binding file}

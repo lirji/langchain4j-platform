@@ -11,6 +11,9 @@ spring:
 # 外部 AI 网关（LiteLLM）。provider/model 选择与 failover 在 LiteLLM config.yaml 里。
 platform:
   gateway:
+    nexus-base-url: ${PLATFORM_GATEWAY_NEXUS_BASE_URL:}
+    nexus-bindings: ${PLATFORM_GATEWAY_NEXUS_BINDINGS:}
+    nexus-max-output: ${PLATFORM_GATEWAY_NEXUS_MAX_OUTPUT:1024}
     base-url: ${GATEWAY_BASE_URL:http://localhost:4000/v1}
     api-key: ${GATEWAY_API_KEY:sk-litellm-master}
     model-name: ${GATEWAY_MODEL:chat-default}
@@ -62,6 +65,7 @@ app:
       #   qwen-small:
       #     tone: "每句独立成段，避免长复合句；最多 3 句"
     rag:
+      evidence-bytes: ${APP_CONVERSATION_RAG_EVIDENCE_BYTES:0}
       enabled: ${CONVERSATION_RAG_ENABLED:true}
       policy: ${CONVERSATION_RAG_POLICY:OPTIONAL} # OPTIONAL | REQUIRED | STRICT_CITATION
       max-inflight: ${CONVERSATION_RAG_MAX_INFLIGHT:32}

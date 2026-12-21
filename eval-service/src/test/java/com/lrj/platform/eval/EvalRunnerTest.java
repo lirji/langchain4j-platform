@@ -47,7 +47,7 @@ class EvalRunnerTest {
         server.expect(once(), requestTo("http://edge.local/chat"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("X-API-Key", "dev-key"))
-                .andRespond(withSuccess("{\"answer\":\"hello\"}", MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess("{\"answer\":\"hello\"}", MediaType.APPLICATION_JSON).header("X-Workspace-Trace","00000000-0000-4000-8000-000000000001"));
 
         var result = runner.execute("http://edge.local", new EvalCase(
                 "chat-smoke",
@@ -58,6 +58,7 @@ class EvalRunnerTest {
 
         assertThat(result.passed()).isTrue();
         assertThat(result.status()).isEqualTo(200);
+        assertThat(result.workspaceTrace()).isEqualTo("00000000-0000-4000-8000-000000000001");
         assertThat(result.responseSnippet()).contains("hello");
         server.verify();
     }

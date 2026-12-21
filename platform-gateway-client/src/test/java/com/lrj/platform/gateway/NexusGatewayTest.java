@@ -1,0 +1,59 @@
+package com.lrj.platform.gateway;
+
+import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+import static org.assertj.core.api.Assertions.*;
+
+class NexusGatewayTest {
+    @TempDir Path dir;
+    @Test void bindingIsExactAndNeverFallsBack() throws Exception {
+        var file = Files.writeString(dir.resolve("bindings"), "team-a\t1\tfirst\nteam_a\t2\tsecond\nteam-a\t3\tjudge\tchat-judge\n");
+        var current = new AtomicReference<>("team-a");
+        var bindings = new NexusBindings(file.toString(), current::get, Map::of);
+        var a = bindings.get();
+        assertThat(bindings.forModel("chat-judge")).containsEntry("X-Expected-Project", "3");
+        assertThat(a).containsEntry("Authorization", "Bearer first").containsEntry("X-Expected-Project", "1");
+        current.set("team_a");
+        assertThat(bindings.get()).containsEntry("Authorization", "Bearer second")
+                .doesNotContainEntry("Idempotency-Key", a.get("Idempotency-Key"));
+        current.set("TEAM-A");
+        assertThatThrownBy(bindings::get).isInstanceOf(IllegalStateException.class);
+        Files.writeString(file, "a\t1\tfirst\na\t2\tsecond");
+        assertThatThrownBy(() -> new NexusBindings(file.toString(), current::get, Map::of))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageNotContaining("first");
+    }
+
+    /** 仅连接隔离沙箱的随机回环端口，绝不读取个人项目凭证。 */
+    @Test @EnabledIfEnvironmentVariable(named="NEXUS_SANDBOX_PORT", matches="[0-9]+")
+    void actualGateway() throws Exception {
+        var p = new GatewayClientProperties();
+        p.setNexusBaseUrl("http://127.0.0.1:" + System.getenv("NEXUS_SANDBOX_PORT") + "/v1");
+        p.setNexusBindings(Files.writeString(dir.resolve("binding"), "demo\t1\ttest\nwrong\t2\ttest").toString());
+        var tenant = new AtomicReference<>("demo");
+        var factory = new GatewayChatModelFactory(p, List.of(), tenant::get, Map::of);
+        var chat = factory.build();
+        var result = chat.chat(dev.langchain4j.data.message.UserMessage.from("hello"));
+        assertThat(result.aiMessage().text()).contains("模拟引擎");
+        assertThat(NexusReceipt.from(result)).isNotNull();
+        assertThat(factory.buildJsonMode().chat("JSON")).contains("OK");
+        var done = new CompletableFuture<ChatResponse>();
+        factory.buildStreaming().chat("hello", new StreamingChatResponseHandler() {
+            public void onPartialResponse(String value) {}
+            public void onCompleteResponse(ChatResponse value) { done.complete(value); }
+            public void onError(Throwable t) { done.completeExceptionally(t); }
+        });
+        var stream = done.get(8, TimeUnit.SECONDS);
+        assertThat(stream.tokenUsage().totalTokenCount()).isPositive();
+        assertThat(NexusReceipt.from(stream)).isNotNull();
+        tenant.set("wrong");
+        assertThatThrownBy(() -> chat.chat("hello")).hasMessageContaining("scope_denied");
+    }
+}

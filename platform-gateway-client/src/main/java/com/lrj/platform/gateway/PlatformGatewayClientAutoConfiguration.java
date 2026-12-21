@@ -63,6 +63,14 @@ public class PlatformGatewayClientAutoConfiguration {
             }
             identities = GatewayChatModelFactory.ANONYMOUS_IDENTITY;
         }
+        if (props.nexusEnabled()) {
+            if (mode != TenantAttributionMode.NONE || props.isLogRequests() || props.isLogResponses()) {
+                throw new IllegalArgumentException("Nexus 独立归因要求关闭 LiteLLM 归因及请求响应日志");
+            }
+            if (identities == GatewayChatModelFactory.ANONYMOUS_IDENTITY) {
+                throw new IllegalStateException("Nexus 需要可信租户上下文");
+            }
+        }
         GatewayRequestHeadersSupplier headersSupplier = new GatewayRequestHeadersSupplier(
                 mode, identities, keyResolver, tracer.getIfUnique(), propagator.getIfUnique());
         return new GatewayChatModelFactory(props, listeners, identities, headersSupplier, decorators.orderedStream().toList());

@@ -32,6 +32,19 @@ class PlatformGatewayClientAutoConfigurationTest {
                     PlatformGatewayClientAutoConfiguration.class,
                     TenantContextIdentityAutoConfiguration.class));
 
+    /** 开关生效时必须存在可信身份，不能让虚拟密钥或请求日志覆盖项目策略。 */
+    @Test
+    void nexusConfiguration(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        var file = java.nio.file.Files.writeString(temp.resolve("bindings"), "demo\t1\ttest");
+        var enabled = runner.withPropertyValues("platform.gateway.nexus-bindings=" + file,
+                "platform.gateway.nexus-base-url=http://127.0.0.1:19102/v1");
+        enabled.run(ctx -> assertThat(ctx.getBean(GatewayClientProperties.class).chatBaseUrl())
+                .isEqualTo("http://127.0.0.1:19102/v1"));
+        enabled.withPropertyValues("platform.gateway.log-requests=true").run(ctx -> assertThat(ctx).hasFailed());
+        enabled.withPropertyValues("platform.gateway.tenant-attribution=user").run(ctx -> assertThat(ctx).hasFailed());
+        enabled.withClassLoader(new FilteredClassLoader(TenantContext.class)).run(ctx -> assertThat(ctx).hasFailed());
+    }
+
     @AfterEach
     void clearTenant() {
         TenantContext.clear();

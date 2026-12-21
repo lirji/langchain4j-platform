@@ -17,6 +17,7 @@ import java.util.List;
  */
 final class HttpBailianRerankClient implements BailianRerankClient {
 
+    private final com.lrj.platform.security.NexusProjects projects;
     private final RestClient restClient;
     private final URI endpoint;
     private final String model;
@@ -28,10 +29,16 @@ final class HttpBailianRerankClient implements BailianRerankClient {
                             String model,
                             String instruct,
                             Duration timeout) {
+        this(restTemplateBuilder, baseUrl, apiKey, model, instruct, timeout, null);
+    }
+
+    HttpBailianRerankClient(RestTemplateBuilder restTemplateBuilder, String baseUrl, String apiKey, String model,
+                            String instruct, Duration timeout, com.lrj.platform.security.NexusProjects projects) {
+        this.projects = projects;
         if (baseUrl == null || baseUrl.isBlank()) {
             throw new IllegalArgumentException("app.rag.rerank.bailian.base-url is required");
         }
-        if (apiKey == null || apiKey.isBlank()) {
+        if (projects == null && (apiKey == null || apiKey.isBlank())) {
             throw new IllegalArgumentException("app.rag.rerank.bailian.api-key is required");
         }
         this.model = model == null || model.isBlank() ? "qwen3-rerank" : model;
@@ -39,11 +46,11 @@ final class HttpBailianRerankClient implements BailianRerankClient {
         this.endpoint = URI.create(stripTrailingSlash(baseUrl) + "/reranks");
 
         Duration effectiveTimeout = timeout == null ? Duration.ofSeconds(30) : timeout;
-        this.restClient = RestClient.create(restTemplateBuilder
+        var client = restTemplateBuilder
                 .connectTimeout(effectiveTimeout)
-                .readTimeout(effectiveTimeout)
-                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
-                .build());
+                .readTimeout(effectiveTimeout);
+        if (projects == null) client = client.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey);
+        this.restClient = RestClient.create(client.build());
     }
 
     @Override
@@ -51,6 +58,10 @@ final class HttpBailianRerankClient implements BailianRerankClient {
         Request request = new Request(model, query, documents, topN, instruct.isBlank() ? null : instruct);
         Response response = restClient.post()
                 .uri(endpoint)
+                .headers(headers -> {
+                    if (projects != null) projects.headers(com.lrj.platform.security.TenantContext.current().tenantId(), model)
+                            .forEach(headers::set);
+                })
                 .body(request)
                 .retrieve()
                 .body(Response.class);

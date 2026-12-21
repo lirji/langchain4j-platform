@@ -11,6 +11,15 @@ public class VoiceProperties {
     /** {@code openai}（兼容协议）或 {@code bailian}（DashScope 原生协议）。 */
     private String provider = "openai";
     private String baseUrl = "https://api.openai.com/v1";
+    private String nexusBindings = "";
+    private String nexusTtsUrl = "";
+    public String getNexusTtsUrl() { return nexusTtsUrl; }
+    public void setNexusTtsUrl(String url) { nexusTtsUrl = url; }
+    private String nexusBaseUrl = "";
+    public String getNexusBindings() { return nexusBindings; }
+    public void setNexusBindings(String file) { nexusBindings = file; }
+    public String getNexusBaseUrl() { return nexusBaseUrl; }
+    public void setNexusBaseUrl(String url) { nexusBaseUrl = url; }
     private String apiKey = "";
     /** ASR 模型，如 {@code whisper-1} / {@code gpt-4o-transcribe}。 */
     private String asrModel = "whisper-1";

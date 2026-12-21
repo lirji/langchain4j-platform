@@ -11,7 +11,19 @@ public record EvalCaseResult(String id,
                              String responseSnippet,
                              long durationMs,
                              boolean oracleMatched,
-                             String oracleExpected) {
+                             String oracleExpected,
+                             String workspaceTrace) {
+
+    public EvalCaseResult(String id, boolean passed, int status, String error, String responseSnippet,
+                          long durationMs, boolean oracleMatched, String oracleExpected) {
+        this(id, passed, status, error, responseSnippet, durationMs, oracleMatched, oracleExpected, null);
+    }
+
+    /** 只接受由应用返回的规范 UUID，不把响应正文、密钥或任意头作为关联字段。 */
+    public EvalCaseResult withTrace(String trace) {
+        if (trace == null || !trace.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) return this;
+        return new EvalCaseResult(id, passed, status, error, responseSnippet, durationMs, oracleMatched, oracleExpected, trace);
+    }
 
     public EvalCaseResult(String id,
                           boolean passed,

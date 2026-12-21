@@ -1,0 +1,41 @@
+{
+  "category": "nexus-demo",
+  "topK": 3,
+  "cases": [
+    {
+      "id": "refund",
+      "question": "测试店的退款时限是几天？只回答数字和单位。",
+      "relevantDocIds": [
+        "nexus-customer-source.md#0"
+      ]
+    },
+    {
+      "id": "shipping",
+      "question": "测试店从哪座城市发货？",
+      "relevantDocIds": [
+        "nexus-customer-source.md#0"
+      ]
+    },
+    {
+      "id": "policy",
+      "question": "测试店换货需要什么凭证？",
+      "relevantDocIds": [
+        "nexus-customer-source.md#0"
+      ]
+    },
+    {
+      "id": "hours",
+      "question": "测试店客服周几休息？",
+      "relevantDocIds": [
+        "nexus-customer-source.md#0"
+      ]
+    },
+    {
+      "id": "delivery",
+      "question": "测试店使用哪家快递？",
+      "relevantDocIds": [
+        "nexus-customer-source.md#0"
+      ]
+    }
+  ]
+}

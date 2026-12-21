@@ -235,6 +235,8 @@ app:
         create-table: ${RAG_DORIS_CREATE_TABLE:true}
         buckets: ${RAG_DORIS_BUCKETS:4}
     embedding:
+      nexus-bindings: ${NEXUS_EMBEDDING_BINDINGS:}
+      nexus-base-url: ${NEXUS_EMBEDDING_URL:}
       provider: ${RAG_EMBEDDING_PROVIDER:hash}
       # OpenAI-compatible provider 可单独直连百炼等服务；未配置时继续复用平台 LiteLLM 网关。
       base-url: ${RAG_EMBEDDING_BASE_URL:${platform.gateway.base-url:http://localhost:4000/v1}}
@@ -312,6 +314,8 @@ app:
       socket-timeout-ms: ${RAG_ES_SOCKET_TIMEOUT_MS:5000}
     # 重排序：llm（共享 ChatModel）| jina（Jina 云 API）| bailian（百炼 qwen3-rerank）
     rerank:
+      nexus-bindings: ${NEXUS_RERANK_BINDINGS:}
+      nexus-base-url: ${NEXUS_RERANK_URL:}
       enabled: ${RAG_RERANK_ENABLED:true}
       type: ${RAG_RERANK_TYPE:llm}                # llm | jina | bailian
       candidate-multiplier: ${RAG_RERANK_CANDIDATE_MULTIPLIER:3}

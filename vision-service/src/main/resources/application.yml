@@ -14,6 +14,9 @@ spring:
 
 platform:
   gateway:
+    nexus-base-url: ${PLATFORM_GATEWAY_NEXUS_BASE_URL:}
+    nexus-bindings: ${PLATFORM_GATEWAY_NEXUS_BINDINGS:}
+    nexus-max-output: ${PLATFORM_GATEWAY_NEXUS_MAX_OUTPUT:1024}
     # 多模态 ChatModel 与文本 ChatModel 共用同一 LiteLLM base-url；仅逻辑模型名不同（见 app.vision.model-name）。
     base-url: ${GATEWAY_BASE_URL:http://localhost:4000/v1}
     api-key: ${GATEWAY_API_KEY:sk-litellm-master}

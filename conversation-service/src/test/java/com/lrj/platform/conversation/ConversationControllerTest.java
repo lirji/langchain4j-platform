@@ -35,6 +35,32 @@ import static org.mockito.Mockito.when;
  */
 class ConversationControllerTest {
 
+    /** 用真实服务接口拼装系统提示和租户记忆，校验发往隔离网关的 RAG 请求。 */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="NEXUS_SANDBOX_PORT", matches="[0-9]+")
+    void nexusConversation(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var props = new com.lrj.platform.gateway.GatewayClientProperties();
+        props.setNexusBaseUrl("http://127.0.0.1:" + System.getenv("NEXUS_SANDBOX_PORT") + "/v1");
+        props.setNexusBindings(java.nio.file.Files.writeString(dir.resolve("binding"), "demo\t1\ttest").toString());
+        var factory = new com.lrj.platform.gateway.GatewayChatModelFactory(props, List.of(),
+                () -> TenantContext.current().tenantId(), Map::of);
+        var assistant = dev.langchain4j.service.AiServices.builder(Assistant.class)
+                .chatModel(factory.build())
+                .chatMemoryProvider(id -> dev.langchain4j.memory.chat.MessageWindowChatMemory.withMaxMessages(8))
+                .build();
+        var augmenter = new RagPromptAugmenter(req -> new com.lrj.platform.protocol.knowledge.KnowledgeQueryReply(
+                req.query(), "demo", List.of(new com.lrj.platform.protocol.knowledge.KnowledgeHit(
+                "a", 1.0, "doc", "guide", "manual", "1", "七天可退货", "hybrid", "tenant"))),
+                true, 5, 0.0, "", 4000, RagPromptAugmenter.Policy.REQUIRED);
+        var controller = new ConversationController(assistant, augmenter, disabledCache(), disabledGuardrail(),
+                new NoopHistoryAwareQueryCompressor(), new NoopGroundingChecker(), STYLE);
+        TenantContext.set(new TenantContext.Tenant("demo", "user", Set.of("chat")));
+        assertThat(controller.chat("c1", Map.of("message", "退货期限")).get("reply").toString()).contains("模拟引擎");
+        TenantContext.set(new TenantContext.Tenant("other", "user", Set.of("chat")));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.chat("c1", Map.of("message", "退货期限")))
+                .hasStackTraceContaining("未绑定 Nexus");
+    }
+
     private static final ResolvedAssistantStyle STYLE = new ResolvedAssistantStyle("中文", "简洁", "cite", "");
 
     @AfterEach

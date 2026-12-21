@@ -24,6 +24,31 @@ public class GatewayClientProperties {
     /** 逻辑模型名（对应 LiteLLM config.yaml 里 model_list 的 model_name）。 */
     private String modelName = "chat-default";
 
+    /** 非空时启用单独项目凭据，旧 LiteLLM 配置保持原行为。 */
+    private String nexusBaseUrl = "";
+    public String getNexusBaseUrl() { return nexusBaseUrl; }
+    public void setNexusBaseUrl(String url) { nexusBaseUrl = url; }
+    public String chatBaseUrl() {
+        if (!nexusEnabled()) return baseUrl;
+        var target = java.net.URI.create(nexusBaseUrl);
+        if (target.getHost() == null || target.getUserInfo() != null || target.getQuery() != null
+                || target.getFragment() != null || !java.util.Set.of("http", "https").contains(target.getScheme())
+                || !target.getPath().matches("/v1/?")) {
+            throw new IllegalArgumentException("Nexus 需要独立的 /v1 推理地址");
+        }
+        return nexusBaseUrl;
+    }
+    private String nexusBindings = "";
+    private int nexusMaxOutput = 1024;
+    public String getNexusBindings() { return nexusBindings; }
+    public void setNexusBindings(String file) { nexusBindings = file; }
+    public boolean nexusEnabled() { return nexusBindings != null && !nexusBindings.isBlank(); }
+    public int getNexusMaxOutput() { return nexusMaxOutput; }
+    public void setNexusMaxOutput(int n) {
+        if (n < 1 || n > 4096) throw new IllegalArgumentException("Nexus 输出上限无效");
+        nexusMaxOutput = n;
+    }
+
     private Double temperature = 0.7;
     private Duration timeout = Duration.ofSeconds(60);
     private int maxRetries = 3;

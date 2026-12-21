@@ -76,7 +76,8 @@ public class EvalRunner {
                     method,
                     new HttpEntity<>(bodyFor(method, evalCase), headers()),
                     String.class);
-            return evaluate(evalCase, response.getStatusCode().value(), response.getBody(), startedAt);
+            return evaluate(evalCase, response.getStatusCode().value(), response.getBody(), startedAt)
+                    .withTrace(response.getHeaders().getFirst("X-Workspace-Trace"));
         } catch (IllegalArgumentException ex) {
             return failure(evalCase.id(), 0, ex.getMessage(), null, startedAt);
         } catch (HttpStatusCodeException ex) {

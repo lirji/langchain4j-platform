@@ -31,6 +31,23 @@ interface Event {
   tokens?: number
   usd?: number
   trace?: string
+  inferenceRequest?: string
+  nexusProject?: number
+  deployment?: string
+  revision?: number
+}
+// 只允许构建配置指定的控制台。链接中只传项目与请求编号，Nexus 独立复核权限。
+function inferenceLink(e: Event) {
+  if (!e.inferenceRequest || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(e.inferenceRequest)
+      || !Number.isSafeInteger(e.nexusProject) || !e.nexusProject || e.nexusProject < 1) return
+  const origin = import.meta.env.VITE_NEXUS_CONSOLE_URL || 'http://127.0.0.1:19104'
+  try {
+    const url = new URL(origin)
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return
+    return url.origin + '/#/usage?project=' + e.nexusProject + '&trace=' + e.inferenceRequest
+  } catch {
+    return
+  }
 }
 interface Quota {
   user: string
@@ -310,6 +327,9 @@ function turn(n: number) {
             <li v-for="(e, i) in subset" :key="i">
               {{ knowledgeDate(e.at) }} · {{ e.model || '未标记' }} · {{ e.status }} · {{ e.elapsed }} ms ·
               {{ e.tokens ?? '未上报' }} Token
+              <a v-if="inferenceLink(e)" :href="inferenceLink(e)" target="_blank" rel="noopener noreferrer">
+                查看推理详情 · 项目 {{ e.nexusProject }} · {{ e.deployment }} v{{ e.revision }}
+              </a>
             </li>
           </ol></PagedList
         >

@@ -1,6 +1,7 @@
 package com.lrj.platform.conversation.memory.profile;
 
 import com.lrj.platform.metering.CostCalculator;
+import com.lrj.platform.gateway.NexusReceipt;
 import com.lrj.platform.metering.CostProperties;
 import com.lrj.platform.security.TenantContext;
 import com.lrj.platform.security.WorkspaceLedger;
@@ -39,7 +40,7 @@ final class UsageJournal implements ChatModelListener {
         if(model==null)model=ctx.chatResponse().metadata().modelName();
         Double cost = usage == null ? null : estimate(model, usage.inputTokenCount(), usage.outputTokenCount());
         record(ctx.attributes().get(ORIGIN),model,200,usage==null||usage.totalTokenCount()==null?null:
-                usage.totalTokenCount().longValue(),cost);
+                usage.totalTokenCount().longValue(),cost,NexusReceipt.from(ctx.chatResponse()));
     }
 
     /** 与运营账本共享价格配置，缺少任一计量字段时保留未知。 */
@@ -53,7 +54,7 @@ final class UsageJournal implements ChatModelListener {
     }
 
     @Override public void onError(ChatModelErrorContext ctx) {
-        record(ctx.attributes().get(ORIGIN),ctx.chatRequest().parameters().modelName(),502,null,null);
+        record(ctx.attributes().get(ORIGIN),ctx.chatRequest().parameters().modelName(),502,null,null,null);
     }
 
     /** 每次执行仅记一笔，不保存问题、检索片段、工具参数或输出。 */
@@ -69,10 +70,12 @@ final class UsageJournal implements ChatModelListener {
         }
     }
 
-    private void record(Object value,String model,int status,Long tokens,Double cost) {
+    private void record(Object value,String model,int status,Long tokens,Double cost,NexusReceipt receipt) {
         if(!(value instanceof Origin o))return;
         var e=new WorkspaceLedger.Event(System.currentTimeMillis(),o.actor().userId(),"MODEL","conversation",
-                status,(System.nanoTime()-o.start())/1000000,model,o.app(),tokens,cost,o.trace(),o.actor().department());
+                status,(System.nanoTime()-o.start())/1000000,model,o.app(),tokens,cost,o.trace(),o.actor().department(),
+                receipt==null?null:receipt.request(),receipt==null?null:receipt.project(),
+                receipt==null?null:receipt.deployment(),receipt==null?null:receipt.revision());
         try {
             redis.execute(WorkspaceLedger.APPEND,List.of(WorkspaceLedger.prefix(o.actor().tenantId())+"events"),
                     json.writeValueAsString(e));

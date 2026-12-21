@@ -37,6 +37,18 @@ public class RagPromptAugmenter {
     private final String category;
     private final int maxContextChars;
     private final Policy policy;
+    private int evidenceBytes;
+
+    /** 为历史和指令保留容量。0 保持旧字符预算，启用时只接收完整的授权证据。 */
+    @Value("${app.conversation.rag.evidence-bytes:0}")
+    void evidenceBudget(int bytes) {
+        if (bytes < 0 || bytes > 61440) throw new IllegalArgumentException("RAG 证据字节预算无效");
+        evidenceBytes = bytes;
+    }
+
+    private static int utf8(String value) {
+        return value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+    }
     private ObservationRegistry observations = ObservationRegistry.NOOP;
 
     @Autowired(required = false)
@@ -160,12 +172,18 @@ public class RagPromptAugmenter {
         context.append("[Knowledge sources]\n");
         List<KnowledgeHit> included = new ArrayList<>();
         String suffix = "\n</source>\n";
+        int remainingBytes = evidenceBytes - utf8(context.toString());
         KnowledgeHit fallback = null;
         String fallbackPrefix = null;
         for (KnowledgeHit hit : hits) {
             String prefix = "<source id=\"" + sourceId(hit) + "\" type=\"" + hit.source() + "\">\n";
             int remaining = maxContextChars - context.length() - prefix.length() - suffix.length();
             String text = hit.text().trim();
+            if (evidenceBytes > 0) {
+                int required = utf8(prefix) + utf8(text) + utf8(suffix);
+                if (required > remainingBytes || text.length() > remaining) continue;
+                remainingBytes -= required;
+            }
             if (text.length() > remaining) {
                 // 优先保留完整证据。仅在没有任何完整命中时使用首个可容纳的摘录。
                 if (included.isEmpty() && fallback == null && remaining > 0) {

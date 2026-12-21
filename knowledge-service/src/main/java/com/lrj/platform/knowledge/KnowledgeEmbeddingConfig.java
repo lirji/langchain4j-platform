@@ -225,7 +225,16 @@ public class KnowledgeEmbeddingConfig {
             @Value("${app.rag.embedding.max-retries:3}") int maxRetries,
             @Value("${app.rag.embedding.max-segments-per-batch:0}") int maxSegmentsPerBatch,
             @Value("${app.rag.embedding.log-requests:false}") boolean logRequests,
-            @Value("${app.rag.embedding.log-responses:false}") boolean logResponses) {
+            @Value("${app.rag.embedding.log-responses:false}") boolean logResponses,
+            @Value("${app.rag.embedding.nexus-bindings:}") String bindings,
+            @Value("${app.rag.embedding.nexus-base-url:}") String nexusUrl) {
+        var projects = bindings.isBlank() ? null : new com.lrj.platform.security.NexusProjects(bindings);
+        if (projects != null) {
+            if (logRequests || logResponses) throw new IllegalArgumentException("Nexus 禁止向量请求响应日志");
+            baseUrl = com.lrj.platform.security.NexusProjects.endpoint(nexusUrl);
+            apiKey = "dynamic-project-key";
+            maxRetries = 0;
+        }
         OpenAiEmbeddingModel.OpenAiEmbeddingModelBuilder builder = OpenAiEmbeddingModel.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
@@ -234,6 +243,9 @@ public class KnowledgeEmbeddingConfig {
                 .maxRetries(maxRetries)
                 .logRequests(logRequests)
                 .logResponses(logResponses);
+        if (projects != null) {
+            builder.customHeaders(() -> projects.headers(com.lrj.platform.security.TenantContext.current().tenantId(), modelName));
+        }
         if (dimensions > 0) {
             builder.dimensions(dimensions);
         }

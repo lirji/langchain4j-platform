@@ -1,5 +1,7 @@
 package com.lrj.platform.voice;
 
+import com.lrj.platform.security.NexusProjects;
+import com.lrj.platform.security.TenantContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -30,28 +32,42 @@ public class OpenAiSpeechService implements SpeechService {
 
     private static final Logger log = LoggerFactory.getLogger(OpenAiSpeechService.class);
 
+    private final NexusProjects projects;
+    private final String endpoint;
+    private final String ttsEndpoint;
     private final VoiceProperties props;
     private final ObjectMapper mapper;
     private final HttpClient http;
 
     public OpenAiSpeechService(VoiceProperties props, ObjectMapper mapper) {
         this.props = props;
+        this.projects = props.getNexusBindings().isBlank() ? null : new NexusProjects(props.getNexusBindings());
+        this.endpoint = trimSlash(projects == null ? props.getBaseUrl() : NexusProjects.endpoint(props.getNexusBaseUrl()));
+        this.ttsEndpoint = projects != null && !props.getNexusTtsUrl().isBlank()
+                ? trimSlash(NexusProjects.endpoint(props.getNexusTtsUrl())) : endpoint;
         this.mapper = mapper;
         this.http = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(Math.max(5, props.getTimeoutSeconds())))
                 .build();
         log.info("OpenAiSpeechService ready: base-url={} asr={} tts={}",
-                trimSlash(props.getBaseUrl()), props.getAsrModel(), props.getTtsModel());
+                endpoint, props.getAsrModel(), props.getTtsModel());
+    }
+
+    /** 同一语音会话的转写和合成可分属不同模型项目。 */
+    private HttpRequest.Builder authenticated(String model) {
+        var builder = HttpRequest.newBuilder();
+        if (projects == null) return builder.header("Authorization", "Bearer " + props.getApiKey());
+        projects.headers(TenantContext.current().tenantId(), model).forEach(builder::header);
+        return builder;
     }
 
     @Override
     public String transcribe(byte[] audio, String filename) {
         String boundary = "----lc4jvoice" + UUID.randomUUID().toString().replace("-", "");
         byte[] body = multipartBody(boundary, audio, filename);
-        HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create(trimSlash(props.getBaseUrl()) + "/audio/transcriptions"))
+        HttpRequest req = authenticated(props.getAsrModel())
+                .uri(URI.create(endpoint + "/audio/transcriptions"))
                 .timeout(Duration.ofSeconds(props.getTimeoutSeconds()))
-                .header("Authorization", "Bearer " + props.getApiKey())
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                 .build();
@@ -76,10 +92,9 @@ public class OpenAiSpeechService implements SpeechService {
             payload.put("input", text);
             payload.put("response_format", props.getTtsFormat());
             String json = mapper.writeValueAsString(payload);
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(trimSlash(props.getBaseUrl()) + "/audio/speech"))
+            HttpRequest req = authenticated(props.getTtsModel())
+                    .uri(URI.create(ttsEndpoint + "/audio/speech"))
                     .timeout(Duration.ofSeconds(props.getTimeoutSeconds()))
-                    .header("Authorization", "Bearer " + props.getApiKey())
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
                     .build();
@@ -96,7 +111,7 @@ public class OpenAiSpeechService implements SpeechService {
 
     /** 手搓 multipart 体：file 部分（二进制） + model 部分（+ 可选 language）。 */
     private byte[] multipartBody(String boundary, byte[] audio, String filename) {
-        String safeName = (filename == null || filename.isBlank()) ? "audio.mp3" : filename;
+        String safeName = (projects != null || filename == null || filename.isBlank()) ? "audio.mp3" : filename;
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         List<byte[]> parts = new ArrayList<>();
         String dash = "--";

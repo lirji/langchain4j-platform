@@ -46,7 +46,13 @@ public final class WorkspaceLedger {
     }
 
     public record Event(long at,String user,String operation,String resource,int status,long elapsed,
-                        String model,String app,Long tokens,Double usd,String trace,String department) {
+                        String model,String app,Long tokens,Double usd,String trace,String department,
+                        String inferenceRequest,Integer nexusProject,String deployment,Long revision) {
+        /** 旧事件没有推理回执。保留原构造器和历史 Redis 记录兼容性。 */
+        public Event(long at,String user,String operation,String resource,int status,long elapsed,
+                     String model,String app,Long tokens,Double usd,String trace,String department) {
+            this(at,user,operation,resource,status,elapsed,model,app,tokens,usd,trace,department,null,null,null,null);
+        }
         /** 兼容既有网关事件及没有部门信息的历史数据。 */
         public Event(long at,String user,String operation,String resource,int status,long elapsed,
                      String model,String app,Long tokens,Double usd,String trace) {

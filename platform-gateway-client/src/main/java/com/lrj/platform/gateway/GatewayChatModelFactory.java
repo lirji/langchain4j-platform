@@ -65,7 +65,10 @@ public class GatewayChatModelFactory {
         this.listeners = listeners == null ? List.of() : listeners.stream()
                 .filter(listener -> decorators.stream().noneMatch(d -> d.replaces(listener))).toList();
         this.identities = identities == null ? ANONYMOUS_IDENTITY : identities;
-        this.requestHeadersSupplier = requestHeadersSupplier;
+        this.requestHeadersSupplier = props.nexusEnabled()
+                ? new NexusBindings(props.getNexusBindings(), this.identities,
+                        requestHeadersSupplier == null ? Map::of : requestHeadersSupplier)
+                : requestHeadersSupplier;
     }
 
     /** 主模型：用配置里的温度。 */
@@ -125,36 +128,46 @@ public class GatewayChatModelFactory {
 
     private OpenAiChatModel buildBase(String modelName, Double temperature, boolean jsonMode) {
         OpenAiChatModel.OpenAiChatModelBuilder builder = OpenAiChatModel.builder()
-                .baseUrl(props.getBaseUrl())
-                .apiKey(props.getApiKey())
+                .baseUrl(props.chatBaseUrl())
+                .apiKey(props.nexusEnabled() ? "dynamic-project-key" : props.getApiKey())
                 .modelName(modelName)
                 .temperature(temperature)
                 .timeout(props.getTimeout())
-                .maxRetries(props.getMaxRetries())
+                .maxRetries(props.nexusEnabled() ? 0 : props.getMaxRetries())
                 .listeners(listeners)
                 .logRequests(props.isLogRequests())
                 .logResponses(props.isLogResponses());
         if (jsonMode) {
             builder.responseFormat("json_object");
         }
+        if (props.nexusEnabled()) builder.maxTokens(props.getNexusMaxOutput());
         if (requestHeadersSupplier != null) {
-            builder.customHeaders(requestHeadersSupplier);
+            if (requestHeadersSupplier instanceof NexusBindings bindings) {
+                builder.customHeaders(() -> bindings.forModel(modelName));
+            } else {
+                builder.customHeaders(requestHeadersSupplier);
+            }
         }
         return builder.build();
     }
 
     private OpenAiStreamingChatModel buildStreamingBase(String modelName, Double temperature) {
         OpenAiStreamingChatModel.OpenAiStreamingChatModelBuilder builder = OpenAiStreamingChatModel.builder()
-                .baseUrl(props.getBaseUrl())
-                .apiKey(props.getApiKey())
+                .baseUrl(props.chatBaseUrl())
+                .apiKey(props.nexusEnabled() ? "dynamic-project-key" : props.getApiKey())
                 .modelName(modelName)
                 .temperature(temperature)
                 .timeout(props.getTimeout())
                 .listeners(listeners)
                 .logRequests(props.isLogRequests())
                 .logResponses(props.isLogResponses());
+        if (props.nexusEnabled()) builder.maxTokens(props.getNexusMaxOutput());
         if (requestHeadersSupplier != null) {
-            builder.customHeaders(requestHeadersSupplier);
+            if (requestHeadersSupplier instanceof NexusBindings bindings) {
+                builder.customHeaders(() -> bindings.forModel(modelName));
+            } else {
+                builder.customHeaders(requestHeadersSupplier);
+            }
         }
         return builder.build();
     }

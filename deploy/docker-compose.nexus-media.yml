@@ -1,0 +1,49 @@
+# 独立的候选环境。须指定新的知识集合，保留原索引供回退。
+services:
+  knowledge-service:
+    environment:
+      NEXUS_EMBEDDING_URL: ${NEXUS_EMBEDDING_URL:?Set embedding /v1 endpoint}
+      NEXUS_EMBEDDING_BINDINGS: /run/secrets/nexus_knowledge
+      NEXUS_RERANK_URL: ${NEXUS_RERANK_URL:?Set rerank /v1 endpoint}
+      NEXUS_RERANK_BINDINGS: /run/secrets/nexus_knowledge
+      RAG_EMBEDDING_PROVIDER: openai
+      RAG_EMBEDDING_MODEL: embedding-default
+      RAG_EMBEDDING_DIMENSIONS: ${NEXUS_DIMENSIONS:?Set actual vector size}
+      RAG_EMBEDDING_MAX_SEGMENTS_PER_BATCH: "10"
+      RAG_VECTOR_STORE_BASE_COLLECTION: ${NEXUS_COLLECTION:?Set a new candidate collection}
+      RAG_VECTOR_STORE_ISOLATION: collection-per-tenant
+      RAG_RERANK_TYPE: bailian
+      RAG_RERANK_ENABLED: "true"
+      RAG_RERANK_BAILIAN_MODEL: rerank-default
+      RAG_RERANK_BAILIAN_MAX_DOCUMENTS: "128"
+    secrets: [nexus_knowledge]
+  vision-service:
+    environment:
+      PLATFORM_GATEWAY_NEXUS_BASE_URL: ${NEXUS_VISION_URL:?Set vision /v1 endpoint}
+      PLATFORM_GATEWAY_NEXUS_BINDINGS: /run/secrets/nexus_vision
+      PLATFORM_GATEWAY_TENANT_ATTRIBUTION: none
+      VISION_ENABLED: "true"
+      VISION_MODEL: vision-default
+      VISION_MAX_IMAGE_BYTES: "6000000"
+      VISION_ALLOWED_MIME: image/png,image/jpeg,image/webp
+      VISION_CAPTION_CACHE_SIZE: "0"
+    secrets: [nexus_vision]
+  voice-service:
+    environment:
+      VOICE_ENABLED: "true"
+      VOICE_PROVIDER: openai
+      NEXUS_ASR_URL: ${NEXUS_ASR_URL:?Set ASR /v1 endpoint}
+      NEXUS_TTS_URL: ${NEXUS_TTS_URL:?Set TTS /v1 endpoint}
+      NEXUS_VOICE_BINDINGS: /run/secrets/nexus_voice
+      VOICE_ASR_MODEL: asr-default
+      VOICE_TTS_MODEL: tts-default
+      VOICE_TTS_FORMAT: wav
+      VOICE_MAX_AUDIO_BYTES: "8000000"
+    secrets: [nexus_voice]
+secrets:
+  nexus_knowledge:
+    file: ${NEXUS_KNOWLEDGE_FILE:?Set knowledge bindings}
+  nexus_vision:
+    file: ${NEXUS_VISION_FILE:?Set vision bindings}
+  nexus_voice:
+    file: ${NEXUS_VOICE_FILE:?Set voice bindings}

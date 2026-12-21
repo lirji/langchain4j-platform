@@ -25,6 +25,9 @@ platform:
 
 app:
   voice:
+    nexus-base-url: ${NEXUS_ASR_URL:}
+    nexus-tts-url: ${NEXUS_TTS_URL:}
+    nexus-bindings: ${NEXUS_VOICE_BINDINGS:}
     # 总开关。默认关 → voice 相关 Bean 全不装配，零依赖、零网络。
     enabled: ${VOICE_ENABLED:false}
     # ASR/TTS provider：openai 兼容协议或 bailian 原生 DashScope 协议。
