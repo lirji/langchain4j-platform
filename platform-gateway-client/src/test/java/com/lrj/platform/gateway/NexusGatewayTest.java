@@ -31,6 +31,23 @@ class NexusGatewayTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageNotContaining("first");
     }
 
+    /** 绑定须与实际推理一致，读发布目标不创建凭证或发出请求。 */
+    @Test void targetRequiresPinnedModelAndUsesCurrentTenant() throws Exception {
+        var props = new GatewayClientProperties();
+        props.setNexusBindings(Files.writeString(dir.resolve("targets"),
+                "team-a\t1\tfirst\nteam_a\t2\tsecond\nteam-a\t3\tjudge\tchat-judge\n").toString());
+        var tenant = new AtomicReference<>("team-a");
+        var factory = new GatewayChatModelFactory(props, List.of(), tenant::get, Map::of);
+        assertThatThrownBy(() -> factory.releaseTarget("chat-default")).isInstanceOf(IllegalStateException.class);
+        props.setNexusPinnedModel("gpt-4.1");
+        assertThat(factory.releaseTarget("chat-default")).isEqualTo(new GatewayChatModelFactory.ReleaseTarget(1,"gpt-4.1"));
+        assertThat(factory.releaseTarget("chat-judge").project()).isEqualTo(3);
+        tenant.set("team_a");
+        assertThat(factory.releaseTarget("chat-judge").project()).isEqualTo(2);
+        tenant.set("TEAM-A");
+        assertThatThrownBy(() -> factory.releaseTarget("chat-default")).isInstanceOf(IllegalStateException.class);
+    }
+
     /** 保留阶段凭据，模拟项目无法执行显式 GPT 请求，也不能自动重试到其他模型。 */
     @Test @EnabledIfEnvironmentVariable(named="NEXUS_SANDBOX_PORT", matches="[0-9]+")
     void rejectWrongDeployment() throws Exception {

@@ -85,6 +85,20 @@ public class StudioRuntime {
         }
     }
 
+    /** 复用运行时目录和当前租户绑定，避免同型号跨项目借用批准证据。 */
+    @GetMapping("/assets/release-target")
+    public GatewayChatModelFactory.ReleaseTarget releaseTarget(@RequestParam String alias,
+            jakarta.servlet.http.HttpServletResponse response) {
+        require("agent");
+        response.setHeader("Cache-Control", "no-store");
+        check(aliases.contains(alias));
+        try {
+            return models.releaseTarget(alias);
+        } catch (IllegalStateException | IllegalArgumentException unavailable) {
+            throw new ResponseStatusException(HttpStatus.PRECONDITION_FAILED);
+        }
+    }
+
     @GetMapping("/catalog")
     public Catalog catalog() {
         return new Catalog(aliases,tools.getIfUnique()!=null,knowledge.getIfUnique()!=null,actor().hasScope("role-admin"));

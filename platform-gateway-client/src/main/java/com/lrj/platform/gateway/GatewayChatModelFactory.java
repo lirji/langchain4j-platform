@@ -71,6 +71,17 @@ public class GatewayChatModelFactory {
                 : requestHeadersSupplier;
     }
 
+    /** 只读发布目标，不包含服务地址、租户或密钥。 */
+    public record ReleaseTarget(int project, String model) {}
+
+    /** 以推理时的逻辑别名解析项目，并验证实际发送的 GPT 型号。 */
+    public ReleaseTarget releaseTarget(String alias) {
+        if (!(requestHeadersSupplier instanceof NexusBindings bindings) || props.getNexusPinnedModel().isBlank()) {
+            throw new IllegalStateException("联合发布需要已绑定的项目和固定型号");
+        }
+        return new ReleaseTarget(bindings.project(alias), props.wireModel(alias));
+    }
+
     /** 主模型：用配置里的温度。 */
     public ChatModel build() {
         return build(props.getModelName(), props.getTemperature());

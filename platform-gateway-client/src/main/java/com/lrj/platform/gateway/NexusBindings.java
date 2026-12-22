@@ -22,6 +22,11 @@ final class NexusBindings implements Supplier<Map<String, String>> {
         return forModel("*");
     }
 
+    /** 仅按当前可信身份返回项目编号，不允许传入任意租户。 */
+    int project(String model) {
+        return projects.project(identity.currentTenantId(), model);
+    }
+
     /** 优先使用该租户专用的逻辑模型映射，通配只在本租户内生效。 */
     Map<String, String> forModel(String model) {
         var headers = projects.headers(identity.currentTenantId(), model);

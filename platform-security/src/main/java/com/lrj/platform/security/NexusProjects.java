@@ -42,10 +42,20 @@ public final class NexusProjects {
         return url;
     }
 
-    /** 每次独立推理生成幂等键，业务追踪中只记录对账信息。 */
-    public Map<String, String> headers(String tenant, String model) {
+    /** 发布校验和推理共用同一映射，检查时不生成请求标识或读取授权头。 */
+    public int project(String tenant, String model) {
+        return Integer.parseInt(resolve(tenant, model)[1]);
+    }
+
+    private String[] resolve(String tenant, String model) {
         String[] row = routes.getOrDefault(new Target(tenant, model), routes.get(new Target(tenant, "*")));
         if (row == null) throw new IllegalStateException("当前租户未绑定 Nexus 项目");
+        return row;
+    }
+
+    /** 每次独立推理生成幂等键，业务追踪中只记录对账信息。 */
+    public Map<String, String> headers(String tenant, String model) {
+        String[] row = resolve(tenant, model);
         var headers = new HashMap<String, String>();
         headers.put("Authorization", "Bearer " + row[2]);
         headers.put("X-Expected-Project", row[1]);
