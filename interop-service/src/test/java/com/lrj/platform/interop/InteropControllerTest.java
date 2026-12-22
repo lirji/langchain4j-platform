@@ -18,6 +18,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 class InteropControllerTest {
 
     @Test
+    void checksExactContractBeforeDispatch() {
+        var controller = controller();
+        var request = new McpToolCallRequest("platform.ping", Map.of());
+        String tag = controller.tool("platform.ping").getHeaders().getETag();
+        assertThat(tag).hasSize(66);
+        assertThat(controller.call(request, tag).getStatusCode().value()).isEqualTo(200);
+        for (String other : java.util.List.of("*", "W/" + tag, controller.tool("platform.agent.run").getHeaders().getETag())) {
+            assertThat(controller.call(request, other).getStatusCode().value()).isEqualTo(412);
+        }
+    }
+
+    @Test
     void exposesAgentCard() {
         InteropController controller = controller();
 

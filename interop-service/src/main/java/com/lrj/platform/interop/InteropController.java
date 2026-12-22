@@ -10,6 +10,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.SerializationFeature;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -23,6 +26,21 @@ import java.util.Map;
  */
 @RestController
 public class InteropController {
+
+    private static final JsonMapper CANONICAL = JsonMapper.builder()
+            .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).build();
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(InteropController.class);
+
+    /** 工具名、说明与入参结构共同标识工具契约，映射遍历顺序不影响版本。 */
+    static String contract(McpToolDescriptor tool) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(CANONICAL.writeValueAsBytes(tool));
+            return "\"" + java.util.HexFormat.of().formatHex(digest) + "\"";
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     private final InteropToolRegistry registry;
     private final InteropToolDispatcher dispatcher;
@@ -67,20 +85,35 @@ public class InteropController {
     @GetMapping("/interop/mcp/tools/{toolName}")
     public ResponseEntity<?> tool(@PathVariable String toolName) {
         return registry.find(toolName)
-                .<ResponseEntity<?>>map(ResponseEntity::ok)
+                .<ResponseEntity<?>>map(tool -> ResponseEntity.ok().eTag(contract(tool)).body(tool))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "unknown tool")));
     }
 
+    /** 保留原有直接调用方式。 */
+    public ResponseEntity<?> call(McpToolCallRequest request) {
+        return call(request, null);
+    }
+
+    /** 客户端可要求精确匹配已审核的工具契约，冲突时在分发前拒绝，不记录入参或结果。 */
     @PostMapping("/interop/mcp/call")
-    public ResponseEntity<?> call(@RequestBody McpToolCallRequest request) {
-        if (request != null
-                && request.tool() != null
-                && !request.tool().isBlank()
-                && registry.find(request.tool()).isEmpty()) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(new McpToolCallReply(request.tool(), false, null, "unknown tool"));
+    public ResponseEntity<?> call(@RequestBody McpToolCallRequest request,
+                                  @RequestHeader(value="If-Match", required=false) String expected) {
+        String version = null;
+        if (request != null && request.tool() != null && !request.tool().isBlank()) {
+            var descriptor = registry.find(request.tool());
+            if (descriptor.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(new McpToolCallReply(request.tool(), false, null, "unknown tool"));
+            }
+            version = contract(descriptor.get());
+            if (expected != null && !expected.equals(version)) {
+                LOG.warn("MCP contract mismatch tool={} version={}", descriptor.get().name(), version);
+                return ResponseEntity.status(HttpStatus.PRECONDITION_FAILED)
+                        .body(new McpToolCallReply(request.tool(), false, null, "tool contract changed"));
+            }
         }
         McpToolCallReply reply = dispatcher.dispatch(request);
+        if (version != null) LOG.info("MCP call tool={} version={} success={}", request.tool(), version, reply.success());
         if (reply.success()) {
             return ResponseEntity.ok(reply);
         }
