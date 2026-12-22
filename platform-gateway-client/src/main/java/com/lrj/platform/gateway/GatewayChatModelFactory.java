@@ -140,7 +140,10 @@ public class GatewayChatModelFactory {
         if (jsonMode) {
             builder.responseFormat("json_object");
         }
-        if (props.nexusEnabled()) builder.maxTokens(props.getNexusMaxOutput());
+        if (props.nexusEnabled()) {
+            builder.maxTokens(props.getNexusMaxOutput());
+            builder.httpClientBuilder(new NexusTransport(props, modelName));
+        }
         if (requestHeadersSupplier != null) {
             if (requestHeadersSupplier instanceof NexusBindings bindings) {
                 builder.customHeaders(() -> bindings.forModel(modelName));
@@ -161,7 +164,10 @@ public class GatewayChatModelFactory {
                 .listeners(listeners)
                 .logRequests(props.isLogRequests())
                 .logResponses(props.isLogResponses());
-        if (props.nexusEnabled()) builder.maxTokens(props.getNexusMaxOutput());
+        if (props.nexusEnabled()) {
+            builder.maxTokens(props.getNexusMaxOutput());
+            builder.httpClientBuilder(new NexusTransport(props, modelName));
+        }
         if (requestHeadersSupplier != null) {
             if (requestHeadersSupplier instanceof NexusBindings bindings) {
                 builder.customHeaders(() -> bindings.forModel(modelName));

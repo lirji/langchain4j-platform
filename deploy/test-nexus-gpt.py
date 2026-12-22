@@ -45,3 +45,23 @@ for pin in ("gpt-4.1", "gpt-4.1-mini"):
     for service in ("vision-service", "voice-service"):
         assert not any("PINNED" in k for k in config["services"][service]["environment"])
 print("PASS GPT 型号、七个应用的独立项目映射和专用模型隔离")
+
+# 仅在显式叠加后启用私有目录，禁止多个应用共用一个映射。
+env.update(NEXUS_EVENT_ROOT="/tmp/nexus-test-events",NEXUS_CONTEXT_WINDOW="128000",NEXUS_RAG_BYTES="6144")
+cmd[-3:-3] = ["-f", str(root / "docker-compose.nexus-ledger.yml")]
+config = json.loads(subprocess.check_output(cmd, env=env))
+for service, role in services.items():
+    definition = config["services"][service]
+    values = definition["environment"]
+    mount, = [v for v in definition["volumes"] if v.get("target")=="/var/lib/nexus-events"]
+    assert mount["source"] == env["NEXUS_EVENT_ROOT"]+"/"+service
+    assert not mount.get("bind",{}).get("create_host_path")
+    if role=="agent":
+        assert values["NEXUS_EVENT_DIR"]==mount["target"]
+    else:
+        assert values["PLATFORM_GATEWAY_NEXUSEVENTDIR"]==mount["target"]
+        assert values["PLATFORM_GATEWAY_NEXUSAPPLICATION"]==service
+        assert values["PLATFORM_GATEWAY_NEXUSCONTEXTWINDOW"]=="128000"
+    if role=="chat":
+        assert values["APP_CONVERSATION_RAG_DYNAMICBYTES"]=="6144"
+print("PASS 七个独立事件目录与动态预算")

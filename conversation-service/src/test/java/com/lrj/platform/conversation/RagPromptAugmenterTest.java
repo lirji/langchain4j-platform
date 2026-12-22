@@ -196,4 +196,17 @@ class RagPromptAugmenterTest {
             return new KnowledgeQueryReply(request.query(), "acme", List.of());
         }
     }
+
+    @Test void dynamicBudgetBoundsRecallAndRejectsOversizeWithoutLookup() {
+        var seen = new java.util.ArrayList<Integer>();
+        var augmenter = new RagPromptAugmenter(req -> {
+            seen.add(req.topK());
+            return new KnowledgeQueryReply(req.query(), "t", List.of());
+        }, true, 8, 0.0, "faq", 4000);
+        augmenter.dynamicBudget(3073);
+        augmenter.contextWithHits("问", "faq");
+        augmenter.contextWithHits("问".repeat(700), "faq");
+        assertThat(augmenter.contextWithHits("问".repeat(1200), "faq").status()).isEqualTo(Status.OVER_BUDGET);
+        assertThat(seen).containsExactly(3, 1);
+    }
 }

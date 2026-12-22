@@ -2,6 +2,7 @@ package com.lrj.platform.metering.budget;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.lrj.platform.gateway.ChatModelDecorator;
+import com.lrj.platform.gateway.NexusRecovery;
 import com.lrj.platform.metering.TokenBudgetChatModelListener;
 import com.lrj.platform.security.TenantContext;
 import dev.langchain4j.data.message.ImageContent;
@@ -58,7 +59,12 @@ public final class BudgetModelDecorator implements ChatModelDecorator {
                 var prepared = prepare(request, delegate.defaultRequestParameters());
                 var reservation = reserve(prepared);
                 // 调用异常可能发生在提供商已计费之后；保持预留，禁止按零 usage 自动退款。
-                var response = delegate.chat(prepared.request(), options);
+                ChatResponse response;
+                try { response = delegate.chat(prepared.request(), options); }
+                catch (RuntimeException failure) {
+                    recover(reservation, failure);
+                    throw failure;
+                }
                 settle(reservation, response);
                 return response;
             }
@@ -97,7 +103,10 @@ public final class BudgetModelDecorator implements ChatModelDecorator {
                         handler.onCompleteResponse(response);
                     }
                     @Override public void onError(Throwable error) {
-                        if (terminal.compareAndSet(false, true)) handler.onError(error);
+                        if (terminal.compareAndSet(false, true)) {
+                            recover(reservation, error);
+                            handler.onError(error);
+                        }
                     }
                 });
             }
@@ -134,6 +143,14 @@ public final class BudgetModelDecorator implements ChatModelDecorator {
         try { return ledger.reserve(tenant.tenantId(), tenant.userId(), UUID.randomUUID().toString(), p.tokens()); }
         catch (BudgetLedger.Exceeded | BudgetLedger.Conflict e) { throw e; }
         catch (RuntimeException unavailable) { throw new BudgetLedger.Unavailable(unavailable); }
+    }
+
+    /** 只有网关已确认成功且用量完整才结算，原模型失败仍返回上层。 */
+    private void recover(BudgetLedger.Reservation reservation, Throwable failure) {
+        NexusRecovery.usage(failure).ifPresent(tokens -> {
+            try { ledger.settle(reservation, tokens); }
+            catch (RuntimeException unavailable) { failure.addSuppressed(unavailable); }
+        });
     }
 
     private void settle(BudgetLedger.Reservation reservation, ChatResponse response) {

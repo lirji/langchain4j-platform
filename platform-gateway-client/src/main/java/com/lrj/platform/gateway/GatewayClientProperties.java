@@ -52,6 +52,25 @@ public class GatewayClientProperties {
         return nexusPinnedModel;
     }
 
+    /** 仅配置受限目录时持久化对账事件，默认保持原部署无本地写入。 */
+    private String nexusEventDir = "";
+    private String nexusApplication = "java";
+    public String getNexusEventDir() { return nexusEventDir; }
+    public void setNexusEventDir(String dir) { nexusEventDir = dir; }
+    public String getNexusApplication() { return nexusApplication; }
+    public void setNexusApplication(String name) {
+        if (!name.matches("[a-z0-9-]{1,64}")) throw new IllegalArgumentException("无效的计量应用名");
+        nexusApplication = name;
+    }
+
+    private int nexusContextWindow;
+    public int getNexusContextWindow() { return nexusContextWindow; }
+    /** 零表示保留旧行为。由部署清单配置不超过实际模型窗口的保守上限。 */
+    public void setNexusContextWindow(int size) {
+        if (size < 0) throw new IllegalArgumentException("上下文窗口不能为负");
+        nexusContextWindow = size;
+    }
+
     private int nexusMaxOutput = 1024;
     public String getNexusBindings() { return nexusBindings; }
     public void setNexusBindings(String file) { nexusBindings = file; }

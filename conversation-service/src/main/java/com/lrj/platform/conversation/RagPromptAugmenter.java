@@ -38,6 +38,14 @@ public class RagPromptAugmenter {
     private final int maxContextChars;
     private final Policy policy;
     private int evidenceBytes;
+    private int dynamicBytes;
+
+    /** 供独立候选部署开启。证据先扣除本次问题字节，实际系统提示和工具由客户端发送前复核。 */
+    @Value("${app.conversation.rag.dynamic-bytes:0}")
+    void dynamicBudget(int value) {
+        if (value < 0 || value > 61440) throw new IllegalArgumentException("动态检索预算无效");
+        dynamicBytes = value;
+    }
 
     /** 为历史和指令保留容量。0 保持旧字符预算，启用时只接收完整的授权证据。 */
     @Value("${app.conversation.rag.evidence-bytes:0}")
@@ -147,9 +155,18 @@ public class RagPromptAugmenter {
         if (!enabled) return unavailable(Status.DISABLED);
         if (message == null || message.isBlank()) return unavailable(Status.NO_HITS);
         String effectiveCategory = categoryOverride == null || categoryOverride.isBlank() ? category : categoryOverride;
+        int budget = evidenceBytes;
+        int requested = topK;
+        if (dynamicBytes > 0) {
+            int remaining = dynamicBytes - utf8(message);
+            if (remaining <= 0) return unavailable(Status.OVER_BUDGET);
+            budget = evidenceBytes == 0 ? remaining : Math.min(evidenceBytes, remaining);
+            // 用约一千字节的文档块估算候选数量，最终按实际长度逐条复核，不扩大配置的检索上限。
+            requested = Math.min(topK, Math.max(1, (budget + 1023) / 1024));
+        }
         KnowledgeQueryReply reply;
         try {
-            reply = knowledgeClient.query(new KnowledgeQueryRequest(message, topK, minScore, effectiveCategory));
+            reply = knowledgeClient.query(new KnowledgeQueryRequest(message, requested, minScore, effectiveCategory));
         } catch (RestClientException failure) {
             // 不把下游响应正文、检索词或凭据写入日志。
             Throwable cause = failure.getMostSpecificCause();
@@ -172,14 +189,14 @@ public class RagPromptAugmenter {
         context.append("[Knowledge sources]\n");
         List<KnowledgeHit> included = new ArrayList<>();
         String suffix = "\n</source>\n";
-        int remainingBytes = evidenceBytes - utf8(context.toString());
+        int remainingBytes = budget - utf8(context.toString());
         KnowledgeHit fallback = null;
         String fallbackPrefix = null;
         for (KnowledgeHit hit : hits) {
             String prefix = "<source id=\"" + sourceId(hit) + "\" type=\"" + hit.source() + "\">\n";
             int remaining = maxContextChars - context.length() - prefix.length() - suffix.length();
             String text = hit.text().trim();
-            if (evidenceBytes > 0) {
+            if (budget > 0) {
                 int required = utf8(prefix) + utf8(text) + utf8(suffix);
                 if (required > remainingBytes || text.length() > remaining) continue;
                 remainingBytes -= required;

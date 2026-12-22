@@ -12,6 +12,7 @@ x-java-text: &java-text
 services:
   conversation-service:
     environment:
+      PLATFORM_GATEWAY_NEXUSAPPLICATION: conversation-service
       PLATFORM_GATEWAY_NEXUSPINNEDMODEL: *gpt
   agentscope-orchestrator:
     environment:
@@ -21,28 +22,33 @@ services:
   analytics-service:
     environment:
       <<: *java-text
+      PLATFORM_GATEWAY_NEXUSAPPLICATION: analytics-service
       PLATFORM_GATEWAY_NEXUSBINDINGS: /run/secrets/nexus_analytics
     secrets: [nexus_analytics]
   workflow-service:
     environment:
       <<: *java-text
+      PLATFORM_GATEWAY_NEXUSAPPLICATION: workflow-service
       PLATFORM_GATEWAY_NEXUSBINDINGS: /run/secrets/nexus_workflow
     secrets: [nexus_workflow]
   knowledge-service:
     environment:
       <<: *java-text
+      PLATFORM_GATEWAY_NEXUSAPPLICATION: knowledge-service
       PLATFORM_GATEWAY_NEXUSBINDINGS: /run/secrets/nexus_knowledge_text
       RAG_LLM_MODEL: chat-default
     secrets: [nexus_knowledge_text]
   eval-service:
     environment:
       <<: *java-text
+      PLATFORM_GATEWAY_NEXUSAPPLICATION: eval-service
       PLATFORM_GATEWAY_NEXUSBINDINGS: /run/secrets/nexus_eval
       EVAL_JUDGE_MODEL: chat-judge
     secrets: [nexus_eval]
   agent-service:
     environment:
       <<: *java-text
+      PLATFORM_GATEWAY_NEXUSAPPLICATION: agent-service
       PLATFORM_GATEWAY_NEXUSBINDINGS: /run/secrets/nexus_legacy
     secrets: [nexus_legacy]
 secrets:

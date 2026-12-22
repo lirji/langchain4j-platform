@@ -1,0 +1,72 @@
+# 仅用于已开通私有事件存储的候选实例。每个应用使用单独预建的可写目录。
+services:
+  analytics-service:
+    environment:
+      PLATFORM_GATEWAY_NEXUSEVENTDIR: /var/lib/nexus-events
+      PLATFORM_GATEWAY_NEXUSCONTEXTWINDOW: ${NEXUS_CONTEXT_WINDOW:-0}
+    volumes:
+      - type: bind
+        source: ${NEXUS_EVENT_ROOT:?Set an absolute private event root}/analytics-service
+        target: /var/lib/nexus-events
+        bind:
+          create_host_path: false
+  conversation-service:
+    environment:
+      PLATFORM_GATEWAY_NEXUSEVENTDIR: /var/lib/nexus-events
+      PLATFORM_GATEWAY_NEXUSCONTEXTWINDOW: ${NEXUS_CONTEXT_WINDOW:-0}
+      APP_CONVERSATION_RAG_DYNAMICBYTES: ${NEXUS_RAG_BYTES:-0}
+    volumes:
+      - type: bind
+        source: ${NEXUS_EVENT_ROOT:?Set an absolute private event root}/conversation-service
+        target: /var/lib/nexus-events
+        bind:
+          create_host_path: false
+  workflow-service:
+    environment:
+      PLATFORM_GATEWAY_NEXUSEVENTDIR: /var/lib/nexus-events
+      PLATFORM_GATEWAY_NEXUSCONTEXTWINDOW: ${NEXUS_CONTEXT_WINDOW:-0}
+    volumes:
+      - type: bind
+        source: ${NEXUS_EVENT_ROOT:?Set an absolute private event root}/workflow-service
+        target: /var/lib/nexus-events
+        bind:
+          create_host_path: false
+  knowledge-service:
+    environment:
+      PLATFORM_GATEWAY_NEXUSEVENTDIR: /var/lib/nexus-events
+      PLATFORM_GATEWAY_NEXUSCONTEXTWINDOW: ${NEXUS_CONTEXT_WINDOW:-0}
+    volumes:
+      - type: bind
+        source: ${NEXUS_EVENT_ROOT:?Set an absolute private event root}/knowledge-service
+        target: /var/lib/nexus-events
+        bind:
+          create_host_path: false
+  eval-service:
+    environment:
+      PLATFORM_GATEWAY_NEXUSEVENTDIR: /var/lib/nexus-events
+      PLATFORM_GATEWAY_NEXUSCONTEXTWINDOW: ${NEXUS_CONTEXT_WINDOW:-0}
+    volumes:
+      - type: bind
+        source: ${NEXUS_EVENT_ROOT:?Set an absolute private event root}/eval-service
+        target: /var/lib/nexus-events
+        bind:
+          create_host_path: false
+  agent-service:
+    environment:
+      PLATFORM_GATEWAY_NEXUSEVENTDIR: /var/lib/nexus-events
+      PLATFORM_GATEWAY_NEXUSCONTEXTWINDOW: ${NEXUS_CONTEXT_WINDOW:-0}
+    volumes:
+      - type: bind
+        source: ${NEXUS_EVENT_ROOT:?Set an absolute private event root}/agent-service
+        target: /var/lib/nexus-events
+        bind:
+          create_host_path: false
+  agentscope-orchestrator:
+    environment:
+      NEXUS_EVENT_DIR: /var/lib/nexus-events
+    volumes:
+      - type: bind
+        source: ${NEXUS_EVENT_ROOT:?Set an absolute private event root}/agentscope-orchestrator
+        target: /var/lib/nexus-events
+        bind:
+          create_host_path: false
