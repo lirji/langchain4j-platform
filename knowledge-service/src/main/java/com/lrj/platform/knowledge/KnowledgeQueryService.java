@@ -75,13 +75,15 @@ public class KnowledgeQueryService implements AutoCloseable {
 
     /** 只对授权后的候选判定分差。低置信短问也要重排，强制阈值和关闭自适应时保留整个池。 */
     int shortlist(List<Hit> hits, int limit, boolean simple) {
-        if (!adaptive || rerankFloor != 0) return hits.size();
+        if (!adaptive || rerankFloor != 0 || fusionStrategy != FusionStrategy.WEIGHTED_MAX) return hits.size();
         if (hits.size() <= 1) return 0;
         Double first = hits.get(0).score(), second = hits.get(1).score();
         double gap = first == null || second == null ? 0 : first - second;
-        if (simple && gap >= 0.025) return 0;
-        int extra = gap >= 0.06 ? 0 : 3;
-        return (int) Math.min(hits.size(), (long) limit + extra);
+        if (gap >= (simple ? 0.025 : 0.06)) return 0;
+        // 仅前两项接近且第三项明显落后时，保留后续授权候选原序，避免无效交叉编码。
+        if (hits.size() > 2 && first != null && hits.get(2).score() != null
+                && first - hits.get(2).score() >= 0.06) return 2;
+        return (int) Math.min(hits.size(), (long) limit + 3);
     }
 
     private static final java.util.regex.Pattern COMPLEX = java.util.regex.Pattern.compile(
@@ -409,6 +411,11 @@ public class KnowledgeQueryService implements AutoCloseable {
         int size = shortlist(candidates, limit, simple);
         List<Hit> hits = size == 0 ? candidates.stream().limit(limit).toList()
                 : stage("rerank", () -> reranker.rerank(query, candidates.subList(0, size), limit));
+        if (size > 0 && size < limit && size < candidates.size() && hits.size() == size) {
+            var ordered = new ArrayList<>(hits);
+            ordered.addAll(candidates.subList(size, Math.min(limit, candidates.size())));
+            hits = List.copyOf(ordered);
+        }
         RequestDeadlineContext.requireActive();
         log.info("knowledge query tenant={} topK={} minScore={} category={} strategy={} simple={} variants={} -> {} hits",
                 tenantId, limit, floor, category, fusionStrategy, simple, variants.size(), hits.size());
