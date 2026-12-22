@@ -22,6 +22,21 @@ class KeywordSearchServiceTest {
     private final DocumentMirror mirror = new DocumentMirror();
     private final KeywordSearchService service = new KeywordSearchService(mirror, new SimpleKeywordTokenizer());
 
+    @Test
+    void bm25PrefersRareTermsAndIgnoresOutOfScopeDocuments() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "bm25", true);
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
+        mirror.add(List.of(segment("acme", "a", "faq", "common"),
+                segment("acme", "b", "faq", "common"),
+                segment("acme", "c", "faq", "rare")));
+        var ids = Set.of("a", "b", "c");
+        var top = service.search("common rare", 1, "faq", null, ids);
+        assertThat(top.getFirst().segment().metadata().getString("docId")).isEqualTo("c");
+        mirror.add(List.of(segment("acme", "hidden", "faq", "rare common"),
+                segment("other", "c", "faq", "rare common")));
+        assertThat(service.search("common rare", 1, "faq", null, ids)).isEqualTo(top);
+    }
+
     @AfterEach
     void clearTenant() {
         TenantContext.clear();

@@ -288,6 +288,7 @@ app:
       graph-weight: ${RAG_RANKING_GRAPH_WEIGHT:1.0}
       es-weight: ${RAG_RANKING_ES_WEIGHT:1.0}
     hybrid:
+      bm25: ${RAG_HYBRID_BM25:false}
       enabled: ${RAG_HYBRID_ENABLED:true}
       keyword-top-k: ${RAG_HYBRID_KEYWORD_TOP_K:${RAG_QUERY_TOP_K:5}}
       tokenizer: ${RAG_HYBRID_TOKENIZER:simple}   # simple(零依赖) | hanlp(中文分词更准，需 hanlp 词典)

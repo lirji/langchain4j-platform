@@ -77,6 +77,19 @@ class KnowledgeQueryServiceTest {
         assertThat(queries.simpleLookup("退款时限")).isFalse();
     }
 
+    @Test
+    void confidenceWindowNeverBypassesHardFloor() {
+        var pool = java.util.stream.IntStream.range(0, 10)
+                .mapToObj(i -> new KnowledgeQueryService.Hit("h"+i, i == 0 ? .95 : .8,
+                        "d"+i, "", "", "", "", "", "vector", false)).toList();
+        org.springframework.test.util.ReflectionTestUtils.setField(queries, "adaptive", true);
+        assertThat(queries.shortlist(pool, 3, true)).isZero();
+        assertThat(queries.shortlist(pool, 3, false)).isEqualTo(3);
+        assertThat(queries.shortlist(pool.subList(1, 10), 3, true)).isEqualTo(6);
+        org.springframework.test.util.ReflectionTestUtils.setField(queries, "rerankFloor", 0.5);
+        assertThat(queries.shortlist(pool, 3, true)).isEqualTo(10);
+    }
+
     @AfterEach
     void clearTenant() {
         TenantContext.clear();

@@ -73,6 +73,17 @@ public class KnowledgeQueryService implements AutoCloseable {
                 && !COMPLEX.matcher(trimmed).find();
     }
 
+    /** 只对授权后的候选判定分差。低置信短问也要重排，强制阈值和关闭自适应时保留整个池。 */
+    int shortlist(List<Hit> hits, int limit, boolean simple) {
+        if (!adaptive || rerankFloor != 0) return hits.size();
+        if (hits.size() <= 1) return 0;
+        Double first = hits.get(0).score(), second = hits.get(1).score();
+        double gap = first == null || second == null ? 0 : first - second;
+        if (simple && gap >= 0.025) return 0;
+        int extra = gap >= 0.06 ? 0 : 3;
+        return (int) Math.min(hits.size(), (long) limit + extra);
+    }
+
     private static final java.util.regex.Pattern COMPLEX = java.util.regex.Pattern.compile(
             "[，,；;、\n]|[?？].+|以及|同时|还是|比较|区别|如果|为什么|如何|或者|并且|与|和|(?i:\\b(?:and|or|why|how|vs)\\b)");
 
@@ -395,7 +406,9 @@ public class KnowledgeQueryService implements AutoCloseable {
         var candidates = stage("authorize", () -> filterReadable(tenantId, userId, committed));
         RequestDeadlineContext.requireActive();
         // 快路径同样只能使用完成租户、版本及文档 ACL 校验后的集合。
-        List<Hit> hits = simple ? candidates.stream().limit(limit).toList() : stage("rerank", () -> reranker.rerank(query, candidates, limit));
+        int size = shortlist(candidates, limit, simple);
+        List<Hit> hits = size == 0 ? candidates.stream().limit(limit).toList()
+                : stage("rerank", () -> reranker.rerank(query, candidates.subList(0, size), limit));
         RequestDeadlineContext.requireActive();
         log.info("knowledge query tenant={} topK={} minScore={} category={} strategy={} simple={} variants={} -> {} hits",
                 tenantId, limit, floor, category, fusionStrategy, simple, variants.size(), hits.size());

@@ -78,3 +78,7 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.nexus.yml -
 在 GPT 叠加文件之后按需叠加 deploy/docker-compose.nexus-ledger.yml。NEXUS_EVENT_ROOT 必须指向绝对路径，提前按服务名创建只允许对应运行用户读写的目录。每个操作原子替换一份 JSON，包含操作号、请求号、项目、阶段、模型、用量及租户等字段的指纹，按敏感数据设定归档与保留周期。未配置时不落盘。查账见 Ai-Infra 的 scripts/business_ledger.py。
 
 候选应用可单独启用 NEXUS_CONTEXT_WINDOW 和 NEXUS_RAG_BYTES，默认 0。前者保守按完整文本报文 UTF-8 字节、消息开销与输出预留核算，优先剔除最旧完整轮，保留系统、工具定义与当前轮，仍放不下则拒绝。后者在原证据上限内扣减当前问题，限制召回数并只放入完整片段。实际多模态 Token 与设备容量须独立实测。
+
+### 限定文档的自适应检索
+
+本机合成环境同时开启 RAG_HYBRID_BM25 和 RAG_QUERY_ADAPTIVE。前者在租户、类别和显式文档集合内用二值词频 BM25 替代重叠率，按 s/(1+s) 归一。后者在版本过滤和读授权后取前两条的分差。短单意图分差至少 0.025 时可跳过重排，其他情况在请求条数上最多增加三条重排候选，分差至少 0.06 时仅重排请求条数。调用方指定的结果上限不变。启用重排硬阈值时保留全部候选。两个开关默认关闭，回退只需关闭并重启知识服务，不改变已有文档结构。调整融合策略、分词器或权重需重新校准分差。

@@ -19,6 +19,9 @@ import java.util.stream.Stream;
 @Service
 public class KeywordSearchService {
 
+    @org.springframework.beans.factory.annotation.Value("${app.rag.hybrid.bm25:false}")
+    private boolean bm25;
+
     private final DocumentMirror documentMirror;
     private final KeywordTokenizer tokenizer;
 
@@ -51,15 +54,47 @@ public class KeywordSearchService {
         if (publicTenantId != null && !publicTenantId.isBlank() && !publicTenantId.equals(tenantId)) {
             pool = Stream.concat(pool, documentMirror.all(publicTenantId).stream());
         }
-        return pool
+        var scoped = pool
                 .filter(segment -> documentIds == null || documentIds.contains(
                         Objects.toString(segment.metadata().getString("docId"), "")))
-                .filter(segment -> matchesCategory(segment, category))
+                .filter(segment -> matchesCategory(segment, category));
+        if (bm25) return rank(scoped.toList(), queryTokens, maxResults);
+        return scoped
                 .map(segment -> toHit(segment, queryTokens))
                 .filter(hit -> hit.score() > 0.0)
                 .sorted(Comparator.comparingDouble(KeywordHit::score).reversed())
                 .limit(maxResults)
                 .toList();
+    }
+
+    /** 分词器返回去重集合，按二值词频计算 BM25。统计量仅来自请求范围，避免其他租户影响排序。 */
+    private List<KeywordHit> rank(List<TextSegment> pool, Set<String> query, int limit) {
+        var tokens = pool.stream().map(s -> tokenizer.tokenize(s.text())).toList();
+        var frequency = new java.util.HashMap<String, Integer>();
+        long total = 0;
+        for (var words : tokens) {
+            total += words.size();
+            for (String term : words) {
+                if (query.contains(term)) frequency.merge(term, 1, Integer::sum);
+            }
+        }
+        if (frequency.isEmpty()) return List.of();
+        double average = (double) total / pool.size();
+        var scores = new java.util.ArrayList<KeywordHit>();
+        for (int i = 0; i < pool.size(); i++) {
+            var words = tokens.get(i);
+            double norm = 2.2 / (1 + 1.2 * (0.25 + 0.75 * words.size() / average));
+            double score = 0;
+            for (String term : query) {
+                if (words.contains(term)) {
+                    score += norm * Math.log((pool.size() + 1.0) / (frequency.get(term) + 0.5));
+                }
+            }
+            // 单调压缩到 [0,1)，避免只有一条弱匹配便覆盖高置信向量。
+            if (score > 0) scores.add(new KeywordHit(score / (1 + score), pool.get(i)));
+        }
+        return scores.stream().sorted(Comparator.comparingDouble(KeywordHit::score).reversed())
+                .limit(limit).toList();
     }
 
     private KeywordHit toHit(TextSegment segment, Set<String> queryTokens) {
