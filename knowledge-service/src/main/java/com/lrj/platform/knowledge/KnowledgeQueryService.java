@@ -61,6 +61,21 @@ public class KnowledgeQueryService implements AutoCloseable {
     private final GraphSearchService graphSearchService;
     private final boolean hybridEnabled;
     private final boolean graphIncludedInQuery;
+    @Value("${app.rag.query.adaptive:false}")
+    private boolean adaptive;
+    @Value("${app.rag.rerank.min-score:0}")
+    private double rerankFloor;
+
+    /** 短单意图只走混合召回。配置硬重排阈值时，所有查询均需打分。 */
+    boolean simpleLookup(String text) {
+        String trimmed = text.strip();
+        return adaptive && rerankFloor == 0 && trimmed.codePointCount(0, trimmed.length()) <= 14
+                && !COMPLEX.matcher(trimmed).find();
+    }
+
+    private static final java.util.regex.Pattern COMPLEX = java.util.regex.Pattern.compile(
+            "[，,；;、\n]|[?？].+|以及|同时|还是|比较|区别|如果|为什么|如何|或者|并且|与|和|(?i:\\b(?:and|or|why|how|vs)\\b)");
+
     private final int defaultTopK;
     private final double defaultMinScore;
     private final int keywordTopK;
@@ -333,12 +348,13 @@ public class KnowledgeQueryService implements AutoCloseable {
         double floor = minScore != null && minScore >= 0 ? minScore : defaultMinScore;
 
         // 候选池：授权关闭时 = topK × max(1, rerank 放大)（与接入前一致）；授权开启时有界 overfetch（见方法注释）。
-        int poolLimit = computePoolLimit(limit);
+        boolean simple = simpleLookup(query);
+        int poolLimit = computePoolLimit(limit, simple);
 
         // 查询扩展：原 query + 若干变体；关闭时只有原 query，行为不变。
         List<String> variants = new ArrayList<>();
         RequestDeadlineContext.requireActive();
-        for (String variant : stage("expand", () -> queryExpander.expand(query))) {
+        for (String variant : simple ? List.of(query) : stage("expand", () -> queryExpander.expand(query))) {
             if (variant != null && !variant.isBlank()) {
                 variants.add(variant);
             }
@@ -378,10 +394,11 @@ public class KnowledgeQueryService implements AutoCloseable {
         RequestDeadlineContext.requireActive();
         var candidates = stage("authorize", () -> filterReadable(tenantId, userId, committed));
         RequestDeadlineContext.requireActive();
-        List<Hit> hits = stage("rerank", () -> reranker.rerank(query, candidates, limit));
+        // 快路径同样只能使用完成租户、版本及文档 ACL 校验后的集合。
+        List<Hit> hits = simple ? candidates.stream().limit(limit).toList() : stage("rerank", () -> reranker.rerank(query, candidates, limit));
         RequestDeadlineContext.requireActive();
-        log.info("knowledge query tenant={} topK={} minScore={} category={} strategy={} variants={} -> {} hits",
-                tenantId, limit, floor, category, fusionStrategy, variants.size(), hits.size());
+        log.info("knowledge query tenant={} topK={} minScore={} category={} strategy={} simple={} variants={} -> {} hits",
+                tenantId, limit, floor, category, fusionStrategy, simple, variants.size(), hits.size());
         return new QueryResult(query, tenantId, hits);
     }
 
@@ -391,10 +408,10 @@ public class KnowledgeQueryService implements AutoCloseable {
      * （不相乘），并封顶到 {@code authz.max-candidates}——给授权过滤留 overfetch 余量以减少 underfill，
      * 同时对 checkBulk 候选数设绝对上限（纵深防御）。授权关闭路径完全不受新上限影响。
      */
-    private int computePoolLimit(int limit) {
-        int rerankMult = Math.max(1, reranker.retrieveMultiplier());
+    private int computePoolLimit(int limit, boolean simple) {
+        int rerankMult = simple ? 1 : Math.max(1, reranker.retrieveMultiplier());
         if (!knowledgeAuthz.enabled()) {
-            return Math.max(limit, limit * rerankMult);
+            return (int) Math.min(Integer.MAX_VALUE, (long) limit * rerankMult);
         }
         int maxCandidates = Math.max(1, authzProps.getMaxCandidates());
         int base = Math.min(limit, maxCandidates);

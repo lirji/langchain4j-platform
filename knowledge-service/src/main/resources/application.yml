@@ -276,6 +276,7 @@ app:
       top-k: ${RAG_MULTIMODAL_TOP_K:5}
       min-score: ${RAG_MULTIMODAL_MIN_SCORE:0.0}
     query:
+      adaptive: ${RAG_QUERY_ADAPTIVE:false}
       # 服务实例级召回并发与排队上限；饱和拒绝请求，避免无界排队。
       retrieval-parallelism: ${RAG_QUERY_RETRIEVAL_PARALLELISM:16}
       retrieval-queue-capacity: ${RAG_QUERY_RETRIEVAL_QUEUE_CAPACITY:256}

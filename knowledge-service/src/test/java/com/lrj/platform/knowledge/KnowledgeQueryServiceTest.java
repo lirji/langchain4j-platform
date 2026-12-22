@@ -58,6 +58,25 @@ class KnowledgeQueryServiceTest {
             true,
             5);
 
+    @Test
+    void adaptiveRetrievalKeepsDocumentScopeAndRespectsScorePolicy() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
+        var allowed = documents.upload("allowed", "text/plain", "退款规则", "faq");
+        documents.upload("hidden", "text/plain", "退款时限", "faq");
+        var ranker = mock(com.lrj.platform.knowledge.rerank.Reranker.class);
+        queries.setReranker(ranker);
+        assertThat(queries.simpleLookup("退款时限")).isFalse();
+        org.springframework.test.util.ReflectionTestUtils.setField(queries, "adaptive", true);
+        assertThat(queries.simpleLookup("退款时限")).isTrue();
+        assertThat(queries.simpleLookup("退款和换货区别")).isFalse();
+        assertThat(queries.simpleLookup("如何修改地址")).isFalse();
+        assertThat(queries.query("退款时限", 2, 0.0, null, List.of(allowed.docId())).hits())
+                .extracting(KnowledgeQueryService.Hit::docId).containsExactly(allowed.docId());
+        org.mockito.Mockito.verifyNoInteractions(ranker);
+        org.springframework.test.util.ReflectionTestUtils.setField(queries, "rerankFloor", 0.5);
+        assertThat(queries.simpleLookup("退款时限")).isFalse();
+    }
+
     @AfterEach
     void clearTenant() {
         TenantContext.clear();
