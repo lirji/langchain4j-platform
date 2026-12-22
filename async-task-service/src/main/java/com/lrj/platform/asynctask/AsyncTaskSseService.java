@@ -91,6 +91,8 @@ public class AsyncTaskSseService {
 
     /** 同一任务的回放与实时推送串行，等待者也持有引用，避免清理时产生第二把锁。 */
     private static final class TaskLock {
+        // Java 21 的虚拟线程若在 synchronized 内等待日志 IO，会固定载体线程并饿死其他任务。
+        final java.util.concurrent.locks.ReentrantLock mutex = new java.util.concurrent.locks.ReentrantLock();
         int users;
     }
 
@@ -129,13 +131,13 @@ public class AsyncTaskSseService {
     private Optional<SseEmitter> register(String taskId, String lastEventId, SseEmitter emitter) {
         AsyncTask task;
         TaskLock lock = acquire(taskId);
+        lock.mutex.lock();
         try {
-            synchronized (lock) {
-                task = store.get(taskId).orElse(null);
-                if (task == null) return Optional.empty();
-                if (!task.status().isTerminal()) return initializeSubscription(task, lastEventId, emitter);
-            }
+            task = store.get(taskId).orElse(null);
+            if (task == null) return Optional.empty();
+            if (!task.status().isTerminal()) return initializeSubscription(task, lastEventId, emitter);
         } finally {
+            lock.mutex.unlock();
             release(taskId);
         }
         // 终态不再加入实时列表，补发最后一页时无需占用任务锁。
@@ -227,11 +229,11 @@ public class AsyncTaskSseService {
     public void onTaskEvent(AsyncTaskEvent event) {
         String taskId = event.task().taskId();
         TaskLock lock = acquire(taskId);
+        lock.mutex.lock();
         try {
-            synchronized (lock) {
-                publishLocked(taskId, event);
-            }
+            publishLocked(taskId, event);
         } finally {
+            lock.mutex.unlock();
             release(taskId);
         }
     }
