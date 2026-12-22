@@ -49,6 +49,26 @@ class KeywordSearchServiceTest {
         assertThat(tokenizer.tokenize("知识库文档")).contains("知识", "识库", "库文", "文档");
     }
 
+    @Test
+    void mixedTextKeepsChineseTermsAndProductCodes() {
+        var terms = new SimpleKeywordTokenizer().tokenize("退款时限是7天，支持AB12型号");
+        assertThat(terms).contains("退款", "时限", "天", "支持", "ab12", "型号", "支持ab12型号")
+                .doesNotContain("是天", "持型");
+    }
+
+    @Test
+    void refundPeriodOutranksSameShopAndExcludesOtherTenant() {
+        mirror.add(List.of(
+                segment("acme", "delivery", "manual", "测试店使用顺丰快递。"),
+                segment("globex", "private", "manual", "测试店的退款时限是几天？"),
+                segment("acme", "refund", "manual", "测试店的退款时限是7天，原路退回。")));
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
+
+        assertThat(service.search("测试店的退款时限是几天？只回答数字和单位。", 3, "manual"))
+                .extracting(hit -> hit.segment().metadata().getString("docId"))
+                .containsExactly("refund", "delivery");
+    }
+
     private static TextSegment segment(String tenantId, String docId, String category, String text) {
         Metadata metadata = new Metadata()
                 .put("tenantId", tenantId)

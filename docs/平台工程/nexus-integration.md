@@ -59,7 +59,9 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.nexus.yml -
 
 ## 离线客服双跑
 
-在 Ai-Infra 仓库执行 `scripts/test-business-replay`。本机需要已缓存的 Maven 依赖、JDK 21 和 Go。脚本使用独立回环端口、两个合成租户和测试项目。评测服务针对两组各跑五题，对话服务严格检查引用，检索评测按 3、5、8 三档核对可见来源。回答由测试进程从合成指南抽取。输出的 SANDBOX 只记录联调结果，不能用于发布或结算。
+在 Ai-Infra 仓库执行 `scripts/test-business-replay`。本机需要已缓存的 Maven 依赖、JDK 21 和 Go。两个独立 Java 进程各自运行对话控制器和知识检索，第三个进程按客服套件各跑五题。测试对八份可见文档和两份干扰文档做入库、混合检索、引用与用量核验。离线报告使用分文档标注，线上样例仍使用原合成指南。默认关键词分词器保留中英文混合整词，并对连续中文片段生成二元词，使“退款时限是7天”可以被“退款时限”召回。
+
+加 `--profiles` 时还需要 Docker Compose 和 AgentScope 本地开发环境。该检查读取三层 Compose 合并结果，逐一核对七个应用客户端固定的 GPT 型号、独立项目和版本。两个命令仅使用临时沙箱，输出的 SANDBOX 不能用于发布或结算。
 
 客服套件为每道题指定 `"responseTextPath":"$.reply"`。结构断言 `expectedJsonPaths` 仍从完整响应读取。文本断言、语义比较、评审、嵌入和双跑评分只使用选中字段。缺失、空白或非字符串直接判失败。未指定路径的旧用例继续检查整个响应。比较已有快照时请用相同的字段范围重新生成基线，避免把整份 JSON 与回答文本混比。
 
