@@ -88,7 +88,7 @@ describe('AgentLabView interaction', () => {
     for (const other of ['goal', 'input', 'question'].filter((x) => x !== primary)) {
       expect(body[other]).toBeUndefined()
     }
-    if (path.includes('/dag/run')) expect(body.tasks).toEqual([{ id: 't1', goal: 'sub' }])
+    if (path.includes('/dag/run')) expect(body.tasks).toEqual([{ id: 't1', description: 'sub', dependsOn: [] }])
     if (path === '/agent/vote') expect(body.n).toBe(4)
     wrapper.unmount()
   })
@@ -168,6 +168,26 @@ describe('AgentLabView interaction', () => {
     await buttonByText(wrapper, '执行').trigger('click')
     await settle()
     expect(fetchMock.mock.calls.some(([url]) => url === '/agent/process/run')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('编排两层任务，禁止循环、悬空依赖和删除被依赖的节点', async () => {
+    const wrapper = mount(AgentLabView, { props: { moduleId: 'agent' }, ...opts })
+    await mode(wrapper, 'DAG').trigger('click')
+    await wrapper.get('[aria-label="目标输入"]').setValue('核对差异')
+    for (const id of ['t1','t2']) {
+      await buttonByText(wrapper, '添加任务').trigger('click')
+      await wrapper.get('[aria-label="'+id+' 任务说明"]').setValue('核对 '+id)
+    }
+    await wrapper.get('[aria-label="t2 依赖 t1"]').setValue(true)
+    expect(wrapper.text()).toContain('第 2 层')
+    expect(wrapper.get('[aria-label="t1 依赖 t2"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[aria-label="删除 t1"]').attributes('disabled')).toBeDefined()
+    expect(buttonByText(wrapper, '执行').attributes('disabled')).toBeUndefined()
+    for (const dep of ['t1','missing']) {
+      await wrapper.get('.ag__tasks').setValue(JSON.stringify([{id:'t1',description:'读',dependsOn:[dep]}]))
+      expect(buttonByText(wrapper, '执行').attributes('disabled')).toBeDefined()
+    }
     wrapper.unmount()
   })
 

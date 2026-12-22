@@ -21,6 +21,8 @@ import { validateParams, type FormValues } from '../../utils/validation'
 import CapabilityRunner from '../../components/capability/CapabilityRunner.vue'
 import CapabilityCard from '../../components/capability/CapabilityCard.vue'
 import ResponseViewer from '../../components/capability/ResponseViewer.vue'
+import TaskGraph from './TaskGraph.vue'
+import { graph } from './taskGraph'
 import JsonView from '../../components/capability/JsonView.vue'
 import SseConsole from '../../components/capability/SseConsole.vue'
 import SseStageConsole from '../../components/capability/SseStageConsole.vue'
@@ -133,13 +135,8 @@ const composerErrors = computed(() => {
   if (!cap) return {} as Record<string, string>
   const errors = { ...validateParams(cap.params, buildValues(cap)) }
   if (showTasks.value && tasksText.value.trim()) {
-    try {
-      if (!Array.isArray(JSON.parse(tasksText.value))) {
-        errors.tasks = '任务 DAG 不是合法的 JSON 数组。'
-      }
-    } catch {
-      // validateParams 已覆盖非法 JSON
-    }
+    const issue = graph(tasksText.value).error
+    if (issue) errors.tasks = issue
   }
   return errors
 })
@@ -160,7 +157,10 @@ function buildValues(cap: Capability): FormValues {
     v[primaryParam.value.name] = goalText.value.trim()
   }
   if (names.has('webhookUrl') && webhookUrl.value.trim()) v.webhookUrl = webhookUrl.value.trim()
-  if (names.has('tasks') && tasksText.value.trim()) v.tasks = tasksText.value.trim()
+  if (names.has('tasks') && tasksText.value.trim()) {
+    const parsed = graph(tasksText.value)
+    v.tasks = parsed.error ? tasksText.value : JSON.stringify(parsed.tasks)
+  }
   if (names.has('n') && voteN.value != null) v.n = voteN.value
   return v
 }
@@ -348,11 +348,12 @@ const moreCaps = computed<Capability[]>(() =>
               v-model="tasksText"
               class="form-control ag__tasks"
               rows="3"
-              placeholder='[{"id":"t1","goal":"..."}]'
+              placeholder='[{"id":"t1","description":"...","dependsOn":[]}]'
             />
           </label>
         </div>
 
+        <TaskGraph v-if="showTasks" v-model="tasksText" />
         <p v-if="tasksError" class="ag__gate" role="alert">{{ tasksError }}</p>
         <p v-if="voteNError" class="ag__gate" role="alert">{{ voteNError }}</p>
 
