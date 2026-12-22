@@ -53,6 +53,8 @@
 
     <properties>
         <java.version>21</java.version>
+        <!-- 统一升级嵌入式容器的核心、EL 和 WebSocket，保持补丁版本一致。 -->
+        <tomcat.version>11.0.29</tomcat.version>
         <!-- 沿用原有 ES 客户端，避免新 BOM 的 9.x 客户端先于部署的 8.15 集群升级。 -->
         <elasticsearch-client.version>8.13.4</elasticsearch-client.version>
         <!-- HttpClient 与 HttpCore 按上游父 POM 配对，避免 HTTP/2 组件混用。 -->
