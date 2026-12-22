@@ -22,6 +22,20 @@ public class KnowledgeOperationsService {
         if (inbox) requireAdmin(actor);
         return store.feedbacks(actor.tenantId(), inbox ? null : actor.userId(), before, limit);
     }
+    /** 只使用本人同题的近期反馈选择更完整的召回策略，不能改变文档权限或排序分值。 */
+    public boolean retryWithFullRecall(TenantContext.Tenant actor, String question) {
+        if (actor.userId() == null || actor.userId().isBlank()) return false;
+        long now = clock.millis();
+        long from = now - java.time.Duration.ofDays(7).toMillis();
+        return feedbacks(actor, false, "~", 32).stream()
+                .filter(row -> row.createdAt() >= from && row.createdAt() <= now
+                        && actor.tenantId().equals(row.tenantId()) && actor.userId().equals(row.userId())
+                        && question.strip().equals(row.input().question().strip()))
+                .max(java.util.Comparator.comparingLong(Feedback::createdAt)
+                        .thenComparing(row -> row.input().reason() == Reason.HELPFUL))
+                .map(row -> row.input().reason() != Reason.HELPFUL).orElse(false);
+    }
+
     public record Quality(int feedback, int helpful, int problems, int resolved,
                           boolean feedbackLimited, boolean candidatesLimited) {}
 

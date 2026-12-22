@@ -91,6 +91,38 @@ class KnowledgeQueryServiceTest {
         assertThat(queries.shortlist(pool, 3, true)).isEqualTo(10);
     }
 
+    @Test
+    void authorizedEntryCannotDelegateItsReadPermissionToTheLinkedTarget() {
+        TenantContext.set(new TenantContext.Tenant("one", "alice", Set.of("ingest")));
+        String policy = documents.upload("policy", "text/plain", "退款七天", "faq").docId();
+        String entry = documents.upload("entry", "text/plain", "退款规则 [[ref:" + policy + "]]", "faq").docId();
+        var acl = mock(com.lrj.platform.knowledge.authz.KnowledgeAuthz.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        org.mockito.Mockito.when(acl.mode()).thenReturn(com.lrj.platform.knowledge.authz.AuthzMode.ENFORCE);
+        org.mockito.Mockito.when(acl.filterReadable("one", "bob", Set.of(entry))).thenReturn(Set.of(entry));
+        org.mockito.Mockito.when(acl.filterReadable("one", "bob", Set.of(policy))).thenReturn(Set.of());
+        queries.setKnowledgeAuthz(acl);
+        TenantContext.set(new TenantContext.Tenant("one", "bob", Set.of("chat"), "sales"));
+        assertThat(queries.linked("退款", 3, 0.0, "faq", List.of(entry, policy), entry).hits()).isEmpty();
+        org.mockito.Mockito.verify(acl).filterReadable("one", "bob", Set.of(policy));
+    }
+
+    @Test
+    void linkedRequiresBothAuthorizedDocumentsAndNeverFollowsThirdHop() {
+        TenantContext.set(new TenantContext.Tenant("one", "u", Set.of("ingest")));
+        String hidden = documents.upload("secret", "text/plain", "退款内部", "faq").docId();
+        String policy = documents.upload("policy", "text/plain", "退款七天 [[ref:" + hidden + "]]", "faq").docId();
+        String entry = documents.upload("entry", "text/plain", "退款规则 [[ref:" + policy + "]]", "faq").docId();
+        var scope = List.of(entry, policy, hidden);
+        var hits = queries.linked("退款", 3, 0.0, "faq", scope, entry).hits();
+        assertThat(hits).extracting(KnowledgeQueryService.Hit::text).containsExactly("退款规则", "退款七天");
+        assertThat(queries.linked("退款", 3, 0.0, "faq", List.of(entry), entry).hits()).isEmpty();
+        assertThat(queries.linked("退款", 3, 0.0, "faq", List.of(policy), entry).hits()).isEmpty();
+        assertThatThrownBy(() -> queries.linked("退款", 3, 0.0, "faq", null, entry))
+                .isInstanceOf(IllegalArgumentException.class);
+        TenantContext.set(new TenantContext.Tenant("two", "u", Set.of("chat")));
+        assertThat(queries.linked("退款", 3, 0.0, "faq", scope, entry).hits()).isEmpty();
+    }
+
     @AfterEach
     void clearTenant() {
         TenantContext.clear();

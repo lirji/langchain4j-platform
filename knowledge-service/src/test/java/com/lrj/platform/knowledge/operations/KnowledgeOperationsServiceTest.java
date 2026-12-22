@@ -35,6 +35,22 @@ class KnowledgeOperationsServiceTest {
                 Set.of(com.lrj.platform.knowledge.ingest.job.IngestionSink.VECTOR, com.lrj.platform.knowledge.ingest.job.IngestionSink.REGISTRY));
         publication = new KnowledgePublicationService(service, store, submissions, jobs, registry, Clock.systemUTC());
     }
+    @Test void retryOnlyForRecentPersonalFeedbackAndSameQuestion() {
+        var member = new TenantContext.Tenant(admin.tenantId(), "bob", Set.of());
+        var other = new TenantContext.Tenant("other", admin.userId(), Set.of());
+        var clock = Clock.fixed(java.time.Instant.ofEpochMilli(1700000000000L), java.time.ZoneOffset.UTC);
+        var current = new KnowledgeOperationsService(store, clock);
+        current.feedback(admin, new FeedbackInput("a", "退款", Reason.NO_ANSWER, null, null));
+        assertThat(current.retryWithFullRecall(admin, " 退款 ")).isTrue();
+        assertThat(current.retryWithFullRecall(member, "退款")).isFalse();
+        assertThat(current.retryWithFullRecall(other, "退款")).isFalse();
+        assertThat(current.retryWithFullRecall(admin, "付款")).isFalse();
+        var future = new KnowledgeOperationsService(store, Clock.offset(clock, java.time.Duration.ofDays(8)));
+        assertThat(future.retryWithFullRecall(admin, "退款")).isFalse();
+        current.feedback(admin, new FeedbackInput("b", "退款", Reason.HELPFUL, null, null));
+        assertThat(current.retryWithFullRecall(admin, "退款")).isFalse();
+    }
+
     @Test void qualitySummaryCountsOnlyTenantFeedbackAndVerifiedResolutions() {
         var other = new TenantContext.Tenant("other", "bob", Set.of("ingest"));
         var member = new TenantContext.Tenant(admin.tenantId(), "bob", Set.of());

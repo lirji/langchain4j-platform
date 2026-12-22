@@ -63,6 +63,10 @@ public class KnowledgeQueryService implements AutoCloseable {
     private final boolean graphIncludedInQuery;
     @Value("${app.rag.query.adaptive:false}")
     private boolean adaptive;
+    @Value("${app.rag.query.personal-retry:false}")
+    private boolean personalRetry;
+    @Autowired(required = false)
+    private com.lrj.platform.knowledge.operations.KnowledgeOperationsService operations;
     @Value("${app.rag.rerank.min-score:0}")
     private double rerankFloor;
 
@@ -83,6 +87,8 @@ public class KnowledgeQueryService implements AutoCloseable {
         // 仅前两项接近且第三项明显落后时，保留后续授权候选原序，避免无效交叉编码。
         if (hits.size() > 2 && first != null && hits.get(2).score() != null
                 && first - hits.get(2).score() >= 0.06) return 2;
+        if (hits.size() > 3 && first != null && hits.get(3).score() != null
+                && first - hits.get(3).score() >= 0.06) return 3;
         return (int) Math.min(hits.size(), (long) limit + 3);
     }
 
@@ -342,6 +348,38 @@ public class KnowledgeQueryService implements AutoCloseable {
         return query(query, topK, minScore, category, null);
     }
 
+    private static final java.util.regex.Pattern LINK = java.util.regex.Pattern.compile(
+            "\\[\\[ref:([a-zA-Z0-9._:-]{1,128})]]");
+
+    /** 两跳证据必须同时可读。引用只能缩小文档范围，不能直接按编号读正文、触发工具或继续递归。 */
+    public QueryResult linked(String text, Integer topK, Double floor, String category, List<String> scope, String entry) {
+        int limit = topK == null ? defaultTopK : topK;
+        if (limit < 2 || limit > 20 || scope == null || scope.size() > 500
+                || scope.stream().anyMatch(id -> id == null || !id.matches("[a-zA-Z0-9._:-]{1,128}"))) {
+            throw new IllegalArgumentException("linked query requires bounded documentIds and topK 2..20");
+        }
+        var empty = new QueryResult(text, TenantContext.current().tenantId(), List.of());
+        if (!scope.contains(entry)) return empty;
+        var first = stage("entry", () -> query(text, 1, floor, category, List.of(entry)));
+        if (first.hits().isEmpty()) return empty;
+        Hit anchor = first.hits().getFirst();
+        var targets = LINK.matcher(anchor.text()).results().map(m -> m.group(1))
+                .filter(id -> !id.equals(entry) && scope.contains(id)).distinct().limit(8).toList();
+        if (targets.isEmpty()) return empty;
+        // 第一跳仅提供实体关系，第二跳复用完整的版本、租户和读授权管线。
+        var next = stage("linked", () -> query(text, limit - 1, floor, category, targets));
+        if (next.hits().isEmpty()) return empty;
+        var hits = new ArrayList<Hit>();
+        hits.add(withoutLinks(anchor));
+        next.hits().stream().map(KnowledgeQueryService::withoutLinks).forEach(hits::add);
+        return new QueryResult(text, first.tenantId(), List.copyOf(hits));
+    }
+
+    private static Hit withoutLinks(Hit hit) {
+        return new Hit(hit.id(), hit.score(), hit.docId(), hit.displayName(), hit.category(), hit.index(),
+                hit.version(), LINK.matcher(hit.text()).replaceAll("").strip(), hit.source(), hit.shared(), hit.sourceMetadata());
+    }
+
     /** 集合只收窄当前租户的候选范围，仍经版本与文档授权校验。 */
     public QueryResult query(String query, Integer topK, Double minScore, String category, List<String> documentIds) {
         if (documentIds != null && (documentIds.size() > 500 || documentIds.stream()
@@ -361,7 +399,10 @@ public class KnowledgeQueryService implements AutoCloseable {
         double floor = minScore != null && minScore >= 0 ? minScore : defaultMinScore;
 
         // 候选池：授权关闭时 = topK × max(1, rerank 放大)（与接入前一致）；授权开启时有界 overfetch（见方法注释）。
-        boolean simple = simpleLookup(query);
+        RequestDeadlineContext.requireActive();
+        boolean retry = adaptive && personalRetry && operations != null
+                && stage("feedback", () -> operations.retryWithFullRecall(ctx, query));
+        boolean simple = !retry && simpleLookup(query);
         int poolLimit = computePoolLimit(limit, simple);
 
         // 查询扩展：原 query + 若干变体；关闭时只有原 query，行为不变。
@@ -408,7 +449,7 @@ public class KnowledgeQueryService implements AutoCloseable {
         var candidates = stage("authorize", () -> filterReadable(tenantId, userId, committed));
         RequestDeadlineContext.requireActive();
         // 快路径同样只能使用完成租户、版本及文档 ACL 校验后的集合。
-        int size = shortlist(candidates, limit, simple);
+        int size = retry ? candidates.size() : shortlist(candidates, limit, simple);
         List<Hit> hits = size == 0 ? candidates.stream().limit(limit).toList()
                 : stage("rerank", () -> reranker.rerank(query, candidates.subList(0, size), limit));
         if (size > 0 && size < limit && size < candidates.size() && hits.size() == size) {

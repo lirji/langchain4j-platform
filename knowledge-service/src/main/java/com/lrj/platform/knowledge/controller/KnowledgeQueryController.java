@@ -35,6 +35,10 @@ public class KnowledgeQueryController {
     @PostMapping({"/rag/query", "/knowledge/query"})
     public ResponseEntity<KnowledgeQueryReply> query(@RequestBody KnowledgeQueryRequest request) {
         try {
+            if (request.entryDocumentId() != null) {
+                return ResponseEntity.ok(toReply(queryService.linked(request.query(), request.topK(),
+                        request.minScore(), request.category(), request.documentIds(), request.entryDocumentId())));
+            }
             KnowledgeQueryService.QueryResult result = request.documentIds() != null
                     ? queryService.query(request.query(), request.topK(), request.minScore(), request.category(), request.documentIds())
                     : queryService.query(
