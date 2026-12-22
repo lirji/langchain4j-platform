@@ -82,7 +82,8 @@ public class EvalRunner {
             return failure(evalCase.id(), 0, ex.getMessage(), null, startedAt);
         } catch (HttpStatusCodeException ex) {
             String body = ex.getResponseBodyAsString();
-            return failure(evalCase.id(), ex.getStatusCode().value(), statusError(ex.getStatusCode().value(), body), body, startedAt);
+            return failure(evalCase.id(), ex.getStatusCode().value(), statusError(ex.getStatusCode().value(), body),
+                    evalCase.responseTextPath() == null ? body : null, startedAt);
         } catch (RestClientException ex) {
             return failure(evalCase.id(), 0, ex.getMessage(), null, startedAt);
         }
@@ -91,17 +92,35 @@ public class EvalRunner {
     private EvalCaseResult evaluate(EvalCase evalCase, int status, String body, Instant startedAt) {
         String responseBody = body == null ? "" : body;
         if (status < 200 || status >= 300) {
-            return failure(evalCase.id(), status, statusError(status, responseBody), responseBody, startedAt);
+            return failure(evalCase.id(), status, statusError(status, responseBody),
+                    evalCase.responseTextPath() == null ? responseBody : null, startedAt);
+        }
+        // 结构断言始终检查原始 JSON。文本、评审与双跑只比较选中的回答，避免租户和会话标识影响分数。
+        String path = evalCase.responseTextPath();
+        if (path != null || !evalCase.expectedJsonPaths().isEmpty()) {
+            Object document;
+            try {
+                document = mapper.readValue(responseBody, Object.class);
+            } catch (tools.jackson.core.JacksonException ex) {
+                return failure(evalCase.id(), status, "response was not valid JSON", path == null ? responseBody : null, startedAt);
+            }
+            if (path != null) {
+                var selected = readPath(document, path);
+                if (!(selected.value() instanceof String text) || text.isBlank()) {
+                    return failure(evalCase.id(), status, "response text path missing or not a nonblank string", null, startedAt);
+                }
+                responseBody = text;
+            }
+            for (var assertion : evalCase.expectedJsonPaths().entrySet()) {
+                PathResult actual = readPath(document, assertion.getKey());
+                if (!actual.found() || !Objects.equals(normalize(assertion.getValue()), normalize(actual.value()))) {
+                    return failure(evalCase.id(), status, "json path assertion failed: " + assertion.getKey(), responseBody, startedAt);
+                }
+            }
         }
         String expected = evalCase.expectedContains();
         if (expected != null && !expected.isBlank() && !responseBody.contains(expected)) {
             return failure(evalCase.id(), status, "response did not contain expected text", responseBody, startedAt);
-        }
-        if (!evalCase.expectedJsonPaths().isEmpty()) {
-            EvalCaseResult jsonPathResult = evaluateJsonPaths(evalCase, status, responseBody, startedAt);
-            if (jsonPathResult != null) {
-                return jsonPathResult;
-            }
         }
         String semanticExpected = evalCase.semanticExpected();
         if (semanticExpected != null && !semanticExpected.isBlank()) {
@@ -176,22 +195,6 @@ public class EvalRunner {
                     "embedding similarity below threshold: " + round(score) + " < " + round(minScore),
                     responseBody,
                     startedAt);
-        }
-        return null;
-    }
-
-    private EvalCaseResult evaluateJsonPaths(EvalCase evalCase, int status, String responseBody, Instant startedAt) {
-        Object document;
-        try {
-            document = mapper.readValue(responseBody, Object.class);
-        } catch (Exception ex) {
-            return failure(evalCase.id(), status, "response was not valid JSON", responseBody, startedAt);
-        }
-        for (Map.Entry<String, Object> assertion : evalCase.expectedJsonPaths().entrySet()) {
-            PathResult actual = readPath(document, assertion.getKey());
-            if (!actual.found() || !Objects.equals(normalize(assertion.getValue()), normalize(actual.value()))) {
-                return failure(evalCase.id(), status, "json path assertion failed: " + assertion.getKey(), responseBody, startedAt);
-            }
         }
         return null;
     }
@@ -342,6 +345,8 @@ public class EvalRunner {
         if (actualTokens.isEmpty() || expectedTokens.isEmpty()) {
             return 0D;
         }
+        // 相同词频的余弦值精确为 1，避免浮点开方在严格门禁下产生假退化。
+        if (actualTokens.equals(expectedTokens)) return 1D;
         double dot = 0D;
         for (Map.Entry<String, Integer> entry : expectedTokens.entrySet()) {
             dot += entry.getValue() * actualTokens.getOrDefault(entry.getKey(), 0);

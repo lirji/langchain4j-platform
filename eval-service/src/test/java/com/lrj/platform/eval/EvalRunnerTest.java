@@ -480,4 +480,37 @@ class EvalRunnerTest {
         assertThat(result.error()).isEqualTo("JUDGE_DISABLED");
         server.verify();
     }
+
+    /** 仅正文参与文本匹配与计分，元数据仍可独立做结构断言。 */
+    @Test
+    void scoresReplyWithoutSessionMetadata() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        var runner = new EvalRunner(rest, new EvalProperties());
+        var check = new EvalCase("a", "/chat", "GET", Map.of(), "杭州", null,
+                Map.of("$.allowed", true), null, null, null, null, null, null, "$.reply");
+        String[] bodies = {
+                "{\"reply\":\"杭州\",\"tenantId\":\"a\",\"allowed\":true}",
+                "{\"reply\":\"杭州\",\"tenantId\":\"b\",\"allowed\":true}",
+                "{\"reply\":\"其他\",\"tenantId\":\"杭州\",\"allowed\":true}",
+                "{\"reply\":\"杭州\",\"allowed\":false}",
+                "{\"allowed\":true}", "{\"reply\":42}", "{\"reply\":\" \"}", "not JSON"
+        };
+        for (String body : bodies) {
+            server.expect(requestTo("http://edge.local/chat")).andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
+        }
+        server.expect(requestTo("http://edge.local/chat")).andRespond(withServerError().body("private metadata"));
+        for (int i = 0; i < bodies.length; i++) {
+            var result = runner.execute("http://edge.local", check);
+            assertThat(result.passed()).isEqualTo(i < 2);
+            if (i < 2) assertThat(result.responseSnippet()).isEqualTo("杭州");
+            if (i >= 4) assertThat(result.responseSnippet()).isNull();
+        }
+        var failed = runner.execute("http://edge.local", check);
+        assertThat(failed.status()).isEqualTo(500);
+        assertThat(failed.responseSnippet()).isNull();
+        assertThat(EvalRunner.semanticSimilarity("杭州", "杭州")).isEqualTo(1.0);
+        assertThat(EvalRunner.semanticSimilarity("杭州", "上海")).isZero();
+        server.verify();
+    }
 }

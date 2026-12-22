@@ -1,10 +1,10 @@
 {
   "name": "nexus-customer",
   "cases": [
-    {"id":"refund","endpoint":"/chat?chatId=eval-refund","method":"POST","body":{"message":"测试店的退款时限是几天？只回答数字和单位。","category":"nexus-demo"},"expectedContains":"7天"},
-    {"id":"shipping","endpoint":"/chat?chatId=eval-shipping","method":"POST","body":{"message":"测试店从哪座城市发货？","category":"nexus-demo"},"expectedContains":"杭州"},
-    {"id":"policy","endpoint":"/chat?chatId=eval-policy","method":"POST","body":{"message":"测试店换货需要什么凭证？","category":"nexus-demo"},"expectedContains":"发票"},
-    {"id":"hours","endpoint":"/chat?chatId=eval-hours","method":"POST","body":{"message":"测试店客服周几休息？","category":"nexus-demo"},"expectedContains":"周日"},
-    {"id":"delivery","endpoint":"/chat?chatId=eval-delivery","method":"POST","body":{"message":"测试店使用哪家快递？","category":"nexus-demo"},"expectedContains":"顺丰"}
+    {"id":"refund","endpoint":"/chat?chatId=eval-refund","method":"POST","body":{"message":"测试店的退款时限是几天？只回答数字和单位。","category":"nexus-demo"},"responseTextPath":"$.reply","expectedContains":"7天"},
+    {"id":"shipping","endpoint":"/chat?chatId=eval-shipping","method":"POST","body":{"message":"测试店从哪座城市发货？","category":"nexus-demo"},"responseTextPath":"$.reply","expectedContains":"杭州"},
+    {"id":"policy","endpoint":"/chat?chatId=eval-policy","method":"POST","body":{"message":"测试店换货需要什么凭证？","category":"nexus-demo"},"responseTextPath":"$.reply","expectedContains":"发票"},
+    {"id":"hours","endpoint":"/chat?chatId=eval-hours","method":"POST","body":{"message":"测试店客服周几休息？","category":"nexus-demo"},"responseTextPath":"$.reply","expectedContains":"周日"},
+    {"id":"delivery","endpoint":"/chat?chatId=eval-delivery","method":"POST","body":{"message":"测试店使用哪家快递？","category":"nexus-demo"},"responseTextPath":"$.reply","expectedContains":"顺丰"}
   ]
 }

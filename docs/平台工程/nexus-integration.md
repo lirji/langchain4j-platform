@@ -57,6 +57,12 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.nexus.yml -
 4. 工作台从模型事件打开「查看推理详情」。构建时用 VITE_NEXUS_CONSOLE_URL 指定正式控制台源，开发默认 http://127.0.0.1:19104。链接只带项目号与推理 UUID，目标独立授权。业务侧读取 GET /chat/workspace/traces/{workspaceTrace} 需要 usage.read 或管理员权限。对照报告、业务事件和项目用量交由 Ai-Infra 的 scripts/business_gate.py 核对。工作台显示的费用为应用估算，结算使用项目账单与供应商发票。
 5. 使用原项目凭据查询 GET /v1/requests/{id}。未收到响应时按日志中的 requestKey 经 Idempotency-Key 头查询 GET /v1/requests/by-key。SDK 可能多次求值请求头，只有网关实际受理的键有记录。查询未命中时保留待核，不自动补发。
 
+## 离线客服双跑
+
+在 Ai-Infra 仓库执行 `scripts/test-business-replay`。本机需要已缓存的 Maven 依赖、JDK 21 和 Go。脚本使用独立回环端口、两个合成租户和测试项目。评测服务针对两组各跑五题，对话服务严格检查引用，检索评测按 3、5、8 三档核对可见来源。回答由测试进程从合成指南抽取。输出的 SANDBOX 只记录联调结果，不能用于发布或结算。
+
+客服套件为每道题指定 `"responseTextPath":"$.reply"`。结构断言 `expectedJsonPaths` 仍从完整响应读取。文本断言、语义比较、评审、嵌入和双跑评分只使用选中字段。缺失、空白或非字符串直接判失败。未指定路径的旧用例继续检查整个响应。比较已有快照时请用相同的字段范围重新生成基线，避免把整份 JSON 与回答文本混比。
+
 ## 回归与回退
 
 执行 mvn -B test。三个仓库同机时从 Ai-Infra 执行 scripts/test-business，覆盖对话、检索提示、计量、结构化与流式、五种专用能力及 Python 工具请求。沙箱使用合成数据与模拟推理。真实效果、费用及容量另行实测。
