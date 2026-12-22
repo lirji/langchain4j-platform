@@ -20,13 +20,22 @@ public class EmbeddingHealthIndicator implements HealthIndicator {
     private final String ollamaBaseUrl;
     private final String openAiBaseUrl;
 
+    /** 兼容直接构造的非网关实例。 */
+    public EmbeddingHealthIndicator(String provider, String ollamaBaseUrl, String openAiBaseUrl) {
+        this(provider, ollamaBaseUrl, openAiBaseUrl, "", "");
+    }
+
+    /** 就绪探针与实际向量客户端选择同一出口，避免误查默认网关。 */
+    @org.springframework.beans.factory.annotation.Autowired
     public EmbeddingHealthIndicator(
             @Value("${app.rag.embedding.provider:hash}") String provider,
             @Value("${app.rag.embedding.ollama.base-url:}") String ollamaBaseUrl,
-            @Value("${app.rag.embedding.base-url:${platform.gateway.base-url:}}") String openAiBaseUrl) {
+            @Value("${app.rag.embedding.base-url:${platform.gateway.base-url:}}") String openAiBaseUrl,
+            @Value("${app.rag.embedding.nexus-bindings:}") String bindings,
+            @Value("${app.rag.embedding.nexus-base-url:}") String nexusUrl) {
         this.provider = provider;
         this.ollamaBaseUrl = ollamaBaseUrl;
-        this.openAiBaseUrl = openAiBaseUrl;
+        this.openAiBaseUrl = bindings.isBlank() ? openAiBaseUrl : nexusUrl;
     }
 
     @Override
