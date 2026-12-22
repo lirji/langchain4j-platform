@@ -24,8 +24,12 @@ public class OrderController {
 
     @GetMapping("/orders/{orderNo}")
     public ResponseEntity<OrderView> getOrder(@PathVariable String orderNo) {
-        return store.findByOrderNo(orderNo)
-                .map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.notFound().build());
+        // 在相同租户过滤路径测量数据库读取与映射，不暴露 SQL、订单号或租户标识。
+        long start = System.nanoTime();
+        var result = store.findByOrderNo(orderNo);
+        String timing = String.format(java.util.Locale.ROOT, "order-store;dur=%.3f",
+                (System.nanoTime() - start) / 1_000_000.0);
+        return ResponseEntity.status(result.isPresent() ? 200 : 404)
+                .header("Server-Timing", timing).body(result.orElse(null));
     }
 }

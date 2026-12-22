@@ -66,6 +66,17 @@ class WorkspaceControllerTest {
         var saved = c.save(app,new WorkspaceController.Save(0,"app","应用",new WorkspaceController.Config(
                 null,null,agent.toString(),null,null,null,null,null),"TEAM"));
         assertThat(saved.config().pins()).hasSize(3).containsEntry(id.toString(),1L);
+        c.save(app,new WorkspaceController.Save(1,"app","新草稿",saved.config(),"DRAFT"));
+        var release = new WorkspaceController.Release(2,"TEAM",saved.config().pins());
+        var stale = new WorkspaceController.Release(2,"TEAM",java.util.Map.of(id.toString(),2L));
+        assertThat(assertThrows(ResponseStatusException.class, () -> c.release(app,stale))
+                .getStatusCode().value()).isEqualTo(409);
+        TenantContext.set(new TenantContext.Tenant("other","alice",Set.of("agent","role-admin")));
+        assertThrows(ResponseStatusException.class, () -> c.release(app,release));
+        TenantContext.set(new TenantContext.Tenant("a","alice",Set.of("agent","role-admin","ingest")));
+        assertThat(c.release(app,release).revision()).isEqualTo(3);
+        assertThrows(ResponseStatusException.class, () -> c.release(app,release));
+        assertThat(c.history(app,Long.MAX_VALUE)).hasSize(3);
         assertThat(c.references(id)).extracting(WorkspaceController.View::kind).containsExactlyInAnyOrder("app","agent");
         TenantContext.set(reader);
         assertThrows(ResponseStatusException.class,()->c.references(id));

@@ -194,17 +194,44 @@ public class WorkspaceController {
                 c.rpm(), c.provider(), pins, "library".equals(body.kind()) ? c.locations() : null);
     }
 
+    /** 联合发布只接收版本条件，正文从本人最新草稿读取。 */
+    public record Release(long expected, String state, Map<String,Long> pins) {}
+
+    /** 独立路径使旧服务明确拒绝此操作，不能静默忽略资源版本条件。 */
+    @PutMapping("/assets/{id}/release")
+    public View release(@PathVariable UUID id, @RequestBody Release body) {
+        require("agent");
+        check(body.expected()>0 && ("TEAM".equals(body.state()) || "PERSONAL".equals(body.state()))
+                && body.pins()!=null && !body.pins().isEmpty());
+        var draft = db.latest(tenant(), id.toString(), false);
+        if (draft==null || !owner().equals(draft.owner()) || !"app".equals(draft.kind())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        if (draft.revision()!=body.expected() || !"DRAFT".equals(draft.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        return append(id,new Save(body.expected(),"app",draft.title(),view(draft).config(),body.state()),body.pins());
+    }
+
     /** 旧版本恢复也追加新行，禁止覆盖已有历史。 */
     @PutMapping("/assets/{id}")
     public View save(@PathVariable UUID id, @RequestBody Save body) {
+        return append(id,body,null);
+    }
+
+    private View append(UUID id, Save body, Map<String,Long> requiredPins) {
         validate(body);
         var old = db.latest(tenant(), id.toString(), false);
         if (old!=null && (!owner().equals(old.owner()) || !body.kind().equals(old.kind()))) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         if (body.expected()!=(old==null ? 0 : old.revision())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        var pinned = snapshot(body);
+        if (requiredPins!=null && !requiredPins.equals(pinned.pins())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
         var row = new Asset(id.toString(), body.expected()+1, owner(), body.kind(), body.title().trim(),
-                json.writeValueAsString(snapshot(body)), body.state(), System.currentTimeMillis());
+                json.writeValueAsString(pinned), body.state(), System.currentTimeMillis());
         try {
             db.append(tenant(), row);
         } catch (DuplicateKeyException e) {

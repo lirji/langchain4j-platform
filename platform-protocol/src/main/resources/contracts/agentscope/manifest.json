@@ -15,12 +15,12 @@
     "boundaries/workflow-ai-draft.schema.json": "sha256:923027a36b7b06fb687f054d1229b7f0fc49aaa7bdb20eb730ac53f9e60c0c69",
     "capabilities/agent-capabilities.v1.json": "sha256:893eb3c40ddc01ab839deda6f99ac548ac5be0c4f6bb4cd0616d6b53e23e9ec1",
     "legacy/agent-async-task.schema.json": "sha256:990108eb55afda489feb953ebb327b1006f2afe560bb9c69b6a1fe9aa78ce8de",
-    "legacy/agent-dag-run-reply.schema.json": "sha256:c760ddf31551a50a4376d6abdd0f03b0e82303469c50f4007a36f4bb66c6cf8a",
-    "legacy/agent-dag-run-request.schema.json": "sha256:d2bb226b44d51bbf4d662f61e12233c530a1fc78764d0f42725d0f884702f040",
-    "legacy/agent-dag-task.schema.json": "sha256:ae6ebb1271543355b6ceca94c1ebd776c8444ab33836000ec4012532eb3c8afd",
-    "legacy/agent-run-reply.schema.json": "sha256:21fed509e3746fa1e3653f7e5a80f80e00e5ecfdf92d2cf7b54333975d0f2cfe",
+    "legacy/agent-dag-run-reply.schema.json": "sha256:e7989ddb50ef48e6fe2eaeaa9c368e46a4838d7916caae2ae4c62bb9794447cb",
+    "legacy/agent-dag-run-request.schema.json": "sha256:ea2e297949f6a1ddee53cc00bcf307f58250d6ec3a3f5efe3a186788139d16a3",
+    "legacy/agent-dag-task.schema.json": "sha256:ca943120d919fd7fbd0eb0c8f7fff96a74bba31c7a1327a8fb37761f79af446f",
+    "legacy/agent-run-reply.schema.json": "sha256:d241af36454b0d45d30c7c161c4ff49086caaf5c821fae0e8103b7ef8915806c",
     "legacy/agent-run-request.schema.json": "sha256:23ed986d5bbc653010393e510e9e99438455c17bd0a9c57431e9c720071d0fab",
-    "legacy/agent-step.schema.json": "sha256:01384b3853069d3b391df63662d7638e8bbebeea0b5a28473c400aed1a22ad36",
+    "legacy/agent-step.schema.json": "sha256:2edc5e58a5f2c7290fd016c47dd9a57abfbca51a9a013d7d4f8638af5d19b31a",
     "legacy/chain-run-reply.schema.json": "sha256:3512b048cae34546acd9853fed78304ffe1c30f71f7496ead6e7b4675e47a94e",
     "legacy/chain-run-request.schema.json": "sha256:8e4299dbff4213d0b41fdd0c15eaf01db862dbb6e76a85d3ac2318046e3eaa52",
     "legacy/reflexion-reply.schema.json": "sha256:a758616cea2d5bac2b1b67b6ca126e7c430713d488391b9eaad73ff04d8d7f73",
@@ -31,9 +31,9 @@
   "upstream": {
     "git_repository": "https://github.com/lirji/platform-agentscope.git",
     "manifest": "contracts/manifest.json",
-    "manifest_digest": "sha256:055cc305dd868b0206406c44653f9561cea808b7f58dff08cc8e4aecf5062628",
+    "manifest_digest": "sha256:b25c6a27185d920dc04fe748da5acad68114d4e9c1f6653f8dc3cfeb82ac986a",
     "repository": "agentscope-platform",
-    "revision": "c5b6cef01a58730813f940da8da43e5678e833b5",
+    "revision": "d033ceea138f5665799b9a71133ab39d1d91bc8e",
     "schema_version": "1"
   }
 }

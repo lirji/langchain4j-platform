@@ -359,6 +359,10 @@ public class AgentDagService {
             if (!ids.add(id)) {
                 throw new IllegalArgumentException("duplicate task id: " + id);
             }
+            // 旧执行器只有自由文本观察，无法证明分支条件。不得忽略条件执行。
+            if (task.whenOutcome() != null) {
+                throw new IllegalArgumentException("condition requires optimized AgentScope DAG");
+            }
             normalized.add(new AgentDagTask(id, description, task.dependsOn()));
         }
         return normalized;

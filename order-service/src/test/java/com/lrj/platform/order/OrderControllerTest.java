@@ -22,6 +22,7 @@ class OrderControllerTest {
 
         ResponseEntity<OrderView> resp = controller.getOrder("101");
 
+        assertThat(resp.getHeaders().getFirst("Server-Timing")).matches("order-store;dur=[0-9]+[.][0-9]{3}");
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(resp.getBody()).isEqualTo(view);
     }
@@ -32,6 +33,7 @@ class OrderControllerTest {
 
         ResponseEntity<OrderView> resp = controller.getOrder("999");
 
+        assertThat(resp.getHeaders().getFirst("Server-Timing")).matches("order-store;dur=[0-9]+[.][0-9]{3}");
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(resp.getBody()).isNull();
     }

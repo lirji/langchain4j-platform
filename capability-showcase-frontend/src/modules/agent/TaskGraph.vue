@@ -17,13 +17,17 @@ function update(task: Task, patch: Partial<Task>) {
   save(items.value.map(t => t.id === task.id ? {...t,...patch} : t))
 }
 function allowed(task: Task, dep: Task) {
-  if (task.dependsOn.includes(dep.id)) return true
+  if (task.dependsOn.includes(dep.id)) return !task.whenOutcome
   const rows = items.value.map(t => t !== task ? t : {...t, dependsOn: [...t.dependsOn,dep.id]})
   return graph(JSON.stringify(rows)).tasks.length > 0
 }
 function toggle(task: Task, id: string) {
-  update(task, {dependsOn: task.dependsOn.includes(id)
+  update(task, {whenOutcome: undefined, dependsOn: task.dependsOn.includes(id)
     ? task.dependsOn.filter(d => d !== id) : [...task.dependsOn,id]})
+}
+function condition(task: Task, event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  update(task, {whenOutcome: value === 'SUCCESS' || value === 'NO_DATA' ? value : undefined})
 }
 </script>
 
@@ -52,6 +56,16 @@ function toggle(task: Task, id: string) {
                 :aria-label="task.id+' 依赖 '+dep.id" @change="toggle(task,dep.id)" /> {{dep.id}}
             </label>
           </div>
+          <label v-if="task.dependsOn.length === 1" class="gate">
+            执行条件
+            <select class="form-control" :aria-label="task.id+' 执行条件'" :value="task.whenOutcome || ''"
+              @change="condition(task,$event)">
+              <option value="">前置任务完成</option>
+              <option value="SUCCESS">工具查询成功</option>
+              <option value="NO_DATA">工具未查到数据</option>
+            </select>
+            <small v-if="task.whenOutcome">需要 AgentScope 优化模式。工具状态不明确时跳过，修改依赖前请先清除条件。</small>
+          </label>
         </div>
       </div>
     </div>
@@ -65,6 +79,8 @@ function toggle(task: Task, id: string) {
 .level, .node { min-width:0; padding:var(--space-2); border-inline-start:3px solid var(--primary, #3978c6) }
 .nodes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:var(--space-2) }
 .node { border:1px solid var(--border, #cbd5e1); border-radius:8px }
+.gate { display:grid; gap:var(--space-1); margin-top:var(--space-2) }
+.gate select { max-width:100%; min-width:0 }
 .node textarea { width:100%; box-sizing:border-box; margin-block:var(--space-2) }
 .links, small { color:var(--text-muted); font-size:var(--fs-sm) }
 </style>

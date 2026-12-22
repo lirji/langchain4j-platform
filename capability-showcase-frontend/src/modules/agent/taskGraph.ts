@@ -1,4 +1,4 @@
-export type Task = { id: string; description: string; dependsOn: string[] }
+export type Task = { id: string; description: string; dependsOn: string[]; whenOutcome?: 'SUCCESS' | 'NO_DATA' }
 type Graph = { tasks: Task[]; levels: Task[][]; error?: string }
 
 export function graph(text: string): Graph {
@@ -18,12 +18,15 @@ export function graph(text: string): Graph {
     if (typeof row?.id !== 'string' || !row.id.trim() || ids.has(row.id.trim()))
       return invalid('任务编号不能为空或重复。')
     if (typeof description !== 'string' || ('description' in row && 'goal' in row)
-      || Object.keys(row).some(key => !['id','description','goal','dependsOn'].includes(key)))
+      || Object.keys(row).some(key => !['id','description','goal','dependsOn','whenOutcome'].includes(key)))
       return invalid('请使用 id、description 和 dependsOn 定义子任务。')
     if (!Array.isArray(deps) || deps.some(dep => typeof dep !== 'string') || new Set(deps).size !== deps.length)
       return invalid('依赖必须是无重复的任务编号数组。')
     const id = row.id.trim()
-    tasks.push({ id, description, dependsOn: deps })
+    const whenOutcome = row.whenOutcome
+    if (whenOutcome !== undefined && (deps.length !== 1 || !['SUCCESS','NO_DATA'].includes(whenOutcome)))
+      return invalid('条件分支需要一个前置任务，结果只能选择 SUCCESS 或 NO_DATA。')
+    tasks.push({ id, description, dependsOn: deps, ...(whenOutcome ? {whenOutcome} : {}) })
     ids.add(id)
   }
   if (tasks.some(t => t.dependsOn.some(d => !ids.has(d)))) return invalid('存在未定义的前置任务。')

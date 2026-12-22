@@ -8,7 +8,14 @@ import java.util.List;
  */
 public record AgentDagTask(String id,
                            String description,
-                           List<String> dependsOn) {
+                           List<String> dependsOn,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                           String whenOutcome) {
+
+    /** 保持既有 Java 调用点与无条件任务的序列化兼容。 */
+    public AgentDagTask(String id, String description, List<String> dependsOn) {
+        this(id, description, dependsOn, null);
+    }
 
     public AgentDagTask {
         dependsOn = dependsOn == null ? List.of() : List.copyOf(dependsOn);

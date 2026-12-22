@@ -27,6 +27,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class AgentDagServiceTest {
 
+    @Test
+    void rejectsConditionalBranchesBeforeCallingLegacyWorker() {
+        AgentDagService service = service(goal -> { throw new AssertionError("不应执行"); });
+        var request = new AgentDagRunRequest("query", List.of(
+                new AgentDagTask("a", "query", List.of()),
+                new AgentDagTask("b", "branch", List.of("a"), "SUCCESS")));
+        assertThatThrownBy(() -> service.run(request)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("condition");
+    }
+
     @AfterEach
     void clearTenant() {
         TenantContext.clear();

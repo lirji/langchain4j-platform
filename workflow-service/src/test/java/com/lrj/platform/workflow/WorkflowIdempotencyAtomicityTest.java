@@ -224,6 +224,7 @@ class WorkflowIdempotencyAtomicityTest {
         var tokens = new com.lrj.platform.security.InternalToken(secret, java.time.Duration.ofMinutes(3));
         var owner = new TenantContext.Tenant("acme", "alice", Set.of("agent"), "sales");
         var json = new tools.jackson.databind.ObjectMapper();
+        var confirmed = new java.util.concurrent.atomic.AtomicReference<WorkflowService.StartResult>();
         var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
         var calls = new java.util.concurrent.CopyOnWriteArrayList<String>();
         var problems = new java.util.concurrent.CopyOnWriteArrayList<Throwable>();
@@ -243,6 +244,7 @@ class WorkflowIdempotencyAtomicityTest {
                 var receipt = json.readValue(exchange.getRequestBody(),
                         com.lrj.platform.protocol.workflow.RefundReceiptRequest.class);
                 var result = service.refundReceipt(receipt.chatId(), receipt.message(), receipt.dedupeId(), null);
+                confirmed.set(result);
                 byte[] body = json.writeValueAsBytes(result);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);
@@ -272,7 +274,23 @@ class WorkflowIdempotencyAtomicityTest {
             }
             assertThat(ledgerCount()).isOne();
             assertThat(delegates.assessCalls).hasValue(1);
+            // 查单确认外部审批已经创建后，通过审批人的拒绝操作撤销待办。不得再发一次退款。
+            var approval = confirmed.get();
+            assertThat(approval.taskId()).isNotBlank();
+            TenantContext.set(new TenantContext.Tenant("other", "bob", Set.of("approve")));
+            assertThatThrownBy(() -> service.complete(approval.taskId(), false, "跨租户"))
+                    .isInstanceOf(ResponseStatusException.class);
+            TenantContext.set(new TenantContext.Tenant("acme", "bob", Set.of("approve")));
+            service.complete(approval.taskId(), false, "撤回重复风险申请");
+            assertThatThrownBy(() -> service.complete(approval.taskId(), false, "重复撤回"))
+                    .isInstanceOf(ResponseStatusException.class);
+            TenantContext.set(owner);
+            assertThat(service.historyDetail(false, approval.instanceId()).outcome()).isEqualTo("rejected");
+            dispatch().recover();
+            assertThat(ledgerCount()).isOne();
+            assertThat(delegates.assessCalls).hasValue(1);
         } finally {
+            TenantContext.clear();
             server.stop(0);
         }
     }
