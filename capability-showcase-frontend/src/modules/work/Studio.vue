@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const clientHref = import.meta.env.BASE_URL + 'workspace-client.mjs'
 import { useSearchTarget } from './searchTarget'
 import PendingSearch from './PendingSearch.vue'
 import PageHeading from '../_shared/PageHeading.vue'
@@ -995,7 +996,7 @@ Content-Type: application/json
                 响应字段包括 reply、model、elapsed（毫秒）及 fallback。403 表示权限或密钥无效，404
                 表示资源未发布或已停用，409 表示依赖已变更，429 表示超过限额。
               </p>
-              <a href="/workspace-client.mjs" download>下载 JavaScript 调用客户端</a>
+              <a :href="clientHref" download>下载 JavaScript 调用客户端</a>
             </template>
             <div class="row" v-if="permitted && draft.mine && draft.revision">
               <button class="link" :disabled="busy" @click="checkKey">查询密钥有效期</button>

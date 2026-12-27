@@ -9,10 +9,14 @@ import Brand from '../../components/common/Brand.vue'
  * 密码策略（min/max）来自 publicConfig，实时校验、提交前暴露错误。复用 LoginView 的工作台视觉体系。
  */
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { ApiError, humanizeError } from '../../api/errors'
 
+import { authLink, sanitizeInternalPath } from '../../auth/redirect'
+
+const route = useRoute()
+const backToLogin = computed(() => authLink('login', route.query.redirect))
 const auth = useAuthStore()
 const router = useRouter()
 
@@ -57,7 +61,7 @@ async function submit(): Promise<void> {
   submitting.value = true
   try {
     await auth.register(u, password.value)
-    await router.replace('/')
+    await router.replace(sanitizeInternalPath(route.query.redirect) ?? '/')
   } catch (e) {
     errorMsg.value = registerErrorText(e)
   } finally {
@@ -81,7 +85,7 @@ async function submit(): Promise<void> {
           <div v-if="!registrationEnabled" class="lp-closed">
             <p class="lp-closed-title">注册当前未开放</p>
             <p class="lp-closed-desc">平台未启用自助注册，请联系管理员开通账号。</p>
-            <RouterLink to="/login" class="lp-back-link">返回登录</RouterLink>
+            <RouterLink :to="backToLogin" class="lp-back-link">返回登录</RouterLink>
           </div>
 
           <template v-else>
@@ -156,7 +160,7 @@ async function submit(): Promise<void> {
             </form>
 
             <p class="lp-foot-note">
-              已有账号？<RouterLink to="/login" class="lp-back-link">返回登录</RouterLink>
+              已有账号？<RouterLink :to="backToLogin" class="lp-back-link">返回登录</RouterLink>
             </p>
           </template>
         </section>

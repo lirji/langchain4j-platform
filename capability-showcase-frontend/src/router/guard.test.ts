@@ -101,6 +101,21 @@ describe('resolveRouteAccess（组合守卫：登录层 + register 门禁）', (
   }
   const ctx = (p: Partial<RouteAccessContext> = {}): RouteAccessContext => ({ ...base, ...p })
 
+  it('注册开关和已有登录态都保留合法的站内深链', () => {
+    const redirect = '/work/tasks?id=t-1#detail'
+    const register = to({ name: 'register', meta: { public: true }, query: { redirect } })
+    expect(resolveRouteAccess(register, ctx({ isAuthenticated: false }))).toEqual({ name: 'login', query: { redirect } })
+    expect(resolveRouteAccess(register, ctx())).toBe(redirect)
+  })
+
+  it.each(['//example.com', '/login?redirect=/work/tasks', '/register/', '/\\outside'])(
+    '注册不转发外部或循环地址 %s', redirect => {
+      const register = to({ name: 'register', meta: { public: true }, query: { redirect } })
+      expect(resolveRouteAccess(register, ctx({ isAuthenticated: false }))).toEqual({ name: 'login' })
+      expect(resolveRouteAccess(register, ctx())).toEqual({ path: '/' })
+    },
+  )
+
   it('/register：registrationEnabled=true 未登录 → 放行', () => {
     expect(
       resolveRouteAccess(to({ name: 'register', meta: { public: true } }), ctx({ isAuthenticated: false, registrationEnabled: true })),

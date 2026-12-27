@@ -2,7 +2,7 @@
 import { computed, reactive, watch } from 'vue'
 import NavModuleIcon from './navigation/NavModuleIcon.vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { groups } from '../../modules/work/menus'
+import { groups, menuPath } from '../../modules/work/menus'
 defineEmits<{ navigate: []; clear: [] }>()
 const props = defineProps<{ query: string }>()
 import { usePreferences, toggle as pin } from '../../modules/work/preferences'
@@ -12,7 +12,7 @@ const { deniedScope } = useWorkspacePermissions()
 const route = useRoute()
 const open = reactive(new Set(['业务中心']))
 watch(
-  () => route.path,
+  () => menuPath(route.path),
   (path) => {
     const active = groups.find((g) => g.items.some(([, to]) => to === path))
     if (active) open.add(active.name)
@@ -47,7 +47,7 @@ function toggle(name: string) {
     </h2>
     <div v-show="term || open.has(group.name)">
       <div class="entry" v-for="[label, path] in group.items" :key="path">
-        <RouterLink :to="path" @click="$emit('navigate')">{{ label }}</RouterLink
+        <RouterLink :to="path === menuPath(route.path) && path !== route.path ? route.fullPath : path" @click="$emit('navigate')">{{ label }}</RouterLink
         ><button
           :aria-label="'常用入口 ' + label"
           :aria-pressed="prefs.pins.includes(path)"

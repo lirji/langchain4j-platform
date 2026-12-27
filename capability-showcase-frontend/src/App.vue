@@ -22,7 +22,7 @@ import { useFocusTrap } from './composables/useFocusTrap'
 
 import PermissionNotice from './modules/work/PermissionNotice.vue'
 import { useWorkspacePermissions } from './modules/work/permissions'
-import { menus } from './modules/work/menus'
+import { menus, menuPath } from './modules/work/menus'
 import { useHistoryStore } from './stores/history'
 import { useKnowledgeScope } from './modules/rag/useKnowledgeScope'
 
@@ -46,7 +46,19 @@ const denied = computed(() => deniedScope(route.path))
 const deniedTitle = computed(() => menus.find((m) => m.path === route.path)?.label ?? String(route.meta.title || '访问受限'))
 const { status, error } = storeToRefs(catalog)
 const { isDesktop } = useIsDesktop()
-watch(() => route.path, () => {
+// 标题只取静态路由、业务菜单和能力目录，不引用查询词、文档或身份。
+const pageName = computed(() => {
+  const known = menus.find(m => m.path === route.path)?.label || route.meta.title
+  if (known) return String(known)
+  const module = catalog.moduleById(String(route.params.moduleId ?? ''))
+  if (module && route.params.capId) return module.capabilities.find(c => c.id === route.params.capId)?.title || module.title
+  return module?.title
+})
+watch(pageName, name => {
+  document.title = name ? name + ' · 岚序' : '岚序 · 企业 AI 工作台'
+}, { immediate: true })
+watch(() => route.path, (path, before) => {
+  if (menuPath(path) === '/m/chat' && menuPath(before) === '/m/chat') return
   document.getElementById('main-content')?.scrollTo?.(0, 0)
 }, { flush: 'post' })
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
+import { routeLocationKey, routerKey } from 'vue-router'
 import { root } from './assets'
 import { rows, useRead } from './read'
 import {
@@ -28,6 +29,25 @@ const group = ref<Dimension>('date')
 const metric = ref<Metric>('calls')
 const expanded = ref(false)
 const days = ref(7)
+// 报表窗口与排查窗口独立。用户改为查近一天后，返回仍可恢复原来的月报。
+const route = inject(routeLocationKey, null)
+const router = inject(routerKey, null)
+watch(() => route?.query, query => {
+  if (!query) return
+  days.value = query.reportDays === '1' || query.reportDays === '30' ? Number(query.reportDays) : 7
+  group.value = typeof query.group === 'string' && Object.hasOwn(dimensions, query.group) ? query.group as Dimension : 'date'
+  metric.value = typeof query.metric === 'string' && Object.hasOwn(metrics, query.metric) ? query.metric as Metric : 'calls'
+}, { immediate: true })
+watch([days, group, metric], () => {
+  if (!route || !router || route.path !== '/work/operations') return
+  const query = {
+    ...route.query,
+    reportDays: days.value === 7 ? undefined : String(days.value),
+    group: group.value === 'date' ? undefined : group.value,
+    metric: metric.value === 'calls' ? undefined : metric.value,
+  }
+  void router.replace({ query, hash: route.hash })
+})
 const { data, busy, error, load } = useRead((ctx) =>
   rows<Summary>(root + '/summary?group=' + group.value + '&days=' + days.value, ctx),
 )

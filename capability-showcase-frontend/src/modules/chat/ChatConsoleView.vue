@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { RouterLink, routerKey } from 'vue-router'
+import { chatModes, isChatMode } from './modes'
 import { useCatalogStore } from '../../stores/catalog'
 import { useSessionStore } from '../../stores/session'
 import { executionGate } from '../../utils/gate'
@@ -19,50 +21,61 @@ const catalog = useCatalogStore()
 const session = useSessionStore()
 
 // ── 统一模式：chat 模块的对话类能力（经 capabilityById 取，缺失自动跳过）──
-interface ModeMeta {
-  id: string
-  label: string
-  icon: string
-}
-const MODES: ModeMeta[] = [
-  { id: 'chat.sync', label: '同步', icon: '⚡' },
-  { id: 'chat.stream', label: '流式', icon: '🌊' },
-  { id: 'chat.auto', label: '意图路由', icon: '🧭' },
-  { id: 'chat.cascade', label: '级联降级', icon: '🪜' },
-  { id: 'chat.mcp', label: 'MCP 工具', icon: '🧰' },
-  { id: 'chat.memory', label: '长期记忆', icon: '🧠' },
-]
-const CHAT_MODE_IDS = MODES.map((m) => m.id)
+const router = inject(routerKey, null)
+const memoryHref = router?.resolve('/memories').href ?? import.meta.env.BASE_URL + 'memories'
 
 const availableModes = computed(() =>
-  MODES.map((m) => ({ ...m, cap: catalog.capabilityById(m.id) })).filter(
-    (m): m is ModeMeta & { cap: Capability } => !!m.cap,
+  chatModes.map((m) => ({ ...m, cap: catalog.capabilityById(m.id) })).filter(
+    (m): m is (typeof chatModes)[number] & { cap: Capability } => !!m.cap,
   ),
 )
 function modeLabelFor(id: string): string {
-  return MODES.find((m) => m.id === id)?.label ?? id
+  return chatModes.find((m) => m.id === id)?.label ?? id
 }
 
 const selectedCap = computed(() => (props.capId ? catalog.capabilityById(props.capId) : undefined))
 /** 非对话模式（抽取/画像/缓存等）走通用运行器，侧栏才能整页跳到指定能力。 */
-const delegateToRunner = computed(() => !!selectedCap.value && !CHAT_MODE_IDS.includes(selectedCap.value.id))
+const delegateToRunner = computed(() => !!selectedCap.value && !isChatMode(selectedCap.value.id))
 
 function pickInitialMode(): string {
-  if (props.capId && CHAT_MODE_IDS.includes(props.capId)) return props.capId
+  if (props.capId && isChatMode(props.capId)) return props.capId
   if (catalog.capabilityById('chat.stream')) return 'chat.stream'
   if (catalog.capabilityById('chat.sync')) return 'chat.sync'
   return availableModes.value[0]?.id ?? 'chat.stream'
 }
 const modeId = ref<string>(pickInitialMode())
-// 深链到某对话模式时同步选中（不导航，复用同一对话流）。
-watch(
-  () => props.capId,
-  (id) => {
-    if (id && CHAT_MODE_IDS.includes(id)) modeId.value = id
-  },
-)
+const rail = ref<HTMLElement>()
+// 同一对话的模式切换只产生导航记录，不重建会话或把输入写入地址。
+function chooseMode(id: string) {
+  if (working.value || !isChatMode(id)) return
+  if (!router) {
+    modeId.value = id
+    return
+  }
+  const { query, hash } = router.currentRoute.value
+  void router.push({ path: '/m/chat/' + id, query, hash })
+}
+function revealMode() {
+  const host = rail.value
+  const selected = host?.querySelector<HTMLElement>('[aria-selected=true]')
+  if (!host || !selected) return
+  const { left, right } = host.getBoundingClientRect()
+  const tab = selected.getBoundingClientRect()
+  // 只移动模式栏，避免连带滚动消息区或把输入框推出视口。
+  host.scrollLeft += Math.max(0, tab.right - right) + Math.min(0, tab.left - left)
+}
+watch(() => props.capId, () => { modeId.value = pickInitialMode() })
+watch([modeId, rail, availableModes], revealMode, { flush: 'post' })
+let railObserver: ResizeObserver | undefined
+watch(rail, (host) => {
+  railObserver?.disconnect()
+  if (host && typeof ResizeObserver !== 'undefined') {
+    railObserver = new ResizeObserver(revealMode)
+    railObserver.observe(host)
+  }
+}, { flush: 'post' })
+onUnmounted(() => railObserver?.disconnect())
 
-import { RouterLink } from 'vue-router'
 const activeCap = computed(() => catalog.capabilityById(modeId.value))
 // activeCap 恒为对话模式能力；无对话能力时下方 EmptyState 兜底，run.* 不会被访问。
 const run = useCapabilityRun(() => activeCap.value as Capability)
@@ -449,7 +462,7 @@ function resume(t?: Thread) {
     category.value = t.category
     message.value = t.draft
     seq = Math.max(seq, ...t.items.map((m) => m.id))
-    if (availableModes.value.some((m) => m.id === t.mode)) modeId.value = t.mode
+    if (availableModes.value.some((m) => m.id === t.mode)) chooseMode(t.mode)
     sessionEpoch.value++
     extractSeed.value = ''
     scrollToBottom(true)
@@ -699,7 +712,7 @@ onUnmounted(() => run.abort())
         </div></Drawer
       >
       <!-- 统一模式选择器（分段） -->
-      <div class="chat__rail" role="tablist" aria-label="对话模式" @keydown="switchMode">
+      <div ref="rail" class="chat__rail" role="tablist" aria-label="对话模式" @keydown="switchMode">
         <button
           v-for="m in availableModes"
           :key="m.id"
@@ -711,7 +724,9 @@ onUnmounted(() => run.abort())
           :tabindex="m.id === modeId ? 0 : -1"
           :disabled="working"
           :title="m.cap.state === 'flag-off' ? `未启用：需开启 ${m.cap.featureFlag}` : m.cap.description"
-          @click="modeId = m.id"
+          @click="chooseMode(m.id)"
+          :id="'mode-' + m.id"
+          aria-controls="chat-mode-info"
         >
           <span class="chat__mode-icon" aria-hidden="true" />
           <span class="chat__mode-label">{{ m.label }}</span>
@@ -719,7 +734,7 @@ onUnmounted(() => run.abort())
         </button>
       </div>
 
-      <p v-if="activeCap" class="chat__hint">
+      <p v-if="activeCap" id="chat-mode-info" class="chat__hint" role="tabpanel" :aria-labelledby="'mode-' + modeId">
         <code>{{ activeCap.method }} {{ activeCap.path }}</code>
         <button
           v-if="modeId === 'chat.memory' && memGetCap"
@@ -729,7 +744,7 @@ onUnmounted(() => run.abort())
         >
           管理记忆
         </button>
-        <a v-if="modeId === 'chat.memory'" href="/memories" target="_blank" rel="noopener">记忆中心</a>
+        <a v-if="modeId === 'chat.memory'" :href="memoryHref" target="_blank" rel="noopener">记忆中心</a>
         <span class="chat__hint-desc">{{ activeCap.description }}</span>
       </p>
     </div>

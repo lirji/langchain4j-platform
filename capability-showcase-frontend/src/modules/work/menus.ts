@@ -1,3 +1,10 @@
+import { isChatMode } from '../chat/modes'
+
+// 不同对话模式共享业务标签。画像管理等独立能力仍使用自己的地址。
+export function menuPath(path: string) {
+  return path.startsWith('/m/chat/') && isChatMode(path.slice('/m/chat/'.length)) ? '/m/chat' : path
+}
+
 export const knowledgeItems = [
   ['知识库管理', '/work/libraries'],
   ['文档管理', '/m/rag/rag.documents.list'],

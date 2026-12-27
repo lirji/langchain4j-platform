@@ -6,7 +6,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { useCatalogStore } from '../../stores/catalog'
 import { ApiError, humanizeError } from '../../api/errors'
-import { sanitizeInternalPath } from '../../auth/redirect'
+import { authLink, sanitizeInternalPath } from '../../auth/redirect'
 import { validateTenantSelection } from '../../auth/tenantSelection'
 import { AUTH_MODE, CASDOOR_TENANTS, DEMO_LOGIN_ENABLED, OIDC_ENABLED } from '../../config'
 import { resolvePortalLaunch } from './portalLaunch'
@@ -304,7 +304,7 @@ async function demoLogin(u: string): Promise<void> {
           </template>
 
           <p v-if="showLegacyForm && showRegister" class="lp-reg">
-            还没有账号？<RouterLink class="lp-reg-link" :to="{ name: 'register' }">去注册</RouterLink>
+            还没有账号？<RouterLink class="lp-reg-link" :to="authLink('register', route.query.redirect)">去注册</RouterLink>
           </p>
         </section>
       </div>

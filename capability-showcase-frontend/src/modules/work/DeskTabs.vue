@@ -2,7 +2,7 @@
 import { hasOpenDialog } from '../../composables/useFocusTrap'
 import { computed, watch, nextTick, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { groups } from './menus'
+import { groups, menuPath } from './menus'
 import { useWorkspacePermissions } from './permissions'
 const { available: menus } = useWorkspacePermissions()
 import { usePreferences, toggle } from './preferences'
@@ -11,6 +11,7 @@ const route = useRoute(),
   prefs = usePreferences()
 const tabs = ref<{ path: string; url: string; label: string }[]>([])
 const bar = ref<HTMLElement>()
+const activePath = computed(() => menuPath(route.path))
 const menu = ref<HTMLDetailsElement>()
 function dismiss(focus = false) {
   if (!menu.value?.open) return
@@ -18,11 +19,11 @@ function dismiss(focus = false) {
   if (focus) menu.value.querySelector('summary')?.focus()
 }
 function pinCurrent() {
-  toggle(prefs.fixed, route.path)
+  toggle(prefs.fixed, activePath.value)
   dismiss(true)
 }
 function closeOthers() {
-  tabs.value = tabs.value.filter((t) => t.path === route.path)
+  tabs.value = tabs.value.filter((t) => t.path === activePath.value)
   dismiss(true)
 }
 function outside(event: Event) {
@@ -32,13 +33,13 @@ watch(
   () => route.fullPath,
   () => dismiss(),
 )
-const group = computed(() => groups.find((g) => g.items.some(([, path]) => path === route.path)))
-const current = computed(() => menus.value.find((m) => m.path === route.path))
+const group = computed(() => groups.find((g) => g.items.some(([, path]) => path === activePath.value)))
+const current = computed(() => menus.value.find((m) => m.path === activePath.value))
 watch(
   () => route.fullPath,
   async (url) => {
     if (!current.value) return
-    const t = tabs.value.find((t) => t.path === route.path)
+    const t = tabs.value.find((t) => t.path === activePath.value)
     if (t) t.url = url
     else tabs.value.push({ ...current.value, url })
     await nextTick()
@@ -55,7 +56,7 @@ const visible = computed(() => [
   ...tabs.value.filter((t) => !prefs.fixed.includes(t.path)),
 ])
 async function close(path: string) {
-  if (path === route.path) {
+  if (path === activePath.value) {
     const index = visible.value.findIndex((tab) => tab.path === path)
     const dest = visible.value[index + 1]?.url ?? visible.value[index - 1]?.url ?? '/'
     if (await router.push(dest)) return
@@ -77,7 +78,7 @@ function shortcut(e: KeyboardEvent) {
   )
     return
   const list = visible.value,
-    i = list.findIndex((t) => t.path === route.path)
+    i = list.findIndex((t) => t.path === activePath.value)
   if (!list.length || i < 0) return
   e.preventDefault()
   void router.push(list[(i + (e.key === '[' ? -1 : 1) + list.length) % list.length].url)
@@ -97,7 +98,7 @@ onBeforeUnmount(() => {
   <div class="desk-tabs" v-if="visible.length">
     <nav ref="bar" aria-label="工作标签" title="Alt + [ 或 ] 切换标签">
       <RouterLink to="/">首页</RouterLink>
-      <span v-for="t in visible" :key="t.path" :class="{ active: t.path === route.path }">
+      <span v-for="t in visible" :key="t.path" :class="{ active: t.path === activePath }">
         <RouterLink :to="t.url">{{ prefs.fixed.includes(t.path) ? '◆ ' : '' }}{{ t.label }}</RouterLink>
         <button
           v-if="!prefs.fixed.includes(t.path)"
@@ -113,7 +114,7 @@ onBeforeUnmount(() => {
       <div>
         <small>{{ group?.name }} / {{ current.label }}</small>
         <button @click="pinCurrent">
-          {{ prefs.fixed.includes(route.path) ? '取消固定' : '固定当前标签' }}
+          {{ prefs.fixed.includes(activePath) ? '取消固定' : '固定当前标签' }}
         </button>
         <button @click="closeOthers">
           关闭其他未固定标签
