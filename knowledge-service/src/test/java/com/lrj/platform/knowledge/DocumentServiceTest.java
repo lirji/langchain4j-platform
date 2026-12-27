@@ -98,6 +98,25 @@ class DocumentServiceTest {
     }
 
     @Test
+    void publisherWinningDuringAuthorizationPreventsRevocationAndRemoval() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
+        var old = service.upload("guide.md", "text/plain", "old text", null);
+        var latest = new DocumentInfo(old.docId(), "acme", "guide.md", "text/plain", 10, 1, 2,
+                old.uploadedAt().plusSeconds(1), null);
+        var access = mock(com.lrj.platform.knowledge.authz.KnowledgeAuthz.class);
+        service.setKnowledgeAuthz(access);
+        org.mockito.Mockito.when(access.checkDocument("acme", "alice", old.docId(), "edit")).thenAnswer(call -> {
+            assertThat(registry.commitVersion(latest)).isTrue();
+            return true;
+        });
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                service.delete(old.docId(), false, old.version(), old.uploadedAt())).hasMessageContaining("412");
+        org.mockito.Mockito.verify(access, org.mockito.Mockito.never()).onDocumentDeleted("acme", old.docId());
+        assertThat(registry.get("acme", old.docId())).contains(latest);
+        assertThat(mirror.size()).isPositive();
+    }
+
+    @Test
     void staleDeletePreservesCurrentVersionAndSegments() {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
         var old = service.upload("guide.md", "text/plain", "old text", null);

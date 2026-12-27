@@ -54,7 +54,19 @@ public interface DocumentRegistry {
         return Optional.empty();
     }
 
-    Optional<DocumentInfo> remove(String tenantId, String docId);
+    /** 仅移除本次读取到的版本，期间若有其他写入获胜，返回空。 */
+    default Optional<DocumentInfo> remove(String tenantId, String docId) {
+        return get(tenantId, docId).filter(info -> removeIfCurrent(info, check -> { }));
+    }
+
+    /** 先原子核对并占用当前文档，再执行撤权和清理。占用失败时不得调用清理逻辑。 */
+    boolean removeIfCurrent(DocumentInfo observed, DeleteCleanup cleanup);
+
+    @FunctionalInterface
+    interface DeleteCleanup {
+        /** 外部操作前校验删除资格，失去资格立即中止，不能继续清理其他存储。 */
+        void run(Runnable checkOwnership);
+    }
 
     /** 维护扫描按页推进；空页不代表结束，游标不持有连接，可跨调度轮次使用。 */
     MaintenanceScan maintenanceScan(int pageSize);

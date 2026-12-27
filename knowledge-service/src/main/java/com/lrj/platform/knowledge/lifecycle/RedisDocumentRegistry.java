@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 
 /**
  * 持久化的 {@link DocumentRegistry}（{@code app.rag.registry.store=redis}）。
@@ -40,7 +42,7 @@ public class RedisDocumentRegistry implements DocumentRegistry {
     private final RedisDocumentPageIndex pages;
     private String generation = "";
 
-    /** 空值保留原有单键操作。所有读写实例须使用相同代号，回滚后重启索引需换代。 */
+    /** 空值不启用分页索引。所有读写实例须使用相同代号，回滚后重启索引需换代。 */
     @org.springframework.beans.factory.annotation.Value("${app.rag.registry.page-index-generation:}")
     void setPageIndexGeneration(String value) {
         if (!value.matches("[A-Za-z0-9_-]{0,64}")) throw new IllegalArgumentException("invalid page index generation");
@@ -58,8 +60,16 @@ public class RedisDocumentRegistry implements DocumentRegistry {
         return projectPrefix + "rag:doc-pages:" + generation + ":" + tenant;
     }
 
-    private List<String> writeKeys(String tenant) {
-        return generation.isEmpty() ? List.of(key(tenant)) : List.of(key(tenant), pageKey(tenant));
+    // 服务异常退出时自动释放。外部清理分阶段续期，不能靠超时后的旧令牌提交删除。
+    private static final String DELETE_LEASE_SECONDS = "300";
+
+    private String deleteKey(String tenant, String doc) {
+        return projectPrefix + "rag:deleting:" + tenant.length() + ":" + tenant + ":" + doc;
+    }
+
+    private List<String> writeKeys(String tenant, String doc) {
+        return generation.isEmpty() ? List.of(key(tenant), deleteKey(tenant, doc))
+                : List.of(key(tenant), deleteKey(tenant, doc), pageKey(tenant));
     }
 
     /** 使用独立键空间，避免索引被文档维护任务当成 Hash 扫描。 */
@@ -73,19 +83,21 @@ public class RedisDocumentRegistry implements DocumentRegistry {
     @Override
     public void put(DocumentInfo info) {
         var script = new org.springframework.data.redis.core.script.DefaultRedisScript<Long>("""
+                if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
                 local raw = redis.call('HGET', KEYS[1], ARGV[1])
                 if raw and cjson.decode(raw).deleted == true then return 0 end
-                if KEYS[2] then redis.call('UNLINK', KEYS[2]) end
+                if KEYS[3] then redis.call('UNLINK', KEYS[3]) end
                 redis.call('HSET', KEYS[1], ARGV[1], ARGV[2]); return 1
                 """, Long.class);
-        if (!Long.valueOf(1).equals(redis.execute(script, writeKeys(info.tenantId()), info.docId(), toJson(info))))
-            throw new IllegalStateException("document retired");
+        if (!Long.valueOf(1).equals(redis.execute(script, writeKeys(info.tenantId(), info.docId()), info.docId(), toJson(info))))
+            throw new IllegalStateException("document retired or deleting");
     }
 
     /** Redis Lua 在同一原子操作中读取版本并提交；重复版本保留首次提交的元数据。 */
     @Override
     public boolean commitVersion(DocumentInfo info) {
         var script = new org.springframework.data.redis.core.script.DefaultRedisScript<Long>("""
+                if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
                 local raw = redis.call('HGET', KEYS[1], ARGV[1])
                 local version = 0
                 if raw then
@@ -96,11 +108,11 @@ public class RedisDocumentRegistry implements DocumentRegistry {
                 local incoming = tonumber(ARGV[2])
                 if version == incoming then return 1 end
                 if version + 1 ~= incoming then return 0 end
-                if KEYS[2] then redis.call('UNLINK', KEYS[2]) end
+                if KEYS[3] then redis.call('UNLINK', KEYS[3]) end
                 redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
                 return 1
                 """, Long.class);
-        return Long.valueOf(1).equals(redis.execute(script, writeKeys(info.tenantId()),
+        return Long.valueOf(1).equals(redis.execute(script, writeKeys(info.tenantId(), info.docId()),
                 info.docId(), Integer.toString(info.version()), toJson(info)));
     }
 
@@ -108,15 +120,16 @@ public class RedisDocumentRegistry implements DocumentRegistry {
     @Override
     public boolean retireVersion(String tenantId, String docId, long expectedVersion) {
         var script = new org.springframework.data.redis.core.script.DefaultRedisScript<Long>("""
+                if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
                 local raw = redis.call('HGET', KEYS[1], ARGV[1])
                 if not raw then return 0 end
                 local current = cjson.decode(raw)
                 if tonumber(current.version) ~= tonumber(ARGV[2]) then return 0 end
                 current.deleted = true
-                if KEYS[2] then redis.call('UNLINK', KEYS[2]) end
+                if KEYS[3] then redis.call('UNLINK', KEYS[3]) end
                 redis.call('HSET', KEYS[1], ARGV[1], cjson.encode(current)); return 1
                 """, Long.class);
-        return Long.valueOf(1).equals(redis.execute(script, writeKeys(tenantId), docId, Long.toString(expectedVersion)));
+        return Long.valueOf(1).equals(redis.execute(script, writeKeys(tenantId, docId), docId, Long.toString(expectedVersion)));
     }
 
     @Override
@@ -161,20 +174,61 @@ public class RedisDocumentRegistry implements DocumentRegistry {
         return out;
     }
 
+    // 比对原始字节串，兼容历史 JSON 字段顺序和纳秒时间；不能用 Lua 浮点数比较时间。
+    private static final DefaultRedisScript<Long> CLAIM = new DefaultRedisScript<>("""
+            if redis.call('HGET', KEYS[1], ARGV[1]) ~= ARGV[2] then return 0 end
+            if redis.call('SET', KEYS[2], ARGV[3], 'NX', 'EX', ARGV[4]) then return 1 end
+            return 0
+            """, Long.class);
+    private static final DefaultRedisScript<Long> RENEW = new DefaultRedisScript<>("""
+            if redis.call('GET', KEYS[2]) ~= ARGV[3] then return 0 end
+            if redis.call('HGET', KEYS[1], ARGV[1]) ~= ARGV[2] then return 0 end
+            return redis.call('EXPIRE', KEYS[2], ARGV[4])
+            """, Long.class);
+    private static final DefaultRedisScript<Long> RELEASE = new DefaultRedisScript<>("""
+            if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+            return 0
+            """, Long.class);
+    private static final DefaultRedisScript<Long> FINISH = new DefaultRedisScript<>("""
+            if redis.call('GET', KEYS[2]) ~= ARGV[3] then return 0 end
+            if redis.call('HGET', KEYS[1], ARGV[1]) ~= ARGV[2] then return 0 end
+            if KEYS[4] then redis.call('UNLINK', KEYS[4]) end
+            redis.call('HDEL', KEYS[3], ARGV[1])
+            redis.call('HDEL', KEYS[1], ARGV[1])
+            redis.call('DEL', KEYS[2])
+            return 1
+            """, Long.class);
+
+    /** 登记删除资格后才执行外部操作，最终一次性清除文档、回收检查点及分页缓存。 */
     @Override
-    public Optional<DocumentInfo> remove(String tenantId, String docId) {
-        Optional<DocumentInfo> existing = get(tenantId, docId);
-        if (existing.isPresent()) {
-            // 删除文档和其检查点必须原子完成，旧GC不能在重建文档之后写回旧进度。
-            redis.execute(new org.springframework.data.redis.core.script.DefaultRedisScript<Long>(
-                    "local raw = redis.call('HGET', KEYS[1], ARGV[1]); "
-                    + "if raw and cjson.decode(raw).deleted == true then return 0 end; "
-                    + "if KEYS[3] then redis.call('UNLINK', KEYS[3]) end; "
-                    + "redis.call('HDEL', KEYS[1], ARGV[1]); redis.call('HDEL', KEYS[2], ARGV[1]); return 1", Long.class),
-                    generation.isEmpty() ? List.of(key(tenantId), gcKey(tenantId))
-                            : List.of(key(tenantId), gcKey(tenantId), pageKey(tenantId)), docId);
+    public boolean removeIfCurrent(DocumentInfo observed, DeleteCleanup cleanup) {
+        String tenant = observed.tenantId();
+        String doc = observed.docId();
+        String guard = deleteKey(tenant, doc);
+        Object json = redis.opsForHash().get(key(tenant), doc);
+        if (observed.deleted() || json == null || !observed.equals(fromJson(json.toString()))) return false;
+        String raw = json.toString();
+        String token = UUID.randomUUID().toString();
+        var keys = List.of(key(tenant), guard);
+        if (!Long.valueOf(1).equals(redis.execute(CLAIM, keys, doc, raw, token, DELETE_LEASE_SECONDS))) return false;
+        try {
+            cleanup.run(() -> {
+                if (!Long.valueOf(1).equals(redis.execute(RENEW, keys, doc, raw, token, DELETE_LEASE_SECONDS)))
+                    throw new IllegalStateException("document deletion ownership lost");
+            });
+            var finishKeys = generation.isEmpty() ? List.of(key(tenant), guard, gcKey(tenant))
+                    : List.of(key(tenant), guard, gcKey(tenant), pageKey(tenant));
+            if (!Long.valueOf(1).equals(redis.execute(FINISH, finishKeys, doc, raw, token)))
+                throw new IllegalStateException("document deletion could not be confirmed");
+            return true;
+        } catch (RuntimeException | Error failure) {
+            try {
+                redis.execute(RELEASE, List.of(guard), token);
+            } catch (RuntimeException releaseFailure) {
+                failure.addSuppressed(releaseFailure);
+            }
+            throw failure;
         }
-        return existing;
     }
 
     /** debug-only：SCAN 出所有 {@code rag:docs:*} key。生产别频繁调（keyspace 扫描）。 */

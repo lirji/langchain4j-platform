@@ -474,13 +474,17 @@ public class DocumentService {
                 || !expectedUploadedAt.equals(info.get().uploadedAt()))) {
             throw new ResponseStatusException(HttpStatus.PRECONDITION_FAILED, "文档已更新，请刷新列表后重新确认。");
         }
-        // fail-closed 顺序：【先撤 SpiceDB 关系，再删业务数据】。撤关系抛错则中止（宁留数据不留悬空权限）；
-        // 撤关系成功后即便后续业务删除失败，该文档也已对所有人不可见（安全侧）。默认 Noop。
-        if (!shared) {
-            knowledgeAuthz.onDocumentDeleted(tenantId, docId);
+        // 跨实例也必须先取得同一份快照的删除资格，再撤权并清理；判权期间已换版则不触发任何副作用。
+        boolean removed = registry.removeIfCurrent(info.get(), checkOwnership -> {
+            if (!shared) {
+                checkOwnership.run();
+                knowledgeAuthz.onDocumentDeleted(tenantId, docId);
+            }
+            deleteInternal(info.get(), checkOwnership);
+        });
+        if (!removed) {
+            throw new ResponseStatusException(HttpStatus.PRECONDITION_FAILED, "文档已更新或正在处理，请刷新列表后重新确认。");
         }
-        deleteInternal(info.get());
-        registry.remove(tenantId, docId);
         audit.record(AuditEventType.DOCUMENT_DELETED, Map.of(
                 "docId", docId,
                 "displayName", info.get().displayName(),
@@ -502,7 +506,7 @@ public class DocumentService {
         }
     }
 
-    private void deleteInternal(DocumentInfo info) {
+    private void deleteInternal(DocumentInfo info, Runnable checkOwnership) {
         // 物理痕迹清理（向量库 / 词法镜像 / ES / 图谱）一律【尽力而为】：以 registry 元数据删除为逻辑删除的准绳，
         // 任一物理 sink 失败都不得让整个删除返回 500——单条清理失败只记 WARN（残留孤儿向量/边由运维对账），
         // 保证文档仍能从用户工作区消失。
@@ -511,6 +515,7 @@ public class DocumentService {
         // 实现支持 removeAll(Filter)（正常删）、其“不支持”改抛 UnsupportedFeatureException(extends RuntimeException)、
         // Qdrant 等后端删除失败抛普通 RuntimeException、切换 embedding 维度抛 DimensionMismatchException(extends
         // RuntimeException)——全都漏过原窄 catch 上抛成 500，即“删除 RAG 文档报 500”的根因。故这里收宽到 RuntimeException。
+        checkOwnership.run();
         try {
             Filter filter = Filter.and(
                     metadataKey("tenantId").isEqualTo(info.tenantId()),
@@ -521,21 +526,25 @@ public class DocumentService {
             log.warn("vector store delete failed (best-effort; leaving orphaned vectors) tenant={} docId={}: {}",
                     info.tenantId(), info.docId(), ex.toString());
         }
+        checkOwnership.run();
         documentMirror.removeWhere(seg ->
                 seg.metadata() != null
                         && Objects.equals(info.tenantId(), seg.metadata().getString("tenantId"))
                         && Objects.equals(info.docId(), seg.metadata().getString("docId")));
+        checkOwnership.run();
         segmentIndexer.deleteByDoc(info.tenantId(), info.docId());
         if (graphIngestor != null) {
             // 常规抽取关系用 displayName#index；Obsidian wikilink 直接写 GraphStore，sourceId=docId。
             // 两种来源键都必须随文档生命周期清理，否则删除 vault 笔记后会留下孤儿边。同样尽力而为，
             // JDBC 图谱库（默认 store=jdbc）删除抛 DataAccessException 也不阻断文档删除。
-            try {
-                graphIngestor.removeBySourcePrefix(info.tenantId(), info.displayName() + "#");
-                graphIngestor.removeBySourcePrefix(info.tenantId(), info.docId());
-            } catch (RuntimeException ex) {
-                log.warn("graph store delete failed (best-effort; leaving orphaned edges) tenant={} docId={}: {}",
-                        info.tenantId(), info.docId(), ex.toString());
+            for (String source : List.of(info.displayName() + "#", info.docId())) {
+                checkOwnership.run();
+                try {
+                    graphIngestor.removeBySourcePrefix(info.tenantId(), source);
+                } catch (RuntimeException ex) {
+                    log.warn("graph store delete failed (best-effort; leaving orphaned edges) tenant={} docId={}: {}",
+                            info.tenantId(), info.docId(), ex.toString());
+                }
             }
         }
     }

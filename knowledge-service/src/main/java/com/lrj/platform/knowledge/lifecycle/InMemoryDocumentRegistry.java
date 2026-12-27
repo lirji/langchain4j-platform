@@ -21,13 +21,16 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
 
     private final ConcurrentMap<String, ConcurrentMap<String, DocumentInfo>> map = new ConcurrentHashMap<>();
 
+    // 占用与写入按同一文档串行检查，外部清理期间不持有 ConcurrentHashMap 的桶锁。
+    private final java.util.Set<DocumentInfo> deleting = ConcurrentHashMap.newKeySet();
+
     private final ConcurrentMap<String, ConcurrentMap<String, Long>> cleaned = new ConcurrentHashMap<>();
 
     @Override
     public void put(DocumentInfo info) {
         map.computeIfAbsent(info.tenantId(), k -> new ConcurrentHashMap<>())
                 .compute(info.docId(), (key, current) -> {
-                    if (current != null && current.deleted()) throw new IllegalStateException("document retired");
+                    if (current != null && (current.deleted() || deleting.contains(current))) throw new IllegalStateException("document retired or deleting");
                     return info;
                 });
     }
@@ -37,7 +40,7 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
     public boolean commitVersion(DocumentInfo info) {
         var accepted = new java.util.concurrent.atomic.AtomicBoolean();
         map.computeIfAbsent(info.tenantId(), key -> new ConcurrentHashMap<>()).compute(info.docId(), (key, current) -> {
-            if (current != null && current.deleted()) return current;
+            if (current != null && (current.deleted() || deleting.contains(current))) return current;
             int version = current == null ? 0 : current.version();
             if (version == info.version()) { accepted.set(true); return current; }
             if (version + 1 == info.version()) { accepted.set(true); return info; }
@@ -51,7 +54,7 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
     public boolean retireVersion(String tenantId, String docId, long expectedVersion) {
         var accepted = new java.util.concurrent.atomic.AtomicBoolean();
         map.computeIfAbsent(tenantId, key -> new ConcurrentHashMap<>()).computeIfPresent(docId, (key, current) -> {
-            if (current.version() != expectedVersion) return current;
+            if (deleting.contains(current) || current.version() != expectedVersion) return current;
             accepted.set(true); return current.tombstone();
         });
         return accepted.get();
@@ -72,16 +75,26 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
     }
 
     @Override
-    public Optional<DocumentInfo> remove(String tenantId, String docId) {
-        ConcurrentMap<String, DocumentInfo> tenantMap = map.get(tenantId);
-        if (tenantMap == null) return Optional.empty();
-        var removed = new java.util.concurrent.atomic.AtomicReference<DocumentInfo>();
-        tenantMap.computeIfPresent(docId, (id, value) -> {
-            if (value.deleted()) return value;
-            cleaned.computeIfAbsent(tenantId, ignored -> new ConcurrentHashMap<>()).remove(docId);
-            removed.set(value); return null;
+    public boolean removeIfCurrent(DocumentInfo observed, DeleteCleanup cleanup) {
+        var docs = map.get(observed.tenantId());
+        if (docs == null || observed.deleted()) return false;
+        var acquired = new java.util.concurrent.atomic.AtomicBoolean();
+        docs.computeIfPresent(observed.docId(), (id, current) -> {
+            if (current.equals(observed)) acquired.set(deleting.add(current));
+            return current;
         });
-        return Optional.ofNullable(removed.get());
+        if (!acquired.get()) return false;
+        try {
+            cleanup.run(() -> { });
+            docs.compute(observed.docId(), (id, current) -> {
+                if (!observed.equals(current)) throw new IllegalStateException("document changed during deletion");
+                cleaned.computeIfAbsent(observed.tenantId(), ignored -> new ConcurrentHashMap<>()).remove(id);
+                return null;
+            });
+            return true;
+        } finally {
+            deleting.remove(observed);
+        }
     }
 
     /** 弱一致迭代不会复制全量文档，新增项最迟在下一轮扫描处理。 */
