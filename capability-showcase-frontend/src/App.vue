@@ -123,6 +123,8 @@ onUnmounted(() => {
     <template v-else>
       <a class="skip-link" href="#main-content">跳到主内容</a>
       <AppHeader class="app-header" />
+      <!-- 凭证覆盖提示在正文上方预留真实高度，避免盖住导航、标题或页内操作。 -->
+      <div id="credential-notice" />
 
       <div class="app-body">
         <SideNav
@@ -238,6 +240,10 @@ onUnmounted(() => {
 .app-header {
   position: relative;
   z-index: var(--z-header);
+}
+
+#credential-notice {
+  flex-shrink: 0;
 }
 
 .app-body {

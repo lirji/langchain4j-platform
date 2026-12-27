@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { takeActionKey } from '../../utils/keyboard'
 import { computed, ref } from 'vue'
 import { pageSize } from './pagination'
 const props = defineProps<{ page: number; count: number; label: string; disabled?: boolean; size?: number }>()
@@ -37,7 +38,7 @@ function jump() {
       <input
         :key="page + '-' + last"
         ref="destination"
-        @keydown.enter.prevent="jump"
+        @keydown.enter="takeActionKey($event) && jump()"
         type="number"
         required
         :min="1"

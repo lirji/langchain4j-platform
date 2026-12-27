@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { setActivePinia, createPinia } from 'pinia'
 import { useAuthStore } from '../../stores/auth'
@@ -43,6 +43,7 @@ function jsonRes(status: number, body: unknown): Response {
   } as unknown as Response
 }
 
+enableAutoUnmount(afterEach)
 let router: Router
 
 async function mountLogin(path = '/login') {
@@ -56,7 +57,7 @@ async function mountLogin(path = '/login') {
   })
   router.push(path)
   await router.isReady()
-  return mount(LoginView, { global: { plugins: [router] } })
+  return mount(LoginView, { attachTo: document.body, global: { plugins: [router] } })
 }
 
 beforeEach(() => {
@@ -224,4 +225,18 @@ it('有多个组织时保留用户选择，不默认进入第一个租户', asyn
   const wrapper = await mountLogin('/login')
   expect(wrapper.get<HTMLInputElement>('#login-tenant').element.value).toBe('')
   expect(wrapper.findAll('#tenant-options option')).toHaveLength(2)
+})
+
+it('输入法选词后单独松开回车不触发登录，正常提交使用已确认的组织', async () => {
+  cfgState.oidcEnabled = true
+  const start = vi.spyOn(useAuthStore(), 'startOidcLogin').mockResolvedValue()
+  const view = await mountLogin('/login')
+  const input = view.get('#login-tenant')
+  await input.trigger('keydown', { key: 'Enter', isComposing: true })
+  await input.trigger('compositionend')
+  await input.trigger('keyup', { key: 'Enter' })
+  expect(start).not.toHaveBeenCalled()
+  await view.get('form.lp-oidc').trigger('submit')
+  await view.get('form.lp-oidc').trigger('submit')
+  expect(start).toHaveBeenCalledTimes(1)
 })

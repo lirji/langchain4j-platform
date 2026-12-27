@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { takeActionKey } from '../../utils/keyboard'
 import { computed, ref, useId, watch } from 'vue'
 import { list, states, type Asset } from './assets'
 import { useRead } from './read'
@@ -45,11 +46,6 @@ function search() {
   term.value = text.value.trim()
   page(0)
 }
-function onEnter(event: KeyboardEvent) {
-  if (event.isComposing || event.keyCode === 229) return
-  event.preventDefault()
-  search()
-}
 function page(n: number) {
   offset.value = n
   void options.load()
@@ -78,7 +74,7 @@ function select(id: string) {
         :aria-label="'搜索' + label"
         maxlength="120"
         placeholder="搜索已发布的名称"
-        @keydown.enter="onEnter"
+        @keydown.enter="takeActionKey($event) && search()"
       />
       <button type="button" class="link" @click="search">搜索</button>
       <button type="button" v-if="offset" class="link" @click="page(offset - size)">上一页</button>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { takeActionKey } from '../../utils/keyboard'
 /**
  * 通用「行集 → 表格」展示组件（领域工作台复用）。
  * 输入为一组行对象；列由行键并集推导（或显式传入）。纯展示，横向可滚动、AA 语义化表格。
@@ -267,7 +268,7 @@ function download(onlySelected = false) {
             v-model.trim="name"
             maxlength="30"
             placeholder="视图名称，仅本次会话"
-            @keydown.enter.prevent="saveView"
+            @keydown.enter="takeActionKey($event) && saveView()"
           />
           <button class="link" :disabled="!name" @click="saveView">
             {{ views.has(name) ? '更新视图' : '保存视图' }}

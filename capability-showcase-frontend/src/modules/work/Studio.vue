@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { takeActionKey } from '../../utils/keyboard'
 import { useSearchTarget } from './searchTarget'
 import PendingSearch from './PendingSearch.vue'
 import PageHeading from '../_shared/PageHeading.vue'
@@ -613,7 +614,7 @@ function clearRuns() {
             v-model="search"
             maxlength="120"
             placeholder="按名称跨页搜索"
-            @keydown.enter="!$event.isComposing && searchAll()"
+            @keydown.enter="takeActionKey($event) && searchAll()"
           /><button class="link" @click="searchAll">搜索</button>
         </div>
         <PendingSearch :draft="search" :applied="term" />

@@ -49,7 +49,9 @@ it('迟到的同名业务记录不替换键盘已选能力，输入法确认不�
   await flushPromises()
   expect(view.findAll('.cmdk__record')).toHaveLength(2)
   expect(selected()).toBe(label)
-  await input().trigger('keydown', { key: 'Enter', isComposing: true })
+  for (const init of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }, { ctrlKey: true }]) {
+    await input().trigger('keydown', { key: 'Enter', ...init })
+  }
   expect(push).not.toHaveBeenCalled()
   await input().trigger('keydown', { key: 'Enter' })
   expect(push.mock.calls[0][0]).toContain('/m/workflow/')

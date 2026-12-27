@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useHeaderPanel } from './useHeaderPanel'
 import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
@@ -6,6 +7,7 @@ import { useSessionStore } from '../../stores/session'
 import { AUTH_MODE } from '../../config'
 import ApiKeyInput from './ApiKeyInput.vue'
 
+const { root, trigger, opened, toggle, dismiss, escape } = useHeaderPanel()
 const auth = useAuthStore()
 const session = useSessionStore()
 const router = useRouter()
@@ -34,6 +36,10 @@ async function doLogout(): Promise<void> {
   await auth.logout()
   void router.push({ name: 'login' })
 }
+function clearOverride() {
+  session.clearApiKey()
+  trigger.value?.focus({ preventScroll: true })
+}
 </script>
 
 <template>
@@ -55,44 +61,34 @@ async function doLogout(): Promise<void> {
           <span aria-hidden="true">{{ credBadge.icon }}</span>{{ credBadge.label }}
         </span>
       </span>
+    </template>
+    <RouterLink v-else class="authctl__btn authctl__btn--primary" :to="{ name: 'login' }">登录</RouterLink>
 
-      <details v-if="showApiKeyUi" class="authctl__adv">
-        <summary class="authctl__advbtn" title="高级：直连 API Key">高级</summary>
-        <div class="authctl__panel">
-          <p class="authctl__hint">{{ AUTH_MODE === 'dual' ? '单点登录优先，未登录时才使用 API Key。' : '填写 X-Api-Key 后将覆盖登录会话。' }}</p>
-          <ApiKeyInput />
-        </div>
-      </details>
-
-      <button type="button" class="authctl__btn" @click="doLogout">登出</button>
-
-      <!-- API Key 覆盖登录会话：高对比警告 + 一键清除。 -->
-      <div
-        v-if="session.apiKeyOverridesBearer"
-        class="authctl__warn"
-        role="status"
-        aria-live="polite"
-      >
-        <span class="authctl__warn-text">
-          <span aria-hidden="true">⚠</span>
-          能力请求将用 API Key，账号权限预判暂停（以服务端结果为准）。
-        </span>
-        <button type="button" class="authctl__warn-clear" @click="session.clearApiKey()">
-          清除 Key
-        </button>
+    <div v-if="showApiKeyUi" ref="root" class="authctl__adv" @keydown.esc="escape">
+      <button
+        ref="trigger"
+        type="button"
+        class="authctl__advbtn"
+        :aria-expanded="opened"
+        :aria-controls="opened ? 'key-options' : undefined"
+        :title="session.hasApiKey ? '已设置 API Key，仅保留在内存中' : '设置直连 API Key'"
+        @click="toggle"
+      >{{ auth.isAuthenticated ? '高级' : 'API Key' }}</button>
+      <div v-if="opened" id="key-options" class="authctl__panel" role="group" aria-label="API Key 设置">
+        <p class="authctl__hint">{{ AUTH_MODE === 'dual'
+          ? '单点登录优先，未登录时才使用 API Key。'
+          : auth.isAuthenticated ? '保存后，能力请求将优先使用 API Key。' : '未登录时可用 API Key 直连。' }}</p>
+        <ApiKeyInput @saved="session.apiKeyOverridesBearer && dismiss()" />
       </div>
-    </template>
+    </div>
+    <button v-if="auth.isAuthenticated" type="button" class="authctl__btn" @click="doLogout">登出</button>
 
-    <template v-else>
-      <RouterLink class="authctl__btn authctl__btn--primary" :to="{ name: 'login' }">登录</RouterLink>
-      <details v-if="showApiKeyUi" class="authctl__adv">
-        <summary class="authctl__advbtn" title="高级：直连 API Key">API Key</summary>
-        <div class="authctl__panel">
-          <p class="authctl__hint">未登录也可用 X-Api-Key 直连（老流程）。</p>
-          <ApiKeyInput />
-        </div>
-      </details>
-    </template>
+    <Teleport defer to="#credential-notice">
+      <div v-if="session.apiKeyOverridesBearer" class="authctl__warn" role="status">
+        <span class="authctl__warn-text">能力请求将用 API Key，账号权限预判暂停（以服务端结果为准）。</span>
+        <button type="button" class="authctl__warn-clear" @click="clearOverride">清除 Key</button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -101,13 +97,13 @@ async function doLogout(): Promise<void> {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .authctl__user {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: var(--unit-6);
+  padding: var(--space-1) var(--unit-10);
   font-size: var(--fs-sm);
   color: var(--text);
   background: var(--surface-2);
@@ -127,9 +123,9 @@ async function doLogout(): Promise<void> {
 .authctl__cred {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  margin-left: 2px;
-  padding: 1px 7px;
+  gap: var(--space-1);
+  margin-left: var(--unit-2);
+  padding: var(--unit-2) var(--space-2);
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
   border-radius: var(--radius-pill);
@@ -149,8 +145,9 @@ async function doLogout(): Promise<void> {
   background: var(--neutral-soft);
   border: 1px solid var(--neutral-border);
 }
+.authctl__advbtn,
 .authctl__btn {
-  padding: 6px 10px;
+  padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: var(--surface-2);
@@ -159,6 +156,7 @@ async function doLogout(): Promise<void> {
   cursor: pointer;
   text-decoration: none;
 }
+.authctl__advbtn:hover,
 .authctl__btn:hover {
   color: var(--text);
   background: var(--surface-3);
@@ -171,27 +169,20 @@ async function doLogout(): Promise<void> {
 .authctl__adv {
   position: relative;
 }
-.authctl__advbtn {
-  list-style: none;
-  padding: 6px 10px;
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  cursor: pointer;
-  user-select: none;
-}
-.authctl__advbtn::-webkit-details-marker {
-  display: none;
+.authctl__advbtn[aria-expanded='true'] {
+  color: var(--primary);
+  border-color: var(--primary);
 }
 .authctl__panel {
   position: absolute;
   right: 0;
-  top: calc(100% + 6px);
+  top: calc(100% + var(--unit-6));
   z-index: var(--z-popover);
-  width: 320px;
-  max-width: 80vw;
+  width: min(var(--credential-panel-w), calc(100vw - 2 * var(--page-px)));
+  max-height: calc(100dvh - var(--header-h) - var(--space-3) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-2);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -205,34 +196,27 @@ async function doLogout(): Promise<void> {
   font-size: var(--fs-xs);
   color: var(--text-subtle);
 }
-/* API Key 覆盖警告条：高对比 warning，落于身份区下方（popover 层，不挤压顶栏布局） */
+/* 在正文上方占一行，打开其他顶栏面板也能按原来的位置找到清除入口。 */
 .authctl__warn {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: var(--z-popover);
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  width: 360px;
-  max-width: 86vw;
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--fs-xs);
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--page-px);
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--warning);
   background: var(--warning-soft);
-  border: 1px solid var(--warning-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-lg);
+  border-bottom: 1px solid var(--warning-border);
 }
 .authctl__warn-text {
-  flex: 1;
   min-width: 0;
 }
 .authctl__warn-clear {
-  flex-shrink: 0;
-  padding: 4px 10px;
-  font-size: var(--fs-xs);
+  flex: none;
+  min-height: var(--control-h-sm);
+  padding: var(--space-1) var(--unit-10);
+  font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--danger);
   background: var(--surface);
@@ -243,9 +227,9 @@ async function doLogout(): Promise<void> {
 .authctl__warn-clear:hover {
   background: var(--danger-soft);
 }
-
-/* 手机档：身份 chip 收敛（藏租户段，保留用户名，租户仍在 title）；
-   浮层（高级面板/覆盖警告条）宽度钳到视口内 */
+@media (pointer: coarse) {
+  .authctl__warn-clear { min-height: var(--nav-touch-min); }
+}
 @media (max-width: 640px) {
   .authctl { white-space: nowrap; }
   .authctl__name { overflow: hidden; text-overflow: ellipsis; max-width: 15vw; }
@@ -254,13 +238,11 @@ async function doLogout(): Promise<void> {
   .authctl__sep {
     display: none;
   }
-  .authctl__panel,
-  .authctl__warn {
+  .authctl__panel {
     position: fixed;
-    top: calc(var(--header-h) + 4px);
+    top: calc(var(--header-h) + var(--space-1));
     right: var(--page-px);
     white-space: normal;
-    max-width: calc(100vw - 2 * var(--page-px));
   }
 }
 </style>

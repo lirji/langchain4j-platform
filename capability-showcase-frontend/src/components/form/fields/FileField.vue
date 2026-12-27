@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { takeActionKey } from '../../../utils/keyboard'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { formatBytes } from '../../../utils/json'
 
@@ -71,8 +72,8 @@ function clear(): void {
       :aria-invalid="invalid || undefined"
       tabindex="0"
       @click="inputEl?.click()"
-      @keydown.enter.prevent="inputEl?.click()"
-      @keydown.space.prevent="inputEl?.click()"
+      @keydown.enter="takeActionKey($event) && inputEl?.click()"
+      @keydown.space="takeActionKey($event) && inputEl?.click()"
       @dragover.prevent="dragging = true"
       @dragleave.prevent="dragging = false"
       @drop.prevent="onDrop"

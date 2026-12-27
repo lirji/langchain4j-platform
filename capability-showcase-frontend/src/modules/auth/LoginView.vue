@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { guardFormEnter } from '../../utils/keyboard'
+import { useAuthFeedback } from './useAuthFeedback'
 import WorkspaceCover from './WorkspaceCover.vue'
 import Brand from '../../components/common/Brand.vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
@@ -23,7 +25,7 @@ const passwordEl = ref<HTMLInputElement | null>(null)
 const showPassword = ref(false)
 const submitting = ref(false)
 const pending = ref<string | null>(null) // 正在一键登录的演示账号
-const errorMsg = ref('')
+const { errorMsg, errorEl, reportError } = useAuthFeedback()
 const casdoorBusy = ref(false) // 正在跳转 Casdoor
 
 const busy = computed(() => submitting.value || pending.value !== null)
@@ -41,7 +43,7 @@ async function casdoorLogin(): Promise<void> {
   if (casdoorBusy.value) return
   errorMsg.value = ''
   if (!hasOidcTenants.value) {
-    errorMsg.value = '当前未配置可用租户，请联系管理员'
+    reportError('当前未配置可用租户，请联系管理员')
     return
   }
 
@@ -49,7 +51,7 @@ async function casdoorLogin(): Promise<void> {
   try {
     allowedTenant = validateTenantSelection(tenant.value, CASDOOR_TENANTS)
   } catch (e) {
-    errorMsg.value = loginErrorText(e)
+    reportError(loginErrorText(e))
     return
   }
 
@@ -58,7 +60,7 @@ async function casdoorLogin(): Promise<void> {
     await auth.startOidcLogin(allowedTenant, sanitizeInternalPath(route.query.redirect) ?? '/')
   } catch (e) {
     casdoorBusy.value = false
-    errorMsg.value = loginErrorText(e)
+    reportError(loginErrorText(e))
   }
 }
 
@@ -70,7 +72,7 @@ onMounted(() => {
   tenant.value = launch.tenant
 
   if (!hasOidcTenants.value) {
-    errorMsg.value = '当前未配置可用租户，请联系管理员'
+    reportError('当前未配置可用租户，请联系管理员')
     return
   }
 
@@ -78,14 +80,14 @@ onMounted(() => {
   try {
     allowedTenant = validateTenantSelection(launch.tenant, CASDOOR_TENANTS)
   } catch (e) {
-    errorMsg.value = loginErrorText(e)
+    reportError(loginErrorText(e))
     return
   }
 
   casdoorBusy.value = true
   void auth.startOidcLogin(allowedTenant, launch.returnTo).catch((e: unknown) => {
     casdoorBusy.value = false
-    errorMsg.value = loginErrorText(e)
+    reportError(loginErrorText(e))
   })
 })
 
@@ -122,16 +124,17 @@ async function doLogin(u: string, p: string): Promise<void> {
 }
 
 async function submit(): Promise<void> {
+  if (busy.value) return
   errorMsg.value = ''
   if (!username.value.trim() || !password.value) {
-    errorMsg.value = '请输入用户名和密码。'
+    reportError('请输入用户名和密码。')
     return
   }
   submitting.value = true
   try {
     await doLogin(username.value, password.value)
   } catch (e) {
-    errorMsg.value = loginErrorText(e)
+    reportError(loginErrorText(e))
   } finally {
     submitting.value = false
   }
@@ -151,7 +154,7 @@ async function demoLogin(u: string): Promise<void> {
   try {
     await doLogin(u, DEMO_PASSWORD)
   } catch (e) {
-    errorMsg.value = loginErrorText(e)
+    reportError(loginErrorText(e))
   } finally {
     pending.value = null
   }
@@ -172,51 +175,49 @@ async function demoLogin(u: string): Promise<void> {
           <p class="lp-subtitle">{{ OIDC_ENABLED ? '确认组织后，前往 Casdoor 完成身份验证。' : '登录后查看你的应用、知识库与任务。' }}</p>
 
           <!-- Casdoor OIDC 登录（oidc/dual 模式）：先选租户(org)，再整页跳转 IdP（方案C shared app）。 -->
-          <label v-if="OIDC_ENABLED" for="login-tenant" class="lp-label">租户 / 组织名</label>
-          <div v-if="OIDC_ENABLED" class="lp-input-wrap">
-
-            <input
-              id="login-tenant"
-              v-model="tenant"
-              class="lp-input"
-              type="text"
-              autocomplete="organization"
-              placeholder="租户 / 组织名（如 acme）"
+          <form v-if="OIDC_ENABLED" class="lp-oidc" @keydown.enter="guardFormEnter" @submit.prevent="casdoorLogin">
+            <label for="login-tenant" class="lp-label">租户 / 组织名</label>
+            <div class="lp-input-wrap">
+              <input
+                id="login-tenant"
+                v-model="tenant"
+                class="lp-input"
+                type="text"
+                autocomplete="organization"
+                placeholder="租户 / 组织名（如 acme）"
+                :disabled="casdoorBusy || !hasOidcTenants"
+                :list="CASDOOR_TENANTS.length > 1 ? 'tenant-options' : undefined"
+                :aria-describedby="hasOidcTenants ? 'login-tenant-help' : undefined"
+                :aria-invalid="errorMsg && !CASDOOR_TENANTS.includes(tenant.trim()) ? true : undefined"
+                spellcheck="false"
+                @input="errorMsg = ''"
+              />
+            </div>
+            <datalist v-if="CASDOOR_TENANTS.length > 1" id="tenant-options">
+              <option v-for="org in CASDOOR_TENANTS" :key="org" :value="org" />
+            </datalist>
+            <p v-if="hasOidcTenants" id="login-tenant-help" class="lp-tenant-help">
+              当前可用租户：{{ CASDOOR_TENANTS.join('、') }}
+            </p>
+            <div v-if="!hasOidcTenants" class="lp-error" role="alert">
+              <span aria-hidden="true">⚠️</span><span>当前未配置可用租户，请联系管理员</span>
+            </div>
+            <button
+              type="submit"
+              class="lp-btn lp-btn--casdoor"
               :disabled="casdoorBusy || !hasOidcTenants"
-              :list="CASDOOR_TENANTS.length > 1 ? 'tenant-options' : undefined"
-              :aria-describedby="hasOidcTenants ? 'login-tenant-help' : undefined"
-              :aria-invalid="errorMsg && !CASDOOR_TENANTS.includes(tenant.trim()) ? true : undefined"
-              spellcheck="false"
-              @input="errorMsg = ''"
-              @keyup.enter="casdoorLogin"
-            />
-          </div>
-          <datalist v-if="OIDC_ENABLED && CASDOOR_TENANTS.length > 1" id="tenant-options">
-            <option v-for="org in CASDOOR_TENANTS" :key="org" :value="org" />
-          </datalist>
-          <p v-if="OIDC_ENABLED && hasOidcTenants" id="login-tenant-help" class="lp-tenant-help">
-            当前可用租户：{{ CASDOOR_TENANTS.join('、') }}
-          </p>
-          <div v-if="OIDC_ENABLED && !hasOidcTenants" class="lp-error" role="alert">
-            <span aria-hidden="true">⚠️</span><span>当前未配置可用租户，请联系管理员</span>
-          </div>
-          <button
-            v-if="OIDC_ENABLED"
-            type="button"
-            class="lp-btn lp-btn--casdoor"
-            :disabled="casdoorBusy || !hasOidcTenants"
-            @click="casdoorLogin"
-          >
-            <span v-if="casdoorBusy" class="lp-spin" aria-hidden="true" />
-            {{ casdoorBusy ? '正在跳转 Casdoor…' : '用 Casdoor 登录' }}
-          </button>
+            >
+              <span v-if="casdoorBusy" class="lp-spin" aria-hidden="true" />
+              {{ casdoorBusy ? '正在跳转 Casdoor…' : '用 Casdoor 登录' }}
+            </button>
+          </form>
           <div v-if="OIDC_ENABLED && showLegacyForm" class="lp-divider"><span>或用账号密码登录</span></div>
 
-          <div v-if="errorMsg" class="lp-error" role="alert">
+          <div v-if="errorMsg" ref="errorEl" class="lp-error" role="alert" tabindex="-1">
             <span aria-hidden="true">⚠️</span><span>{{ errorMsg }}</span>
           </div>
 
-          <form v-if="showLegacyForm" class="lp-fields" @submit.prevent="submit">
+          <form v-if="showLegacyForm" class="lp-fields" @keydown.enter="guardFormEnter" @submit.prevent="submit">
             <div class="lp-field">
               <label class="lp-label" for="login-username">用户名</label>
               <div class="lp-input-wrap">

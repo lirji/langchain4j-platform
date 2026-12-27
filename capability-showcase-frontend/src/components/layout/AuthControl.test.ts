@@ -3,6 +3,9 @@ import { mount } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { setActivePinia, createPinia } from 'pinia'
 import { useAuthStore } from '../../stores/auth'
+import { nextTick } from 'vue'
+import { useCatalogStore } from '../../stores/catalog'
+import { useUiStore } from '../../stores/ui'
 import { useSessionStore } from '../../stores/session'
 import AuthControl from './AuthControl.vue'
 
@@ -23,11 +26,11 @@ function makeRouter(): Router {
   })
 }
 
-async function mountAuth() {
+async function mountAuth(attach = false) {
   const router = makeRouter()
   router.push('/')
   await router.isReady()
-  const wrapper = mount(AuthControl, { global: { plugins: [router] } })
+  const wrapper = mount(AuthControl, { attachTo: attach ? document.body : undefined, global: { plugins: [router], stubs: { teleport: true } } })
   return { wrapper, router }
 }
 
@@ -65,4 +68,76 @@ describe('AuthControl', () => {
     expect(session.hasApiKey).toBe(false)
     expect(wrapper.find('.authctl__warn').exists()).toBe(false)
   })
+})
+
+it('凭证输入在选词、空值和取消时保留原选择，逐层退出时返回可见入口', async () => {
+  const catalog = useCatalogStore()
+  const lookup = vi.spyOn(catalog, 'refreshLive').mockResolvedValue()
+  const session = useSessionStore()
+  const { wrapper } = await mountAuth(true)
+  const trigger = wrapper.get<HTMLButtonElement>('.authctl__advbtn')
+  try {
+    await trigger.trigger('click')
+    await wrapper.get('.apikey__chip').trigger('click')
+    const input = wrapper.get<HTMLInputElement>('.apikey__input')
+    await input.setValue('   ')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.find('.apikey__input').exists()).toBe(true)
+    await input.setValue('fixture-only')
+    for (const init of [{ isComposing: true }, { keyCode: 229 }, { ctrlKey: true }, { repeat: true }]) {
+      await input.trigger('keydown', { key: 'Enter', ...init })
+      await input.trigger('keydown', { key: 'Escape', ...init })
+      expect(input.element.value).toBe('fixture-only')
+      expect(session.hasApiKey).toBe(false)
+      expect(document.activeElement).toBe(input.element)
+    }
+    await input.trigger('keydown', { key: 'Escape' })
+    await nextTick()
+    expect(document.activeElement).toBe(wrapper.get('.apikey__chip').element)
+    await wrapper.get('.apikey__chip').trigger('keydown', { key: 'Escape' })
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger.element)
+    expect(lookup).not.toHaveBeenCalled()
+  } finally {
+    wrapper.unmount()
+    lookup.mockRestore()
+  }
+})
+
+it('保存后显示账号覆盖提示，只触发一次加载，清除后返回高级入口，浮层互斥', async () => {
+  const auth = useAuthStore()
+  auth.accessToken = 'local-only'
+  auth.user = { username: 'sample', tenant: 'acme', scopes: ['chat'] }
+  const lookup = vi.spyOn(useCatalogStore(), 'refreshLive').mockResolvedValue()
+  const { wrapper, router } = await mountAuth(true)
+  const trigger = wrapper.get<HTMLButtonElement>('.authctl__advbtn')
+  try {
+    await trigger.trigger('click')
+    await wrapper.get('.apikey__chip').trigger('click')
+    const input = wrapper.get<HTMLInputElement>('.apikey__input')
+    await input.setValue('fixture-only')
+    await input.trigger('keydown', { key: 'Enter' })
+    await nextTick()
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(lookup).toHaveBeenCalledOnce()
+    expect(wrapper.text()).not.toContain('fixture-only')
+    expect(wrapper.get('.authctl__warn').text()).toContain('账号权限预判暂停')
+    await wrapper.get('.authctl__warn-clear').trigger('click')
+    await nextTick()
+    expect(document.activeElement).toBe(trigger.element)
+    expect(useSessionStore().hasApiKey).toBe(false)
+    await trigger.trigger('click')
+    await wrapper.get('.apikey__chip').trigger('click')
+    useUiStore().openCmdk()
+    await nextTick()
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger.element)
+    useUiStore().closeCmdk()
+    await trigger.trigger('click')
+    await router.push('/login')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+  } finally {
+    wrapper.unmount()
+    lookup.mockRestore()
+  }
 })

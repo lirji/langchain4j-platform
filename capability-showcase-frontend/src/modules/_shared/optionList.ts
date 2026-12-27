@@ -1,4 +1,5 @@
 import type { ObjectDirective } from 'vue'
+import { isPlainKey } from '../../utils/keyboard'
 
 // 用于独立单选列表。方向键只浏览候选，Enter 和空格由原生按钮确认，避免浏览时发起详情请求。
 function options(list: HTMLElement) {
@@ -13,7 +14,7 @@ function sync(list: HTMLElement, focused: Element | null = document.activeElemen
 }
 
 function move(event: KeyboardEvent) {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return
+  if (!isPlainKey(event)) return
   const list = event.currentTarget as HTMLElement
   const items = options(list)
   const index = items.findIndex(item => item === event.target)

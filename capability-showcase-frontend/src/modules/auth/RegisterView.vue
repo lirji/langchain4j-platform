@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { guardFormEnter } from '../../utils/keyboard'
+import { useAuthFeedback } from './useAuthFeedback'
 import WorkspaceCover from './WorkspaceCover.vue'
 import Brand from '../../components/common/Brand.vue'
 /**
@@ -21,7 +23,7 @@ const password = ref('')
 const confirm = ref('')
 const showPassword = ref(false)
 const submitting = ref(false)
-const errorMsg = ref('')
+const { errorMsg, errorEl, reportError } = useAuthFeedback()
 
 /** 注册是否开放（未探测 / 关闭均视为不可用，fail-closed）。 */
 const registrationEnabled = computed(() => auth.publicConfig?.registrationEnabled === true)
@@ -40,18 +42,19 @@ function registerErrorText(e: unknown): string {
 }
 
 async function submit(): Promise<void> {
+  if (submitting.value || !registrationEnabled.value) return
   errorMsg.value = ''
   const u = username.value.trim()
   if (!u) {
-    errorMsg.value = '请输入用户名。'
+    reportError('请输入用户名。')
     return
   }
   if (password.value.length < passwordMin.value || password.value.length > passwordMax.value) {
-    errorMsg.value = `${passwordRule.value}。`
+    reportError(`${passwordRule.value}。`)
     return
   }
   if (password.value !== confirm.value) {
-    errorMsg.value = '两次输入的密码不一致。'
+    reportError('两次输入的密码不一致。')
     return
   }
   submitting.value = true
@@ -59,7 +62,7 @@ async function submit(): Promise<void> {
     await auth.register(u, password.value)
     await router.replace('/')
   } catch (e) {
-    errorMsg.value = registerErrorText(e)
+    reportError(registerErrorText(e))
   } finally {
     submitting.value = false
   }
@@ -85,11 +88,11 @@ async function submit(): Promise<void> {
           </div>
 
           <template v-else>
-            <div v-if="errorMsg" class="lp-error" role="alert">
+            <div v-if="errorMsg" ref="errorEl" class="lp-error" role="alert" tabindex="-1">
               <span aria-hidden="true">⚠️</span><span>{{ errorMsg }}</span>
             </div>
 
-            <form class="lp-fields" @submit.prevent="submit">
+            <form class="lp-fields" @keydown.enter="guardFormEnter" @submit.prevent="submit">
               <div class="lp-field">
                 <label class="lp-label" for="reg-username">用户名</label>
                 <div class="lp-input-wrap">
