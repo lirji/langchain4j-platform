@@ -101,6 +101,7 @@ async function select(key: Tab, position = 0, submitted?: string) {
   target.value = ''
   editRow.value = undefined
   message.value = ''
+  detailError.value = ''
   tab.value = key
   offset.value = position
   void load()
@@ -223,6 +224,13 @@ async function switchMembership(next: boolean) {
 }
 const endpoint = () => '/auth/admin/' + tab.value + '/' + encodeURIComponent(target.value)
 const editor = ref<HTMLElement>()
+const detailError = ref('')
+const retryDetail = ref<HTMLButtonElement>()
+const grantFilter = ref<HTMLInputElement>()
+function clearFilter() {
+  filter.value = ''
+  grantFilter.value?.focus()
+}
 const recordColumn = computed(
   () => ({ users: '账号', groups: '用户组', roles: '角色', tenants: '租户' })[tab.value],
 )
@@ -248,7 +256,8 @@ async function openRow(name: string, refresh = false) {
   const add = added.value,
     remove = removed.value
   const previous = baseline.value
-  filter.value = ''
+  if (!refresh) filter.value = ''
+  detailError.value = ''
   message.value = ''
   if (!name) {
     target.value = ''
@@ -263,9 +272,9 @@ async function openRow(name: string, refresh = false) {
   if (!refresh) editRow.value = undefined
   try {
     const row = await governanceJson<Entry>(endpoint(), ctx)
-    const current = row[field.value]
-    if (entryName(row) != null && entryName(row) !== name)
+    if (!row || entryName(row) !== name)
       throw new Error('返回的目录记录与选择不一致，请重新查询。')
+    const current = row[field.value]
     const options =
       field.value === 'scopes'
         ? SCOPE_ALLOWLIST
@@ -273,7 +282,11 @@ async function openRow(name: string, refresh = false) {
             (v) => (v.name ? [v.name] : []),
           )
     if (signal.aborted) return
-    if (!Number.isSafeInteger(row.version) || !Array.isArray(current))
+    if (
+      !Number.isSafeInteger(row.version) ||
+      !Array.isArray(current) ||
+      current.some((item) => typeof item !== 'string' || !item.trim())
+    )
       throw new Error('详情缺少版本或授权列表，请重新读取。')
     // 只保留手动增删的项目，避免完整旧草稿覆盖他人刚加入的授权。
     picked.value = refresh
@@ -290,9 +303,18 @@ async function openRow(name: string, refresh = false) {
         list(previous.filter((x) => !current.includes(x))) +
         '。已保留你的增删，请重新核对。'
   } catch (e) {
-    if (!signal.aborted) message.value = humanizeError(e)
+    if (!signal.aborted) {
+      // 重读失败时保留原基线和手动增删，不能继续按未核实的版本提交。
+      blocked.value = true
+      detailError.value = humanizeError(e)
+    }
   } finally {
     writing.value = false
+  }
+  await nextTick()
+  if (!signal.aborted && document.activeElement === document.body) {
+    if (detailError.value) retryDetail.value?.focus()
+    else editor.value?.focus()
   }
 }
 async function commit() {
@@ -498,7 +520,8 @@ async function commit() {
               <small>{{ impact }}</small>
               <div class="line">
                 <strong>已选 {{ picked.length }} / {{ choices.length }} 项</strong
-                ><input type="search" v-model="filter" aria-label="筛选授权选项" :placeholder="'搜索' + label" />
+                ><input ref="grantFilter" type="search" v-model="filter" aria-label="筛选授权选项" :placeholder="'搜索' + label" />
+                <button v-if="filter" class="link" type="button" @click="clearFilter">清除授权筛选</button>
               </div>
               <div class="grant-grid">
                 <label
@@ -533,13 +556,22 @@ async function commit() {
             />
             <div class="row">
               <button class="btn btn--primary" :disabled="!dirty || blocked" @click="commit">确认更新</button
-              ><button class="link" @click="openRow(target, true)">重读详情</button>
+              ><button v-if="!detailError" class="link" @click="openRow(target, true)">重读详情</button>
               <button class="link" v-if="dirty" @click="picked = [...baseline]">还原选择</button>
             </div>
           </div>
         </fieldset>
       </template>
-      <p role="status" :class="{ problem: blocked && editRow }">
+      <div v-if="detailError" class="problem stack" role="alert">
+        <p>{{ tabs[tab] }}「{{ target }}」的{{ label }}读取失败。{{ detailError }}</p>
+        <p v-if="editRow">当前显示上次读取的内容，已保留你的选择。重试成功后请核对变更。</p>
+        <div class="row">
+          <button ref="retryDetail" type="button" class="btn btn--ghost" @click="openRow(target, !!editRow)">
+            重试详情
+          </button>
+        </div>
+      </div>
+      <p v-else-if="writing || message" role="status" :class="{ problem: blocked && editRow }">
         {{ writing ? '正在处理，请稍候…' : message }}
       </p>
       <p v-if="busy">正在读取…</p>
