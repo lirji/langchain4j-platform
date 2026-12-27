@@ -7,6 +7,7 @@ import './styles/workspace.css'
 import App from './App.vue'
 import { router } from './router'
 import { useAuthStore } from './stores/auth'
+import { useUiStore } from './stores/ui'
 import { onRemoteLogout } from './utils/authChannel'
 import { REQUIRE_LOGIN, OIDC_ENABLED, CASDOOR_SILENT_PATH } from './config'
 
@@ -14,6 +15,8 @@ async function bootstrap(): Promise<void> {
   const app = createApp(App)
   const pinia = createPinia()
   app.use(pinia)
+  // 恢复登录态可能要等待网络，先应用设备上的主题与密度偏好。
+  useUiStore(pinia)
 
   // 多标签登出同步：其它标签登出 → 本标签清态（不重定向；下次请求 401 → 会话过期模态）。
   onRemoteLogout(() => useAuthStore(pinia).clearFromRemoteLogout())

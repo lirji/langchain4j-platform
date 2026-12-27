@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { executionShortcut } from '../../utils/executionShortcut'
 import { computed, nextTick, onMounted, ref, toRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { Capability, ParamSpec } from '../../types/catalog'
@@ -286,13 +287,9 @@ async function releaseReceipt() {
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-    e.preventDefault()
-    if (!run.running.value && gate.value.allowed) void execute()
-  } else if (e.key === 'Escape' && run.running.value) {
-    e.preventDefault()
-    run.abort()
-  }
+  const action = executionShortcut(e, run.running.value)
+  if (action === 'run') void execute()
+  if (action === 'stop') run.abort()
 }
 </script>
 

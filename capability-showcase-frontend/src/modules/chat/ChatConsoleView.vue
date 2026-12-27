@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { executionShortcut } from '../../utils/executionShortcut'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useCatalogStore } from '../../stores/catalog'
 import { useSessionStore } from '../../stores/session'
@@ -559,10 +560,9 @@ const starters = computed(() => {
   return out.slice(0, 3)
 })
 function onComposerKey(e: KeyboardEvent): void {
-  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-    e.preventDefault()
-    void send()
-  }
+  const action = executionShortcut(e, working.value)
+  if (action === 'run') void send()
+  if (action === 'stop') stop()
 }
 
 // ── 导出对话 ──

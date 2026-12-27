@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { hasOpenDialog } from '../../composables/useFocusTrap'
 import Drawer from '../../modules/work/Drawer.vue'
 
+const emit = defineEmits<{ opening: [] }>()
 const route = useRoute()
 const query = ref('')
 const input = ref<HTMLInputElement>()
@@ -20,6 +21,7 @@ watch([() => route.fullPath, useKnowledgeScope()], close, { flush: 'sync' })
 async function open() {
   const main = document.getElementById('main-content')
   if (!main || hasOpenDialog()) return
+  emit('opening')
   // 只在用户打开时读取本页可见标题，避免保留其他页面或账号的内容。
   const headings = main.querySelectorAll<HTMLElement>('h2, h3, button .wb-sec__title')
   entries.value = [{ title: '回到页首', el: main }]

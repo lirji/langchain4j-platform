@@ -10,6 +10,7 @@
  *
  * 深链（capId 存在）沿用通用 CapabilityRunner。执行统一经 useCapabilityRun（内部走 executionGate + runCapability）。
  */
+import { executionShortcut } from '../../utils/executionShortcut'
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useCatalogStore } from '../../stores/catalog'
@@ -174,10 +175,9 @@ function stop(): void {
   run.abort()
 }
 function onComposerKey(e: KeyboardEvent): void {
-  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-    e.preventDefault()
-    void send()
-  }
+  const action = executionShortcut(e, run.running.value)
+  if (action === 'run') void send()
+  if (action === 'stop') stop()
 }
 
 // ── 结果解析（不臆造字段：探测常见键，缺失即 ResponseViewer 兜底）──

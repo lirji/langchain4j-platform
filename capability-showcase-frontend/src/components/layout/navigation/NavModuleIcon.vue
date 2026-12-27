@@ -19,7 +19,26 @@ defineProps<{ name: string }>()
     stroke-linejoin="round"
     aria-hidden="true"
   >
-    <path v-if="name === 'bell'" d="M18 9a6 6 0 0 0-12 0c0 5-2 5-2 8h16c0-3-2-3-2-8M10 20q2 2 4 0" />
+    <path v-if="name === 'outline'" d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11" />
+    <path v-else-if="name === 'external'" d="M10 5H4v15h15v-6M14 4h6v6m0-6L10 14" />
+    <template v-else-if="name === 'keyboard'">
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+      <path d="M6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8" />
+    </template>
+    <template v-else-if="name === 'help'">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1.2-1.5 2.4m0 3.1v.1" />
+    </template>
+    <path v-else-if="name === 'dark'" d="M20 14a8 8 0 0 1-10-10 8.5 8.5 0 1 0 10 10Z" />
+    <template v-else-if="name === 'light'">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+    </template>
+    <template v-else-if="name === 'system'">
+      <rect x="3" y="4" width="18" height="13" rx="2" />
+      <path d="M12 17v3m-4 0h8" />
+    </template>
+    <path v-else-if="name === 'bell'" d="M18 9a6 6 0 0 0-12 0c0 5-2 5-2 8h16c0-3-2-3-2-8M10 20q2 2 4 0" />
     <path v-else-if="name === 'pulse'" d="M2 12h5l3-8 4 16 3-8h5" />
     <path v-else-if="name === 'refresh'" d="M20 10a8 8 0 1 0 0 5M20 4v6h-6" />
     <path v-else-if="name === 'upload'" d="M4 15v5h16v-5M12 15V4m-5 5 5-5 5 5" />

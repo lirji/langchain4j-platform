@@ -16,6 +16,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   localStorage.clear()
 })
 
@@ -93,5 +94,44 @@ describe('ui store · 移动抽屉（sidebarOpen，仅内存）', () => {
     ui.setSidebarOpen(true)
     ui.setSidebarOpen(true)
     expect(ui.sidebarOpen).toBe(true)
+  })
+})
+
+
+describe('ui store · 主题偏好', () => {
+  it('跟随系统立即换色，固定主题不受影响，切回使用最新值并清理监听', () => {
+    const media = new EventTarget()
+    const change = (matches: boolean) => media.dispatchEvent(Object.assign(new Event('change'), { matches }))
+    const remove = vi.spyOn(media, 'removeEventListener')
+    vi.stubGlobal('matchMedia', () => Object.assign(media, { matches: false }))
+    localStorage.setItem('showcase.theme', 'system')
+    const ui = freshStore()
+    const page = document.documentElement
+    expect(page.dataset.theme).toBe('light')
+    change(true)
+    expect(ui.effectiveTheme).toBe('dark')
+    expect(page.dataset.theme).toBe('dark')
+    expect(localStorage.getItem('showcase.theme')).toBe('system')
+    ui.setTheme('light')
+    change(false)
+    change(true)
+    expect(page.dataset.theme).toBe('light')
+    ui.setTheme('system')
+    expect(page.dataset.theme).toBe('dark')
+    ui.$dispose()
+    expect(remove).toHaveBeenCalledWith('change', expect.any(Function))
+    change(false)
+    expect(page.dataset.theme).toBe('dark')
+  })
+
+  it('存储不可写且无媒体查询时仍可切换，跟随系统回退默认浅色', () => {
+    vi.stubGlobal('matchMedia', undefined)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('不可用') })
+    const ui = freshStore()
+    ui.setTheme('dark')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    ui.setTheme('system')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    ui.$dispose()
   })
 })

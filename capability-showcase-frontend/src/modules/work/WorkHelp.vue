@@ -90,9 +90,9 @@ watch(
   () => route.path,
   () => (shown.value = false),
 )
+defineExpose({ open: () => { shown.value = true } })
 </script>
 <template>
-  <button type="button" class="help" @click="shown = true">使用帮助</button>
   <Drawer v-if="shown" title="使用帮助" @close="shown = false"
     ><div class="stack">
       <h2>{{ guide[0] }}</h2>
@@ -108,16 +108,3 @@ watch(
     </div></Drawer
   >
 </template>
-<style scoped>
-.help {
-  border: none;
-  background: none;
-  color: var(--text-muted);
-  font: inherit;
-  cursor: pointer;
-  padding: 12px;
-}
-.help:hover {
-  color: var(--primary);
-}
-</style>
