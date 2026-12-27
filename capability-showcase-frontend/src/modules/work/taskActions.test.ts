@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
-import { buttonByText, cleanup, jsonResponse, setupCatalog } from '../../test/interactionHarness'
+import { buttonByText, cleanup, deferred, jsonResponse, setupCatalog } from '../../test/interactionHarness'
 import { submitTaskAction, supportsRetry } from './taskActions'
 import Tasks from './Tasks.vue'
 
@@ -42,7 +42,7 @@ async function openTasks(url = '/work/tasks?status=FAILED&id=source') {
     routes: [{ path: '/:pathMatch(.*)*', component: Tasks }],
   })
   await router.push(url)
-  const view = mount(Tasks, { global: { plugins: [router] } })
+  const view = mount(Tasks, { attachTo: document.body, global: { plugins: [router] } })
   await flushPromises()
   return { router, view }
 }
@@ -104,6 +104,7 @@ it('批量操作区分已确认、待核对和跳过，按回执链接原任务�
     expect(view.get<HTMLInputElement>('[aria-label="选择任务 ' + id + '"]').element.checked).toBe(id === 'busy')
   }
   expect(view.get('[data-receipt="new"]').attributes('href')).toContain('id=new')
+  expect(document.activeElement).toBe(view.get('.receipts [role=status]').element)
   expect(view.get('[data-receipt="bad"]').attributes('href')).toContain('id=bad')
   view.unmount()
 })
@@ -186,4 +187,125 @@ it('同一任务重复出现时不开放批量操作，恢复后只列一次', a
   await flushPromises()
   expect(view.findAll('[aria-label="选择任务 source"]')).toHaveLength(1)
   view.unmount()
+})
+
+it.each([true, false])('操作后不在当前筛选内，关闭详情把焦点交给相邻项或空结果，仍有其他项 %s', async hasOther => {
+  setupCatalog()
+  let state = 'RUNNING'
+  const current = () => ({ ...job, kind: 'report', status: state })
+  const next = { ...current(), taskId: 'next' }
+  vi.stubGlobal('confirm', () => true)
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'DELETE') {
+      state = 'CANCELLED'
+      return jsonResponse({ taskId: 'source', cancelled: true })
+    }
+    return jsonResponse(url.endsWith('/source') ? current() : [current(), ...(hasOther ? [next] : [])])
+  })
+  const { view, router } = await openTasks('/work/tasks?id=source&status=active')
+  try {
+    await buttonByText(view, '取消任务').trigger('click')
+    await flushPromises()
+    const status = view.get('dialog [role=status]')
+    expect(status.text()).toContain('取消回执')
+    expect(document.activeElement).toBe(status.element)
+    expect(view.find('[data-task=source]').exists()).toBe(false)
+    await router.replace('/work/tasks?status=active')
+    await flushPromises()
+    expect(document.activeElement).toBe(view.get(hasOther ? '[data-task=next]' : '.empty').element)
+  } finally {
+    view.unmount()
+  }
+})
+
+it('延迟回执不抢回焦点，重新打开同一任务也不会自动跳向上一笔派生记录', async () => {
+  setupCatalog()
+  const pending = deferred<Response>()
+  const child = { ...job, taskId: 'next', status: 'PENDING' }
+  vi.stubGlobal('confirm', () => true)
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.endsWith('/retry')) return pending.promise
+    return jsonResponse(url.endsWith('/source') ? job : [job, child])
+  })
+  const { router, view } = await openTasks()
+  try {
+    await buttonByText(view, '重试只读任务').trigger('click')
+    await flushPromises()
+    await router.push('/work/tasks?status=FAILED')
+    await router.push('/work/tasks?status=FAILED&id=source')
+    await flushPromises()
+    const exit = view.get<HTMLButtonElement>('dialog header button')
+    exit.element.focus()
+    pending.resolve(jsonResponse(child, 202))
+    await flushPromises()
+    expect(router.currentRoute.value.query.id).toBe('source')
+    expect(document.activeElement).toBe(exit.element)
+    expect(view.text()).not.toContain('正在重试')
+  } finally {
+    view.unmount()
+  }
+})
+
+it('重新加载失败后聚焦错误，主动选择关闭按钮时，迟到的成功响应不夺焦点', async () => {
+  setupCatalog()
+  let count = 0
+  const pending = deferred<Response>()
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (!url.endsWith('/source')) return jsonResponse([job])
+    count++
+    return count === 1 ? jsonResponse(job) : count === 2 ? jsonResponse({}, 503) : pending.promise
+  })
+  const { view } = await openTasks()
+  try {
+    await buttonByText(view, '刷新详情').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).toBe(view.get('dialog [role=alert]').element)
+    await buttonByText(view, '重新加载详情').trigger('click')
+    await flushPromises()
+    const exit = view.get<HTMLButtonElement>('dialog header button')
+    exit.element.focus()
+    pending.resolve(jsonResponse(job))
+    await flushPromises()
+    expect(document.activeElement).toBe(exit.element)
+    expect(view.find('dialog [role=alert]').exists()).toBe(false)
+  } finally {
+    view.unmount()
+  }
+})
+
+it.each(['回执', '列表', '读失败', '改焦点'])('关闭时仍在等待%s，刷新后保留用户的操作位置', async stage => {
+  setupCatalog()
+  const pending = deferred<Response>()
+  const updated = deferred<Response>()
+  const current = { ...job, status: 'RUNNING' }
+  const next = { ...current, taskId: 'next' }
+  let reads = 0
+  vi.stubGlobal('confirm', () => true)
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'DELETE') return pending.promise
+    if (url.endsWith('/source')) return jsonResponse(current)
+    return ++reads === 1 ? jsonResponse([current, next]) : updated.promise
+  })
+  const { view, router } = await openTasks('/work/tasks?id=source&status=active')
+  try {
+    await buttonByText(view, '取消任务').trigger('click')
+    await flushPromises()
+    async function close() {
+      await router.replace('/work/tasks?status=active')
+      await flushPromises()
+    }
+    if (stage === '回执') await close()
+    pending.resolve(jsonResponse({ taskId: 'source', cancelled: true }))
+    await flushPromises()
+    if (stage !== '回执') await close()
+    const search = view.get<HTMLInputElement>('input[type=search]').element
+    if (stage === '改焦点') search.focus()
+    updated.resolve(stage === '读失败' ? jsonResponse({}, 503) : jsonResponse([next]))
+    await flushPromises()
+    expect(reads).toBe(2)
+    const expected = stage === '改焦点' ? search : view.get(stage === '读失败' ? '[role=alert]' : '[data-task=next]').element
+    expect(document.activeElement).toBe(expected)
+  } finally {
+    view.unmount()
+  }
 })

@@ -78,6 +78,28 @@ function filter(key: string, value: string) {
 const position = computed(() => filtered.value.findIndex((t) => t.taskId === selected.value))
 const taskList = ref<HTMLElement>()
 const taskNav = ref<HTMLElement>()
+const listState = ref<HTMLElement>()
+const searchField = ref<HTMLInputElement>()
+const detailReport = ref<HTMLElement>()
+const detailState = ref<HTMLElement>()
+const batchReport = ref<HTMLElement>()
+let lastIndex = 0
+watch([selected, position], ([id, index], [previous]) => {
+  if (id && id !== previous) lastIndex = 0
+  if (index >= 0) lastIndex = index % pageSize.value
+})
+
+// 发起按钮可能已禁用或移除。仅在焦点仍由本次操作持有时移交，保留用户另选的控件。
+function reveal(target: HTMLElement | undefined, origin: Element | null = null, block: ScrollLogicalPosition = 'center') {
+  const active = document.activeElement
+  if (!target?.isConnected || (active !== document.body && active !== origin && active !== target)) return
+  target.focus({ preventScroll: true })
+  // 手机卡片把任务号和状态排在操作下方。放得下整行时一并展示，否则优先让入口可操作。
+  const row = target.closest('tr')
+  const height = target.closest('main')?.clientHeight ?? window.innerHeight
+  const anchor = row && row.getBoundingClientRect().height <= height ? row : target
+  anchor.scrollIntoView?.({ block, inline: 'nearest' })
+}
 let receiptLink: HTMLElement | null = null
 function rememberReceipt(event: MouseEvent) {
   if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
@@ -97,27 +119,46 @@ async function browse(step: number) {
   const buttons = taskNav.value?.querySelectorAll('button')
   if (buttons?.[step > 0 ? 1 : 0]?.disabled) buttons[step > 0 ? 0 : 1]?.focus()
 }
-// 抽屉切换记录后，原生对话框记住的触发元素可能已经不在当前页。
+// 刷新会移除列表。无论先关详情还是先收到回执，等本次读取结束后再定位到同一行或相邻项。
+let returnRow: { id: string; index: number } | undefined
+function rowLinks() {
+  return Array.from(taskList.value?.querySelectorAll<HTMLElement>('[data-task]') ?? [])
+}
+watch(jobs.busy, busy => {
+  if (!busy || selected.value) return
+  const link = document.activeElement
+  if (!(link instanceof HTMLElement) || !link.dataset.task || !taskList.value?.contains(link)) return
+  returnRow = { id: link.dataset.task, index: rowLinks().indexOf(link) }
+})
 watch(
-  selected,
-  (id, previous) => {
-    if (id || !previous) return
-    const origin = receiptLink
-    receiptLink = null
-    if (origin?.isConnected && origin.dataset.receipt === previous) {
-      origin.focus()
+  [selected, jobs.busy],
+  ([id, busy], [previous]) => {
+    if (id) {
+      returnRow = undefined
       return
     }
-    if (!taskList.value) return
-    const link = Array.from(taskList.value.querySelectorAll<HTMLElement>('[data-task]')).find(
-      (el) => el.dataset.task === previous,
-    )
-    ;(link ?? taskList.value).focus()
+    if (previous) {
+      const origin = receiptLink
+      receiptLink = null
+      if (origin?.isConnected && origin.dataset.receipt === previous) {
+        reveal(origin, document.activeElement, 'nearest')
+        return
+      }
+      returnRow = { id: previous, index: lastIndex }
+    }
+    if (!returnRow) return
+    const { id: task, index } = returnRow
+    const links = rowLinks()
+    const link = links.find(el => el.dataset.task === task) ?? links[Math.min(index, links.length - 1)]
+    reveal(link ?? listState.value ?? searchField.value, previous ? document.activeElement : null, 'nearest')
+    if (!busy) returnRow = undefined
   },
   { flush: 'post' },
 )
 const cancelling = ref(false)
-const notice = ref('')
+const notice = ref<{ text: string; warning?: boolean }>()
+// 同一任务关闭又重开后 ID 相同，不能让上一次的回执导航到派生任务。
+let detailVersion = 0
 const unknownReceipt = '无法确认操作结果，请先刷新任务列表核对，再决定是否重试。'
 const detail = useRead(async (ctx) => {
   const task = await governanceJson<Job>(taskPath(selected.value), ctx)
@@ -127,51 +168,61 @@ const detail = useRead(async (ctx) => {
 watch(
   selected,
   (id) => {
-    notice.value = ''
+    detailVersion++
+    notice.value = undefined
     if (id) {
       void detail.load()
     } else detail.reset()
   },
   { immediate: true },
 )
-async function cancel(job: Job) {
-  if (!active(job) || cancelling.value || !(await ask('确认取消任务 ' + job.taskId + '？', '确认取消任务'))) return
-  if (selected.value !== job.taskId || detail.data.value !== job || cancelling.value || !active(job)) return
-  forgetSubmitted([job])
-  const { signal } = cancelRequest.fresh()
-  cancelling.value = true
-  try {
-    const id = await submitTaskAction(job, false, session.runContext(signal))
-    if (!id && !signal.aborted && selected.value === job.taskId) notice.value = unknownReceipt
-  } catch (e) {
-    if (!signal.aborted && selected.value === job.taskId)
-      notice.value = humanizeError(e) + ' 请核对最新状态。'
-  } finally {
-    if (!signal.aborted) {
-      cancelling.value = false
-      if (selected.value === job.taskId) void detail.load()
-      void jobs.load()
-    }
-  }
+async function refreshDetail() {
+  const version = detailVersion
+  const origin = document.activeElement
+  notice.value = undefined
+  await detail.load()
+  await nextTick()
+  if (version === detailVersion) reveal(detailState.value, origin)
 }
-async function retry(job: Job) {
-  if (cancelling.value || !canRetry(job)) return
-  if (!(await ask('确认重试任务 ' + job.taskId + '？沿用原始输入，可能产生费用，不重复发送回调。', '确认重试'))) return
-  if (selected.value !== job.taskId || detail.data.value !== job || cancelling.value || !canRetry(job)) return
+
+async function actOnTask(job: Job, retry: boolean, event: MouseEvent) {
+  const version = detailVersion
+  const ready = () => version === detailVersion && selected.value === job.taskId &&
+    detail.data.value === job && !cancelling.value && (retry ? canRetry(job) : active(job))
+  if (!ready()) return
+  const trigger = event.currentTarget
+  const accepted = retry
+    ? await ask('确认重试任务 ' + job.taskId + '？沿用原始输入，可能产生费用，不重复发送回调。', '确认重试', { trigger })
+    : await ask('确认取消任务 ' + job.taskId + '？', '确认取消任务', { back: '保留任务', trigger })
+  if (!accepted || !ready()) return
   forgetSubmitted([job])
+  const origin = document.activeElement
   const { signal } = cancelRequest.fresh()
   cancelling.value = true
+  notice.value = { text: retry ? '正在提交重试请求…' : '正在提交取消请求…' }
+  void nextTick(() => { if (version === detailVersion) reveal(detailReport.value, origin) })
   try {
-    const id = await submitTaskAction(job, true, session.runContext(signal))
-    if (signal.aborted || selected.value !== job.taskId) return
-    if (!id) notice.value = unknownReceipt
-    else await router.push({ query: { ...route.query, id } })
+    const id = await submitTaskAction(job, retry, session.runContext(signal))
+    if (signal.aborted || version !== detailVersion) return
+    if (!id) notice.value = { text: unknownReceipt, warning: true }
+    else if (!retry) notice.value = { text: '已收到取消回执，请核对下方任务状态。' }
+    else {
+      await router.push({ query: { ...route.query, id } })
+      if (signal.aborted || selected.value !== id || detailVersion !== version + 1) return
+      notice.value = { text: '已定位重试任务，请核对执行状态。' }
+      await nextTick()
+      reveal(detailReport.value)
+    }
   } catch (e) {
-    if (!signal.aborted && selected.value === job.taskId)
-      notice.value = humanizeError(e) + ' 请先核对任务列表。'
+    if (!signal.aborted && version === detailVersion) {
+      notice.value = { text: humanizeError(e) + ' 请核对最新状态。', warning: true }
+    }
   } finally {
     cancelling.value = false
-    if (!signal.aborted) void jobs.load()
+    if (!signal.aborted) {
+      if (!retry && selected.value === job.taskId) void detail.load()
+      void jobs.load()
+    }
   }
 }
 import { useDesk } from './desk'
@@ -235,7 +286,7 @@ watch([() => search.value.trim(), kind, status], clearSelection)
 const chosen = computed(() => filtered.value.filter(task => batch.value.includes(task.taskId)))
 const cancellable = computed(() => chosen.value.filter(active))
 const retryable = computed(() => chosen.value.filter(canRetry))
-async function dispatch(retry: boolean) {
+async function dispatch(retry: boolean, event: MouseEvent) {
   const source = jobs.data.value
   const selection = batch.value
   const targets = retry ? retryable.value : cancellable.value
@@ -249,6 +300,7 @@ async function dispatch(retry: boolean) {
         ' 项' + (skipped ? '，跳过 ' + skipped + ' 项' : '') + '。\n' +
         targets.map((t) => t.taskId).join('、'),
       retry ? '批量重试' : '批量取消',
+      { back: retry ? '取消' : '保留任务', trigger: event.currentTarget },
     ))
   )
     return
@@ -258,8 +310,10 @@ async function dispatch(retry: boolean) {
   forgetSubmitted(targets)
   const { signal } = cancelRequest.fresh()
   cancelling.value = true
+  const origin = document.activeElement
   pending.value = targets.length
   batchSummary.value = undefined
+  void nextTick(() => reveal(batchReport.value, origin))
   let confirmed = 0
   try {
     for (const t of targets) {
@@ -345,14 +399,20 @@ function reset() {
           </button>
         </div>
       </nav>
-      <p v-if="notice" class="problem" role="alert">{{ notice }}</p>
-      <div v-if="detail.error.value" class="line problem" role="alert">
+      <p
+        v-if="notice"
+        ref="detailReport"
+        tabindex="-1"
+        :class="notice.warning ? 'problem' : 'task-feedback'"
+        :role="notice.warning ? 'alert' : 'status'"
+      >{{ notice.text }}</p>
+      <div v-if="detail.error.value" ref="detailState" tabindex="-1" class="line problem" role="alert">
         {{ detail.error.value }}
-        <button class="link" :disabled="cancelling" @click="detail.load()">重新加载详情</button>
+        <button class="link" :disabled="cancelling" @click="refreshDetail">重新加载详情</button>
       </div>
       <p v-else-if="detail.busy.value" role="status">正在读取任务 {{ selected }}…</p>
       <div v-else-if="detail.data.value" class="stack">
-        <div class="line">
+        <div ref="detailState" class="line" tabindex="-1">
           <strong class="task-title">{{ taskName(detail.data.value.kind) }}</strong>
           <span class="state" :data-status="detail.data.value.status">{{
             statuses[detail.data.value.status] || detail.data.value.status
@@ -382,7 +442,7 @@ function reset() {
         </dl>
         <div class="line">
           <small>时间均为北京时间</small>
-          <button class="link" :disabled="cancelling" @click="detail.load()">刷新详情</button>
+          <button class="link" :disabled="cancelling" @click="refreshDetail">刷新详情</button>
         </div>
         <div v-if="detail.data.value.error && detail.data.value.status === 'CANCELLED'" class="task-meta">
           <strong>取消原因</strong>
@@ -409,7 +469,7 @@ function reset() {
             v-if="canRetry(detail.data.value)"
             class="btn btn--primary"
             :disabled="cancelling"
-            @click="retry(detail.data.value)"
+            @click="actOnTask(detail.data.value, true, $event)"
           >
             重试只读任务
           </button>
@@ -417,7 +477,7 @@ function reset() {
             v-if="active(detail.data.value)"
             class="btn btn--danger"
             :disabled="cancelling"
-            @click="cancel(detail.data.value)"
+            @click="actOnTask(detail.data.value, false, $event)"
           >
             取消任务
           </button>
@@ -443,6 +503,7 @@ function reset() {
       </div>
       <div class="row toolbar">
         <input
+          ref="searchField"
           v-model="search"
           type="search"
           placeholder="搜索任务 ID 或类型"
@@ -473,7 +534,7 @@ function reset() {
         </button>
       </div>
       <div v-if="pending || batchLog.length" class="receipts">
-        <div role="status">
+        <div ref="batchReport" role="status" tabindex="-1">
           <strong v-if="pending">正在处理批量操作，剩余 {{ pending }} 项</strong>
           <template v-else-if="batchSummary">
             <strong>{{ batchSummary.action }} · 已确认 {{ batchSummary.confirmed }} 项</strong>
@@ -507,7 +568,7 @@ function reset() {
           class="link"
           v-if="cancellable.length"
           :disabled="cancelling"
-          @click="dispatch(false)"
+          @click="dispatch(false, $event)"
         >
           取消进行中的任务（{{ cancellable.length }}）
         </button>
@@ -515,20 +576,20 @@ function reset() {
           class="link"
           v-if="retryable.length"
           :disabled="cancelling"
-          @click="dispatch(true)"
+          @click="dispatch(true, $event)"
         >
           重试失败的只读任务（{{ retryable.length }}）
         </button>
         <button class="link" :disabled="cancelling" @click="clearSelection">清空选择</button>
       </div>
-      <div v-if="jobs.error.value" class="line problem" role="alert">
+      <div v-if="jobs.error.value" ref="listState" tabindex="-1" class="line problem" role="alert">
         {{ jobs.error.value }}
         <button v-if="session.hasCredential" class="link" @click="refresh">重试</button>
         <RouterLink v-else :to="{ path: '/login', query: { redirect: route.fullPath } }"
           >前往登录</RouterLink
         >
       </div>
-      <div v-else-if="!filtered.length" class="empty" role="status">
+      <div v-else-if="!filtered.length" ref="listState" tabindex="-1" class="empty" role="status">
         <p v-if="jobs.busy.value">正在加载…</p>
         <template v-else-if="search || status || kind">
           <p>没有符合条件的任务</p>
@@ -555,7 +616,7 @@ function reset() {
           <table class="actions">
             <thead>
               <tr>
-                <th scope="col">选择</th>
+                <th scope="col" class="pick-cell">选择</th>
                 <th>任务类型</th>
                 <th>任务 ID</th>
                 <th>状态</th>
@@ -566,14 +627,16 @@ function reset() {
             </thead>
             <tbody>
               <tr v-for="t in pageTasks" :key="t.taskId">
-                <td data-label="选择">
-                  <input
-                    type="checkbox"
-                    :aria-label="'选择任务 ' + t.taskId"
-                    v-model="batch"
-                    :disabled="cancelling || !actionable(t)"
-                    :value="t.taskId"
-                  />
+                <td class="pick-cell" data-label="选择">
+                  <label class="row-pick">
+                    <input
+                      type="checkbox"
+                      :aria-label="'选择任务 ' + t.taskId"
+                      v-model="batch"
+                      :disabled="cancelling || !actionable(t)"
+                      :value="t.taskId"
+                    />
+                  </label>
                 </td>
                 <td data-label="任务类型" :title="t.kind">{{ taskName(t.kind) }}</td>
                 <td data-label="任务 ID">{{ t.taskId }}</td>
@@ -636,6 +699,13 @@ function reset() {
 .task-nav {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+.work .task-feedback {
+  padding: var(--space-3);
+  margin-block: var(--space-3);
+  border-radius: var(--radius);
+  color: var(--primary);
+  background: var(--primary-soft);
 }
 .task-title {
   font-size: var(--fs-lg);

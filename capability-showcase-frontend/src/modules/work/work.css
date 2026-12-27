@@ -196,21 +196,44 @@
 .work .toolbar select {
   flex: 0 1 170px;
 }
-.work .actions tr > :last-child {
-  position: sticky;
-  right: 0;
-  background: var(--surface);
-  box-shadow: -1px 0 var(--border);
-  text-align: right;
-  min-width: 68px;
-  width: 1%;
-  white-space: nowrap;
+.work .actions :is(.row-pick, td:last-child > :is(a, button)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
 }
-.work .actions tr > th:last-child {
-  background: var(--surface-2);
+.work .actions .row-pick:has(:enabled) {
+  cursor: pointer;
 }
-.work .actions tr:hover td:last-child {
-  background: var(--surface);
+/* 只有横向表格需要固定末列。手机卡片的整行底色和焦点留白由记录本身承载。 */
+@media (width > 640px) {
+  .work .actions tr > :last-child {
+    position: sticky;
+    right: 0;
+    background: var(--surface);
+    box-shadow: -1px 0 var(--border);
+    text-align: right;
+    min-width: 68px;
+    width: 1%;
+    white-space: nowrap;
+  }
+  .work .actions tr > th:last-child {
+    background: var(--surface-2);
+  }
+  .work .actions tbody tr:is(:hover, :focus-within) > td:last-child {
+    background: var(--primary-soft);
+  }
+  .work .actions .pick-cell {
+    width: var(--unit-52);
+    min-width: var(--unit-52);
+    padding-inline: var(--space-2);
+    text-align: center;
+  }
+  .work .actions tbody td:last-child,
+  .work .actions tbody .pick-cell {
+    padding-block: var(--space-2);
+  }
 }
 .work :focus-visible {
   outline: 2px solid var(--primary);
@@ -254,21 +277,20 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     border-top: 1px solid var(--border);
-    padding-block: 10px;
-    row-gap: 4px;
+    padding: var(--space-2);
+    gap: var(--space-1) var(--space-2);
+    overflow-wrap: anywhere;
     align-items: center;
   }
   .work .actions tbody tr td {
     grid-column: 1/-1;
-    position: static;
-    padding: 2px 0;
+    padding: var(--unit-2) 0;
     border: 0;
     min-width: 0;
     max-width: none;
     width: auto;
     white-space: normal;
-    box-shadow: none;
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .work .actions tbody td:first-child {
     grid-column: 1;
@@ -278,10 +300,14 @@
   .work .actions tbody td:last-child {
     grid-column: 2;
     grid-row: 1;
+    text-align: right;
   }
-  .work .actions tbody td:last-child :is(a, button) {
-    display: inline-block;
-    padding: 7px;
+  .work .actions tbody :is(.row-pick, td:last-child > :is(a, button)) {
+    min-width: var(--nav-touch-min);
+    min-height: var(--nav-touch-min);
+  }
+  .work .actions tbody td:last-child > :is(a, button) {
+    padding-inline: var(--space-2);
   }
   .work .actions td:not(:first-child, :last-child)::before {
     content: attr(data-label);

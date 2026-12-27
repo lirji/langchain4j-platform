@@ -62,6 +62,20 @@ it('标题和说明关联到各自的文本，动态字段按原文呈现，默�
   expect(box.isConnected).toBe(false)
 })
 
+it('操作本身是取消时，默认按钮明确保留现状，点击后不执行操作', async () => {
+  const ask = setup()
+  const trigger = document.createElement('button')
+  document.body.append(trigger)
+  const pending = ask('是否取消任务？', '确认取消任务', { back: '保留任务', trigger })
+  expect(document.activeElement).toBe(trigger)
+  trigger.remove()
+  const buttons = [...dialog().querySelectorAll('button')]
+  expect(buttons.map(button => button.textContent)).toEqual(['保留任务', '确认取消任务'])
+  expect(buttons[0].autofocus).toBe(true)
+  buttons[0].click()
+  expect(await pending).toBe(false)
+})
+
 it.each(['取消', 'Escape', '原生关闭', '页面销毁'])('%s 时撤销确认，旧按钮无法重新生效', async method => {
   const ask = setup()
   const pending = ask('将移除管理员的角色', '更新授权')

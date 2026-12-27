@@ -1,7 +1,8 @@
 import { cycleTab } from '../../composables/useFocusTrap'
 import { watch, inject, onScopeDispose, provide, useId, type InjectionKey } from 'vue'
 
-type Confirm = (message: string, action: string, signal: AbortSignal) => Promise<boolean>
+type ConfirmOptions = { back?: string; trigger?: EventTarget | null }
+type Confirm = (message: string, action: string, signal: AbortSignal, back?: string) => Promise<boolean>
 const key: InjectionKey<Confirm> = Symbol()
 
 export function provideConfirmation() {
@@ -9,7 +10,7 @@ export function provideConfirmation() {
   let index = 0
   provide(
     key,
-    (message, action, signal) =>
+    (message, action, signal, back = '取消') =>
       new Promise<boolean>((resolve) => {
         if (signal.aborted) return resolve(false)
         const dialog = document.createElement('dialog')
@@ -64,7 +65,7 @@ export function provideConfirmation() {
           const button = document.createElement('button')
           button.type = 'button'
           button.className = 'btn ' + (ok ? 'btn--primary' : 'btn--ghost')
-          button.textContent = ok ? action : '取消'
+          button.textContent = ok ? action : back
           button.autofocus = !ok
           button.onclick = () => finish(ok)
           actions.append(button)
@@ -85,9 +86,11 @@ export function useConfirmation() {
   const ask = inject(key, null)
   const life = new AbortController()
   onScopeDispose(() => life.abort())
-  return (message: string, action: string) => {
+  return (message: string, action: string, { back, trigger }: ConfirmOptions = {}) => {
     if (life.signal.aborted) return false
-    return ask ? ask(message, action, life.signal) : window.confirm(message)
+    // WebKit 指针点击按钮后焦点可能仍在外层抽屉。让原生对话框记住真正的发起控件。
+    if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true })
+    return ask ? ask(message, action, life.signal, back) : window.confirm(message)
   }
 }
 

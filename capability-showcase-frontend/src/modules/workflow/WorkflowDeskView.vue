@@ -207,8 +207,8 @@ function clearFilters() {
   unclaimed.value = false
   draftOnly.value = false
 }
-async function clearDraft(id: string) {
-  if (await ask('清除任务 ' + id + ' 的未提交意见？', '清除意见')) delete comments[id]
+async function clearDraft(id: string, event: MouseEvent) {
+  if (await ask('清除任务 ' + id + ' 的未提交意见？', '清除意见', { trigger: event.currentTarget })) delete comments[id]
 }
 
 const selectedTask = computed<InboxTask | null>(
@@ -467,16 +467,16 @@ async function claim(taskId: string): Promise<void> {
   await refreshAssignment(taskId, owner)
   await revealFeedback()
 }
-async function unclaim(taskId: string): Promise<void> {
+async function unclaim(taskId: string, event: MouseEvent): Promise<void> {
   const current = selectedTask.value
   if (!canHandle(taskId) || current?.taskId !== taskId) return
-  if (!await ask('确认取消任务 ' + taskId + ' 的认领？当前认领人 ' + selectedTask.value?.assignee, '取消认领')) return
+  if (!await ask('确认取消任务 ' + taskId + ' 的认领？当前认领人 ' + selectedTask.value?.assignee, '取消认领', { back: '保留认领', trigger: event.currentTarget })) return
   if (disposed || !canHandle(taskId) || current !== selectedTask.value) return
   await exec(unclaimCap.value, { taskId }, `unclaim:${taskId}`)
   await refreshAssignment(taskId, undefined)
   await revealFeedback()
 }
-async function complete(taskId: string, approved: boolean): Promise<void> {
+async function complete(taskId: string, approved: boolean, event: MouseEvent): Promise<void> {
   if (!canHandle(taskId)) return
   const comment = comments[taskId]?.trim()
   const item = inboxTasks.value.find(t => t.taskId === taskId) ?? startedItems.value.find(t => t.taskId === taskId)
@@ -491,7 +491,7 @@ async function complete(taskId: string, approved: boolean): Promise<void> {
     '流程 ' + (item.instanceId || '未提供'),
     '审批意见：' + (comment || '未填写'),
   ].filter(Boolean).join('\n')
-  if (!await ask(message, action)) return
+  if (!await ask(message, action, { trigger: event.currentTarget })) return
   if (disposed || !canHandle(taskId) || comments[taskId]?.trim() !== comment ||
     (item !== inboxTasks.value.find(t => t.taskId === taskId) && item !== startedItems.value.find(t => t.taskId === taskId))) return
   const values: FormValues = { taskId, approved }
@@ -598,7 +598,7 @@ const approveScopeHint = computed(() => {
                 type="button"
                 class="btn btn--primary wf__btn"
                 :disabled="!canHandle(it.taskId) || !stillListed(it)"
-                @click="complete(it.taskId!, true)"
+                @click="complete(it.taskId!, true, $event)"
               >
                 通过
               </button>
@@ -606,7 +606,7 @@ const approveScopeHint = computed(() => {
                 type="button"
                 class="btn btn--danger wf__btn"
                 :disabled="!canHandle(it.taskId) || !stillListed(it)"
-                @click="complete(it.taskId!, false)"
+                @click="complete(it.taskId!, false, $event)"
               >
                 驳回
               </button>
@@ -645,7 +645,7 @@ const approveScopeHint = computed(() => {
         <div v-for="id in detachedDrafts" :key="id" class="saved-opinion">
           <strong>任务 {{ id }}</strong>
           <p>{{ comments[id] }}</p>
-          <button type="button" class="btn btn--ghost" :disabled="!!busyKey" @click="clearDraft(id)">清除意见</button>
+          <button type="button" class="btn btn--ghost" :disabled="!!busyKey" @click="clearDraft(id, $event)">清除意见</button>
         </div>
       </details>
 
@@ -782,7 +782,7 @@ const approveScopeHint = computed(() => {
 
                 <div v-if="comments[selectedTask.taskId]?.trim()" class="wf__row-actions">
                   <small>意见仅暂存在当前页面，提交后才会生效。</small>
-                  <button class="link" :disabled="!!busyKey" @click="clearDraft(selectedTask.taskId)">清除意见</button>
+                  <button class="link" :disabled="!!busyKey" @click="clearDraft(selectedTask.taskId, $event)">清除意见</button>
                 </div>
                 <ApprovalFeedback v-if="feedback && inline" ref="feedbackPanel" v-bind="feedback" @verify="verifyDecision" />
                 <div class="wf__detail-actions">
@@ -800,7 +800,7 @@ const approveScopeHint = computed(() => {
                     type="button"
                     class="btn wf__btn"
                     :disabled="!canHandle(selectedTask.taskId)"
-                    @click="unclaim(selectedTask.taskId)"
+                    @click="unclaim(selectedTask.taskId, $event)"
                   >
                     {{ busyKey === `unclaim:${selectedTask.taskId}` ? '处理中…' : '取消认领' }}
                   </button>
@@ -810,7 +810,7 @@ const approveScopeHint = computed(() => {
                     type="button"
                     class="btn btn--primary wf__btn"
                     :disabled="!canHandle(selectedTask.taskId)"
-                    @click="complete(selectedTask.taskId, true)"
+                    @click="complete(selectedTask.taskId, true, $event)"
                   >
                     {{ busyKey === `complete:${selectedTask.taskId}` ? '提交中…' : '✓ 通过' }}
                   </button>
@@ -819,7 +819,7 @@ const approveScopeHint = computed(() => {
                     type="button"
                     class="btn btn--danger wf__btn"
                     :disabled="!canHandle(selectedTask.taskId)"
-                    @click="complete(selectedTask.taskId, false)"
+                    @click="complete(selectedTask.taskId, false, $event)"
                   >
                     ✕ 驳回
                   </button>
