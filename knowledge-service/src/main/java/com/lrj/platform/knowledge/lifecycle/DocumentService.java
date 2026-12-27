@@ -443,15 +443,23 @@ public class DocumentService {
 
     /** @param shared true 时删共享库保留分区文档（各 sink 从该 tenantId 派生）；scope 关口由 controller 把守。 */
     public boolean delete(String docId, boolean shared) {
+        return delete(docId, shared, null, null);
+    }
+
+    /** 在上传与删除共用的写入保护内比对列表快照，上传时间用于识别同名重建的相同版本号。 */
+    public boolean delete(String docId, boolean shared, Integer expectedVersion, Instant expectedUploadedAt) {
+        if ((expectedVersion == null) != (expectedUploadedAt == null) || (expectedVersion != null && expectedVersion < 1)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请同时提供有效的文档版本和上传时间。");
+        }
         if (!activeWrites.add(docId)) throw new ResponseStatusException(HttpStatus.CONFLICT, "document write in progress");
         try {
-            return deleteExclusive(docId, shared);
+            return deleteExclusive(docId, shared, expectedVersion, expectedUploadedAt);
         } finally {
             activeWrites.remove(docId);
         }
     }
 
-    private boolean deleteExclusive(String docId, boolean shared) {
+    private boolean deleteExclusive(String docId, boolean shared, Integer expectedVersion, Instant expectedUploadedAt) {
         String tenantId = partition(shared);
         Optional<DocumentInfo> info = registry.get(tenantId, docId);
         if (info.isEmpty()) {
@@ -460,6 +468,11 @@ public class DocumentService {
         // 单文档删判权（非公共库）：判 edit。enforce 拒绝→false（上层转 404）；shadow 放行；默认 Noop 恒 true。
         if (!shared && !knowledgeAuthz.checkDocument(tenantId, TenantContext.current().userId(), docId, "edit")) {
             return false;
+        }
+        // 判权后再报告冲突，且必须在撤权、清理索引和删除元数据之前拒绝过期请求。
+        if (expectedVersion != null && (info.get().version() != expectedVersion
+                || !expectedUploadedAt.equals(info.get().uploadedAt()))) {
+            throw new ResponseStatusException(HttpStatus.PRECONDITION_FAILED, "文档已更新，请刷新列表后重新确认。");
         }
         // fail-closed 顺序：【先撤 SpiceDB 关系，再删业务数据】。撤关系抛错则中止（宁留数据不留悬空权限）；
         // 撤关系成功后即便后续业务删除失败，该文档也已对所有人不可见（安全侧）。默认 Noop。

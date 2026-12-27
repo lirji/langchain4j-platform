@@ -85,6 +85,38 @@ class DocumentServiceTest {
     }
 
     @Test
+    void deniedDeleteDoesNotRevealVersionOrRevokeAccess() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
+        var doc = service.upload("guide.md", "text/plain", "published", null);
+        var authz = mock(com.lrj.platform.knowledge.authz.KnowledgeAuthz.class);
+        service.setKnowledgeAuthz(authz);
+        TenantContext.set(new TenantContext.Tenant("acme", "bob", Set.of("ingest")));
+        assertThat(service.delete(doc.docId(), false, doc.version() + 1, doc.uploadedAt())).isFalse();
+        org.mockito.Mockito.verify(authz).checkDocument("acme", "bob", doc.docId(), "edit");
+        org.mockito.Mockito.verifyNoMoreInteractions(authz);
+        assertThat(registry.get("acme", doc.docId())).contains(doc);
+    }
+
+    @Test
+    void staleDeletePreservesCurrentVersionAndSegments() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
+        var old = service.upload("guide.md", "text/plain", "old text", null);
+        var latest = service.upload("guide.md", "text/plain", "published", null);
+        String id = latest.docId();
+        assertThat(old.docId()).isEqualTo(id);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.delete(id, false, old.version(), old.uploadedAt()))
+                .hasMessageContaining("412");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.delete(id, false, latest.version(), latest.uploadedAt().minusSeconds(1)))
+                .hasMessageContaining("412");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.delete(id, false, latest.version(), null))
+                .hasMessageContaining("400");
+        assertThat(service.get(id)).contains(latest);
+        assertThat(mirror.all("acme")).extracting(TextSegment::text).containsExactly("published");
+        assertThat(service.delete(id, false, latest.version(), latest.uploadedAt())).isTrue();
+        assertThat(service.get(id)).isEmpty();
+    }
+
+    @Test
     void failedOverwriteRetainsPublishedSegmentsAndRetryCanPublish() {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
         var v1 = service.upload("guide.md", "text/plain", "old text", null);

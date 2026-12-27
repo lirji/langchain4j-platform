@@ -25,6 +25,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -168,11 +169,17 @@ public class DocumentController {
      * {@code requireWrite(shared)} 关口）；缺省 {@code tenant} 删当前租户文档，需 {@code ingest}。
      */
     @DeleteMapping("/{docId}")
-    public ResponseEntity<Map<String, Object>> delete(@PathVariable String docId,
-                                                      @RequestParam(required = false) String visibility) {
+    public ResponseEntity<Map<String, Object>> delete(
+            @PathVariable String docId,
+            @RequestParam(required = false) String visibility,
+            @RequestParam(required = false) Integer expectedVersion,
+            @RequestParam(required = false) Instant expectedUploadedAt) {
         boolean shared = isPublic(visibility);
         requireWrite(shared);
-        boolean removed = documents.delete(docId, shared);
+        // 旧客户端不带条件时保留原协议；只提供一项时不能静默降级为无条件删除。
+        boolean removed = expectedVersion == null && expectedUploadedAt == null
+                ? documents.delete(docId, shared)
+                : documents.delete(docId, shared, expectedVersion, expectedUploadedAt);
         if (!removed) {
             return ResponseEntity.notFound().build();
         }

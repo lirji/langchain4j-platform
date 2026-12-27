@@ -145,10 +145,26 @@ class DocumentControllerPublicTest {
                 mock(DocumentService.class), mock(DocumentTextExtractor.class), noMultimodal());
 
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
-                () -> controller.delete("d1", "public"));
+                () -> controller.delete("d1", "public", null, null));
 
         assertThat(ex.getStatusCode().value()).isEqualTo(403);
         assertThat(ex.getReason()).contains("public-ingest");
+    }
+
+    @Test
+    void sharedDeleteBindsExactTimestampAndVersion() throws Exception {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("public-ingest")));
+        DocumentService service = mock(DocumentService.class);
+        Instant uploaded = Instant.parse("2026-07-17T00:00:00.123456789Z");
+        when(service.delete("d1", true, 3, uploaded)).thenReturn(true);
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
+                new DocumentController(service, mock(DocumentTextExtractor.class), noMultimodal())).build();
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .delete("/rag/documents/d1").param("visibility", "public")
+                .param("expectedVersion", "3").param("expectedUploadedAt", uploaded.toString()))
+                .andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        verify(service).delete("d1", true, 3, uploaded);
     }
 
     @Test
@@ -159,7 +175,7 @@ class DocumentControllerPublicTest {
         DocumentController controller = new DocumentController(
                 service, mock(DocumentTextExtractor.class), noMultimodal());
 
-        var resp = controller.delete("d1", "public");
+        var resp = controller.delete("d1", "public", null, null);
 
         assertThat(resp.getStatusCode().value()).isEqualTo(200);
         verify(service).delete("d1", true);
@@ -173,7 +189,7 @@ class DocumentControllerPublicTest {
         DocumentController controller = new DocumentController(
                 service, mock(DocumentTextExtractor.class), noMultimodal());
 
-        controller.delete("d1", null);
+        controller.delete("d1", null, null, null);
         verify(service).delete("d1", false);
     }
 }
