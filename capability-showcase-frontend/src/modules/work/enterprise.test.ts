@@ -1199,3 +1199,28 @@ it('目录筛选提示隐藏选择，可一次清空，失去入库权限后只�
   expect(view.find('input[type=checkbox]').exists()).toBe(false)
   view.unmount()
 })
+
+it('反馈失败后聚焦重试，异步回执不抢走已转移的焦点', async () => {
+  const pending = deferred<Response>()
+  const calls = vi.fn().mockRejectedValueOnce(new TypeError('network')).mockReturnValueOnce(pending.promise)
+  vi.stubGlobal('fetch', calls)
+  const other = document.createElement('button')
+  document.body.append(other)
+  const view = mount(RetrievalFeedback, {
+    attachTo: document.body, global, props: { question: '测试', documents: [] },
+  })
+  try {
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(document.activeElement).toBe(view.get('button').element)
+    await view.get('form').trigger('submit')
+    other.focus()
+    pending.resolve(jsonResponse({ id: 'ok', input: JSON.parse(calls.mock.calls[1][1].body) }))
+    await flushPromises()
+    expect(view.get('[role=status]').text()).toContain('反馈已记录')
+    expect(document.activeElement).toBe(other)
+  } finally {
+    view.unmount()
+    other.remove()
+  }
+})
