@@ -68,8 +68,7 @@ const snippets = useRead(async (ctx) => {
 }, false)
 watch(preview, (d) => {
   snippetQuery.value = d?.displayName ?? ''
-  snippets.data.value = undefined
-  snippets.error.value = ''
+  snippets.reset()
 })
 async function showSnippets() {
   if (!snippetQuery.value.trim() || snippets.busy.value) return
@@ -190,7 +189,7 @@ function select(item?: Asset) {
         config: { documents: [] },
       }
   baseline.value = 0
-  snapshots.data.value = undefined
+  snapshots.reset()
   checked.value = []
   msg.value = ''
   results.value = []
@@ -346,7 +345,7 @@ function loadVersions() {
             required
             maxlength="256"
             :disabled="snippets.busy.value"
-            @input="snippets.data.value = undefined"
+            @input="snippets.reset"
           /><button class="btn btn--primary" :disabled="snippets.busy.value">检索预览</button>
         </form>
         <p class="problem" v-if="snippets.error.value">{{ snippets.error.value }}</p>
@@ -531,9 +530,15 @@ function loadVersions() {
         />
         <details v-if="current.mine && current.revision">
           <summary>集合版本差异</summary>
-          <button class="link" :disabled="snapshots.busy.value" @click="loadVersions">读取最近 30 版</button>
-          <p class="problem" v-if="snapshots.error.value">{{ snapshots.error.value }}</p>
-          <label v-if="snapshots.data.value?.[0]?.id === current.id"
+          <div class="version-tools">
+            <button type="button" class="link" :disabled="snapshots.busy.value" @click="loadVersions">
+              {{ snapshots.busy.value ? '正在读取版本…' : '读取最近 30 版' }}
+            </button>
+            <small role="status">当前版本 v{{ current.revision }}</small>
+          </div>
+          <p class="problem" role="alert" v-if="snapshots.error.value">{{ snapshots.error.value }}</p>
+          <p v-else-if="snapshots.data.value?.length === 0" class="muted" role="status">暂无可见的历史版本。</p>
+          <label v-else-if="snapshots.data.value?.[0]?.id === current.id" class="version-select"
             >基准版本
             <select v-model.number="baseline">
               <option :value="0">选择基准</option>
@@ -714,5 +719,20 @@ function loadVersions() {
 }
 .work td:first-child {
   min-width: 180px;
+}
+.version-tools,
+.version-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  flex-wrap: wrap;
+  margin-block: var(--space-2);
+}
+.version-tools button {
+  min-height: var(--unit-36);
+}
+.version-select select {
+  min-width: 0;
+  max-width: 100%;
 }
 </style>

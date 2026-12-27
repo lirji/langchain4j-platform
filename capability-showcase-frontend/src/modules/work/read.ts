@@ -57,8 +57,15 @@ export function useRead<T>(read: (ctx: RunContext) => Promise<T>, auto = true) {
       if (!signal.aborted) busy.value = false
     }
   }
+  // 切换对象时同时使旧读取失效，避免旧错误或加载状态留在新对象上。
+  function reset() {
+    request.abort()
+    data.value = undefined
+    error.value = ''
+    busy.value = false
+  }
   if (auto) onMounted(load)
-  return { data, busy, error, load }
+  return { data, busy, error, load, reset }
 }
 
 const taskNames: Record<string, string> = {
