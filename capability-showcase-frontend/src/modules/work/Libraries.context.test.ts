@@ -1,3 +1,4 @@
+import { useAuthStore } from '../../stores/auth'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { buttonByText, cleanup, deferred, jsonResponse, RouterLinkStub, setupCatalog } from '../../test/interactionHarness'
@@ -119,5 +120,48 @@ it.each([503, 200])('自动反馈回执异常（HTTP %i）只重试反馈，同�
   await click('运行对比')
   expect(section.textContent).toContain('反馈本次检索')
   expect(submissions).toHaveLength(3)
+  view.unmount()
+})
+
+it.each([
+  { ingest: false, mine: false },
+  { ingest: false, mine: true },
+  { ingest: true, mine: false },
+  { ingest: true, mine: true },
+])('区分租户运营和集合维护权 ingest=$ingest mine=$mine', async ({ ingest, mine }) => {
+  setupCatalog('')
+  const auth = useAuthStore()
+  auth.accessToken = 'test'
+  auth.user = { username: 'member', tenant: 'team', scopes: ingest ? ['chat', 'ingest'] : ['chat'] }
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('/assets?')) return jsonResponse([{
+      id: 'lib', title: '指南', mine, state: 'TEAM', revision: 1, config: { documents: ['one'] },
+    }])
+    if (url.includes('/rag/documents')) return jsonResponse({ items: [], total: 0 })
+    if (url.endsWith('/rag/query')) return jsonResponse({ hits: [] })
+    return jsonResponse([])
+  })
+  const view = mount(Libraries, { global: { stubs: { RouterLink: RouterLinkStub } } })
+  await flushPromises()
+  await view.get('[aria-label="打开集合 指南"]').trigger('click')
+  await flushPromises()
+  await buttonByText(view, '运营与权限').trigger('click')
+  const links = (name: string) => view.findAll('[data-to="/work/' + name + '"]').length
+  expect(links('review')).toBe(ingest ? 2 : 0)
+  expect(links('sources')).toBe(ingest ? 1 : 0)
+  expect(links('quality')).toBe(ingest ? 1 : 0)
+  expect(links('access')).toBeGreaterThan(0)
+  const editable = mine && ingest
+  await buttonByText(view, editable ? '文档维护' : '文档浏览').trigger('click')
+  expect(view.text().includes('批量加入')).toBe(editable)
+  expect(view.text().includes('已选 0 份')).toBe(editable)
+  await buttonByText(view, '检索对比').trigger('click')
+  const input = view.get('[aria-label="测试问题"]')
+  await input.setValue('如何报销')
+  input.element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await flushPromises()
+  expect(view.text()).toContain('提交检索反馈')
+  expect(view.text().includes('审核与修订')).toBe(ingest)
+  expect(view.text().includes('从反馈建立评测集')).toBe(ingest)
   view.unmount()
 })

@@ -9,7 +9,7 @@ import { usePageSize } from './preferences'
 import AssetFilters from './AssetFilters.vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { useWorkspacePermissions } from './permissions'
-const { can } = useWorkspacePermissions()
+const { can, deniedScope } = useWorkspacePermissions()
 const route = useRoute()
 
 const pageSize = usePageSize(),
@@ -36,6 +36,8 @@ const page = ref(1),
   current = ref<Asset>(),
   msg = ref(''),
   busy = ref(false)
+// 租户运营权限与当前集合的维护权分开判断，共享集合仍允许检索和反馈。
+const editable = computed(() => !!current.value?.mine && can('ingest'))
 const listing = ref(true)
 const section = ref('集合设置')
 const savedTitle = ref('')
@@ -414,11 +416,14 @@ function loadVersions() {
         </article>
       </div></Drawer
     >
-    <PageHeading icon="rag" title="知识库管理" hint="将相关文档整理为集合，测试检索效果后再共享给团队。">
+    <PageHeading icon="rag" title="知识库管理" :hint="can('ingest')
+      ? '将相关文档整理为集合，测试检索效果后再共享给团队。'
+      : '可浏览和检索集合。新建集合、维护文档和知识审核需要知识入库权限（ingest）。'">
       <div class="row">
-        <RouterLink to="/work/review">文档版本对比与回滚</RouterLink
+        <RouterLink v-if="!deniedScope('/work/review')" to="/work/review">文档版本对比与回滚</RouterLink
         ><RouterLink to="/m/rag/rag.documents.list">文档管理</RouterLink
         ><RouterLink v-if="can('ingest')" to="/m/rag/rag.upload.file">上传文档</RouterLink>
+        <RouterLink v-if="!can('ingest')" to="/work/access">查看本人权限</RouterLink>
         <button class="link" v-if="current" :disabled="busy" @click="listing = !listing">
           {{ listing ? '返回当前集合' : '返回集合列表' }}
         </button>
@@ -427,11 +432,6 @@ function loadVersions() {
         </button>
       </div>
     </PageHeading>
-    <p v-if="!can('ingest')" class="box muted">
-      当前可浏览和检索集合。新建集合、维护文档需要知识入库权限（ingest）。<RouterLink to="/work/access"
-        >查看本人权限</RouterLink
-      >
-    </p>
     <section v-show="listing" class="box stack">
       <div class="line">
         <h2>文档集合</h2>
@@ -526,12 +526,13 @@ function loadVersions() {
       </div>
       <p class="muted">集合只引用原文档。共享后，成员仍只能检索有权查看的内容。维护集合需要文档入库权限。</p>
     </section>
-    <div v-if="current" v-show="!listing">
+    <div v-if="current" v-show="!listing" class="collection-detail">
       <h2>{{ current.title || '未命名集合' }} · {{ ids.length }} 份文档</h2>
       <p class="muted">
-        {{ states[current.state] }} · {{ current.mine ? '本人维护' : '组织共享' }} ·
-        {{ current.revision ? '最近更新 ' + knowledgeDate(current.createdAt) + ' 北京时间' : '尚未保存' }} ·
-        已选 {{ checked.length }} 份
+        {{ states[current.state] }} · <template v-if="current.mine">本人创建 · </template>
+        {{ current.revision ? '最近更新 ' + knowledgeDate(current.createdAt) + ' 北京时间' : '尚未保存' }}
+        <template v-if="editable"> · 已选 {{ checked.length }} 份</template>
+        <template v-else> · 只读</template>
       </p>
       <nav class="work-tabs" aria-label="集合视图">
         <button
@@ -540,7 +541,7 @@ function loadVersions() {
           :aria-pressed="section === name"
           @click="section = name"
         >
-          {{ name }}
+          {{ name === '文档维护' && !editable ? '文档浏览' : name }}
         </button>
       </nav>
       <section class="box stack" v-if="section === '运营与权限'">
@@ -553,10 +554,10 @@ function loadVersions() {
         <h2>租户知识运营</h2>
         <p class="muted">以下入口按租户和当前账号权限展示，未限定为本集合。</p>
         <div class="row">
-          <RouterLink to="/work/sources">数据源同步</RouterLink
+          <RouterLink v-if="!deniedScope('/work/sources')" to="/work/sources">数据源同步</RouterLink
           ><RouterLink to="/m/rag/rag.ingestions.get">入库进度</RouterLink
-          ><RouterLink to="/work/review">审核与版本</RouterLink
-          ><RouterLink to="/work/quality">质量评测</RouterLink
+          ><RouterLink v-if="!deniedScope('/work/review')" to="/work/review">审核与版本</RouterLink
+          ><RouterLink v-if="!deniedScope('/work/quality')" to="/work/quality">质量评测</RouterLink
           ><RouterLink to="/work/access">我的权限</RouterLink>
         </div>
       </section>
@@ -564,7 +565,7 @@ function loadVersions() {
       <section v-show="section === '集合设置'" class="box stack">
         <div class="line">
           <h2>{{ current.revision ? '集合设置' : '新建集合' }}</h2>
-          <span class="muted">{{ current.mine && can('ingest') ? '可维护' : '只读' }}</span>
+          <span class="muted">{{ editable ? '可维护' : '只读' }}</span>
         </div>
         <div class="row">
           <input
@@ -572,10 +573,10 @@ function loadVersions() {
             placeholder="集合名称"
             maxlength="120"
             v-model="current.title"
-            :disabled="busy || !current.mine || !can('ingest')"
+            :disabled="busy || !editable"
           />
           <span>{{ ids.length }} / 500 份 · v{{ current.revision }}</span>
-          <template v-if="can('ingest') && current.mine"
+          <template v-if="editable"
             ><button
               v-for="state in ['PERSONAL', 'TEAM', 'OFF']"
               :key="state"
@@ -588,7 +589,7 @@ function loadVersions() {
           >
         </div>
         <ReleaseImpact
-          v-if="can('ingest') && current?.mine && current.revision"
+          v-if="editable && current.revision"
           :key="current.id + current.revision"
           :id="current.id"
         />
@@ -625,8 +626,8 @@ function loadVersions() {
       <section v-show="section === '文档维护'" class="box stack">
         <p v-if="!current.title.trim()" class="muted">请先在集合设置填写名称，再批量加入文档。</p>
         <div class="line">
-          <h2>选择文档</h2>
-          <span class="muted">租户文档 · 已选 {{ checked.length }} 份</span>
+          <h2>{{ editable ? '选择文档' : '浏览租户文档' }}</h2>
+          <span v-if="editable" class="muted">租户文档 · 已选 {{ checked.length }} 份</span>
         </div>
         <FolderTree :key="current.id + ':' + current.revision" :asset="current" :busy="busy" @move="move" />
         <details v-if="docs.data.value">
@@ -643,7 +644,7 @@ function loadVersions() {
             type="search"
             placeholder="名称、分类或 ID"
           /><button class="btn btn--ghost">检索文档</button>
-          <template v-if="can('ingest') && current.mine"
+          <template v-if="editable"
             ><button
               type="button"
               class="link"
@@ -666,7 +667,7 @@ function loadVersions() {
             </button></template
           >
         </form>
-        <details v-if="checked.length && can('ingest') && current.mine">
+        <details v-if="checked.length && editable">
           <summary>核对跨页选择 · 可加入 {{ changes.add }} 份，可移出 {{ changes.remove }} 份</summary>
           <p class="muted">每次只处理所选操作对应的文档，其余勾选会保留。移出集合不会删除原文档。</p>
           <ul ref="selectionList" class="selection-list" aria-label="已勾选文档">
@@ -693,11 +694,11 @@ function loadVersions() {
           本页已没有文档，请返回上一页。
         </p>
         <div v-else-if="!docs.data.value?.items.length" class="row">
-          <span>{{ term ? '没有匹配的文档' : '暂无可选文档' }}</span>
+          <span>{{ term ? '没有匹配的文档' : editable ? '暂无可选文档' : '暂无可见文档' }}</span>
           <button v-if="term" class="link" @click="resetSearch">重置搜索</button>
           <RouterLink v-else-if="can('ingest')" to="/m/rag/rag.upload.file">上传第一份文档 →</RouterLink>
         </div>
-        <div v-else class="scroll" tabindex="0" role="region" aria-label="可选文档">
+        <div v-else class="scroll" tabindex="0" role="region" :aria-label="editable ? '可选文档' : '租户文档'">
           <table>
             <thead>
               <tr>
@@ -713,7 +714,7 @@ function loadVersions() {
                 <td>
                   <label
                     ><input
-                      v-if="can('ingest') && current.mine"
+                      v-if="editable"
                       type="checkbox"
                       :disabled="busy"
                       v-model="checked"
@@ -756,7 +757,7 @@ function loadVersions() {
           <h2>检索对比</h2>
           <RouterLink to="/m/rag/rag.query">常规知识检索 →</RouterLink>
         </div>
-        <p class="muted" v-if="!ids.length">请先将文档加入集合，再输入问题测试检索效果。</p>
+        <p class="muted" v-if="!ids.length">{{ editable ? '请先将文档加入集合，再输入问题测试检索效果。' : '集合中暂无文档，请联系维护者添加后再试。' }}</p>
         <template v-else>
           <p>
             仅检索「{{ current.title }}」中的 {{ ids.length }} 份文档。最多取 50 条候选片段，方案 A
@@ -811,6 +812,15 @@ function loadVersions() {
 </template>
 
 <style scoped>
+.collection-detail {
+  margin-top: var(--space-4);
+}
+@media (max-width: 640px) {
+  .collection-detail .work-tabs {
+    column-gap: var(--space-2);
+    justify-content: space-between;
+  }
+}
 .selection-list {
   margin: var(--space-2) 0;
   padding: 0;

@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useWorkspacePermissions } from './permissions'
 import { useSessionStore } from '../../stores/session'
 import { useAbortable } from '../../composables/useAbortable'
 import { requestUuid } from '../../utils/requestUuid'
 import { humanizeError } from '../../api/errors'
 import { submitFeedback, type FeedbackReason } from '../../api/knowledgeOperations'
 const props = defineProps<{ question: string; documents: { id: string; name: string }[] }>()
+const { deniedScope } = useWorkspacePermissions()
+const actions = computed(() => [
+  { to: '/work/review', label: '审核与修订' },
+  { to: '/work/quality', label: '从反馈建立评测集' },
+].filter(({ to }) => !deniedScope(to)))
 const session = useSessionStore()
 const request = useAbortable()
 const reason = ref<FeedbackReason>(props.documents.length ? 'INCORRECT' : 'NO_ANSWER')
@@ -72,9 +78,8 @@ async function send() {
       </fieldset>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </form>
-    <div class="row">
-      <RouterLink to="/work/review">审核与修订</RouterLink
-      ><RouterLink to="/work/quality">从反馈建立评测集</RouterLink>
+    <div v-if="actions.length" class="row">
+      <RouterLink v-for="action in actions" :key="action.to" :to="action.to">{{ action.label }}</RouterLink>
     </div>
   </section>
 </template>
