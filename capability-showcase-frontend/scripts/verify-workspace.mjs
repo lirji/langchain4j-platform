@@ -1,5 +1,6 @@
 // 仅运行于本机独立 Vite。业务请求均拦截，测试凭据绝不提交给实际服务。
 import assert from 'node:assert/strict'
+import { verifyTaskActions } from './workspace-checks/tasks.mjs'
 import { mkdir } from 'node:fs/promises'
 // 仅开放本机端口选择，保留同源静态资源限制。可与已有的开发服务同时运行。
 const port = Number(process.env.WORKSPACE_UI_PORT || 5187)
@@ -8,7 +9,8 @@ const origin = 'http://127.0.0.1:' + port
 const { chromium, firefox, webkit } = await import(process.env.PLAYWRIGHT_MODULE_URL || 'playwright')
 const engines = { chromium, firefox, webkit }
 const confirmationsOnly = process.argv[2] === '--confirmations'
-const selected = confirmationsOnly && process.argv.length > 3 ? process.argv.slice(3) : ['chromium']
+const tasksOnly = process.argv[2] === '--tasks'
+const selected = (confirmationsOnly || tasksOnly) && process.argv.length > 3 ? process.argv.slice(3) : ['chromium']
 if (process.env.REPORT_SHOTS) await mkdir(process.env.REPORT_SHOTS, { recursive: true })
 for (const name of selected) {
   assert(Object.hasOwn(engines, name), '未知浏览器')
@@ -366,7 +368,8 @@ async function verifyWorkspace(browser, engine) {
       await page.setViewportSize({ width, height })
       for (const action of ['通过', '驳回']) {
         const trigger = page.locator('.wf__detail-actions').getByRole('button', { name: new RegExp(action) })
-        await trigger.press('Enter')
+        if (action === '通过') await trigger.press('Enter')
+        else await trigger.click()
         await confirmation.getByRole('button', { name: '确认' + action, exact: true }).waitFor()
         assert(await confirmation.getByRole('button', { name: '取消', exact: true })
           .evaluate(el => document.activeElement === el))
@@ -417,6 +420,12 @@ async function verifyWorkspace(browser, engine) {
     await page.waitForURL('**/m/chat')
     await page.locator('.chat__textarea').waitFor()
     assert.equal(await comment.count(), 0)
+  }
+  if (tasksOnly) {
+    await verifyTaskActions(page, open, engine)
+    assert.deepEqual(errors, [])
+    console.log('PASS', engine, '5 个视口的列表返回、单笔和批量取消、延迟回执和工作标签')
+    return
   }
   if (confirmationsOnly) {
     await verifyConfirmations()
@@ -483,6 +492,7 @@ async function verifyWorkspace(browser, engine) {
     assert.equal(await page.getByLabel('任务状态', {exact:true}).inputValue(), 'FAILED')
   }
   browsingTasks = false
+  await verifyTaskActions(page, open, engine)
   await page.setViewportSize({width: 1280, height: 720})
   await open('plugins')
   await page.getByLabel('搜索插件').fill('团队')
