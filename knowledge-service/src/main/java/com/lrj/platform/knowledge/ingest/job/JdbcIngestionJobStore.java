@@ -258,6 +258,11 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
     }
 
     @Override
+    public Optional<IngestionJob> findByDocumentVersion(String tenantId, String documentId, long version) {
+        return Rows.map(db.findByDocumentVersion(tenantId, documentId, version), rowMapper).stream().findFirst();
+    }
+
+    @Override
     public Optional<IngestionJob> findByIdempotency(String tenantId, String idempotencyKey) {
         return Rows.map(db.readFindByIdempotency1(tenantId, idempotencyKey), rowMapper)
                 .stream().findFirst();

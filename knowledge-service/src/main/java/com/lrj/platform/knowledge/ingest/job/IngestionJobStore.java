@@ -9,6 +9,9 @@ import java.util.Optional;
  */
 public interface IngestionJobStore {
 
+    /** 按租户、文档和版本唯一键查找已受理任务，不能仅按文件名或任务提交者判断。 */
+    Optional<IngestionJob> findByDocumentVersion(String tenantId, String documentId, long version);
+
     /**
      * 按 `(tenantId, idempotencyKey)` 幂等创建。相同键已存在时返回原 job，不启动第二次入库。
      */

@@ -135,6 +135,16 @@ public record IngestionJob(
                 null, now, now, IngestionExecution.EMPTY, IngestionPreparation.PENDING);
     }
 
+    /** 异步阶段之间仍保留候选版本。人工处理前若能证明从未触发外部写入，则可让同步入口接手。 */
+    public boolean reservesDocumentVersion() {
+        return switch (status) {
+            case READY, DELETED -> false;
+            case MANUAL_REVIEW -> preparation == null || preparation.bound()
+                    || sinks.values().stream().anyMatch(state -> state != IngestionSinkState.PENDING);
+            case RECEIVED, PROCESSING, PARTIAL, FAILED, DELETING -> true;
+        };
+    }
+
     public IngestionJob withRevision(long nextRevision) {
         return new IngestionJob(jobId, idempotencyKey, tenantId, userId,
                 scopes, department, traceId, documentId,

@@ -10,9 +10,18 @@ import java.util.Optional;
 /** dev/test store；生产拆进程必须使用共享持久化实现。 */
 public class InMemoryIngestionJobStore implements IngestionJobStore {
 
+    private record VersionKey(String tenantId, String documentId, long version) { }
+    private final Map<VersionKey, String> versionIndex = new LinkedHashMap<>();
+
     private final Map<String, IngestionJob> jobs = new LinkedHashMap<>();
     private final Map<String, String> idempotencyIndex = new LinkedHashMap<>();
     private final Map<String, Long> contentGenerations = new LinkedHashMap<>();
+
+    @Override
+    public synchronized Optional<IngestionJob> findByDocumentVersion(String tenantId, String documentId, long version) {
+        String key = versionIndex.get(new VersionKey(tenantId, documentId, version));
+        return key == null ? Optional.empty() : Optional.of(jobs.get(key));
+    }
 
     @Override
     public synchronized IngestionJob createOrGet(IngestionJob job) {
@@ -25,12 +34,12 @@ public class InMemoryIngestionJobStore implements IngestionJobStore {
         if (jobs.containsKey(key)) {
             throw new IngestionJobConflictException("jobId already exists");
         }
-        if (jobs.values().stream().anyMatch(existing -> existing.tenantId().equals(job.tenantId())
-                && existing.documentId().equals(job.documentId())
-                && existing.documentVersion() == job.documentVersion())) {
+        var version = new VersionKey(job.tenantId(), job.documentId(), job.documentVersion());
+        if (versionIndex.containsKey(version)) {
             throw new IngestionJobConflictException("document version already exists");
         }
         jobs.put(key, job);
+        versionIndex.put(version, key);
         idempotencyIndex.put(idempotency, job.jobId());
         contentGenerations.merge(tenantKey(job.tenantId(), job.source().contentHash()), 1L, Long::sum);
         return job;
@@ -76,6 +85,10 @@ public class InMemoryIngestionJobStore implements IngestionJobStore {
         IngestionJob current = jobs.get(key);
         if (current == null) {
             throw new IngestionJobConflictException("job does not exist");
+        }
+        // 与 JDBC 更新范围一致，状态推进不能迁移文档版本索引。
+        if (!current.documentId().equals(job.documentId()) || current.documentVersion() != job.documentVersion()) {
+            throw new IngestionJobConflictException("document version is immutable");
         }
         if (current.revision() != expectedRevision || job.revision() != expectedRevision) {
             throw new IngestionJobConflictException("stale ingestion job revision");

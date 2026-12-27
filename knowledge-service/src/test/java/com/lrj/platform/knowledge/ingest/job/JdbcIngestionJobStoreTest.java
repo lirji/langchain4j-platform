@@ -31,6 +31,19 @@ class JdbcIngestionJobStoreTest {
     }
 
     @Test
+    void versionLookupIsTenantScopedAndTracksStateChanges() {
+        var first = store.createOrGet(job("job-1", "acme", "key"));
+        var doc = first.documentId();
+        assertThat(store.findByDocumentVersion("other", doc, 1)).isEmpty();
+        assertThat(store.findByDocumentVersion("acme", "other", 1)).isEmpty();
+        assertThat(store.findByDocumentVersion("acme", doc, 2)).isEmpty();
+        assertThat(store.findByDocumentVersion("acme", doc, 1).orElseThrow().reservesDocumentVersion()).isTrue();
+        var review = IngestionJobStateMachine.manualReview(first, NOW);
+        store.save(review, first.revision());
+        assertThat(store.findByDocumentVersion("acme", doc, 1).orElseThrow().reservesDocumentVersion()).isFalse();
+    }
+
+    @Test
     void persistsIdempotentlyAndIsolatesTenant() {
         IngestionJob first = store.createOrGet(job("job-1", "acme", "same"));
         IngestionJob duplicate = store.createOrGet(job("job-2", "acme", "same"));
@@ -62,6 +75,7 @@ class JdbcIngestionJobStoreTest {
     @Test
     void listsOnlyRecoverableJobs() {
         IngestionJob ready = ready(job("ready", "acme", "ready-key"));
+        assertThat(ready.reservesDocumentVersion()).isFalse();
         IngestionJob processing = IngestionJobStateMachine.start(
                 job("partial", "acme", "partial-key"), NOW);
         IngestionJob partial = IngestionJobStateMachine.sinkFailed(

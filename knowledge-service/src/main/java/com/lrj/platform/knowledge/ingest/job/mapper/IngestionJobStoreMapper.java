@@ -5,6 +5,10 @@ import org.apache.ibatis.annotations.Param;
 
 /** 类型化持久化入口；SQL在同名XML，调用者不能传入SQL文本。 */
 public interface IngestionJobStoreMapper {
+    /** 使用文档版本唯一索引，查询不持有数据库锁。 */
+    List<IngestionJobStoreRow> findByDocumentVersion(@Param("tenantId") String tenantId,
+            @Param("documentId") String documentId, @Param("version") long version);
+
     /** 内容守卫只锁定短事务，远程权限/注册表查询不进入此边界。 */
     int ensureContentGuard(@Param("tenantId") String tenantId, @Param("contentHash") String contentHash);
     Long contentGeneration(@Param("tenantId") String tenantId, @Param("contentHash") String contentHash);

@@ -16,6 +16,32 @@ class InMemoryIngestionJobStoreTest {
     private static final Instant NOW = Instant.parse("2026-07-30T00:00:00Z");
 
     @Test
+    void statusUpdateCannotMoveTheReservedVersion() {
+        var store = new InMemoryIngestionJobStore();
+        var first = store.createOrGet(job("job-1", "acme", "key"));
+        var moved = IngestionJob.received(first.jobId(), first.idempotencyKey(), first.tenantId(), first.userId(),
+                first.scopes(), first.department(), first.traceId(), first.documentId(), first.displayName(),
+                first.category(), 2, false, first.source(), first.sinks().keySet(), NOW);
+        assertThatThrownBy(() -> store.save(moved, 0)).isInstanceOf(IngestionJobConflictException.class);
+        assertThat(store.findByDocumentVersion("acme", first.documentId(), 1)).contains(first);
+        assertThat(store.findByDocumentVersion("acme", first.documentId(), 2)).isEmpty();
+    }
+
+    @Test
+    void versionLookupIsTenantScopedAndTracksStateChanges() {
+        var store = new InMemoryIngestionJobStore();
+        var first = store.createOrGet(job("job-1", "acme", "key"));
+        var doc = first.documentId();
+        assertThat(store.findByDocumentVersion("other", doc, 1)).isEmpty();
+        assertThat(store.findByDocumentVersion("acme", "other", 1)).isEmpty();
+        assertThat(store.findByDocumentVersion("acme", doc, 2)).isEmpty();
+        assertThat(store.findByDocumentVersion("acme", doc, 1).orElseThrow().reservesDocumentVersion()).isTrue();
+        var review = IngestionJobStateMachine.manualReview(first, NOW);
+        store.save(review, first.revision());
+        assertThat(store.findByDocumentVersion("acme", doc, 1).orElseThrow().reservesDocumentVersion()).isFalse();
+    }
+
+    @Test
     void createIsIdempotentPerTenantAndKey() {
         InMemoryIngestionJobStore store = new InMemoryIngestionJobStore();
         IngestionJob first = store.createOrGet(job("job-1", "acme", "same"));

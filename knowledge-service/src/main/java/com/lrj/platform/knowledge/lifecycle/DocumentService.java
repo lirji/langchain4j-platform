@@ -12,6 +12,8 @@ import com.lrj.platform.knowledge.es.SegmentIndexer;
 import com.lrj.platform.knowledge.ingest.ContextualEnricher;
 import com.lrj.platform.knowledge.ingest.NoopContextualEnricher;
 import com.lrj.platform.knowledge.store.EmbeddingStoreRouter;
+import com.lrj.platform.knowledge.ingest.job.IngestionJob;
+import com.lrj.platform.knowledge.ingest.job.IngestionJobStore;
 import com.lrj.platform.knowledge.ingest.job.KnowledgeVersionGarbageCollector;
 import com.lrj.platform.knowledge.store.SingleEmbeddingStoreRouter;
 import com.lrj.platform.knowledge.PublicKb;
@@ -84,6 +86,14 @@ public class DocumentService {
     private com.lrj.platform.knowledge.ingest.job.IngestionBatcher batcher =
             new com.lrj.platform.knowledge.ingest.job.IngestionBatcher(new com.lrj.platform.knowledge.ingest.job.IngestionResourceProperties());
     private com.lrj.platform.knowledge.ingest.job.IngestionResourceProperties resources = new com.lrj.platform.knowledge.ingest.job.IngestionResourceProperties();
+
+    private IngestionJobStore ingestionJobs;
+
+    /** 查询角色不装配任务存储，启用入库的角色复用与 worker 相同的任务库。 */
+    @Autowired(required = false)
+    public void setIngestionJobs(IngestionJobStore ingestionJobs) {
+        this.ingestionJobs = ingestionJobs;
+    }
 
     /** 同步兼容入口也受模型批次预算保护，避免绕过可靠 worker 的容量限制。 */
     @Autowired
@@ -248,6 +258,14 @@ public class DocumentService {
         }
     }
 
+    /** 任务库不可用时让错误上抛，不能把查询失败当作该版本空闲。 */
+    private void requireAvailableVersion(String tenantId, String docId, int version) {
+        if (ingestionJobs != null && ingestionJobs.findByDocumentVersion(tenantId, docId, version)
+                .filter(IngestionJob::reservesDocumentVersion).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该文档正在入库，请在任务完成后刷新重试。");
+        }
+    }
+
     private DocumentInfo publishDocument(String tenantId, String docId, String displayName, String contentType,
                                          String text, String category, long sourceSizeBytes, boolean shared,
                                          ParsedDocument parsed) {
@@ -262,6 +280,8 @@ public class DocumentService {
                 .map(prev -> prev.version() + 1)
                 .orElse(1);
 
+        // 权限检查后再查询任务，已知冲突不消耗切分和嵌入预算。
+        requireAvailableVersion(tenantId, docId, nextVersion);
         Document doc = Document.from(text);
         doc.metadata()
                 .put("tenantId", tenantId)
@@ -316,6 +336,8 @@ public class DocumentService {
             var change = new DocumentRegistry.Change(existing.orElse(null), info);
             var preparedSegments = segments;
             boolean published = registry.applyIfCurrent(change, checkOwnership -> {
+                // 准备期间可能已受理异步任务。持锁复查必须在补偿范围之外，避免清除对方的片段。
+                requireAvailableVersion(tenantId, docId, nextVersion);
                 try {
                     for (var batch : batches) {
                         var part = preparedSegments.subList(batch.from(), batch.to());

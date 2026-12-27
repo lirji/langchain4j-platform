@@ -6,6 +6,11 @@ import com.lrj.platform.knowledge.graph.GraphIngestor;
 import com.lrj.platform.knowledge.graph.InMemoryGraphStore;
 import com.lrj.platform.knowledge.graph.RuleBasedGraphExtractor;
 import com.lrj.platform.knowledge.graph.Triple;
+import com.lrj.platform.knowledge.ingest.job.DocumentSourceRef;
+import com.lrj.platform.knowledge.ingest.job.InMemoryIngestionJobStore;
+import com.lrj.platform.knowledge.ingest.job.IngestionJob;
+import com.lrj.platform.knowledge.ingest.job.IngestionJobStateMachine;
+import com.lrj.platform.knowledge.ingest.job.IngestionSink;
 import com.lrj.platform.knowledge.lifecycle.DocumentInfo;
 import com.lrj.platform.knowledge.lifecycle.DocumentRegistry;
 import com.lrj.platform.knowledge.lifecycle.DocumentService;
@@ -95,6 +100,61 @@ class DocumentServiceTest {
         org.mockito.Mockito.verify(authz).checkDocument("acme", "bob", doc.docId(), "edit");
         org.mockito.Mockito.verifyNoMoreInteractions(authz);
         assertThat(registry.get("acme", doc.docId())).contains(doc);
+    }
+
+    @Test
+    void taskStoreFailureUnderGuardDoesNotCleanSegmentsAndAllowsRetry() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
+        var jobs = mock(com.lrj.platform.knowledge.ingest.job.IngestionJobStore.class);
+        var indexer = mock(com.lrj.platform.knowledge.es.SegmentIndexer.class);
+        service.setIngestionJobs(jobs);
+        service.setSegmentIndexer(indexer);
+        org.mockito.Mockito.when(jobs.findByDocumentVersion(org.mockito.Mockito.eq("acme"),
+                        org.mockito.Mockito.anyString(), org.mockito.Mockito.eq(1L)))
+                .thenReturn(java.util.Optional.empty()).thenThrow(new IllegalStateException("unavailable"))
+                .thenReturn(java.util.Optional.empty());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                service.upload("guide.md", "text/plain", "first", null)).hasMessage("unavailable");
+        org.mockito.Mockito.verifyNoInteractions(indexer);
+        assertThat(registry.list("acme")).isEmpty();
+        assertThat(service.upload("guide.md", "text/plain", "retry", null).version()).isEqualTo(1);
+    }
+
+    @Test
+    void synchronousOverwriteBetweenAsyncStagesCannotWriteOrCleanCandidateSegments() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
+        var old = service.upload("guide.md", "text/plain", "old text", null);
+        // 模拟预检尚无任务，到同步请求取得文档锁时异步向量阶段已经完成。
+        var jobs = new InMemoryIngestionJobStore() {
+            private boolean preflight = true;
+            @Override
+            public java.util.Optional<IngestionJob> findByDocumentVersion(String tenant, String doc, long version) {
+                if (preflight) {
+                    preflight = false;
+                    return java.util.Optional.empty();
+                }
+                return super.findByDocumentVersion(tenant, doc, version);
+            }
+        };
+        service.setIngestionJobs(jobs);
+        var now = old.uploadedAt();
+        var job = IngestionJob.received("job", "key", "acme", "alice", Set.of("ingest"),
+                "dept", "trace", old.docId(), "guide.md", null, 2, false,
+                new DocumentSourceRef("knowledge", "guide-v2", "sha256:abc", "text/plain", 8),
+                Set.of(IngestionSink.VECTOR, IngestionSink.REGISTRY), now);
+        var started = IngestionJobStateMachine.start(job, now);
+        var writing = IngestionJobStateMachine.beginSink(started, IngestionSink.VECTOR, now);
+        jobs.createOrGet(IngestionJobStateMachine.sinkSucceeded(writing, IngestionSink.VECTOR, now));
+        var indexer = mock(com.lrj.platform.knowledge.es.SegmentIndexer.class);
+        service.setSegmentIndexer(indexer);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                service.upload("guide.md", "text/plain", "conflicting text", null)).hasMessageContaining("409");
+        org.mockito.Mockito.verifyNoInteractions(indexer);
+        assertThat(registry.get("acme", old.docId())).contains(old);
+        assertThat(registry.commitVersion(new DocumentInfo(old.docId(), "acme", "guide.md", "text/plain",
+                8, 1, 2, now.plusNanos(1), null))).isTrue();
+        assertThat(mirror.all("acme")).extracting(TextSegment::text).containsExactly("old text");
+        assertThat(service.upload("other.md", "text/plain", "independent", null).version()).isEqualTo(1);
     }
 
     @Test

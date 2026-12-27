@@ -54,6 +54,10 @@
                OR (LEASE_UNTIL IS NULL AND UPDATED_AT &lt; #{updatedAt})))) ORDER BY UPDATED_AT
         LIMIT #{limit}
     </select>
+    <select id="findByDocumentVersion" resultType="com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreRow">
+        SELECT * FROM KNOWLEDGE_INGESTION_JOB
+        WHERE TENANT_ID=#{tenantId} AND DOCUMENT_ID=#{documentId} AND DOCUMENT_VERSION=#{version} AND DELETED=0
+    </select>
     <select id="readFindByIdempotency1" resultType="com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreRow">
         SELECT * FROM KNOWLEDGE_INGESTION_JOB
         WHERE DELETED=0 AND (TENANT_ID=#{tenantId} AND IDEMPOTENCY_KEY=#{idempotencyKey})
