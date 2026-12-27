@@ -1321,7 +1321,6 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 .rag__hit-facts { display:grid; grid-template-columns:auto 1fr; gap:var(--space-2) var(--space-3); font-size:var(--fs-sm); }
 .rag__hit-facts dt { color:var(--text-muted); }.rag__hit-facts dd { margin:0; overflow-wrap:anywhere; }
 
-.dedicated {max-width:1260px;padding:clamp(16px,2.5vw,36px)}
 .dedicated :deep(.wb-sec) {background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:clamp(14px,2vw,24px);min-width:0;margin:0}
 .dedicated :deep(.wb-sec::before){display:none}
 .dedicated [data-rag-section="ingestion"]{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}

@@ -290,8 +290,8 @@
 
   /* 布局尺度 */
   /* 全站页容器统一宽度：所有模块页（含专用视图）都对齐到此值，避免各自硬编码导致漂移。 */
-  --content-max: 1320px;
-  --content-max-wide: 1320px;
+  --content-max: 100%;
+  --content-max-wide: var(--content-max);
   --content-narrow: 1000px;
   --page-px: var(--space-6);
   --page-py: var(--space-6);

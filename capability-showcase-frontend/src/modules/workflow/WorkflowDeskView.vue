@@ -725,7 +725,6 @@ const approveScopeHint = computed(() => {
   margin-bottom: var(--space-3);
 }
 
-.wf--inbox { max-width:1260px; padding:clamp(16px,2.5vw,32px); }
 .wf--inbox :deep(.wb-sec__title) { font-size:clamp(24px,2vw,28px); }
 .work.inbox { padding:0; max-width:none; min-width:0; }
 .inbox .wf__master {

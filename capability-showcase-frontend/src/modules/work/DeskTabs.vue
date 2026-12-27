@@ -132,7 +132,7 @@ span {
 }
 .desk-tabs {
   position: relative;
-  margin: 6px clamp(8px, 2vw, 32px) 0;
+  margin: var(--space-2) var(--page-px) 0;
   font-size: 13px;
   color: var(--text-muted);
   min-width: 0;
@@ -185,10 +185,5 @@ summary {
 }
 summary::-webkit-details-marker {
   display: none;
-}
-@media (max-width: 640px) {
-  .desk-tabs {
-    margin-inline: 4px;
-  }
 }
 </style>

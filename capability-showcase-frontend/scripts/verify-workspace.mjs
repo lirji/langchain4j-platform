@@ -63,6 +63,7 @@ try {
         },
       })
     if (request.method() === 'OPTIONS') return reply({})
+    if (path === '/memory/governance') return reply({enabled:true,generation:0,items:[]})
     if (path === '/auth/me')
       return reply({
         username: '管理员',
@@ -706,6 +707,27 @@ try {
   )
   await page.getByText('会话记录', { exact: true }).click()
   await page.getByText('没有匹配的会话').waitFor()
+  assert.deepEqual(errors, [])
+  // 以实际主栏宽度为准，兼容不同侧栏、系统滚动条和页面缩放。
+  for (const path of ['/', '/memories', '/work/access', '/work/approvals', '/m/rag/rag.query', '/m/chat', '/developer']) {
+    await page.goto('http://127.0.0.1:5187' + path)
+    const view = page.locator('#main-content > :is(.page,.work,.wf,.rag,.chat)')
+    await view.waitFor()
+    for (const width of [1920, 1440, 1024, 1023, 641, 640, 390]) {
+      await page.setViewportSize({ width, height: 920 })
+      await page.waitForFunction(() => !document.querySelector('.app-main')?.getAnimations().length)
+      const widths = await view.evaluate((el) => {
+        const main = el.parentElement
+        const rect = el.getBoundingClientRect()
+        const left = rect.left - main.getBoundingClientRect().left
+        const css = getComputedStyle(el)
+        return [left + parseFloat(css.paddingLeft), main.clientWidth - rect.width - left + parseFloat(css.paddingRight),
+          parseFloat(css.getPropertyValue('--page-px')), main.scrollWidth - main.clientWidth]
+      })
+      const [left, right, gutter, overflow] = widths
+      assert(Math.abs(left - gutter) <= 1 && Math.abs(right - gutter) <= 1 && overflow <= 1, path + ' ' + width + ' ' + widths)
+    }
+  }
   assert.deepEqual(errors, [])
   console.log('PASS workspace picker, scope search, mobile layout, model and quota status')
 } finally {

@@ -1,7 +1,7 @@
 .work {
-  max-width: 1260px;
+  max-width: var(--content-max);
   margin: auto;
-  padding: clamp(16px, 2.5vw, 32px);
+  padding: var(--page-py) var(--page-px);
   color: var(--text);
   font-size: 14px;
   line-height: 1.6;
@@ -307,7 +307,6 @@ dialog::backdrop{background:rgb(12 25 46 / 42%)}
 [data-density="roomy"] .work :is(td,th){padding-block:16px}
 [data-density="compact"] .work .stack{gap:8px}
 [data-density="roomy"] .work .stack{gap:20px}
-@media(min-width:1440px){.app-main>.work{max-width:min(92%,1760px)}}
 @media(prefers-reduced-motion:no-preference){
 .work button{transition:background-color .14s,transform .14s}
 .work button:active:not(:disabled){transform:translateY(1px)}

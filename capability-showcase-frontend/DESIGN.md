@@ -16,7 +16,7 @@ Fluent 2 的全局序列为 0/2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56 px。�
 
 ## Grid & breakpoints
 
-按内容区划分导航、工作区及详情。Fluent 分档 320/480/640/1024/1366/1920。项目沿用 src/composables/useBreakpoint.ts，640 及以下重排，641 至 1023 使用抽屉，1024 起允许常驻导航。宽表只在自身容器滚动。
+按内容区划分导航、工作区及详情。Fluent 分档 320/480/640/1024/1366/1920。项目沿用 src/composables/useBreakpoint.ts，640 及以下重排，641 至 1023 使用抽屉，1024 起允许常驻导航。工作区页面占满扣除侧栏后的可用宽度，标签栏与页面内容对齐。左右留白共用 --page-px，桌面、平板、手机分别采用 --space-6、--space-5、--space-4。登录卡片、对话气泡和弹窗独立控制阅读宽度。宽表只在自身容器滚动。
 
 ## Alignment & visual hierarchy rules
 
@@ -32,8 +32,10 @@ Fluent 2 的全局序列为 0/2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56 px。�
 
 ## Token map
 
-项目入口 src/main.ts 加载 src/styles/tokens.css。--space-1/2/3/4/5/6/8 为 4/8/12/16/24/32/48。--unit-N 使用 Fluent 同值间距。--fs-xs/base/2xl 为 12/14/28，--type-subtitle 为 20。沿用 --radius-sm/--radius/--radius-lg/--radius-pill 和 --header-h、--sidenav-w。--surface、--border、--text、--primary、--primary-soft 按主题切换。--landscape、--horizon 为插图前景与背景。原项目圆角、辅助字号及页面最大宽度为兼容保留项，来源为 c8c626e 的 tokens.css、LoginView.vue 和 work.css。
+项目入口 src/main.ts 加载 src/styles/tokens.css。--space-1/2/3/4/5/6/8 为 4/8/12/16/24/32/48。--unit-N 使用 Fluent 同值间距。--fs-xs/base/2xl 为 12/14/28，--type-subtitle 为 20。沿用 --radius-sm/--radius/--radius-lg/--radius-pill 和 --header-h、--sidenav-w。--surface、--border、--text、--primary、--primary-soft 按主题切换。--landscape、--horizon 为插图前景与背景。原项目圆角和辅助字号为兼容保留项，来源为 c8c626e 的 tokens.css、LoginView.vue 和 work.css。
 
 --type-touch 为 16px，--type-display 为 32px。登录区 --login-narrow 与 --login-wide 保留原值。品牌色覆盖原有主题槽位。源文件统一 LF，审核变更后用 shasum -a 256 src/styles/tokens.css 同步下方记录。
 
-tokens.css SHA256 65c22e3276feab4c955757701cc17d391917ff4b94d1546847cff77dd1d614a9
+页面宽度使用 --content-max（100%），--content-max-wide 引用同一令牌，边距使用 --page-px。
+
+tokens.css SHA256 28879e0e29f90ed11da4e1ace7051f3132b4d23a3e8fa07ce3b4f941087938cc

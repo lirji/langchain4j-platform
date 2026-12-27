@@ -1025,3 +1025,11 @@
   #app .connected .queue { order: -1; }
   #app .connected .tiles { grid-row: auto; }
 }
+
+/* 只约束主工作区的页面外框。抽屉、对话气泡和嵌套面板保留自己的排版。 */
+#main-content > :is(.work, .page, .wf, .al, .ag, .ch, .chat, .ie, .mm, .rag),
+#main-content > .mon > :is(.mon__land, .mon__timeline, .page) {
+  width: 100%;
+  min-width: 0;
+  padding-inline: var(--page-px);
+}
