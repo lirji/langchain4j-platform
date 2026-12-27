@@ -75,10 +75,16 @@ export const listDocumentsPaged = (
 export const getDocument = (docId: string, visibility: Visibility, ctx: RunContext): Promise<DocumentInfo> =>
   edgeJson<DocumentInfo>(`/rag/documents/${encodeURIComponent(docId)}${visQuery(visibility)}`, ctx)
 
-export const deleteDocument = (docId: string, visibility: Visibility, ctx: RunContext): Promise<void> =>
-  edgeJson<void>(`/rag/documents/${encodeURIComponent(docId)}${visQuery(visibility)}`, ctx, {
-    method: 'DELETE',
-  }).then(() => undefined)
+export async function deleteDocument(docId: string, visibility: Visibility, ctx: RunContext): Promise<void> {
+  const receipt = await edgeJson<{ docId: string; deleted: boolean }>(
+    `/rag/documents/${encodeURIComponent(docId)}${visQuery(visibility)}`,
+    ctx,
+    { method: 'DELETE' },
+  )
+  if (receipt?.docId !== docId || receipt.deleted !== true) {
+    throw new Error('未收到与该文档匹配的删除回执。')
+  }
+}
 
 /** 按 jobId 查询 durable ingestion 状态；无列表接口，只能点查。 */
 export const getIngestionJob = (jobId: string, ctx: RunContext): Promise<IngestionJobView> =>

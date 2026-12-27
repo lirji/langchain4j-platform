@@ -218,7 +218,7 @@ describe('RagWorkspaceView interaction', () => {
         return Promise.resolve(jsonResponse({ items: [doc('p2')], page: 2, size: 10, total: 11, totalPages: 2 }))
       if (url.startsWith('/rag/documents/a%2Fb%20%3F%E4%B8%AD%23')) {
         return Promise.resolve(
-          init?.method === 'DELETE' ? jsonResponse({ deleted: true }) : jsonResponse(doc('a/b ?中#')),
+          init?.method === 'DELETE' ? jsonResponse({ docId: 'a/b ?中#', deleted: true }) : jsonResponse(doc('a/b ?中#')),
         )
       }
       throw new Error(`unexpected ${url}`)
@@ -335,11 +335,102 @@ describe('RagWorkspaceView interaction', () => {
     expect(buttonByText(wrapper, '删除中').attributes('disabled')).toBeDefined()
     expect(buttonByText(wrapper, '取消').attributes('disabled')).toBeDefined()
     expect(wrapper.get('.rag__del').attributes('disabled')).toBeDefined()
-    deletion.resolve(jsonResponse({ deleted: true }))
+    deletion.resolve(jsonResponse({ docId: 'a', deleted: true }))
     await settle()
     expect(writes).toBe(1)
     expect(wrapper.get('.rag__detail').text()).toContain('乙文档')
     expect(wrapper.get('.rag__del').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('刷新同一文档的新版本后撤销旧确认，删除成功与刷新失败分别显示，重试不重复删除', async () => {
+    let version = 1
+    let deletes = 0
+    let failRefresh = true
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url === '/rag/config') return jsonResponse(config())
+      if (init.method === 'DELETE') {
+        deletes++
+        return jsonResponse({ docId: 'a', deleted: true })
+      }
+      if (deletes && failRefresh) return jsonResponse({}, 503)
+      const items = deletes ? [] : [{ ...doc('a', '合同'), version }]
+      return jsonResponse({ items, page: 1, size: 10, total: items.length, totalPages: 1 })
+    })
+    const wrapper = mount(RagWorkspaceView, { props: { moduleId: 'rag', capId: 'rag.documents.list' }, ...opts })
+    await settle()
+    const click = async (name: string) => {
+      await buttonByText(wrapper, name).trigger('click')
+      await settle()
+    }
+    await click('删除')
+    version++
+    await click('刷新文档')
+    expect(wrapper.text()).not.toContain('确认删除')
+    await click('删除')
+    expect(wrapper.get('.rag__doc-actions').text()).toContain('合同 · v2')
+    await click('确认删除')
+    expect(wrapper.text()).toContain('已删除')
+    expect(wrapper.text()).toContain('第 1 页加载失败')
+    expect(wrapper.text()).not.toContain('上传第一份文档')
+    failRefresh = false
+    await click('重试本页')
+    expect(deletes).toBe(1)
+    expect(wrapper.text()).toContain('上传第一份文档')
+    wrapper.unmount()
+  })
+
+  it('错配的删除回执不会清空列表，重新加载之前不能重复删除', async () => {
+    let writes = 0
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url === '/rag/config') return jsonResponse(config())
+      if (init.method === 'DELETE') {
+        writes++
+        return jsonResponse({ docId: 'another', deleted: true })
+      }
+      return jsonResponse({ items: [doc('x')], page: 1, size: 10, total: 1, totalPages: 1 })
+    })
+    const wrapper = mount(RagWorkspaceView, { props: { moduleId: 'rag', capId: 'rag.documents.list' }, ...opts })
+    await settle()
+    await wrapper.get('.rag__del').trigger('click')
+    await buttonByText(wrapper, '确认删除').trigger('click')
+    await settle()
+    expect(wrapper.text()).toContain('删除未确认')
+    expect(wrapper.text()).not.toContain('已删除')
+    expect(wrapper.get('.rag__del').attributes('disabled')).toBeDefined()
+    await buttonByText(wrapper, '刷新文档').trigger('click')
+    await settle()
+    expect(wrapper.get('.rag__del').attributes('disabled')).toBeUndefined()
+    expect(writes).toBe(1)
+    wrapper.unmount()
+  })
+
+  it('翻页失败后保留草稿，重试沿用已提交的筛选条件和页码', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === '/rag/config') return jsonResponse(config())
+      urls.push(url)
+      if (urls.length === 3) return jsonResponse({}, 503)
+      const page = url.includes('page=2') ? 2 : 1
+      return jsonResponse({ items: [doc('item' + page)], page, size: 10, total: 11, totalPages: 2 })
+    })
+    const wrapper = mount(RagWorkspaceView, { props: { moduleId: 'rag', capId: 'rag.documents.list' }, ...opts })
+    await settle()
+    const input = wrapper.get('input[type="search"]')
+    await input.setValue('合同')
+    await wrapper.get('.rag__lookup').trigger('submit')
+    await settle()
+    await input.setValue('草稿')
+    await buttonByText(wrapper, '下一页').trigger('click')
+    await settle()
+    expect(wrapper.text()).toContain('第 2 页加载失败')
+    expect(wrapper.text()).toContain('按「合同」查询')
+    expect(wrapper.find('.rag__doc').exists()).toBe(false)
+    await buttonByText(wrapper, '重试本页').trigger('click')
+    await settle()
+    expect(urls[3]).toBe(urls[2])
+    expect(wrapper.get('.rag__doc').text()).toContain('item2')
+    expect((input.element as HTMLInputElement).value).toBe('草稿')
     wrapper.unmount()
   })
 

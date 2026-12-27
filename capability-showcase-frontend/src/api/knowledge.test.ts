@@ -80,11 +80,19 @@ describe('api/knowledge —— 双模凭证 + visibility', () => {
   })
 
   it('deleteDocument public 走 DELETE + visibility', async () => {
-    nextResponse = () => res(200, { deleted: true })
+    nextResponse = () => res(200, { docId: 'doc-1', deleted: true })
     await deleteDocument('doc-1', 'public', bearerCtx())
     expect(calls[0].init.method).toBe('DELETE')
     expect(calls[0].url).toContain('/rag/documents/doc-1?visibility=public')
   })
+
+  it.each([{}, { docId: 'other', deleted: true }, { docId: 'doc-1', deleted: false }])(
+    '删除回执不完整、对象错配或未删除时拒绝报告成功 %j', async body => {
+      nextResponse = () => res(200, body)
+      await expect(deleteDocument('doc-1', 'tenant', bearerCtx())).rejects.toThrow('删除回执')
+      expect(calls).toHaveLength(1)
+    },
+  )
 
   it('fetchRagConfig 解析运行时开关', async () => {
     nextResponse = () => res(200, { contractVersion: 1, publicEnabled: true, sharedImagesSupported: false })

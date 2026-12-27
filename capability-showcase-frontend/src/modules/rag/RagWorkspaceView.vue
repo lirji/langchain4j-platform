@@ -2,6 +2,7 @@
 import { useWorkspacePermissions } from '../work/permissions'
 const { can: canAccess } = useWorkspacePermissions()
 import PageHeading from "../_shared/PageHeading.vue"
+import PendingSearch from '../work/PendingSearch.vue'
 import PagedList from '../_shared/PagedList.vue'
 /**
  * RAG Workspace：异步入库、任务恢复、文档与检索来源纵向工作台。
@@ -193,7 +194,9 @@ const docsLoaded = ref(false)
 const docsBusy = ref(false)
 const docsError = ref<string | null>(null)
 const docsNote = ref<string | null>(null)
-const pendingDelete = ref<string | null>(null)
+const pendingDelete = ref<DocumentInfo | null>(null)
+const unconfirmed = ref(new Set<string>())
+const deleteNotice = ref<{ id: string; error?: string } | null>(null)
 const detailDocId = ref<string | null>(null)
 const detailData = ref<DocumentInfo | null>(null)
 const detailVisibility = ref<Visibility>('tenant')
@@ -236,6 +239,8 @@ async function searchDocuments(value: string) {
 
 async function loadDocs(): Promise<void> {
   if (!session.hasCredential) return
+  // 确认仅属于当前列表快照。同一 ID 刷新后可能已换版。
+  pendingDelete.value = null
   const my = ++docsSeq
   const reqVis = visibility.value // 与本次请求绑定的可见性
   docsBusy.value = true
@@ -250,6 +255,15 @@ async function loadDocs(): Promise<void> {
       keyword.value,
     )
     if (my !== docsSeq) return // 已被更新的请求取代 → 丢弃陈旧结果，绝不覆盖新 tab
+    if (!Array.isArray(result?.items) || !Number.isInteger(result.page) || result.page < 1 ||
+        !Number.isSafeInteger(result.total) || result.total < result.items.length ||
+        !Number.isInteger(result.totalPages) || result.totalPages < 0 ||
+        result.page > Math.max(1, result.totalPages) ||
+        result.items.some(row => !row?.docId) || new Set(result.items.map(row => row.docId)).size !== result.items.length) {
+      throw new Error('文档列表格式异常，请重新加载。')
+    }
+    unconfirmed.value.clear()
+    if (!deleting.value) deleteNotice.value = null
     docs.value = result.items
     page.value = result.page // 服务端 clamp 后回写（如删到末页越界会被拉回最后一页）
     total.value = result.total
@@ -292,6 +306,8 @@ async function switchTab(v: Visibility): Promise<void> {
   if (v === visibility.value) return
   resetDetail()
   visibility.value = v
+  unconfirmed.value.clear()
+  deleteNotice.value = null
   docs.value = []
   page.value = 1
   total.value = 0
@@ -354,13 +370,15 @@ async function viewDetail(docId: string, vis?: Visibility): Promise<void> {
 }
 
 const canDelete = computed(() => canAccess(visibility.value === 'public' ? 'public-ingest' : 'ingest'))
-async function confirmDelete(docId: string): Promise<void> {
-  if (deleting.value || !canDelete.value || pendingDelete.value !== docId) return
+async function confirmDelete(row: DocumentInfo): Promise<void> {
+  if (deleting.value || docsBusy.value || !canDelete.value || unconfirmed.value.has(row.docId) ||
+      pendingDelete.value !== row || !docs.value.includes(row)) return
+  const docId = row.docId
   const controller = deleteAbort.fresh()
   const requestIdentity = identity.value
   const requestedVisibility = visibility.value
   deleting.value = { id: docId, visibility: requestedVisibility }
-  docsError.value = null
+  deleteNotice.value = null
   try {
     // 删共享需 public-ingest（后端 403 兜底并翻译为人话）。
     await deleteDocument(docId, requestedVisibility, session.runContext(controller.signal))
@@ -368,11 +386,12 @@ async function confirmDelete(docId: string): Promise<void> {
     if (detailDocId.value === docId && detailVisibility.value === requestedVisibility) {
       resetDetail()
     }
-    docsNote.value = `文档 ${docId} 已删除。`
+    deleteNotice.value = { id: docId }
     await loadDocs()
   } catch (e) {
     if (isAbortError(e) || controller.signal.aborted || requestIdentity !== identity.value || requestedVisibility !== visibility.value) return
-    docsError.value = humanizeError(e)
+    unconfirmed.value.add(docId)
+    deleteNotice.value = { id: docId, error: humanizeError(e) }
   } finally {
     if (!controller.signal.aborted && requestIdentity === identity.value) {
       deleting.value = null
@@ -624,7 +643,8 @@ watch(identity, () => {
   docsSeq += 1
   ragConfig.value = null; docs.value = []; docsLoaded.value = false; docsBusy.value = false
   docsError.value = null; docsNote.value = null
-  deleting.value = null; pendingDelete.value = null
+  deleting.value = null; pendingDelete.value = null; deleteNotice.value = null
+  unconfirmed.value.clear()
   page.value = 1; total.value = 0; totalPages.value = 1; visibility.value = 'tenant'
   keyword.value = ''; searchText.value = ''; category.value = ''; submittedOptions.value = ''
   query.value = ''; submittedQuery.value = ''; searchResult.value = null; searchError.value = null
@@ -713,8 +733,12 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
             <InfoNote v-if="!session.hasCredential" tone="warning">
               请先登录 才能加载文档库。
             </InfoNote>
-            <InfoNote v-if="!hitPreview && docsError" tone="danger" role="alert">{{ docsError }}</InfoNote>
-            <InfoNote v-else-if="!hitPreview && docsNote && total > 0" tone="success">{{ docsNote }}</InfoNote>
+            <template v-if="!hitPreview && deleteNotice">
+              <InfoNote v-if="deleteNotice.error" tone="danger" role="alert">
+                文档 {{ deleteNotice.id }} 删除未确认。{{ deleteNotice.error }} 请刷新列表核对后再操作。
+              </InfoNote>
+              <InfoNote v-else tone="success" role="status">文档 {{ deleteNotice.id }} 已删除。</InfoNote>
+            </template>
           </template>
 
           <template v-if="!hitPreview">
@@ -729,6 +753,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
             <button v-if="keyword || searchText" class="btn btn--ghost" type="button" :disabled="docsBusy"
               @click="searchDocuments('')">重置</button>
           </form>
+          <PendingSearch :draft="searchText" :applied="keyword" />
           <!-- 可见性分区 tabs：租户库 / 共享库（共享仅 sharedTabEnabled 时出现） -->
           <div class="rag__tabs" role="tablist" aria-label="文档库可见性">
             <button
@@ -758,7 +783,16 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
           </InfoNote>
 
           <div v-if="docsBusy" role="status">正在加载文档…</div>
-          <div v-else-if="docs.length && !docsError" class="rag__table-scroll" tabindex="0" aria-label="文档列表"><table class="rag__doctable"><thead><tr><th>文档名称</th><th>文档 ID</th><th>范围</th><th>类目</th><th>版本</th><th>片段数</th><th>文件大小</th><th>上传时间（北京时间）</th><th>操作</th></tr></thead><tbody>
+          <div v-else-if="docsError" class="rag__page-error">
+            <InfoNote tone="danger" role="alert">
+              {{ visibility === 'public' ? '共享知识库' : '我的租户库' }}第 {{ page }} 页加载失败。{{ docsError }}
+            </InfoNote>
+            <div class="rag__search-actions">
+              <button type="button" class="btn btn--ghost" @click="loadDocs">重试本页</button>
+              <button v-if="page > 1" type="button" class="btn btn--ghost" @click="goToPage(page - 1)">上一页</button>
+            </div>
+          </div>
+          <div v-else-if="docs.length" class="rag__table-scroll" tabindex="0" aria-label="文档列表"><table class="rag__doctable"><thead><tr><th>文档名称</th><th>文档 ID</th><th>范围</th><th>类目</th><th>版本</th><th>片段数</th><th>文件大小</th><th>上传时间（北京时间）</th><th>操作</th></tr></thead><tbody>
             <tr v-for="d in docs" :key="d.docId" class="rag__doc">
               <td><strong class="rag__doc-title">{{ d.displayName || '(无标题)' }}</strong></td>
               <td><code class="rag__id">{{ d.docId }}</code></td>
@@ -777,12 +811,15 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
                 </button>
                 <button v-if="visibility === 'tenant' && canAccess('ingest')" class="btn btn--ghost btn--sm" :disabled="deletingDocument(d.docId, visibility)" @click="newVersion(d)">上传新版本</button>
                 <template v-if="deleteCap && canDelete">
-                  <template v-if="pendingDelete === d.docId">
+                  <template v-if="pendingDelete === d || deletingDocument(d.docId, visibility)">
+                    <strong class="rag__delete-target">
+                      {{ d.displayName || '未命名文档' }} · v{{ d.version }} · {{ d.docId }}
+                    </strong>
                     <button
                       type="button"
                       class="btn btn--danger btn--sm"
                       :disabled="deletingDocument(d.docId, visibility)"
-                      @click="confirmDelete(d.docId)"
+                      @click="confirmDelete(d)"
                     >
                       {{ deletingDocument(d.docId, visibility) ? '删除中…' : '确认删除' }}
                     </button>
@@ -794,11 +831,11 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
                     v-else
                     type="button"
                     class="btn btn--ghost btn--sm rag__del"
-                    :disabled="!!deleting"
+                    :disabled="!!deleting || unconfirmed.has(d.docId)"
                     :title="visibility === 'public' ? '删除共享文档需 public-ingest scope' : '删除文档'"
-                    @click="pendingDelete = d.docId"
+                    @click="pendingDelete = d"
                   >
-                    {{ visibility === 'public' ? '删除 ⚠' : '删除' }}
+                    {{ unconfirmed.has(d.docId) ? '待刷新核对' : visibility === 'public' ? '删除 ⚠' : '删除' }}
                   </button>
                 </template>
               </div>
@@ -1282,6 +1319,16 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+.rag__page-error {
+  display: grid;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.rag__delete-target {
+  flex-basis: 100%;
+  color: var(--danger);
+  overflow-wrap: anywhere;
 }
 .rag__del:hover {
   color: var(--danger);
