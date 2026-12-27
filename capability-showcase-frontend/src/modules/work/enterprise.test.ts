@@ -237,17 +237,76 @@ it('重新核对时已撤权的依赖不会继续显示旧版本', async () => {
   expect(view.text()).toContain('依赖未确认')
   view.unmount()
 })
+function publishedRoutes(url: string, count = 51) {
+  const params = new URL(url, 'http://localhost').searchParams
+  const start = Number(params.get('offset'))
+  const limit = Number(params.get('limit'))
+  const routes = Array.from({ length: count }, (_, i) => ({
+    id: String(i), title: '路由' + i, state: 'TEAM', revision: 3,
+  }))
+  return jsonResponse(routes.slice(start, start + limit))
+}
+
+it('依赖选择翻回首页沿用已提交的搜索词，组字回车不应用草稿', async () => {
+  const calls = vi.fn(async (url: string) => publishedRoutes(url))
+  vi.stubGlobal('fetch', calls)
+  const view = mount(AssetPicker, { props: { kind: 'route', label: '路由', empty: '选择' } })
+  await flushPromises()
+  const input = view.get('input')
+  await input.setValue('first')
+  await buttonByText(view, '搜索').trigger('click')
+  await flushPromises()
+  await buttonByText(view, '下一页').trigger('click')
+  await flushPromises()
+  await input.setValue('draft')
+  await buttonByText(view, '上一页').trigger('click')
+  await flushPromises()
+  expect(calls.mock.calls.at(-1)?.[0]).toContain('offset=0&live=true&term=first')
+  expect(view.findAll('option')).toHaveLength(51)
+  expect(view.text()).toContain('当前条件：first')
+  await input.trigger('keydown', { key: 'Enter', isComposing: true })
+  expect(calls).toHaveBeenCalledTimes(4)
+  await input.trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  expect(calls.mock.calls.at(-1)?.[0]).toContain('term=draft')
+  expect(view.text()).not.toContain('尚未搜索')
+  view.unmount()
+})
+
+it('发布版刚好满一页时不提供空的下一页', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => publishedRoutes(url, 50)))
+  const view = mount(AssetPicker, { props: { kind: 'route', label: '路由', empty: '选择' } })
+  await flushPromises()
+  expect(view.text()).not.toContain('下一页')
+  view.unmount()
+})
+
+it('依赖翻页失败后重试原偏移和原条件，不提交搜索草稿', async () => {
+  let fail = true
+  const calls = vi.fn(async (url: string) => {
+    if (fail && url.includes('offset=50')) {
+      fail = false
+      return jsonResponse({}, 503)
+    }
+    return publishedRoutes(url)
+  })
+  vi.stubGlobal('fetch', calls)
+  const view = mount(AssetPicker, { props: { kind: 'route', label: '路由', empty: '选择', modelValue: '50' } })
+  await flushPromises()
+  expect(view.get('option[value="50"]').attributes('disabled')).toBeDefined()
+  await buttonByText(view, '下一页').trigger('click')
+  await flushPromises()
+  await view.get('input').setValue('草稿')
+  await buttonByText(view, '重试本页').trigger('click')
+  await flushPromises()
+  expect(calls.mock.calls[2][0]).toBe(calls.mock.calls[1][0])
+  expect(view.get('option[value="50"]').text()).toContain('路由50')
+  expect(view.emitted('update:modelValue')).toBeUndefined()
+  view.unmount()
+})
+
 it('依赖选择按生效版本跨页搜索，搜索时重置偏移', async () => {
-  const calls = vi.fn(async (url: string) =>
-    jsonResponse(
-      Array.from({ length: url.includes('offset=50') ? 1 : 50 }, (_, i) => ({
-        id: String(i),
-        revision: 3,
-        title: '路由' + i,
-        state: 'TEAM',
-      })),
-    ),
-  )
+  const calls = vi.fn(async (url: string) => publishedRoutes(url))
   vi.stubGlobal('fetch', calls)
   const view = mount(AssetPicker, { props: { kind: 'route', label: '路由', empty: '选择' } })
   await flushPromises()
