@@ -108,3 +108,61 @@ it('文档末页消失仍能返回，原页重试保留勾选，提交不同关�
   expect(urls.at(-1)).toContain('keyword=new')
   view.unmount()
 })
+
+it('跨页混选按动作分别保存，取消、失败和重试均保留未处理的勾选', async () => {
+  setupCatalog()
+  let item = {
+    id: 'lib', title: '甲', mine: true, kind: 'library', state: 'TEAM', revision: 2,
+    config: { documents: ['old'] },
+  }
+  const writes: { expected: number; config: { documents: string[] } }[] = []
+  const confirm = vi.fn(() => true)
+  vi.stubGlobal('confirm', confirm)
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url.includes('/assets?')) return jsonResponse([item])
+    if (url.endsWith('/assets/lib') && init?.method === 'PUT') {
+      const body = JSON.parse(String(init.body))
+      writes.push(body)
+      if (writes.length === 2) return jsonResponse({}, 503)
+      item = { ...item, config: body.config, revision: item.revision + 1 }
+      return jsonResponse(item)
+    }
+    if (!url.includes('/rag/documents')) return jsonResponse([])
+    const docId = url.includes('page=2') ? 'new' : 'old'
+    return jsonResponse({ items: [{ docId, displayName: '同名手册' }], total: 11, totalPages: 2 })
+  })
+  const view = mount(Libraries, { global })
+  const click = async (label: string) => {
+    await buttonByText(view, label).trigger('click')
+    await flushPromises()
+  }
+  await flushPromises()
+  await view.get('[aria-label="打开集合 甲"]').trigger('click')
+  await flushPromises()
+  await click('文档维护')
+  await click('全选本页')
+  await click('下一页')
+  await click('全选本页')
+  const list = view.get('[aria-label="已勾选文档"]')
+  expect(list.text()).toContain('可移出 · 同名手册 · old')
+  expect(list.text()).toContain('可加入 · 同名手册 · new')
+  await list.get('[aria-label="取消勾选 同名手册 new"]').trigger('click')
+  expect(view.text()).toContain('批量加入 (0)')
+  await click('全选本页')
+  await click('批量加入 (1)')
+  expect(writes[0].config.documents).toEqual(['old', 'new'])
+  expect(view.text()).toContain('批量移出 (1)')
+  expect(view.text()).toContain('批量加入 (0)')
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('加入 1 份'))
+  confirm.mockReturnValueOnce(false)
+  await click('批量移出 (1)')
+  expect(writes).toHaveLength(1)
+  await click('批量移出 (1)')
+  expect(view.text()).toContain('503')
+  await click('批量移出 (1)')
+  expect(writes[2]).toEqual(writes[1])
+  expect(writes[2].expected).toBe(3)
+  expect(writes[2].config.documents).toEqual(['new'])
+  expect(view.text()).toContain('已选 0 份')
+  view.unmount()
+})

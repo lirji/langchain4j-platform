@@ -16,7 +16,7 @@ const pageSize = usePageSize(),
   sortOrder = ref('updated')
 import RetrievalFeedback from './RetrievalFeedback.vue'
 import ReleaseImpact from './ReleaseImpact.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { listDocumentsPaged } from '../../api/knowledge'
 import { useSessionStore } from '../../stores/session'
 import { governanceJson } from '../../api/governanceTransport'
@@ -148,6 +148,23 @@ const health = computed(() => {
   })
 })
 const checked = ref<string[]>([])
+// 只缓存仍勾选的名称，换页或读取失败时也能核对同名文档。
+const names = ref(new Map<string, string>())
+watch([checked, docs.data], ([selection, data]) => {
+  const pageNames = new Map(data?.items.map((d) => [d.docId, d.displayName]))
+  names.value = new Map(selection.map((id) => [id, pageNames.get(id) || names.value.get(id) || id]))
+})
+const selectionList = ref<HTMLUListElement>()
+const documentSearch = ref<HTMLInputElement>()
+async function uncheck(id: string) {
+  const index = checked.value.indexOf(id)
+  if (busy.value || index < 0) return
+  checked.value = checked.value.filter((key) => key !== id)
+  await nextTick()
+  const buttons = selectionList.value?.querySelectorAll('button')
+  const next = buttons?.[index] ?? buttons?.[index - 1] ?? documentSearch.value
+  next?.focus()
+}
 function hasChanges() {
   return !!current.value && (current.value.title !== savedTitle.value || checked.value.length > 0)
 }
@@ -169,7 +186,7 @@ watch([query, a, b, threshold], () => {
   review.value = undefined
   comparison.value = ''
 })
-function select(item?: Asset) {
+function select(item?: Asset, remaining: string[] = []) {
   capture.value = false
   captured.value = ''
   checks.value = 0
@@ -191,7 +208,7 @@ function select(item?: Asset) {
       }
   baseline.value = 0
   snapshots.reset()
-  checked.value = []
+  checked.value = remaining
   msg.value = ''
   results.value = []
   review.value = undefined
@@ -223,26 +240,29 @@ async function move(keys: string[], folder: string, tags: string) {
   if (!(await ask(message)) || current.value !== collection) return
   await update('DRAFT', '', Object.fromEntries(keys.map((id) => [id, { folder, tags }])))
 }
-async function update(state: string, action = '', moved?: Asset['config']['locations']) {
+async function update(state: string, action: 'add' | 'remove' | '' = '', moved?: Asset['config']['locations']) {
   const v = current.value
   if (!v || busy.value || !v.mine || !can('ingest')) return
-  const values =
-    action === 'add'
-      ? [...new Set([...ids.value, ...checked.value])]
-      : action === 'remove'
-        ? ids.value.filter((x) => !checked.value.includes(x))
-        : ids.value
+  const selection = checked.value
+  const members = new Set(ids.value)
+  const targets = new Set(selection.filter((id) => action && members.has(id) === (action === 'remove')))
+  if (action && !targets.size) return
+  const values = action === 'remove'
+    ? ids.value.filter((id) => !targets.has(id))
+    : [...ids.value, ...targets]
+  const remaining = selection.filter((id) => !targets.has(id))
   if (values.length > 500) {
     msg.value = '每个集合最多 500 份文档'
     return
   }
-  if (
-    (state === 'TEAM' || state === 'OFF' || action === 'remove') &&
-    !(await ask(
-      '确认更新「' + v.title + '」？更新后共 ' + values.length + ' 份文档，发布范围为' + states[state] + '。',
-    ))
-  )
-    return
+  if (state === 'TEAM' || state === 'OFF' || action === 'remove') {
+    const operation = action ? (action === 'add' ? '加入' : '移出') + ' ' + targets.size + ' 份文档。' : ''
+    const pending = remaining.length ? '另有 ' + remaining.length + ' 份勾选不处理，保存后保留。' : ''
+    const message = '确认更新「' + v.title + '」？' + operation + pending +
+      '更新后共 ' + values.length + ' 份文档，发布范围为' + states[state] + '。'
+    if (!(await ask(message)) || busy.value || current.value !== v || checked.value !== selection || !can('ingest'))
+      return
+  }
   busy.value = true
   msg.value = ''
   const { signal } = request.fresh()
@@ -256,8 +276,9 @@ async function update(state: string, action = '', moved?: Asset['config']['locat
       session.runContext(signal),
     )
     if (signal.aborted) return
-    select(saved)
-    msg.value = '已保存 v' + saved.revision
+    // 搜索期间用户可能已清空勾选，不从旧请求恢复选择。
+    select(saved, checked.value === selection && saved.id === v.id ? remaining : [])
+    msg.value = '已保存 v' + saved.revision + (checked.value.length ? '，保留 ' + checked.value.length + ' 份未处理的勾选' : '')
     void libs.load()
   } catch (e) {
     if (!signal.aborted) msg.value = humanizeError(e) + ' 请刷新核对版本。'
@@ -587,6 +608,7 @@ function loadVersions() {
         <form class="row" @submit.prevent="browse(1, true)">
           <input
             v-model="text"
+            ref="documentSearch"
             aria-label="搜索租户文档"
             maxlength="128"
             type="search"
@@ -615,6 +637,22 @@ function loadVersions() {
             </button></template
           >
         </form>
+        <details v-if="checked.length && can('ingest') && current.mine">
+          <summary>核对跨页选择 · 可加入 {{ changes.add }} 份，可移出 {{ changes.remove }} 份</summary>
+          <p class="muted">每次只处理所选操作对应的文档，其余勾选会保留。移出集合不会删除原文档。</p>
+          <ul ref="selectionList" class="selection-list" aria-label="已勾选文档">
+            <li class="line" v-for="id in checked" :key="id">
+              <span>{{ ids.includes(id) ? '可移出' : '可加入' }} · {{ names.get(id) }} · {{ id }}</span>
+              <button
+                type="button"
+                class="link"
+                :disabled="busy"
+                :aria-label="'取消勾选 ' + names.get(id) + ' ' + id"
+                @click="uncheck(id)"
+              >取消勾选</button>
+            </li>
+          </ul>
+        </details>
         <PendingSearch :draft="text" :applied="term" :clears-selection="checked.length > 0" />
         <p class="problem" v-if="docs.error.value" role="alert">
           第 {{ page }} 页文档加载失败。{{ docs.error.value }}
@@ -733,6 +771,17 @@ function loadVersions() {
 </template>
 
 <style scoped>
+.selection-list {
+  margin: var(--space-2) 0;
+  padding: 0;
+  max-height: 40vh;
+  overflow: auto;
+}
+.selection-list .line {
+  border-bottom: 1px solid var(--border);
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2);
+}
 .work .question {
   width: 100%;
 }
