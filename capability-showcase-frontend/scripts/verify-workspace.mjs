@@ -1,5 +1,9 @@
 // 仅运行于本机独立 Vite。业务请求均拦截，测试凭据绝不提交给实际服务。
 import assert from 'node:assert/strict'
+// 仅开放本机端口选择，保留同源静态资源限制。可与已有的开发服务同时运行。
+const port = Number(process.env.WORKSPACE_UI_PORT || 5187)
+assert(Number.isInteger(port) && port >= 1024 && port <= 65535, '工作台预览端口无效')
+const origin = 'http://127.0.0.1:' + port
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_URL || 'playwright')
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' })
 try {
@@ -10,6 +14,7 @@ try {
   let many = false
   let browsingTasks = false
   let longAnswer = false
+  let noReleases = false
   const taskRows = Array.from({length: 11}, (_, i) => ({
     taskId: 'report-' + (i + 1),
     kind: 'analysis',
@@ -60,7 +65,7 @@ try {
       ['document', 'script', 'stylesheet', 'font', 'image'].includes(request.resourceType()) ||
       path === '/catalog.json'
     ) {
-      return url.origin === 'http://127.0.0.1:5187' ? route.continue() : route.abort()
+      return url.origin === origin ? route.continue() : route.abort()
     }
     calls.push(url)
     const reply = (json) =>
@@ -82,13 +87,13 @@ try {
       })
     if (path === '/auth/admin/users')
       return reply([{ username: 'alice', roles: ['reader'], tenant: '示例组织', enabled: true }])
-    if (path === '/auth/admin/users/alice') return reply({ username: 'alice', roles: ['reader'], version: 3 })
+    if (path === '/auth/admin/users/alice') return reply({ username: 'alice', tenant: '示例组织', roles: ['reader'], version: 3 })
     if (path.endsWith('/effective-permissions'))
       return reply({
         effectiveScopes: ['chat', 'approve', 'voice'],
         sources: { chat: ['role:reader', 'group:sales:assistant'], approve: ['role:reader'], voice: ['direct'] },
       })
-    if (path === '/auth/admin/roles') return reply([{ name: 'reader' }, { name: 'reviewer' }])
+    if (path === '/auth/admin/roles') return reply([{ name: 'reader', scopes: ['chat', 'approve'] }, { name: 'reviewer', scopes: ['approve'] }])
     if (path.endsWith('/read') && url.searchParams.get('mark') === 'true')
       return reply(request.postDataJSON())
     if (many && path === '/workflow/history') {
@@ -158,6 +163,7 @@ try {
     if (path.endsWith('/test/a1')) return reply({ reply: '已核对政策', model: 'demo', elapsed: 25 })
     if (path.endsWith('/assets')) {
       const kind = url.searchParams.get('kind')
+      if (noReleases && url.searchParams.get('live') === 'true') return reply([])
       if (kind === 'agent')
         return reply([
           url.searchParams.get('live') === 'true' ? agent : { ...agent, state: 'DRAFT', revision: 4 },
@@ -176,9 +182,11 @@ try {
           },
         ])
       const offset = Number(url.searchParams.get('offset'))
+      // 选择器多读一项判断是否还有下一页，普通清单仍受实际 limit 约束。
+      const limit = Number(url.searchParams.get('limit') || 50)
       return reply(
         kind === 'route'
-          ? Array.from({ length: offset ? 1 : 50 }, (_, i) => ({
+          ? Array.from({ length: Math.max(0, Math.min(51 - offset, limit)) }, (_, i) => ({
               id: 'r' + (offset + i),
               revision: 2,
               title: '演示路由' + (offset + i),
@@ -190,7 +198,12 @@ try {
       )
     }
     if (path === '/rag/query') return reply({ hits: [] })
-    if (path.endsWith('/feedback')) return reply({ id: 'fixture' })
+    if (path.endsWith('/feedback')) {
+      if (request.method() !== 'POST') return reply([])
+      return reply({
+        id: 'fixture', input: request.postDataJSON(), userId: 'tester', tenantId: 'sandbox', createdAt: Date.now(),
+      })
+    }
     if (path.endsWith('/departments'))
       return reply({
         admin: true,
@@ -214,7 +227,9 @@ try {
       ])
     if (path.includes('/traces/'))
       return reply([{ at: Date.now(), model: 'route-alpha', tokens: 3, status: 200, elapsed: 57 }])
-    if (path.endsWith('/quota')) return reply({ userUsed: 9, userLimit: 10 })
+    if (path.endsWith('/quota')) return reply({
+      user: '管理员', userUsed: 9, userLimit: 10, tenantUsed: 37, tenantLimit: 100, admin: true,
+    })
     if (path.endsWith('/documents')) {
       const items =
         ['10', '20'].includes(url.searchParams.get('size')) &&
@@ -302,7 +317,7 @@ try {
     return reply([])
   })
   async function open(path, prefix = '/work/') {
-    await page.goto('http://127.0.0.1:5187' + prefix + path)
+    await page.goto(origin + prefix + path)
     await page
       .locator('.work h1, .rag h1')
       .waitFor()
@@ -406,14 +421,54 @@ try {
   const menu = page.getByRole('button', { name: '更多选项' })
   await menu.focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('menu').waitFor()
+  const options = page.getByRole('group', { name: '更多选项', exact: true })
+  await options.waitFor()
+  await page.keyboard.press('Tab')
+  assert(await options.evaluate(el => el.contains(document.activeElement)))
   await page.keyboard.press('Escape')
   assert.equal(await menu.getAttribute('aria-expanded'), 'false')
+  const returned = () => page.waitForFunction(() => document.activeElement?.classList.contains('header__more-btn'))
+  await returned()
   await menu.click()
-  await page.getByText('使用帮助', { exact: true }).click()
+  await options.getByRole('button', { name: '使用帮助' }).click()
   await page.getByRole('dialog', { name: '使用帮助' }).waitFor()
   await page.getByText('关闭详情', { exact: true }).click()
-  if (await page.getByRole('menu').isHidden()) await menu.click()
+  await returned()
+  // 先开搜索再开历史才能覆盖短路订阅顺序变化，检查焦点不会丢到 body。
+  for (const key of ['Control+k', 'Control+j']) {
+    await menu.click()
+    await options.getByRole('button', { name: '使用帮助' }).focus()
+    await page.keyboard.press(key)
+    await page.locator('[role=dialog]:visible').waitFor()
+    await options.waitFor({ state: 'hidden' })
+    await page.keyboard.press('Escape')
+    await returned()
+  }
+  await page.setViewportSize({ width: 568, height: 320 })
+  await menu.click()
+  const shortcuts = options.getByRole('button', { name: '快捷键帮助' })
+  assert(await shortcuts.evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    return rect.bottom <= innerHeight && el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+  }), '横屏展开后末项应可直接点击')
+  if (process.env.REPORT_SHOTS) await page.screenshot({ path: process.env.REPORT_SHOTS + '/options568.png' })
+  await shortcuts.click()
+  const area = page.getByRole('region', { name: '快捷键列表' })
+  await area.waitFor()
+  await page.keyboard.press('Tab')
+  assert(await area.evaluate(el => el === document.activeElement))
+  await page.keyboard.press('End')
+  await page.waitForFunction(() => {
+    const row = document.querySelector('.sc__item:last-child')
+    if (!row) return false
+    const box = row.getBoundingClientRect()
+    return box.bottom <= innerHeight && row.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 2))
+  })
+  if (process.env.REPORT_SHOTS) await page.screenshot({ path: process.env.REPORT_SHOTS + '/shortcuts568.png' })
+  await page.keyboard.press('Escape')
+  await returned()
+  await page.setViewportSize({ width: 320, height: 720 })
+  await menu.click()
   await page.locator('.mobile-theme .theme-toggle').click()
   await page.getByRole('button', { name: /当前主题 深色/ }).waitFor()
   assert(await page.locator('.header').evaluate((e) => e.scrollWidth <= e.clientWidth))
@@ -435,8 +490,10 @@ try {
   await page.getByRole('button', { name: '模型与配额' }).click()
   await page.getByText('检查模型 →').click()
   await page.waitForFunction(() => document.activeElement?.id === 'models')
-  await page.locator('#models').getByText('排查失败 →').first().click()
-  await page.getByText(/当前模型 · beta/).waitFor()
+  await page.locator('#models').getByRole('link', { name: '排查失败 · beta', exact: true }).click()
+  const modelFilter = page.locator('.model-filter')
+  await modelFilter.getByText('当前模型', { exact: true }).waitFor()
+  assert.equal(await modelFilter.locator('strong').innerText(), 'beta')
   await page.waitForFunction(() => document.querySelector('main')?.textContent.includes('本批没有匹配'))
   assert(
     calls.some((u) => u.searchParams.get('model') === 'beta' && u.searchParams.get('failures') === 'true'),
@@ -461,11 +518,15 @@ try {
   await page.getByRole('button', { name: '新建', exact: true }).click()
   const picker = page.getByRole('group', { name: '模型路由', exact: true })
   await picker.getByText('下一页').click()
+  assert(calls.some(u => u.searchParams.get('kind') === 'route' && u.searchParams.get('limit') === '51'))
   await picker.locator('select').selectOption('r50')
+  assert.equal(await picker.getByText('下一页').count(), 0)
   await picker.locator('input').fill('测试 & 1')
   const searched = page.waitForResponse((r) => new URL(r.url()).searchParams.get('term') === '测试 & 1')
   await picker.locator('input').press('Enter')
   await searched
+  await page.waitForFunction(() => document.querySelector('select[aria-label="模型路由"]')?.disabled === false)
+  assert.equal(await picker.locator('select').inputValue(), 'r50')
   await page.setViewportSize({ width: 390, height: 844 })
   assert(
     await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
@@ -588,7 +649,7 @@ try {
   }
   await open('operations')
   await page.getByRole('button', { name: '操作审计', exact: true }).click()
-  await page.getByRole('button', { name: '刷新', exact: true }).last().click()
+  await page.getByRole('button', { name: '刷新本批', exact: true }).click()
   await page.getByRole('button', { name: '调用概览', exact: true }).click()
   await page.getByRole('button', { name: '按模型' }).click()
   await page.getByRole('button', { name: '配额管理', exact: true }).click()
@@ -608,15 +669,57 @@ try {
   )
   await page.getByRole('button', { name: '调用概览', exact: true }).click()
   await page.getByText('demo', { exact: true }).first().waitFor()
+  noReleases = true
   await open('readiness')
   await page.getByRole('button', { name: '重新检查' }).click()
-  await page.getByText('个人请求配额 · 接近上限').waitFor()
-  await page.getByText(/成功率 75/).waitFor()
+  const checks = page.locator('.checks .check-row')
+  const quota = checks.filter({ hasText: '个人请求配额' })
+  await quota.getByText('接近上限', { exact: true }).waitFor()
+  assert.equal(await quota.locator('.check-info').innerText(), '今日 9 / 10')
+  assert.equal(await page.locator('#models tbody tr').filter({ hasText: 'demo' })
+    .locator('[data-label="成功率"]').textContent(), '75.0%')
   assert(
     await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
     'readiness overflow',
   )
   assert(!calls.some((u) => u.pathname.includes('/probe')))
+  const missing = checks.filter({ hasText: '待发布' })
+  await missing.nth(2).waitFor()
+  assert.deepEqual(await missing.locator('strong').allTextContents(), ['模型路由', '智能体', '应用'])
+  assert.equal(await missing.getByText('尚无可见发布版', { exact: true }).count(), 3)
+  const attention = page.getByLabel('仅看需关注项')
+  const count = await checks.count()
+  await attention.check()
+  assert.equal(await missing.count(), 3)
+  assert((await checks.count()) < count)
+  await attention.uncheck()
+  assert.equal(await checks.count(), count)
+  // 标签、说明、操作受到不同样式规则影响。先查各自的边界，不能只测整页有没有水平滚动。
+  for (const width of [320, 390, 640, 641, 1023, 1024, 1366, 1920]) {
+    await page.setViewportSize({ width, height: 900 })
+    await missing.nth(1).hover()
+    const issues = await checks.evaluateAll(async rows => {
+      await document.fonts.ready
+      return rows.flatMap((row, index) => {
+        const gap = parseFloat(getComputedStyle(row).getPropertyValue('--space-2'))
+        const parts = [...row.querySelectorAll('strong, .check-state, .check-info, .check-action')]
+        const boxes = parts.map(el => el.getBoundingClientRect())
+        const bounds = row.getBoundingClientRect()
+        const invalid = !Number.isFinite(gap) || boxes.length !== 4 || boxes.some((rect, i) =>
+          !rect.width || !rect.height || rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1 ||
+          rect.left < bounds.left - 1 || rect.right > bounds.right + 1 ||
+          parts[i].scrollWidth > parts[i].clientWidth + 1 ||
+          boxes.slice(i + 1).some(other => Math.max(
+            other.left - rect.right, rect.left - other.right, other.top - rect.bottom, rect.top - other.bottom,
+          ) < gap - 1))
+        return invalid ? [index] : []
+      })
+    })
+    assert.deepEqual(issues, [], '业务检查标签、说明或操作越界、间距不足，视口宽度 ' + width)
+    if (process.env.REPORT_SHOTS)
+      await page.locator('.checks').screenshot({ path: process.env.REPORT_SHOTS + '/checks' + width + '.png' })
+  }
+  noReleases = false
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 844 })
     await open('access')
@@ -803,7 +906,7 @@ try {
   await page.locator('.work h1').getByText('智能体配置').waitFor()
   await page.keyboard.press('Alt+]')
   await page.locator('.duel summary').waitFor()
-  await page.goto('http://127.0.0.1:5187/m/chat')
+  await page.goto(origin + '/m/chat')
   await page.locator('.chat__textarea').waitFor()
   await page.evaluate(async () =>
     (await import('/src/stores/session.ts')).useSessionStore().setApiKey('test-fixture'),
@@ -844,7 +947,7 @@ try {
   assert.deepEqual(errors, [])
   // 长回答只在隔离的模拟接口中生成，验证回看、回到最新和菜单退出。
   await page.setViewportSize({width:390,height:844})
-  await page.goto('http://127.0.0.1:5187/m/chat')
+  await page.goto(origin + '/m/chat')
   await page.locator('.chat__textarea').waitFor()
   await page.evaluate(async () =>
     (await import('/src/stores/session.ts')).useSessionStore().setApiKey('test-fixture'),
@@ -881,7 +984,7 @@ try {
   })
   console.log('Checking', routes.length, 'workspace entries')
   for (const path of routes) {
-    await page.goto('http://127.0.0.1:5187' + path)
+    await page.goto(origin + path)
     const view = page.locator('#main-content > :is(.page,.work,.wf,.rag,.chat,.ag,.al,.mm,.ch)')
     await view.waitFor()
     await page.evaluate(async () => {
