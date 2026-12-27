@@ -136,7 +136,7 @@ const showReceipt = ref(false)
 async function recordMiss(entry: Receipt, signal: AbortSignal) {
   entry.state = 'sending'
   try {
-    const feedback = await submitFeedback(
+    await submitFeedback(
       {
         question: entry.question,
         reason: 'NO_ANSWER',
@@ -147,8 +147,6 @@ async function recordMiss(entry: Receipt, signal: AbortSignal) {
       session.runContext(signal),
     )
     if (signal.aborted) return
-    if (!feedback?.id || feedback.input?.idempotencyKey !== entry.key)
-      throw new Error('未收到匹配的反馈回执。')
     entry.state = 'sent'
   } catch (e) {
     if (signal.aborted) return

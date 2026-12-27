@@ -367,7 +367,8 @@ it('未命中可提交，失败后沿用同一幂等键，不提交原始检索�
   const calls = vi
     .fn()
     .mockRejectedValueOnce(new TypeError('network'))
-    .mockResolvedValueOnce(jsonResponse({ id: 'f' }))
+    .mockResolvedValueOnce(jsonResponse({ id: 'f', input: { idempotencyKey: 'other' } }))
+    .mockImplementationOnce(async (_url, init) => jsonResponse({ id: 'f', input: JSON.parse(init.body) }))
   vi.stubGlobal('fetch', calls)
   const view = mount(RetrievalFeedback, { global, props: { question: '原始问题', documents: [] } })
   expect(calls).not.toHaveBeenCalled()
@@ -377,7 +378,11 @@ it('未命中可提交，失败后沿用同一幂等键，不提交原始检索�
   expect(view.get('[role=alert]').text()).toContain('原内容重试')
   await form.trigger('submit')
   await flushPromises()
+  expect(view.get('[role=alert]').text()).toContain('未收到匹配的反馈回执')
+  await form.trigger('submit')
+  await flushPromises()
   const payload = JSON.parse(calls.mock.calls[0][1].body)
+  expect(JSON.parse(calls.mock.calls[2][1].body)).toEqual(payload)
   expect(payload).toEqual({
     question: '原始问题',
     documentId: null,

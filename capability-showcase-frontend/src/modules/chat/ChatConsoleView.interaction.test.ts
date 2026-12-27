@@ -1,7 +1,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ChatConsoleView from './ChatConsoleView.vue'
-import { buttonByText, cleanup, jsonResponse, setupCatalog, sseResponse } from '../../test/interactionHarness'
+import { buttonByText, cleanup, deferred, jsonResponse, setupCatalog, sseResponse } from '../../test/interactionHarness'
 
 /**
  * Chat 控制台交互测试：参数映射→请求→气泡状态机→SSE 终态→画像读写。
@@ -34,6 +34,44 @@ describe('ChatConsoleView interaction', () => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     cleanup()
+  })
+
+  it('切换会话时保留原消息的待确认评价，新会话提交不取消旧评价', async () => {
+    const pending = deferred<Response>()
+    const sent: { body: Record<string, string>; signal: AbortSignal }[] = []
+    vi.stubGlobal('confirm', () => true)
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (!url.endsWith('/operations/feedback')) return jsonResponse({ reply: '回答' })
+      const body = JSON.parse(String(init.body))
+      sent.push({ body, signal: init.signal! })
+      if (sent.length === 1) return pending.promise
+      return jsonResponse({ id: 'other', input: body })
+    })
+    const view = mount(ChatConsoleView, { props: { moduleId: 'chat', capId: 'chat.sync' } })
+    async function click(label: string) {
+      await buttonByText(view, label).trigger('click')
+      await settle()
+    }
+    await view.get('.chat__textarea').setValue('甲问题')
+    await click('发送')
+    await click('有帮助')
+    await click('新会话')
+    await view.get('.chat__textarea').setValue('乙问题')
+    await click('发送')
+    await click('未解决')
+    expect(view.text()).toContain('已反馈 · 未解决')
+    expect(sent[0].signal.aborted).toBe(false)
+    await click('会话记录')
+    const row = view.findAll('input[aria-label="会话标题"]').find(n => (n.element as HTMLInputElement).value === '甲问题')!
+    const resume = row.element.closest('section')!.querySelector('button')!
+    resume.click()
+    await settle()
+    expect(view.text()).toContain('正在提交评价')
+    pending.resolve(jsonResponse({ id: 'first', input: sent[0].body }))
+    await settle()
+    expect(view.text()).toContain('已反馈 · 有帮助')
+    expect(sent).toHaveLength(2)
+    view.unmount()
   })
 
   it('键盘切换模式时保留输入，示例只填入空草稿并聚焦', async () => {

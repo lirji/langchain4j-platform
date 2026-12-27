@@ -83,8 +83,10 @@ import { requestUuid } from '../../utils/requestUuid'
 import { useConfirmation } from '../work/confirmation'
 import { useAbortable } from '../../composables/useAbortable'
 import { humanizeError } from '../../api/errors'
-const ask = useConfirmation(),
-  feedback = useAbortable()
+const ask = useConfirmation()
+// 评价按消息独立完成，共享的信号只在页面卸载时取消，不互相中止。
+const feedback = new AbortController()
+onUnmounted(() => feedback.abort())
 import { governanceJson } from '../../api/governanceTransport'
 import AssetPicker from '../work/AssetPicker.vue'
 import { root } from '../work/assets'
@@ -110,7 +112,7 @@ interface ChatMsg {
   sources?: Source[]
   agentId?: string
   vote?: string
-  pending?: boolean
+  pending?: 'confirming' | 'sending'
   failure?: string
   feedbackKey?: string
   id: number
@@ -428,12 +430,12 @@ function stash() {
     mode: modeId.value,
     draft: message.value,
     category: category.value,
-    items: messages.value.map((m) => ({
+    // 在途评价保留原消息引用，回执到达时同步更新已归档或已恢复的会话。
+    items: messages.value.map((m) => m.pending ? m : {
       ...m,
-      pending: false,
       streaming: false,
       aborted: m.aborted || m.streaming || m.id === activeAsstId.value,
-    })),
+    }),
   }
   archive.value = [t, ...archive.value.filter((v) => v.key !== threadKey)]
 }
@@ -465,17 +467,14 @@ async function rate(m: ChatMsg, good: boolean) {
     m.failure = '问题超过反馈长度限制，请在知识反馈页手动摘录。'
     return
   }
-  if (
-    m.pending ||
-    m.vote ||
-    !question ||
-    !(await ask('将本次问题与评价发送到租户知识反馈收件箱。请确认问题不含敏感信息。'))
-  )
-    return
-  const { signal } = feedback.fresh()
-  m.pending = true
-  m.failure = ''
+  if (m.pending || m.vote || !question) return
+  const { signal } = feedback
+  m.pending = 'confirming'
   try {
+    if (!(await ask('将本次问题与评价发送到租户知识反馈收件箱。请确认问题不含敏感信息。')) || signal.aborted)
+      return
+    m.pending = 'sending'
+    m.failure = ''
     m.feedbackKey ??= requestUuid()
     await submitFeedback(
       {
@@ -489,9 +488,9 @@ async function rate(m: ChatMsg, good: boolean) {
     )
     if (!signal.aborted) m.vote = good ? '有帮助' : '未解决'
   } catch (e) {
-    if (!signal.aborted) m.failure = humanizeError(e)
+    if (!signal.aborted) m.failure = humanizeError(e) + ' 重试相同评价会沿用原提交编号。'
   } finally {
-    m.pending = false
+    m.pending = undefined
   }
 }
 onUnmounted(stash)
@@ -821,16 +820,17 @@ onUnmounted(() => run.abort())
         <div
           v-if="m.role === 'assistant' && !m.streaming && m.text && m.src?.message && !m.error && !m.aborted"
         >
-          <small v-if="m.vote">已反馈 · {{ m.vote }}</small>
+          <small v-if="m.vote" role="status">已反馈 · {{ m.vote }}</small>
+          <small v-else-if="m.pending === 'sending'" role="status">正在提交评价…</small>
           <template v-else
-            ><button class="msg__act" :disabled="messages.some((v) => v.pending)" @click="rate(m, true)">
+            ><button class="msg__act" :disabled="!!m.pending" @click="rate(m, true)">
               有帮助
             </button>
-            <button class="msg__act" :disabled="messages.some((v) => v.pending)" @click="rate(m, false)">
+            <button class="msg__act" :disabled="!!m.pending" @click="rate(m, false)">
               未解决
             </button></template
           >
-          <small role="alert" v-if="m.failure">{{ m.failure }}</small>
+          <small class="vote-error" role="alert" v-if="m.failure && !m.pending">{{ m.failure }}</small>
         </div>
         <!-- 助手气泡消息级操作（hover 显现） -->
         <div v-if="m.role === 'assistant' && !m.streaming && m.text" class="msg__actions">
@@ -1326,6 +1326,12 @@ onUnmounted(() => run.abort())
 }
 
 /* 消息级操作：hover / focus-within 才显现 */
+.vote-error {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
 .msg__actions {
   display: flex;
   align-items: center;

@@ -18,7 +18,18 @@ export interface OperationAudit { id: number; candidateId: string; actor: string
 export type CandidateAction = 'evaluate' | 'approve' | 'publish' | 'sync' | 'probe'
 const base = '/rag/operations'
 const item = (id: string) => `${base}/candidates/${encodeURIComponent(id)}`
-export const submitFeedback = (input: FeedbackInput, ctx: RunContext) => governanceJson<Feedback>(`${base}/feedback`, ctx, 'POST', input)
+export async function submitFeedback(input: FeedbackInput, ctx: RunContext): Promise<Feedback> {
+  const receipt = await governanceJson<Feedback>(`${base}/feedback`, ctx, 'POST', input)
+  // 服务端回传原始提交。空响应或不属于本次提交的回执不能作为成功依据。
+  const saved = receipt?.input
+  if (
+    typeof receipt?.id !== 'string' || !receipt.id.trim() ||
+    saved?.idempotencyKey !== input.idempotencyKey ||
+    saved.question !== input.question || saved.reason !== input.reason ||
+    (saved.documentId ?? null) !== input.documentId || saved.comment !== input.comment
+  ) throw new Error('未收到匹配的反馈回执，请先核对收件箱。')
+  return receipt
+}
 export const listFeedback = (inbox: boolean, before: string, ctx: RunContext) => governanceJson<Feedback[]>(`${base}/feedback${inbox ? '/inbox' : ''}?limit=20&before=${encodeURIComponent(before)}`, ctx)
 export const listCandidates = (before: string, ctx: RunContext) => governanceJson<Candidate[]>(`${base}/candidates?limit=10&before=${encodeURIComponent(before)}`, ctx)
 export const getCandidate = (id: string, ctx: RunContext) => governanceJson<Candidate>(item(id), ctx)
