@@ -28,7 +28,7 @@ Fluent 2 的全局序列为 0/2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56 px。�
 
 ## Forbidden practices
 
-新增样式禁止任意间距、圆角、字号与固定组件尺寸。使用 npm run check:design。历史样式按文件记录未迁移声明摘要，只允许减少。禁用伪造业务数据、越权入口和缺失数据填零。窄屏不得用隐藏页面溢出来截断操作。
+所有样式统一检查间距、圆角、字号、固定组件尺寸、定位偏移、弹性布局和栅格列宽。执行 npm run check:design，不保留历史豁免。断点条件继续使用 CSS 媒体查询。禁用伪造业务数据、越权入口和缺失数据填零。窄屏不得用隐藏页面溢出来截断操作。
 
 ## Token map
 
@@ -43,8 +43,8 @@ Fluent 2 的全局序列为 0/2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56 px。�
 - --work-gap 和 --work-group-gap 控制工作区同组与分组留白，紧凑、默认、宽松分别为 4/8、8/12、12/20。密度不再改写基础间距。手机和粗指针的相邻控件以 --nav-touch-min 预留 44 像素，复选框使用对应标签扩大点击范围。
 - --type-section 供页标题和指标在窄屏使用，--type-inline-code 适配段内等宽字，--radius-xs 用于图例形状和搜索命中，--hairline 用于分隔及辅助阅读内容。
 - --sidenav-work 和 --card-min-phone 约束业务导航与窄屏卡片。--drawer-max 与 --drawer-max-wide 保留详情抽屉 560 和 1040 像素两档上限，手机边距取页面留白。--dialog-max、--palette-max、--popover-max、--panel-max 与 --form-max-wide 分别用于对话框、命令面板、弹出菜单、信息面板和宽表单。
-- --field-*、--column-*、--stat-min* 分别控制表单、表格和统计卡片，--table-wide 限制宽表最小宽度。--chart-label 与 --term-width 按短标签和等宽内容分栏。--empty-min、--result-min、--preview-max 和 --scroll-* 分别约束空状态、执行结果、附件预览和可滚动的明细。
+- --field-*、--column-*、--stat-min* 分别控制表单、表格和统计卡片，--table-wide 限制宽表最小宽度。--label-short 与 --term-width 按短标签和等宽内容分栏。--empty-min、--result-min、--preview-max 和 --scroll-* 分别约束空状态、执行结果、附件预览和可滚动的明细。
 
 页面宽度使用 --content-max（100%），--content-max-wide 引用同一令牌，边距使用 --page-px。
 
-tokens.css SHA256 00a134918a58da2648cc1cfe9c19301877dbc61308c24fccbb0c311f9337a983
+tokens.css SHA256 2a432e378e07c27406610978daada7da9f1789c75ecec770a7fa457a5e5ed7bf

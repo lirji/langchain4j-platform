@@ -57,7 +57,7 @@ const warnings = computed(() => [...new Set((source.value.parsing_warnings ?? ''
 <style scoped>
 .source-detail { margin-top:var(--space-3); padding:var(--space-3); border:1px solid var(--border); border-radius:var(--radius); font-size:var(--fs-sm); }
 h4 { font-size:var(--fs-sm); margin:0 0 var(--space-3); }
-dl { display:grid; grid-template-columns:minmax(120px,auto) 1fr; gap:var(--space-2) var(--space-4); margin:0; }
+dl { display:grid; grid-template-columns:minmax(var(--field-label-wide),auto) 1fr; gap:var(--space-2) var(--space-4); margin:0; }
 dt,.source-muted { color:var(--text-muted); } dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .source-muted { line-height:1.6; margin:var(--space-2) 0; }
 .source-warnings { margin-top:var(--space-3); background:var(--warning-soft); padding:var(--space-3); border-radius:var(--radius); }

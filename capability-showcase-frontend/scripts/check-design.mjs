@@ -11,10 +11,10 @@ if (!read('DESIGN.md').includes('tokens.css SHA256 ' + tokenHash)) {
 }
 const tokens = new Set()
 postcss.parse(read(tokenFile)).walkDecls(/^--/, (d) => tokens.add(d.prop))
-const legacy = JSON.parse(read('scripts/legacy-styles.json'))
 const errors = []
+// 媒体条件由断点约定管理。检查声明值，包括简写、嵌套函数与局部变量，避免绕过全局尺度。
 const size =
-  /^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|(?:margin|padding|inset)(?:-.+)?|(?:row-|column-)?gap|border(?:-.+)?-radius|font-size|flex-basis)$/
+  /^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|(?:margin|padding|inset)(?:-.+)?|(?:row-|column-)?gap|border(?:-.+)?-radius|font(?:-size)?|flex(?:-basis)?|grid-template(?:-columns|-rows)?|top|bottom|left|right|column-width|--.+)$/
 const literal = /(?:^|[^\w.-])-?(?:\d*\.)?\d+(?:px|r?em|pt|cm|mm)\b/i
 const files = readdirSync('src', { recursive: true })
   .filter((f) => /\.(css|vue)$/.test(f))
@@ -22,32 +22,29 @@ const files = readdirSync('src', { recursive: true })
 for (const file of files) {
   if (file === tokenFile) continue
   const input = read(file)
-  const styles = file.endsWith('.vue') ? parse(input).descriptor.styles.map((s) => s.content) : [input]
-  const found = []
-  for (const css of styles) {
-    postcss.parse(css, { from: file }).walkDecls((d) => {
-      if (!size.test(d.prop)) return
-      if (literal.test(d.value)) found.push(d.prop + ':' + d.value)
-      for (const [, key] of d.value.matchAll(/var\((--[\w-]+)/g)) {
-        if (!tokens.has(key) && !input.includes(key + ':')) found.push('unknown ' + key)
-      }
+  const vue = file.endsWith('.vue')
+  const styles = vue ? parse(input).descriptor.styles : [{ content: input }]
+  const local = new Set()
+  const declarations = []
+  for (const style of styles) {
+    postcss.parse(style.content, { from: file }).walkDecls((d) => {
+      if (d.prop.startsWith('--')) local.add(d.prop)
+      if (size.test(d.prop)) declarations.push([d, (style.loc?.start.line ?? 1) + d.source.start.line - 1])
     })
   }
-  if (file.endsWith('.vue')) {
-    for (const [, value] of input.matchAll(/\s:?style="([^"]+)"/g)) {
-      if (literal.test(value) && /margin|padding|gap|[wW]idth|[hH]eight|[rR]adius|font-?size/i.test(value))
-        found.push(value)
+  if (vue) {
+    for (const [, , value] of input.matchAll(/\s(?:v-bind:|:)?style\s*=\s*(["'])([\s\S]*?)\1/g)) {
+      for (const [, key] of value.matchAll(/['"]?(--[\w-]+)['"]?\s*:/g)) local.add(key)
+      if (literal.test(value) && /margin|padding|inset|gap|width|height|size|radius|font|flex|grid|top|bottom|left|right|--/i.test(value))
+        errors.push(file + ' 内联样式 ' + value)
     }
   }
-  // 只扣减旧文件中已登记的同一声明；新文件没有豁免。
-  const allowed = legacy[file] ?? {}
-  for (const value of found) {
-    const key = createHash('sha256').update(value).digest('hex').slice(0, 12)
-    if (allowed[key] > 0) {
-      allowed[key]--
-      if (!allowed[key]) delete allowed[key]
+  for (const [d, line] of declarations) {
+    const at = file + ':' + line + ' '
+    if (literal.test(d.value)) errors.push(at + d.prop + ': ' + d.value)
+    for (const [, key] of d.value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+      if (!tokens.has(key) && !local.has(key)) errors.push(at + '未登记变量 ' + key)
     }
-    else errors.push(file + ' ' + value)
   }
 }
 if (errors.length) {

@@ -262,12 +262,12 @@ const coreCaps = computed(() =>
 .ov__live {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   color: var(--stream);
 }
 .ov__live-dot {
-  width: 7px;
-  height: 7px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   background: var(--stream-strong);
 }
@@ -284,7 +284,7 @@ const coreCaps = computed(() =>
   color: var(--text-subtle);
 }
 .ov__quick-link {
-  padding: 4px 10px;
+  padding: var(--space-1) var(--unit-10);
   font-size: var(--fs-sm);
   color: var(--primary);
   background: var(--primary-soft);
@@ -308,7 +308,7 @@ const coreCaps = computed(() =>
 /* ── 统计卡行 ── */
 .ov__stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(var(--field-medium), 1fr));
   gap: var(--space-4);
 }
 
@@ -326,14 +326,14 @@ const coreCaps = computed(() =>
 .ov__dist {
   display: flex;
   width: 100%;
-  height: 8px;
+  height: var(--space-2);
   border-radius: var(--radius-pill);
   overflow: hidden;
   background: var(--surface-2);
 }
 .ov__seg {
   height: 100%;
-  min-width: 3px;
+  min-width: var(--space-1);
 }
 /* 状态配色（分布条 + 图例共用 data-state；图例另附文字/计数，不靠纯色表意） */
 .ov__seg[data-state='ready'],
@@ -367,7 +367,7 @@ const coreCaps = computed(() =>
 .ov__legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }
@@ -375,9 +375,9 @@ const coreCaps = computed(() =>
   opacity: 0.45;
 }
 .ov__swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: var(--unit-10);
+  height: var(--unit-10);
+  border-radius: var(--radius-xs);
   flex-shrink: 0;
 }
 .ov__legend-count {
@@ -396,7 +396,7 @@ const coreCaps = computed(() =>
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   padding: var(--space-4);
   /* 多卡片网格：纯半透明实底，不叠 backdrop-filter（性能护栏） */
   background: var(--glass-bg);
@@ -413,7 +413,7 @@ const coreCaps = computed(() =>
   content: '';
   position: absolute;
   inset: 0 0 auto 0;
-  height: 1px;
+  height: var(--hairline);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: linear-gradient(90deg, transparent, var(--glass-highlight) 50%, transparent);
   pointer-events: none;
@@ -442,7 +442,7 @@ const coreCaps = computed(() =>
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .mod__title {
   font-size: var(--fs-md);
@@ -450,9 +450,9 @@ const coreCaps = computed(() =>
   letter-spacing: var(--ls-tight);
 }
 .mod__prio {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
-  padding: 1px 7px;
+  padding: var(--unit-2) var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--text-subtle);
   background: var(--surface-2);
@@ -472,7 +472,7 @@ const coreCaps = computed(() =>
 .mod__dist {
   display: flex;
   width: 100%;
-  height: 5px;
+  height: var(--unit-6);
   border-radius: var(--radius-pill);
   overflow: hidden;
   background: var(--surface-2);

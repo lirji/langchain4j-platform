@@ -407,7 +407,7 @@ function eventTone(name: string): string {
 /* 手机档：事件名列宽收窄，给数据列留空间 */
 @media (max-width: 640px) {
   .sse__event-name {
-    min-width: var(--chart-label);
+    min-width: var(--label-short);
   }
 }
 .sse__event-name[data-tone='ok'] {

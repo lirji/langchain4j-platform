@@ -766,7 +766,7 @@ provideModuleDirectory()
 .ie__tool {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   width: 100%;
   text-align: left;
   padding: var(--space-3);
@@ -805,7 +805,7 @@ provideModuleDirectory()
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   overflow: auto;
-  max-height: 280px;
+  max-height: var(--scroll-medium);
 }
 .ie__json--result {
   margin-top: var(--space-2);
@@ -813,7 +813,7 @@ provideModuleDirectory()
 .ie__field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
@@ -841,7 +841,7 @@ provideModuleDirectory()
   color: var(--primary);
 }
 .ie__fallback {
-  min-height: 180px;
+  min-height: var(--empty-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   background: var(--code-bg);
@@ -863,7 +863,7 @@ provideModuleDirectory()
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
-  max-width: 360px;
+  max-width: var(--panel-max);
 }
 /* 手机档：双列塌单列 */
 @media (max-width: 640px) {
@@ -877,7 +877,7 @@ provideModuleDirectory()
 }
 .ie__metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--stat-min), 1fr));
   gap: var(--space-3);
 }
 

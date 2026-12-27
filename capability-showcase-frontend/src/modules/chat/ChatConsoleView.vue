@@ -962,13 +962,13 @@ onUnmounted(() => run.abort())
 .chat-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   position: relative;
 }
 .chat-bar button,
 .chat-more summary {
-  padding: 7px 12px;
-  font-size: 13px;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--fs-sm);
 }
 .chat-more {
   margin-left: auto;
@@ -976,7 +976,7 @@ onUnmounted(() => run.abort())
 .chat-more summary {
   cursor: pointer;
   list-style: none;
-  font-size: 16px;
+  font-size: var(--type-touch);
 }
 .chat-more div {
   position: absolute;
@@ -1016,9 +1016,9 @@ onUnmounted(() => run.abort())
   overflow-wrap: anywhere;
 }
 .chat-agent {
-  padding: 8px;
+  padding: var(--space-2);
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
   max-height: 35dvh;
   overflow: auto;
 }
@@ -1028,9 +1028,9 @@ onUnmounted(() => run.abort())
   padding: 0;
 }
 .agent-query {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .agent-query summary {
   cursor: pointer;
@@ -1038,7 +1038,8 @@ onUnmounted(() => run.abort())
 .chat {
   display: flex;
   flex-direction: column;
-  height: calc(100% - 52px);
+  flex: 1 1 auto;
+  min-height: 0;
   max-width: var(--content-max);
   margin: 0 auto;
   width: 100%;
@@ -1060,7 +1061,7 @@ onUnmounted(() => run.abort())
 }
 .chat__session code {
   font-family: var(--font-mono);
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   background: var(--surface-2);
   border-radius: var(--radius-sm);
 }
@@ -1072,7 +1073,7 @@ onUnmounted(() => run.abort())
   margin-top: var(--space-3);
 }
 .chat__starter {
-  padding: 6px 12px;
+  padding: var(--unit-6) var(--space-3);
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: var(--glass-bg);
@@ -1094,8 +1095,8 @@ onUnmounted(() => run.abort())
 .chat__mode {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: var(--unit-6);
+  padding: var(--unit-6) var(--space-3);
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--text-muted);
@@ -1128,9 +1129,9 @@ onUnmounted(() => run.abort())
   box-shadow: 0 0 0 3px var(--primary-border);
 }
 .chat__mode-flag {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
-  padding: 0 5px;
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-sm);
   color: var(--neutral);
   background: var(--neutral-soft);
@@ -1153,7 +1154,7 @@ onUnmounted(() => run.abort())
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface-2);
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
 }
 .chat__hint-desc {
@@ -1163,7 +1164,7 @@ onUnmounted(() => run.abort())
 /* 转录区（唯一滚动区） */
 .chat__transcript {
   flex: 1;
-  min-height: 220px;
+  min-height: var(--empty-min);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1173,7 +1174,7 @@ onUnmounted(() => run.abort())
 .msg {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   max-width: 82%;
 }
 .msg--user {
@@ -1191,7 +1192,7 @@ onUnmounted(() => run.abort())
 .msg__role {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--unit-6);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
 }
@@ -1199,8 +1200,8 @@ onUnmounted(() => run.abort())
   font-size: var(--fs-sm);
 }
 .msg__mode {
-  font-size: 11px;
-  padding: 0 6px;
+  font-size: var(--fs-xs);
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-pill);
   color: var(--stream);
   background: var(--stream-soft);
@@ -1273,15 +1274,15 @@ onUnmounted(() => run.abort())
 .msg__md :deep(ul),
 .msg__md :deep(ol) {
   margin: var(--space-2) 0;
-  padding-left: 1.4em;
+  padding-left: var(--unit-20);
 }
 .msg__md :deep(li) {
-  margin: 2px 0;
+  margin: var(--unit-2) 0;
 }
 .msg__md :deep(code) {
   font-family: var(--font-mono);
-  font-size: 0.9em;
-  padding: 1px 5px;
+  font-size: var(--type-inline-code);
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
   background: rgba(127, 127, 127, 0.16);
 }
@@ -1309,7 +1310,7 @@ onUnmounted(() => run.abort())
 .msg__md :deep(th),
 .msg__md :deep(td) {
   border: 1px solid var(--border);
-  padding: 4px 10px;
+  padding: var(--space-1) var(--unit-10);
   text-align: left;
 }
 .msg__md :deep(th) {
@@ -1352,7 +1353,7 @@ onUnmounted(() => run.abort())
   }
 }
 .msg__act {
-  padding: 2px 8px;
+  padding: var(--unit-2) var(--space-2);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   color: var(--text-muted);
@@ -1379,8 +1380,8 @@ onUnmounted(() => run.abort())
 .chat__params-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 0;
+  gap: var(--unit-6);
+  padding: var(--space-1) 0;
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: none;
@@ -1415,7 +1416,7 @@ onUnmounted(() => run.abort())
   background: var(--code-bg);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
-  max-height: 220px;
+  max-height: var(--scroll-short);
   overflow: auto;
 }
 
@@ -1454,11 +1455,11 @@ onUnmounted(() => run.abort())
 .chat__params label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .chat__param-input {
-  width: 140px;
-  padding: 4px 8px;
+  width: var(--field-medium);
+  padding: var(--space-1) var(--space-2);
   font-size: var(--fs-xs);
   color: var(--text);
   background: var(--surface-2);
@@ -1477,7 +1478,7 @@ onUnmounted(() => run.abort())
 .chat__btns {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .chat__send {
   white-space: nowrap;
@@ -1494,27 +1495,27 @@ onUnmounted(() => run.abort())
 /* 手机档：模式 chips 单行横滚、气泡放宽、参数输入弹性化 */
 @media (max-width: 640px) {
   .chat {
-    padding: 10px 10px 0;
+    padding: var(--unit-10) var(--unit-10) 0;
   }
   .chat-bar {
-    gap: 4px;
+    gap: var(--space-1);
   }
   .chat-bar button,
   .chat-more summary {
-    padding: 7px 8px;
+    padding: var(--space-2) var(--space-2);
   }
   .chat__top .chat__hint-desc {
     display: none;
   }
   .chat__composer {
     position: relative;
-    padding: 10px;
+    padding: var(--unit-10);
   }
   .chat__rail {
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px;
+    padding-bottom: var(--unit-2);
   }
   .chat__mode {
     flex-shrink: 0;
@@ -1524,7 +1525,7 @@ onUnmounted(() => run.abort())
   }
   .chat__param-input {
     width: auto;
-    flex: 1 1 120px;
+    flex: 1 1 var(--field-short);
   }
   .chat__params label {
     flex: 1 1 auto;
@@ -1533,11 +1534,11 @@ onUnmounted(() => run.abort())
 /* 触屏：消息操作按钮触控目标抬升；参数输入 16px 防 iOS 聚焦缩放 */
 @media (pointer: coarse) {
   .msg__act {
-    min-height: 32px;
-    padding: 4px 10px;
+    min-height: var(--control-h-sm);
+    padding: var(--space-1) var(--unit-10);
   }
   .chat__param-input {
-    font-size: 16px;
+    font-size: var(--type-touch);
   }
 }
 

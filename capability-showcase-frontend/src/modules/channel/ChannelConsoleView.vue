@@ -357,8 +357,8 @@ provideModuleDirectory()
   background: var(--surface);
 }
 .ch__channel-dot {
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--success);
@@ -366,7 +366,7 @@ provideModuleDirectory()
 .ch__channel-main {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--unit-2);
   min-width: 0;
 }
 .ch__channel-name {
@@ -379,7 +379,7 @@ provideModuleDirectory()
   font-family: var(--font-mono);
 }
 .ch__fallback {
-  min-height: 180px;
+  min-height: var(--empty-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   background: var(--code-bg);

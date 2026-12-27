@@ -55,19 +55,19 @@ function jump() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   justify-content: center;
 }
 .list-pages {
-  margin: 12px 0;
-  font-size: 13px;
+  margin: var(--space-3) 0;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 .list-pages input {
-  max-width: 82px;
+  max-width: var(--column-min);
 }
 .list-pages .btn {
-  padding: 6px 9px;
-  font-size: 13px;
+  padding: var(--unit-6) var(--unit-10);
+  font-size: var(--fs-sm);
 }
 </style>

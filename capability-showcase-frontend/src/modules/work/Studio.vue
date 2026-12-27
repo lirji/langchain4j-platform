@@ -1145,7 +1145,7 @@ Content-Type: application/json
 .asset-pages {
   justify-content: space-between;
   border-top: 1px solid var(--border);
-  padding-block-start: var(--space-2);
+  padding-block-start: var(--work-gap);
 }
 .asset-pages button {
   min-height: var(--nav-touch-min);
@@ -1179,7 +1179,7 @@ Content-Type: application/json
   background: var(--primary-soft);
 }
 .asset .row {
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--work-group-gap);
   font-size: var(--fs-sm);
   gap: var(--space-1) var(--space-4);
 }
@@ -1208,8 +1208,8 @@ Content-Type: application/json
 
 .comparison {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--field-long)), 1fr));
+  gap: var(--work-group-gap);
 }
 .comparison pre {
   white-space: pre-wrap;
@@ -1222,7 +1222,7 @@ fieldset {
 label,
 .card {
   display: grid;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .card {
   padding: var(--space-4);
@@ -1244,13 +1244,13 @@ label,
 }
 .cards {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--work-group-gap);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min)), 1fr));
 }
 .finder {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: var(--unit-10);
 }
 .editor {
   scroll-margin: 14px;
@@ -1259,12 +1259,12 @@ label,
   margin-top: 0;
 }
 .extras {
-  padding: 14px;
-  border-radius: 10px;
+  padding: var(--space-4);
+  border-radius: var(--radius);
   background: var(--surface-2);
 }
 .extras label {
-  margin-top: 12px;
+  margin-top: var(--work-group-gap);
 }
 summary {
   cursor: pointer;
@@ -1272,12 +1272,12 @@ summary {
 }
 .steps {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   border-bottom: 1px solid var(--border);
 }
 .steps button {
   flex: 1;
-  padding: 12px 2px;
+  padding: var(--work-group-gap) var(--unit-2);
   background: none;
   font: inherit;
   color: var(--text-muted);
@@ -1292,9 +1292,9 @@ summary {
 }
 .steps span {
   display: inline-block;
-  margin-right: 6px;
+  margin-right: var(--unit-6);
   background: var(--surface-2);
-  width: 22px;
+  width: var(--space-5);
   border-radius: 50%;
 }
 .steps [aria-pressed='true'] span {
@@ -1302,34 +1302,34 @@ summary {
   color: white;
 }
 .guide ol {
-  margin-top: var(--space-3);
+  margin-top: var(--work-group-gap);
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--stat-min), 100%), 1fr));
   text-align: left;
-  gap: 12px;
+  gap: var(--work-group-gap);
   padding: 0;
   list-style-position: inside;
 }
 .guide li {
-  padding: 14px;
+  padding: var(--space-4);
   background: var(--surface-2);
-  border-radius: 10px;
+  border-radius: var(--radius);
 }
 .guide li p {
-  margin-top: 6px;
+  margin-top: var(--unit-6);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 @media (max-width: 800px) {
   .steps button {
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .steps span {
     display: block;
-    margin: 0 auto 4px;
+    margin: 0 auto var(--space-1);
   }
   .editor {
-    padding: 14px;
+    padding: var(--space-4);
   }
 }
 </style>
@@ -1337,7 +1337,7 @@ summary {
 <style scoped>
 .lab {
   display: grid;
-  gap: 16px;
+  gap: var(--space-4);
   align-items: start;
 }
 .lab > * {
@@ -1345,7 +1345,7 @@ summary {
 }
 @media (min-width: 1150px) {
   .lab {
-    grid-template-columns: minmax(180px, 1fr) minmax(280px, 2fr) minmax(210px, 1fr);
+    grid-template-columns: minmax(var(--field-medium), 1fr) minmax(var(--card-min), 2fr) minmax(var(--field-long), 1fr);
   }
 }
 </style>

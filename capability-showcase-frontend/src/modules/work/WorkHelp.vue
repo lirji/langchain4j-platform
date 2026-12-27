@@ -115,7 +115,7 @@ watch(
   color: var(--text-muted);
   font: inherit;
   cursor: pointer;
-  padding: 12px;
+  padding: var(--work-group-gap);
 }
 .help:hover {
   color: var(--primary);

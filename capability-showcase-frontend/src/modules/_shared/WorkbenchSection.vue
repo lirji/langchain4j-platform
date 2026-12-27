@@ -84,7 +84,7 @@ function toggle(): void {
   top: 0;
   left: 0;
   right: 0;
-  height: 1px;
+  height: var(--hairline);
   background: linear-gradient(90deg, var(--border), transparent 70%);
 }
 .wb-sec:first-child {
@@ -113,7 +113,7 @@ function toggle(): void {
   color: inherit;
 }
 .wb-sec__chevron {
-  margin-top: 2px;
+  margin-top: var(--unit-2);
   color: var(--text-subtle);
   transition: transform var(--dur) var(--ease);
 }
@@ -126,7 +126,7 @@ function toggle(): void {
 }
 .wb-sec__sub {
   display: block;
-  margin-top: 4px;
+  margin-top: var(--space-1);
   font-size: var(--fs-sm);
   color: var(--text-muted);
   max-width: 82ch;

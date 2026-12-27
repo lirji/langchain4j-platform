@@ -389,8 +389,8 @@ defineExpose({ openMemory })
 .chat__memory-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 0;
+  gap: var(--unit-6);
+  padding: var(--space-1) 0;
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: none;
@@ -426,13 +426,13 @@ defineExpose({ openMemory })
   background: var(--code-bg);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
-  max-height: 220px;
+  max-height: var(--scroll-short);
   overflow: auto;
 }
 .chat__tool-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
@@ -466,7 +466,7 @@ defineExpose({ openMemory })
 .chat__ticket-pri,
 .chat__ticket-cat {
   font-size: var(--fs-xs);
-  padding: 0 6px;
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
@@ -483,11 +483,11 @@ defineExpose({ openMemory })
 }
 .chat__ticket-steps {
   margin: var(--space-2) 0 0;
-  padding-left: 1.2em;
+  padding-left: var(--space-4);
   font-size: var(--fs-sm);
 }
 .chat__json {
-  max-height: 240px;
+  max-height: var(--scroll-short);
   overflow: auto;
 }
 @media (prefers-reduced-motion: reduce) {

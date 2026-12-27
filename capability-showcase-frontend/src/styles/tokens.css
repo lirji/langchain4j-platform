@@ -431,10 +431,11 @@
   --column-min: 88px;
   --column-actions: 152px;
   --column-text: 240px;
+  --column-wide: 360px;
   --table-wide: 640px;
   --stat-min: 144px;
   --stat-min-compact: 108px;
-  --chart-label: 80px;
+  --label-short: 80px;
   --term-width: 3.5em;
 
   --empty-min: 200px;

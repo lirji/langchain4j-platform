@@ -287,6 +287,15 @@ onUnmounted(() => {
   background: transparent;
 }
 
+/* 工作标签在手机与桌面高度不同，对话区使用剩余空间。 */
+.app-main:has(> .chat) {
+  display: flex;
+  flex-direction: column;
+}
+.app-main:has(> .chat) > .desk-tabs {
+  flex: none;
+}
+
 .app-scrim {
   display: none;
 }

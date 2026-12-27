@@ -51,10 +51,10 @@
   white-space: nowrap;
 }
 .work :is(td, th) {
-  padding: var(--work-group-gap) var(--work-group-gap);
+  padding: var(--work-group-gap);
   border-bottom: 1px solid var(--border);
   font-size: var(--fs-base);
-  max-width: var(--panel-max);
+  max-width: var(--column-wide);
   white-space: normal;
   min-width: var(--column-min);
 }

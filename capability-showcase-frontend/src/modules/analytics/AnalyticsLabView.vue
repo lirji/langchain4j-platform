@@ -500,7 +500,7 @@ async function runSql(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  max-height: 320px;
+  max-height: var(--scroll-medium);
   overflow: auto;
 }
 .al__table-item {
@@ -564,7 +564,7 @@ async function runSql(): Promise<void> {
   color: var(--text-muted);
 }
 .al__sql-input {
-  margin-top: 6px;
+  margin-top: var(--unit-6);
 }
 .al__sql-actions {
   display: flex;
@@ -610,8 +610,8 @@ async function runSql(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: var(--space-2);
+  padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface-2);
@@ -634,16 +634,16 @@ async function runSql(): Promise<void> {
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   overflow: auto;
-  max-height: 360px;
+  max-height: var(--scroll-tall);
 }
 /* 手机档：JSON 面板矮一档，少占竖向空间 */
 @media (max-width: 640px) {
   .al__json {
-    max-height: 280px;
+    max-height: var(--scroll-medium);
   }
 }
 .al__fallback {
-  min-height: 200px;
+  min-height: var(--empty-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   background: var(--code-bg);
@@ -652,8 +652,8 @@ async function runSql(): Promise<void> {
 .al__raw-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 0;
+  gap: var(--unit-6);
+  padding: var(--space-1) 0;
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: none;

@@ -297,8 +297,8 @@ function turnPage(delta: number) {
 <style scoped>
 .studio {
   display: grid;
-  grid-template-columns: minmax(235px, 1fr) minmax(0, 2fr);
-  gap: 16px;
+  grid-template-columns: minmax(var(--column-text), 1fr) minmax(0, 2fr);
+  gap: var(--space-4);
   align-items: start;
 }
 .item {
@@ -306,9 +306,9 @@ function turnPage(delta: number) {
   color: var(--text);
   font: inherit;
   text-align: left;
-  padding: 12px;
+  padding: var(--work-group-gap);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   cursor: pointer;
   overflow-wrap: anywhere;
 }
@@ -323,7 +323,7 @@ fieldset {
 }
 label {
   display: grid;
-  gap: 5px;
+  gap: var(--unit-6);
 }
 @media (max-width: 820px) {
   .studio {

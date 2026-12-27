@@ -197,39 +197,39 @@ const details = computed(() =>
 .figures {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--unit-10);
 }
 .figures div {
-  padding: 14px;
+  padding: var(--space-4);
   background: var(--surface-2);
-  border-radius: 10px;
+  border-radius: var(--radius);
 }
 .figures strong {
   display: block;
-  font-size: clamp(18px, 2vw, 26px);
+  font-size: clamp(var(--fs-lg), 2vw, var(--fs-2xl));
   line-height: 1.4;
-  margin: 4px 0;
+  margin: var(--space-1) 0;
 }
 .chart {
   display: grid;
-  gap: 10px;
-  max-height: 340px;
+  gap: var(--unit-10);
+  max-height: var(--scroll-medium);
   overflow: auto;
 }
 .bar {
   display: grid;
-  grid-template-columns: minmax(80px, 22%) 1fr minmax(55px, 20%);
+  grid-template-columns: minmax(var(--label-short), 22%) 1fr minmax(var(--unit-56), 20%);
   align-items: center;
-  gap: 10px;
+  gap: var(--unit-10);
 }
 .bar b {
   text-align: right;
 }
 .track,
 i {
-  height: 10px;
+  height: var(--unit-10);
   background: var(--surface-2);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
 }
 i {
   display: block;
@@ -242,18 +242,18 @@ summary {
   cursor: pointer;
   color: var(--primary);
   font-weight: 600;
-  padding: 6px 0;
+  padding: var(--unit-6) 0;
 }
 @media (max-width: 960px) {
   .figures {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .figures div {
-    padding: 10px;
+    padding: var(--unit-10);
   }
   .bar {
-    font-size: 13px;
-    gap: 6px;
+    font-size: var(--fs-sm);
+    gap: var(--unit-6);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

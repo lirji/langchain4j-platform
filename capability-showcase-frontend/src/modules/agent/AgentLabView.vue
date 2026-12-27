@@ -542,7 +542,7 @@ const moreCaps = computed<Capability[]>(() =>
 .ag__modegroup {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .ag__modegroup-label {
   font-size: var(--fs-xs);
@@ -554,13 +554,13 @@ const moreCaps = computed<Capability[]>(() =>
 .ag__modebtns {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .ag__mode {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
+  gap: var(--unit-6);
+  padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--text-muted);
@@ -592,9 +592,9 @@ const moreCaps = computed<Capability[]>(() =>
 .ag__mode-sse,
 .ag__mode-async,
 .ag__mode-flag {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
-  padding: 0 5px;
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-sm);
 }
 .ag__mode-sse {
@@ -625,7 +625,7 @@ const moreCaps = computed<Capability[]>(() =>
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface-2);
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
 }
 .ag__endpoint-desc {
@@ -637,7 +637,7 @@ const moreCaps = computed<Capability[]>(() =>
   color: var(--text-muted);
 }
 .ag__goal {
-  margin-top: 6px;
+  margin-top: var(--unit-6);
 }
 .ag__advanced {
   display: flex;
@@ -647,13 +647,13 @@ const moreCaps = computed<Capability[]>(() =>
 .ag__adv-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 .ag__adv-field--wide {
   flex: 1;
-  min-width: 220px;
+  min-width: var(--field-long);
 }
 /* 手机档：放开定宽下限，防撑破换行 */
 @media (max-width: 640px) {
@@ -668,7 +668,7 @@ const moreCaps = computed<Capability[]>(() =>
 /* 触屏 16px 防 iOS 聚焦缩放（scoped 特异性压过全局 .form-control 的 coarse 覆盖，须在此单补） */
 @media (pointer: coarse) {
   .ag__tasks {
-    font-size: 16px;
+    font-size: var(--type-touch);
   }
 }
 .ag__gate {
@@ -704,7 +704,7 @@ const moreCaps = computed<Capability[]>(() =>
 }
 .ag__result-body {
   flex: 1;
-  min-height: 320px;
+  min-height: var(--result-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   background: var(--code-bg);
@@ -726,7 +726,7 @@ const moreCaps = computed<Capability[]>(() =>
   background: var(--success-soft);
   border: 1px solid var(--success-border);
   border-radius: var(--radius-sm);
-  padding: 2px 8px;
+  padding: var(--unit-2) var(--space-2);
   margin-bottom: var(--space-3);
 }
 .ag__async-line {
@@ -743,7 +743,7 @@ const moreCaps = computed<Capability[]>(() =>
   color: var(--primary);
   background: var(--primary-soft);
   border: 1px solid var(--primary-border);
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
 }
 .ag__async-hint {
@@ -777,7 +777,7 @@ const moreCaps = computed<Capability[]>(() =>
   color: var(--success);
 }
 .ag__final-text {
-  margin-top: 6px;
+  margin-top: var(--unit-6);
   font-size: var(--fs-sm);
   color: var(--text);
   line-height: 1.55;
@@ -798,8 +798,8 @@ const moreCaps = computed<Capability[]>(() =>
 .ag__raw-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 0;
+  gap: var(--unit-6);
+  padding: var(--space-1) 0;
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: none;

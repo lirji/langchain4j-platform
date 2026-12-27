@@ -49,10 +49,10 @@ const preview = useRead(async (ctx) => {
 <style scoped>
 .preview {
   display: grid;
-  gap: 12px;
+  gap: var(--work-group-gap);
   background: var(--surface-2);
-  border-radius: 10px;
-  padding: 16px;
+  border-radius: var(--radius);
+  padding: var(--space-4);
   grid-template-columns: minmax(0, 1fr);
 }
 </style>

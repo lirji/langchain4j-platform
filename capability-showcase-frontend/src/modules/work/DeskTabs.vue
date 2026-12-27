@@ -131,12 +131,12 @@ nav,
 span {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .desk-tabs {
   position: relative;
   margin: var(--space-2) var(--page-px) 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   min-width: 0;
 }
@@ -144,7 +144,7 @@ nav {
   overflow: auto;
   white-space: nowrap;
   flex: 1;
-  padding: 3px;
+  padding: var(--space-1);
 }
 a,
 button,
@@ -154,14 +154,14 @@ summary {
   background: none;
   text-decoration: none;
   border: 0;
-  padding: 6px;
+  padding: var(--unit-6);
   cursor: pointer;
 }
 span,
 summary {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 .active,
 button:hover,
@@ -177,11 +177,11 @@ details div {
   right: 0;
   z-index: 12;
   background: var(--surface);
-  padding: 12px;
+  padding: var(--space-3);
   box-shadow: 0 6px 24px #12265025;
   display: grid;
-  gap: 6px;
-  border-radius: 10px;
+  gap: var(--unit-6);
+  border-radius: var(--radius);
 }
 summary {
   list-style: none;

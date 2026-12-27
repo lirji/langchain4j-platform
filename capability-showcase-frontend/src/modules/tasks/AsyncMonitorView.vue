@@ -373,7 +373,7 @@ directory.track(timeline, () => tasks.value.length)
   gap: var(--space-4);
 }
 .mon__fallback {
-  min-height: 200px;
+  min-height: var(--empty-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   background: var(--code-bg);

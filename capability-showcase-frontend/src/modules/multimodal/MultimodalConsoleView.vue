@@ -187,10 +187,10 @@ const focusedIsStream = computed(
 .mm__opt {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
-  padding: 6px 12px;
+  padding: var(--unit-6) var(--space-3);
   color: var(--text-muted);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -212,18 +212,18 @@ const focusedIsStream = computed(
   border-color: var(--primary-border);
 }
 .mm__opt-badge {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
-  padding: 0 5px;
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-sm);
   color: var(--stream);
   background: var(--stream-soft);
   border: 1px solid var(--stream-border);
 }
 .mm__opt-flag {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
-  padding: 0 5px;
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-sm);
   color: var(--neutral);
   background: var(--neutral-soft);

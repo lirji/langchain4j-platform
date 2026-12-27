@@ -393,31 +393,31 @@ defineExpose({ refresh: () => run() })
   </section>
 </template>
 <style scoped>
-.memory-governance { margin-top: 1rem; border-top: 1px solid var(--border, #d7dce3); padding-top: 1rem; }
-.hint, small { color: var(--text-muted, #667085); font-size: .85rem; }
-.memory-item { background: var(--surface); border: 1px solid var(--border, #d7dce3); border-radius: 8px; padding: .8rem; margin: .7rem 0; }
+.memory-governance { margin-top: var(--space-4); border-top: 1px solid var(--border, #d7dce3); padding-top: var(--space-4); }
+.hint, small { color: var(--text-muted, #667085); font-size: var(--fs-sm); }
+.memory-item { background: var(--surface); border: 1px solid var(--border, #d7dce3); border-radius: var(--radius); padding: var(--space-3); margin: var(--space-3) 0; }
 .memory-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .6rem; }
-.item-header { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; font-size: var(--fs-sm); }
-.item-header input { width: 17px; height: 17px; margin: 0; accent-color: var(--primary); cursor: pointer; }
-.category { border-radius: var(--radius-sm); padding: 2px 7px; background: var(--primary-soft); color: var(--primary); }
-.batch { font-size: var(--fs-sm); padding: .5rem 0; }
-.evidence { display: block; margin-bottom: .25rem; }
-h3 { font-size: var(--fs-base); margin: 1rem 0 .5rem; }
-button { min-height: 32px; cursor: pointer; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px 9px; background: var(--surface); color: var(--text); font-size: var(--fs-sm); }
+.actions { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; margin-top: var(--unit-10); }
+.item-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); }
+.item-header input { width: var(--space-4); height: var(--space-4); margin: 0; accent-color: var(--primary); cursor: pointer; }
+.category { border-radius: var(--radius-sm); padding: var(--unit-2) var(--space-2); background: var(--primary-soft); color: var(--primary); }
+.batch { font-size: var(--fs-sm); padding: var(--space-2) 0; }
+.evidence { display: block; margin-bottom: var(--space-1); }
+h3 { font-size: var(--fs-base); margin: var(--space-4) 0 var(--space-2); }
+button { min-height: var(--control-h-sm); cursor: pointer; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-1) var(--unit-10); background: var(--surface); color: var(--text); font-size: var(--fs-sm); }
 button:hover, button[aria-pressed=true] { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
 button.approve { color: var(--primary-fg); background: var(--primary); border-color: var(--primary); }
-.confirm button { margin: 0 .5rem .5rem 0; }
+.confirm button { margin: 0 var(--space-2) var(--space-2) 0; }
 .memory-item, .confirm { min-width: 0; overflow-wrap: anywhere; }
 select { max-width: 100%; }
  button:disabled { cursor: wait; opacity: .6; }
-label { display: block; margin: .6rem 0; } textarea { display: block; width: 100%; box-sizing: border-box; }
-[role='alert'] { color: var(--danger, #b42318); } .confirm { border-left: 3px solid #b42318; padding-left: .7rem; }
-.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(108px,1fr)); gap:.7rem; }
-.stats button { text-align:left; padding:.85rem; border-radius:10px; }
-.stats strong { display:block; font-size:1.6rem; margin-top:.25rem; }
-.standalone .memory-item { padding:1rem; border-radius:12px; }
-.inset { padding:.75rem; background:var(--primary-soft); border-radius:8px; margin-top:.7rem; }
+label { display: block; margin: var(--unit-10) 0; } textarea { display: block; width: 100%; box-sizing: border-box; }
+[role='alert'] { color: var(--danger, #b42318); } .confirm { border-left: 3px solid #b42318; padding-left: var(--space-3); }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(var(--stat-min-compact),1fr)); gap:var(--space-3); }
+.stats button { text-align:left; padding:var(--space-3); border-radius:var(--radius); }
+.stats strong { display:block; font-size:var(--fs-2xl); margin-top:var(--space-1); }
+.standalone .memory-item { padding:var(--space-4); border-radius:var(--radius-lg); }
+.inset { padding:var(--space-3); background:var(--primary-soft); border-radius:var(--radius); margin-top:var(--space-3); }
 .standalone .form-control { max-width:100%; box-sizing:border-box; }
-.standalone button { min-height:38px; }
+.standalone button { min-height:var(--control-h); }
 </style>

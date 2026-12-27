@@ -276,21 +276,21 @@ onBeforeUnmount(() => {
 .ki-hint { margin:var(--space-2) 0; }
 .ki-actions,.ki-track { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-3); }
 .ki-track { align-items:flex-end; margin-bottom:var(--space-4); }
-.ki-track label { display:grid; gap:var(--space-2); flex:1; min-width:180px; }
+.ki-track label { display:grid; gap:var(--space-2); flex:1; min-width:var(--field-medium); }
 .ki-table { overflow:auto; max-width:100%; margin:var(--space-3) 0; }
 table { border-collapse:collapse; width:100%; font-size:var(--fs-sm); }
-th,td { text-align:left; vertical-align:top; padding:var(--space-3); border-bottom:1px solid var(--border); min-width:90px; max-width:250px; overflow-wrap:anywhere; }
+th,td { text-align:left; vertical-align:top; padding:var(--space-3); border-bottom:1px solid var(--border); min-width:var(--column-min); max-width:var(--column-text); overflow-wrap:anywhere; }
 th { color:var(--text-muted); background:var(--surface-2); white-space:nowrap; }
 td:last-child,th:last-child { position:sticky; right:0; background:var(--surface); }
 caption { text-align:left; padding-bottom:var(--space-2); color:var(--text-muted); }
-.ki-badge { display:inline-block; padding:4px 8px; border-radius:var(--radius); background:var(--surface-2); }
+.ki-badge { display:inline-block; padding:var(--space-1) var(--space-2); border-radius:var(--radius); background:var(--surface-2); }
 .ki-badge[data-tone='success'] { background:var(--success-soft); color:var(--success); }
 .ki-badge[data-tone='warning'] { background:var(--warning-soft); color:var(--warning); }
 .ki-detail { padding:var(--space-4); border:1px solid var(--border); border-radius:var(--radius); }
 .ki-detail h3 { margin:0; font-size:var(--fs-base); }
 .ki-detail > .btn { justify-self:start; }
 .ki-detail td:last-child,.ki-detail th:last-child { position:static; background:transparent; }
-.ki-facts { display:grid; grid-template-columns:minmax(100px,auto) 1fr; gap:var(--space-2) var(--space-4); font-size:var(--fs-sm); }
+.ki-facts { display:grid; grid-template-columns:minmax(var(--field-label),auto) 1fr; gap:var(--space-2) var(--space-4); font-size:var(--fs-sm); }
 .ki-facts dt { color:var(--text-muted); }.ki-facts dd { margin:0; overflow-wrap:anywhere; }
 .ki-receipt { font-size:var(--fs-sm); }.ki-receipt summary { cursor:pointer; color:var(--text-muted); }
 fieldset:disabled { opacity:.8; pointer-events:none; }
@@ -298,11 +298,11 @@ fieldset:disabled { opacity:.8; pointer-events:none; }
 
 .ki-form,.ki-detail {grid-template-columns:minmax(0,1fr)}
 .ki-field :deep(.dropzone > *){max-width:100%;overflow-wrap:anywhere}
-.ki-table[aria-label] :is(th,td):last-child{position:sticky;right:0;background:var(--surface);min-width:104px}
-.ki-steps{display:flex;gap:12px;flex-wrap:wrap;list-style:none;counter-reset:phase;padding:12px;margin:0;border-radius:10px;background:var(--primary-soft);font-size:var(--fs-sm)}
-.ki-steps li{display:flex;gap:8px;align-items:center}
-.ki-steps li::before{counter-increment:phase;content:counter(phase);background:var(--primary);color:white;border-radius:50%;width:21px;line-height:21px;text-align:center;font-size:12px}
-.ki-help{font-size:var(--fs-sm);color:var(--text-muted);margin:12px 0}
+.ki-table[aria-label] :is(th,td):last-child{position:sticky;right:0;background:var(--surface);min-width:var(--field-short)}
+.ki-steps{display:flex;gap:var(--space-3);flex-wrap:wrap;list-style:none;counter-reset:phase;padding:var(--space-3);margin:0;border-radius:var(--radius);background:var(--primary-soft);font-size:var(--fs-sm)}
+.ki-steps li{display:flex;gap:var(--space-2);align-items:center}
+.ki-steps li::before{counter-increment:phase;content:counter(phase);background:var(--primary);color:white;border-radius:50%;width:var(--unit-20);line-height:21px;text-align:center;font-size:var(--fs-xs)}
+.ki-help{font-size:var(--fs-sm);color:var(--text-muted);margin:var(--space-3) 0}
 .ki-help summary{cursor:pointer}
-.ki-test{display:inline-block;margin:8px;color:var(--primary)}
+.ki-test{display:inline-block;margin:var(--space-2);color:var(--primary)}
 </style>
