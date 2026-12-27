@@ -17,7 +17,6 @@ const pageSize = usePageSize(),
 import ReleasePreview from './ReleasePreview.vue'
 import ReleaseImpact from './ReleaseImpact.vue'
 import AssetPicker from './AssetPicker.vue'
-import Icon from '../../components/layout/navigation/NavModuleIcon.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useSessionStore } from '../../stores/session'
 import { governanceJson } from '../../api/governanceTransport'
@@ -538,6 +537,9 @@ function clearRuns() {
       :icon="kind === 'route' ? 'pulse' : kind === 'prompt' ? 'chat' : kind === 'app' ? 'channel' : 'agent'"
       :title="title"
     >
+      <template v-if="permitted" #primary>
+        <button class="btn btn--primary" :disabled="busy" @click="choose()">新建</button>
+      </template>
       <template #hint>
         <p class="muted" v-if="kind === 'route'">
           通过已部署的 LiteLLM
@@ -553,6 +555,9 @@ function clearRuns() {
           配置模型、知识集合和工具。草稿只对自己可见；共享前请检查提示词，不要填写凭据。
         </p>
       </template>
+      <button v-if="draft" class="link" :disabled="busy" @click="toggleList">
+        {{ choosing ? '返回编辑' : '切换配置' }}
+      </button>
       <RouterLink v-if="kind === 'app'" to="/work/studio">{{ permitted ? '配置智能体' : '查看智能体' }} →</RouterLink>
       <RouterLink v-if="kind === 'agent' && can('role-admin')" to="/work/models">管理模型路由 →</RouterLink>
     </PageHeading>
@@ -586,12 +591,6 @@ function clearRuns() {
         ><button class="link" @click="discard(a.id)">移除</button>
       </div>
     </details>
-    <div class="line stack-actions">
-      <button v-if="draft" class="link" :disabled="busy" @click="toggleList">
-        {{ choosing ? '返回编辑' : '切换配置' }}
-      </button>
-      <button v-if="permitted" class="btn btn--primary" :disabled="busy" @click="choose()">新建</button>
-    </div>
     <div>
       <section v-show="choosing" ref="results" tabindex="-1" aria-label="配置列表" class="box stack sidebar">
         <div class="line">
@@ -599,6 +598,45 @@ function clearRuns() {
           <span v-if="awaitingCatalog">{{ catalog.error.value ? '暂不可编辑' : '正在核对权限…' }}</span>
           <span v-else-if="!permitted">只读</span><button class="link" :disabled="items.busy.value" @click="items.load">刷新</button>
         </div>
+        <div v-if="!draft && awaitingCatalog" class="stack" role="status">
+          <h2>{{ catalog.error.value ? '暂时无法编辑模型路由' : '正在核对编辑权限…' }}</h2>
+          <p v-if="catalog.error.value">模型目录未加载，无法确认编辑权限。请点击「重新加载失败项」重试。</p>
+        </div>
+        <p v-else-if="!draft && permitted && !items.data.value" class="muted" role="status">
+          {{ items.error.value ? '配置列表暂不可用，重新加载后可查看已有配置。' : '正在读取配置列表…' }}
+        </p>
+        <div v-else-if="!draft && !permitted" class="stack">
+          <h2>只读浏览</h2>
+          <p>
+            <template v-if="filtered?.length">可以从配置列表查看已有内容。</template>新建和修改需要{{
+              kind === 'route' ? '目录管理（role-admin）' : '智能体（agent）'
+            }}权限。
+          </p>
+          <RouterLink to="/work/access">查看本人权限 →</RouterLink>
+        </div>
+        <details v-else-if="!draft && guided" class="guide">
+          <summary>{{ noun }}配置步骤</summary>
+          <ol>
+            <li v-for="(step, i) in steps" :key="step">
+              <b>{{ step }}</b>
+              <p>
+                {{
+                  (kind === 'agent'
+                    ? [
+                        '说明工作目标，选择已发布的模型路由。',
+                        '保存草稿，用真实业务问题检查回答。',
+                        '决定仅自己使用或共享给租户成员。',
+                      ]
+                    : [
+                        '选择已发布的智能体，填写应用名称。',
+                        '核对可见范围和依赖版本。',
+                        '发布后配置调用密钥，查看接入示例。',
+                      ])[i]
+                }}
+              </p>
+            </li>
+          </ol>
+        </details>
         <details v-if="permitted && kind === 'agent'">
           <summary>从模板快速创建</summary>
           <div class="row">
@@ -665,8 +703,9 @@ function clearRuns() {
             </div>
           </article>
         </div>
-        <p v-if="!filtered?.length && !items.error.value && !targetMissing" class="muted">
-          {{ items.busy.value ? '正在加载…' : offset ? '本页已没有配置，请返回上一页。' : '本页暂无匹配配置' }}
+        <p v-if="!filtered?.length && items.data.value && !items.error.value && !targetMissing" class="muted">
+          {{ offset ? '本页已没有配置，请返回上一页。' : '本页暂无匹配配置' }}
+          <span v-if="permitted && !offset && !term && !scopeFilter && !market">，可点击「新建」创建配置。</span>
         </p>
         <nav class="row asset-pages" aria-label="配置分页" v-if="offset || (filtered?.length ?? 0) > pageSize">
           <button class="link" :disabled="items.busy.value || offset === 0" @click="changePage(offset - pageSize)">
@@ -683,50 +722,7 @@ function clearRuns() {
         </nav>
       </section>
 
-      <section v-show="!choosing || !draft" class="box stack editor" ref="editor" tabindex="-1">
-        <div v-if="!draft && awaitingCatalog" class="stack" role="status">
-          <h2>{{ catalog.error.value ? '暂时无法编辑模型路由' : '正在核对编辑权限…' }}</h2>
-          <p v-if="catalog.error.value">模型目录未加载，无法确认编辑权限。请点击「重新加载失败项」重试。</p>
-        </div>
-        <p v-else-if="!draft && permitted && !items.data.value" class="muted" role="status">
-          {{ items.error.value ? '配置列表暂不可用，重新加载后可查看已有配置。' : '正在读取配置列表…' }}
-        </p>
-        <div v-else-if="!draft && !permitted" class="stack">
-          <h2>只读浏览</h2>
-          <p>
-            <template v-if="filtered?.length">可以从配置列表查看已有内容。</template>新建和修改需要{{
-              kind === 'route' ? '目录管理（role-admin）' : '智能体（agent）'
-            }}权限。
-          </p>
-          <RouterLink to="/work/access">查看本人权限 →</RouterLink>
-        </div>
-        <div v-else-if="!draft && guided" class="guide">
-          <Icon :name="kind === 'agent' ? 'agent' : 'upload'" />
-          <h2>{{ kind === 'agent' ? '创建一个能完成具体任务的智能体' : '把智能体发布为可调用的应用' }}</h2>
-          <p class="muted">{{ filtered?.length ? '从列表选择已有' + noun + '，或从第一步开始。' : '点击「新建」从第一步开始。' }}</p>
-          <ol>
-            <li v-for="(step, i) in steps" :key="step">
-              <b>{{ step }}</b>
-              <p>
-                {{
-                  (kind === 'agent'
-                    ? [
-                        '说明工作目标，选择已发布的模型路由。',
-                        '保存草稿，用真实业务问题检查回答。',
-                        '决定仅自己使用或共享给租户成员。',
-                      ]
-                    : [
-                        '选择已发布的智能体，填写应用名称。',
-                        '核对可见范围和依赖版本。',
-                        '发布后配置调用密钥，查看接入示例。',
-                      ])[i]
-                }}
-              </p>
-            </li>
-          </ol>
-        </div>
-        <p v-else-if="!draft" class="empty">{{ filtered?.length ? '选择已有配置，或点击「新建」。' : '点击「新建」创建配置。' }}</p>
-        <template v-else>
+      <section v-if="draft" v-show="!choosing" class="box stack editor" ref="editor" tabindex="-1">
           <div class="line">
             <h2>{{ draft.title || (guided ? '新建' + noun : '新建配置') }}</h2>
             <span class="state"
@@ -1141,7 +1137,6 @@ Content-Type: application/json
               </section>
             </aside>
           </div>
-        </template>
       </section>
     </div>
   </div>
@@ -1218,10 +1213,6 @@ Content-Type: application/json
 }
 .comparison pre {
   white-space: pre-wrap;
-}
-.stack-actions {
-  margin-top: 12px;
-  justify-content: flex-end;
 }
 fieldset {
   border: 0;
@@ -1310,20 +1301,8 @@ summary {
   background: var(--primary);
   color: white;
 }
-.guide {
-  padding: clamp(4px, 2vw, 28px);
-  text-align: center;
-}
-.guide svg {
-  width: 46px;
-  height: 46px;
-  padding: 10px;
-  border-radius: 14px;
-  color: var(--primary);
-  background: var(--primary-soft);
-  margin-bottom: 12px;
-}
 .guide ol {
+  margin-top: var(--space-3);
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
   text-align: left;
