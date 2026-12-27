@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { provideModuleDirectory } from '../_shared/moduleDirectory'
 import PagedList from '../_shared/PagedList.vue'
 /**
  * Channel Console —— 出站投递 + 回调桥工作台（module=channel）。
@@ -162,6 +163,7 @@ watch(
     discoveryBusy.value = false
   },
 )
+provideModuleDirectory()
 </script>
 
 <template>
@@ -192,11 +194,12 @@ watch(
 
   <!-- 工作台着陆：发现 / 出站 / 回调 / 入站 -->
   <div v-else class="ch">
-    <ModuleHeader :module-id="moduleId" />
+    <ModuleHeader :module-id="moduleId" task-title="渠道管理" />
 
     <WorkbenchSection
       v-if="discoveryCap"
       title="能力发现"
+      :outcome="!discoveryBusy && (discoveryError || discoveryRaw || discovered)"
       subtitle="拉取并展示已配置的出站渠道（只读，无副作用）。"
     >
       <template #actions>

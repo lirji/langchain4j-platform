@@ -796,6 +796,34 @@ scenario('退款提交取消、异常回执、原单核对与流程编号校验'
   assert.equal(await page.getByText('已处理', { exact: true }).count(), 0)
 })
 
+scenario('开发者模块目录跳转、展开和返回不重置表单', async ({ page, open }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  const nav = page.getByRole('navigation', { name: '模块目录' })
+  for (const [path, last] of [
+    ['workflow', '④ 危险区'], ['channel', '入站事件'], ['interop-eval', '评测 Eval'], ['tasks', '会话任务时间线'],
+  ]) {
+    await open(path, '/m/')
+    await nav.getByRole('button', { name: last, exact: true }).press('Enter')
+    await page.waitForFunction(() => document.activeElement.matches('.wb-sec, .mon__timeline'))
+    const section = page.locator('.wb-sec:focus, .mon__timeline:focus')
+    assert((await section.boundingBox()).y < 760)
+    await section.getByText('返回目录').press('Enter')
+    await page.waitForFunction(() => document.activeElement.classList.contains('module-directory'))
+    if (path === 'workflow') {
+      const first = page.locator('.wb-sec').first()
+      const field = first.locator('textarea').first()
+      await field.fill('待核对的退款')
+      await first.locator('.wb-sec__toggle').click()
+      assert(!await field.isVisible())
+      await nav.getByRole('button').first().click()
+      assert.equal(await field.inputValue(), '待核对的退款')
+      await page.getByRole('button', { name: '刷新待办', exact: true }).click()
+      await nav.getByText('最近结果').click()
+      await page.waitForFunction(() => document.activeElement.classList.contains('wb-sec__body'))
+    }
+  }
+})
+
 scenario('业务菜单全入口的八档宽度和主栏边距', async ({ page, open }) => {
   await open('tasks')
   // 从真实菜单读取入口。新页面须满足相同的主栏宽度与移动端边距约定。

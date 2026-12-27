@@ -5,12 +5,14 @@
  *
  * collapsible=true 时标题变为可折叠开关（内容 v-show，不销毁 DOM，保留内部组件状态）。
  */
-import { ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
+import { useModuleDirectory } from './moduleDirectory'
 
 const props = withDefaults(
   defineProps<{
     title: string
     subtitle?: string
+    outcome?: unknown
     collapsible?: boolean
     defaultOpen?: boolean
     /** 外部强制展开（侧栏深链聚焦）；变回 false 不自动收起，避免打断用户已打开的分区。 */
@@ -19,7 +21,14 @@ const props = withDefaults(
   { collapsible: false, defaultOpen: true },
 )
 
+const bodyId = useId()
 const open = ref(props.defaultOpen || !!props.opened)
+const directory = useModuleDirectory()
+const section = ref<HTMLElement>()
+const body = ref<HTMLElement>()
+const canCollapse = computed(() => props.collapsible || !!directory)
+directory?.register(props.title, section, () => { open.value = true })
+directory?.track(body, () => props.outcome)
 watch(
   () => props.opened,
   (v) => {
@@ -27,34 +36,39 @@ watch(
   },
 )
 function toggle(): void {
-  if (props.collapsible) open.value = !open.value
+  if (canCollapse.value) open.value = !open.value
 }
 </script>
 
 <template>
-  <section class="wb-sec" :class="{ 'wb-sec--collapsed': collapsible && !open }">
+  <section ref="section" class="wb-sec" :aria-label="title" :tabindex="directory ? -1 : undefined"
+    :class="{ 'wb-sec--collapsed': canCollapse && !open }">
     <header class="wb-sec__head">
       <button
-        v-if="collapsible"
+        v-if="canCollapse"
         type="button"
         class="wb-sec__toggle"
         :aria-expanded="open"
+        :aria-controls="bodyId"
         @click="toggle"
       >
         <span class="wb-sec__chevron" :class="{ 'is-open': open }" aria-hidden="true">▸</span>
         <span class="wb-sec__heading">
           <span class="wb-sec__title">{{ title }}</span>
-          <span v-if="subtitle" class="wb-sec__sub">{{ subtitle }}</span>
         </span>
       </button>
       <div v-else class="wb-sec__heading">
         <h2 class="wb-sec__title">{{ title }}</h2>
         <p v-if="subtitle" class="wb-sec__sub">{{ subtitle }}</p>
       </div>
-      <div v-if="$slots.actions" class="wb-sec__actions"><slot name="actions" /></div>
+      <div v-if="$slots.actions || directory" class="wb-sec__actions">
+        <div v-if="$slots.actions" v-show="open"><slot name="actions" /></div>
+        <button v-if="directory" type="button" class="btn btn--ghost btn--sm" @click="directory.back">返回目录</button>
+      </div>
     </header>
+    <p v-if="canCollapse && subtitle" v-show="open" class="wb-sec__sub">{{ subtitle }}</p>
     <div v-if="$slots.notice" v-show="open" class="wb-sec__notice"><slot name="notice" /></div>
-    <div v-show="open" class="wb-sec__body"><slot /></div>
+    <div :id="bodyId" ref="body" v-show="open" :tabindex="directory ? -1 : undefined" class="wb-sec__body"><slot /></div>
   </section>
 </template>
 
@@ -118,7 +132,7 @@ function toggle(): void {
   max-width: 82ch;
   line-height: 1.55;
 }
-.wb-sec__actions {
+.wb-sec__actions, .wb-sec__actions > div {
   display: flex;
   align-items: center;
   gap: var(--space-2);

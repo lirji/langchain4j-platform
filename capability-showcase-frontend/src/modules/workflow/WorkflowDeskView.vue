@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { provideModuleDirectory } from '../_shared/moduleDirectory'
 import { useBreakpoint } from '../../composables/useBreakpoint'
 import TaskCard from '../_shared/TaskCard.vue'
 const { isPhone } = useBreakpoint()
@@ -409,6 +410,7 @@ const approveScopeHint = computed(() => {
   const scopes = tasksListCap.value?.requiredScopes ?? []
   return scopes.length ? scopes.join(' / ') : 'approve'
 })
+if (!props.inboxOnly) provideModuleDirectory()
 </script>
 
 <template>
@@ -431,7 +433,7 @@ const approveScopeHint = computed(() => {
 
   <!-- 工作台着陆：发起 → 待办工作台(主从) → 实例 → 危险区 -->
   <div v-else class="wf" :class="{ 'wf--inbox': inboxOnly }">
-    <ModuleHeader v-if="!inboxOnly" :module-id="moduleId" />
+    <ModuleHeader v-if="!inboxOnly" :module-id="moduleId" task-title="工作流" />
     <PageHeading v-else icon="review" title="审批待办" hint="核对申请内容和认领人，再决定如何处理。">
       <RouterLink to="/work/history">流程记录</RouterLink>
       <RouterLink to="/work/access">查看我的权限</RouterLink>
@@ -500,6 +502,7 @@ const approveScopeHint = computed(() => {
     <!-- ② 待办清单（主从工作台：左列表 / 右详情+审批动作） -->
     <WorkbenchSection
       v-if="tasksListCap"
+      :outcome="!busyKey && (actionError || actionNote || (inboxLoaded && inboxTasks))"
       :title="inboxOnly ? '待处理申请' : '② 待办清单'"
       subtitle="认领用于分工，其他有审批权限的成员仍可处理。"
     >

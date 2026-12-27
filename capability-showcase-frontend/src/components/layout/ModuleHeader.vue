@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useModuleDirectory } from '../../modules/_shared/moduleDirectory'
 import NavModuleIcon from './navigation/NavModuleIcon.vue'
 import { computed, ref } from 'vue'
 import { useCatalogStore } from '../../stores/catalog'
@@ -10,6 +11,8 @@ import type { CapabilityState } from '../../types/catalog'
  */
 const props = defineProps<{ moduleId: string; taskTitle?: string }>()
 const expanded = ref(false)
+const directory = useModuleDirectory()
+const nav = directory?.nav
 const showMeta = computed(() => !props.taskTitle || expanded.value)
 const catalog = useCatalogStore()
 
@@ -73,6 +76,12 @@ const segments = computed(() =>
       </div>
     </div>
 
+    <nav v-if="directory" ref="nav" tabindex="-1" aria-label="模块目录" class="module-directory">
+      <button v-for="entry in directory.entries.value" :key="entry.label" class="btn btn--ghost btn--sm"
+        type="button" @click="directory.jump(entry.element)">{{ entry.label }}</button>
+      <button v-if="directory.latest.value" class="btn btn--primary btn--sm" type="button"
+        @click="directory.jump(directory.latest.value)">最近结果</button>
+    </nav>
     <slot v-if="showMeta" name="details" />
     <div v-if="total" v-show="showMeta" class="mh__dist" role="img" :aria-label="`能力状态分布：共 ${total} 项`">
       <span
@@ -96,6 +105,11 @@ const segments = computed(() =>
 </template>
 
 <style scoped>
+.module-directory {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .mh {
   display: flex;
   flex-direction: column;

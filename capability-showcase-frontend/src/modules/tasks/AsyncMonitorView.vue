@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { provideModuleDirectory } from '../_shared/moduleDirectory'
 import { beijingTime } from '../../utils/beijingTime'
 /**
  * Async Monitor —— 通用任务中心工作台（module=tasks）。
@@ -235,6 +236,10 @@ async function loadDeadletter(): Promise<void> {
     deadLoaded.value = true
   }
 }
+const directory = provideModuleDirectory()
+const timeline = ref<HTMLElement>()
+directory.register('会话任务时间线', timeline)
+directory.track(timeline, () => tasks.value.length)
 </script>
 
 <template>
@@ -261,7 +266,7 @@ async function loadDeadletter(): Promise<void> {
 
     <!-- 模块着陆：模块头 + 任务能力网格 + 死信区块 -->
     <div v-else class="mon__land">
-      <ModuleHeader :module-id="moduleId" />
+      <ModuleHeader :module-id="moduleId" :task-title="module.title" />
 
       <WorkbenchSection
         title="任务能力"
@@ -281,6 +286,7 @@ async function loadDeadletter(): Promise<void> {
       <WorkbenchSection
         v-if="deadletterCap"
         title="webhook 死信"
+        :outcome="!deadBusy && (deadError || deadRaw || deadLoaded)"
         subtitle="webhook 重试彻底失败后进入死信队列。此区块用于排障可观测（只读，无副作用）。"
       >
         <template #actions>
@@ -327,9 +333,10 @@ async function loadDeadletter(): Promise<void> {
     </div>
 
     <!-- 常驻任务时间线（深链 / 着陆两态皆在） -->
-    <section class="mon__timeline" aria-label="任务时间线">
+    <section ref="timeline" tabindex="-1" class="mon__timeline" aria-label="任务时间线">
       <div class="mon__timeline-head">
         <h2 class="mon__timeline-title">会话任务时间线</h2>
+        <button v-if="!capId" type="button" class="btn btn--ghost btn--sm" @click="directory.back">返回目录</button>
         <span class="mon__timeline-hint">
           创建 / 查询任务后自动追踪；SSE 订阅实时状态（重新订阅会记为重连，最近事件 id 即 Last-Event-ID 续订检查点）。
         </span>

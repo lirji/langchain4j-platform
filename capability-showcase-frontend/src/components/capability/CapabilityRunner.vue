@@ -19,6 +19,7 @@ import SseStageConsole from './SseStageConsole.vue'
 import SseEventTimeline from './SseEventTimeline.vue'
 import CopyButton from '../common/CopyButton.vue'
 
+import { useModuleDirectory } from '../../modules/_shared/moduleDirectory'
 import WorkflowTask from '../../modules/workflow/WorkflowTask.vue'
 import { flowReceipt, useRefundStore, type FlowReceipt } from '../../modules/workflow/refund'
 import { governanceJson } from '../../api/governanceTransport'
@@ -75,7 +76,8 @@ const deletion = computed(() => props.cap.method === 'DELETE' ? deleteAction(pro
 watch([values, capRef], () => { confirmed.value = false; issue.value = '' })
 const showCurl = ref(false)
 const { isPhone } = useBreakpoint()
-const resEl = ref<HTMLElement | null>(null)
+const resEl = ref<HTMLElement>()
+useModuleDirectory()?.track(resEl, () => ['success', 'error', 'done'].includes(run.phase.value))
 
 const internalOnly = computed(() => props.cap.state === 'display-only' && !!props.cap.unavailableReason)
 const isDanger = computed(() => !props.cap.executableByDefault && !internalOnly.value)
@@ -400,7 +402,7 @@ function onKeydown(e: KeyboardEvent): void {
       </section>
 
       <!-- 响应区 -->
-      <section ref="resEl" class="runner__pane runner__res" aria-label="响应">
+      <section ref="resEl" tabindex="-1" class="runner__pane runner__res" aria-label="响应">
         <h2 class="runner__h">响应</h2>
         <div class="runner__res-body">
           <SseConsole
