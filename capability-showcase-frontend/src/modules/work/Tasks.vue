@@ -19,7 +19,13 @@ import { useAbortable } from '../../composables/useAbortable'
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
+import { useWorkspacePermissions } from './permissions'
+import { submitTaskAction, supportsRetry, taskPath } from './taskActions'
+const { can } = useWorkspacePermissions()
 const cancelRequest = useAbortable()
+function canRetry(job: Job) {
+  return supportsRetry(job) && can('agent')
+}
 const jobs = useRead(listJobs)
 const search = ref(String(route.query.q || ''))
 watch(
@@ -69,6 +75,11 @@ function filter(key: string, value: string) {
 const position = computed(() => filtered.value.findIndex((t) => t.taskId === selected.value))
 const taskList = ref<HTMLElement>()
 const taskNav = ref<HTMLElement>()
+let receiptLink: HTMLElement | null = null
+function rememberReceipt(event: MouseEvent) {
+  if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+    receiptLink = event.currentTarget as HTMLElement
+}
 async function browse(step: number) {
   const index = position.value + step
   const target = filtered.value[index]
@@ -87,7 +98,14 @@ async function browse(step: number) {
 watch(
   selected,
   (id, previous) => {
-    if (id || !previous || !taskList.value) return
+    if (id || !previous) return
+    const origin = receiptLink
+    receiptLink = null
+    if (origin?.isConnected && origin.dataset.receipt === previous) {
+      origin.focus()
+      return
+    }
+    if (!taskList.value) return
     const link = Array.from(taskList.value.querySelectorAll<HTMLElement>('[data-task]')).find(
       (el) => el.dataset.task === previous,
     )
@@ -97,12 +115,9 @@ watch(
 )
 const cancelling = ref(false)
 const notice = ref('')
-function path(id: string) {
-  if (!id || id === '.' || id === '..' || id.length > 200) throw new Error('任务标识无效')
-  return '/async/tasks/' + encodeURIComponent(id)
-}
+const unknownReceipt = '无法确认操作结果，请先刷新任务列表核对，再决定是否重试。'
 const detail = useRead(async (ctx) => {
-  const task = await governanceJson<Job>(path(selected.value), ctx)
+  const task = await governanceJson<Job>(taskPath(selected.value), ctx)
   if (!task || task.taskId !== selected.value) throw new Error('任务详情不匹配')
   return task
 }, false)
@@ -121,7 +136,8 @@ async function cancel(job: Job) {
   const { signal } = cancelRequest.fresh()
   cancelling.value = true
   try {
-    await governanceJson(path(job.taskId), session.runContext(signal), 'DELETE')
+    const id = await submitTaskAction(job, false, session.runContext(signal))
+    if (!id && !signal.aborted && selected.value === job.taskId) notice.value = unknownReceipt
   } catch (e) {
     if (!signal.aborted && selected.value === job.taskId)
       notice.value = humanizeError(e) + ' 请核对最新状态。'
@@ -134,19 +150,21 @@ async function cancel(job: Job) {
   }
 }
 async function retry(job: Job) {
-  if (cancelling.value || !(await ask('按原始输入重新派发只读任务？将沿用原始输入，不重复发送回调。')))
-    return
+  if (cancelling.value || !canRetry(job)) return
+  if (!(await ask('确认重试任务 ' + job.taskId + '？沿用原始输入，可能产生费用，不重复发送回调。'))) return
   const { signal } = cancelRequest.fresh()
   cancelling.value = true
   try {
-    const next = await governanceJson<Job>(path(job.taskId) + '/retry', session.runContext(signal), 'POST')
+    const id = await submitTaskAction(job, true, session.runContext(signal))
     if (signal.aborted || selected.value !== job.taskId) return
-    await router.push({ query: { ...route.query, id: next.taskId } })
-    if (!signal.aborted) void jobs.load()
+    if (!id) notice.value = unknownReceipt
+    else await router.push({ query: { ...route.query, id } })
   } catch (e) {
-    if (!signal.aborted && selected.value === job.taskId) notice.value = humanizeError(e)
+    if (!signal.aborted && selected.value === job.taskId)
+      notice.value = humanizeError(e) + ' 请先核对任务列表。'
   } finally {
     cancelling.value = false
+    if (!signal.aborted) void jobs.load()
   }
 }
 import { useDesk } from './desk'
@@ -154,11 +172,12 @@ import ResultTable from '../_shared/ResultTable.vue'
 const batch = ref<string[]>([]),
   batchLog = useDesk('tasks-log', () => ref<Record<string, string>[]>([]))
 const pending = ref(0)
+const batchSummary = ref<{ action: string; confirmed: number; unchecked: number; skipped: number }>()
 const pageTasks = computed(() =>
   filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value),
 )
 function actionable(t: Job) {
-  return active(t) || (t.status === 'FAILED' && t.kind.startsWith('agent.readonly.'))
+  return active(t) || canRetry(t)
 }
 const pageIds = computed(() => pageTasks.value.filter(actionable).map((job) => job.taskId))
 const selectedCount = computed(() => pageIds.value.filter((id) => batch.value.includes(id)).length)
@@ -184,15 +203,16 @@ async function dispatch(retry: boolean) {
   const targets = filtered.value.filter(
     (t) =>
       batch.value.includes(t.taskId) &&
-      (retry ? t.status === 'FAILED' && t.kind.startsWith('agent.readonly.') : active(t)),
+      (retry ? canRetry(t) : active(t)),
   )
   if (!targets.length || cancelling.value) return
+  const skipped = batch.value.length - targets.length
   if (
     !(await ask(
       (retry ? '重新派发只读任务，可能产生费用' : '取消进行中的任务') +
         ' · ' +
         targets.length +
-        ' 项，其他状态跳过。\n' +
+        ' 项' + (skipped ? '，跳过 ' + skipped + ' 项' : '') + '。\n' +
         targets.map((t) => t.taskId).join('、'),
     ))
   )
@@ -200,34 +220,41 @@ async function dispatch(retry: boolean) {
   const { signal } = cancelRequest.fresh()
   cancelling.value = true
   pending.value = targets.length
+  batchSummary.value = undefined
+  let confirmed = 0
   try {
     for (const t of targets) {
-      if (signal.aborted) break
-      let result = '回执未知，请核对最新状态'
+      if (signal.aborted) return
+      let result = unknownReceipt
+      let linkedId = t.taskId
       try {
-        const reply = await governanceJson<Job>(
-          path(t.taskId) + (retry ? '/retry' : ''),
-          session.runContext(signal),
-          retry ? 'POST' : 'DELETE',
-        )
-        result = retry
-          ? reply?.taskId
-            ? '新任务 ' + reply.taskId
-            : result
-          : '取消请求已受理，刷新核对终态'
+        const id = await submitTaskAction(t, retry, session.runContext(signal))
+        if (id) {
+          confirmed++
+          linkedId = id
+          result = retry ? '已返回重试任务，请查看执行状态' : '已取消'
+        }
       } catch (e) {
-        if (!signal.aborted) result = humanizeError(e) + '，重试前请核对'
+        result = humanizeError(e) + '，重试前请核对'
       }
+      if (signal.aborted) return
       batchLog.value = [
         {
+          查看任务: linkedId,
           时间: knowledgeDate(new Date().toISOString()),
-          任务: t.taskId,
+          原任务: t.taskId,
           操作: retry ? '重试' : '取消',
           回执: result,
         },
         ...batchLog.value,
       ].slice(0, 100)
       pending.value--
+    }
+    batchSummary.value = {
+      action: retry ? '批量重试' : '批量取消',
+      confirmed,
+      unchecked: targets.length - confirmed,
+      skipped,
     }
   } finally {
     cancelling.value = false
@@ -319,8 +346,12 @@ function reset() {
           <small>时间均为北京时间</small>
           <button class="link" :disabled="cancelling" @click="detail.load()">刷新详情</button>
         </div>
-        <div v-if="detail.data.value.error" class="problem task-failure">
-          <strong>失败原因</strong>
+        <div v-if="detail.data.value.error && detail.data.value.status === 'CANCELLED'" class="task-meta">
+          <strong>取消原因</strong>
+          <p>{{ detail.data.value.error === 'cancelled by user' ? '用户主动取消' : detail.data.value.error }}</p>
+        </div>
+        <div v-else-if="detail.data.value.error" class="problem task-failure">
+          <strong>{{ detail.data.value.status === 'FAILED' ? '失败原因' : '任务提示' }}</strong>
           <p>{{ detail.data.value.error }}</p>
         </div>
         <strong v-if="detail.data.value.result != null">执行结果</strong>
@@ -329,14 +360,15 @@ function reset() {
             ? detail.data.value.result
             : JSON.stringify(detail.data.value.result, null, 2)
         }}</pre>
+        <p v-if="supportsRetry(detail.data.value) && !can('agent')" class="muted">
+          重试需要智能体权限。<RouterLink to="/work/access">查看本人权限</RouterLink>
+        </p>
         <div class="row">
           <RouterLink :to="{ path: '/m/tasks/async.stream', query: { taskId: selected } }"
             >查看事件流</RouterLink
           >
           <button
-            v-if="
-              detail.data.value.status === 'FAILED' && detail.data.value.kind.startsWith('agent.readonly.')
-            "
+            v-if="canRetry(detail.data.value)"
             class="btn btn--primary"
             :disabled="cancelling"
             @click="retry(detail.data.value)"
@@ -402,12 +434,31 @@ function reset() {
           重置
         </button>
       </div>
-      <details v-if="batchLog.length">
-        <summary>本次会话批量操作记录 · {{ batchLog.length }}</summary>
-        <ResultTable :rows="batchLog" />
-      </details>
+      <div v-if="pending || batchLog.length" class="receipts">
+        <div role="status">
+          <strong v-if="pending">正在处理批量操作，剩余 {{ pending }} 项</strong>
+          <template v-else-if="batchSummary">
+            <strong>{{ batchSummary.action }} · 已确认 {{ batchSummary.confirmed }} 项</strong>
+            <span v-if="batchSummary.unchecked" class="unchecked">待核对 {{ batchSummary.unchecked }} 项</span>
+            <span v-if="batchSummary.skipped" class="muted">跳过 {{ batchSummary.skipped }} 项</span>
+          </template>
+        </div>
+        <details v-if="batchLog.length">
+          <summary>本次会话批量操作记录 · {{ batchLog.length }}</summary>
+          <p class="muted">保留最近 100 条回执。重试已确认时，点击任务 ID 查看重试任务，其余记录打开原任务。</p>
+          <ResultTable :rows="batchLog">
+            <template #first="{ row }">
+              <RouterLink
+                :data-receipt="row.查看任务"
+                :to="{ query: { ...route.query, id: String(row.查看任务) } }"
+                @click="rememberReceipt"
+              >{{ row.查看任务 }}</RouterLink>
+            </template>
+          </ResultTable>
+        </details>
+      </div>
       <div v-if="batch.length" class="row">
-        <span>当前筛选共选中 {{ batch.length }} 项 {{ cancelling ? ' · 剩余 ' + pending : '' }}</span>
+        <span>当前筛选共选中 {{ batch.length }} 项</span>
         <button
           class="link"
           :disabled="cancelling || !filtered.some((t) => batch.includes(t.taskId) && active(t))"
@@ -417,13 +468,7 @@ function reset() {
         </button>
         <button
           class="link"
-          :disabled="
-            cancelling ||
-            !filtered.some(
-              (t) =>
-                batch.includes(t.taskId) && t.status === 'FAILED' && t.kind.startsWith('agent.readonly.'),
-            )
-          "
+          :disabled="cancelling || !filtered.some((t) => batch.includes(t.taskId) && canRetry(t))"
           @click="dispatch(true)"
         >
           重试失败的只读任务
@@ -517,6 +562,28 @@ function reset() {
 </template>
 
 <style scoped>
+.receipts {
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+}
+.receipts [role='status'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.receipts summary {
+  padding-block: var(--space-2);
+  color: var(--primary);
+}
+.unchecked {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-radius: var(--radius);
+  padding: var(--space-1) var(--space-2);
+}
 .task-nav {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
