@@ -594,7 +594,7 @@ function clearRuns() {
         <div class="line">
           <h2>配置列表</h2>
           <span v-if="awaitingCatalog">{{ catalog.error.value ? '暂不可编辑' : '正在核对权限…' }}</span>
-          <span v-else-if="!permitted">只读</span><button class="link" @click="items.load">刷新</button>
+          <span v-else-if="!permitted">只读</span><button class="link" :disabled="items.busy.value" @click="items.load">刷新</button>
         </div>
         <details v-if="permitted && kind === 'agent'">
           <summary>从模板快速创建</summary>
@@ -682,10 +682,13 @@ function clearRuns() {
           <h2>{{ catalog.error.value ? '暂时无法编辑模型路由' : '正在核对编辑权限…' }}</h2>
           <p v-if="catalog.error.value">模型目录未加载，无法确认编辑权限。请点击「重新加载失败项」重试。</p>
         </div>
+        <p v-else-if="!draft && permitted && !items.data.value" class="muted" role="status">
+          {{ items.error.value ? '配置列表暂不可用，重新加载后可查看已有配置。' : '正在读取配置列表…' }}
+        </p>
         <div v-else-if="!draft && !permitted" class="stack">
           <h2>只读浏览</h2>
           <p>
-            可以从配置列表查看已有内容。新建和修改需要{{
+            <template v-if="filtered?.length">可以从配置列表查看已有内容。</template>新建和修改需要{{
               kind === 'route' ? '目录管理（role-admin）' : '智能体（agent）'
             }}权限。
           </p>
@@ -694,7 +697,7 @@ function clearRuns() {
         <div v-else-if="!draft && guided" class="guide">
           <Icon :name="kind === 'agent' ? 'agent' : 'upload'" />
           <h2>{{ kind === 'agent' ? '创建一个能完成具体任务的智能体' : '把智能体发布为可调用的应用' }}</h2>
-          <p class="muted">从列表选择已有{{ noun }}，或从第一步开始。</p>
+          <p class="muted">{{ filtered?.length ? '从列表选择已有' + noun + '，或从第一步开始。' : '点击「新建」从第一步开始。' }}</p>
           <ol>
             <li v-for="(step, i) in steps" :key="step">
               <b>{{ step }}</b>
@@ -716,7 +719,7 @@ function clearRuns() {
             </li>
           </ol>
         </div>
-        <p v-else-if="!draft" class="empty">选择已有配置或新建{{ title }}。</p>
+        <p v-else-if="!draft" class="empty">{{ filtered?.length ? '选择已有配置，或点击「新建」。' : '点击「新建」创建配置。' }}</p>
         <template v-else>
           <div class="line">
             <h2>{{ draft.title || (guided ? '新建' + noun : '新建配置') }}</h2>

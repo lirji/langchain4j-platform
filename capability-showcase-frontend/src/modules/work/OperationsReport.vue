@@ -67,7 +67,7 @@ const details = computed(() =>
       >仅统计租户账本内的对话服务模型调用。账本最多保留近 30 天的 1
       万条事件。时间从查询时刻往前推，按北京时间分日，首尾可能不足一天。</small
     >
-    <AudiencePanel ref="audience" :days="days" :sum="sum" />
+    <AudiencePanel ref="audience" :days="days" :sum="data ? sum : undefined" :summary-failed="!!error" />
     <div class="line divider">
       <div class="row">
         <button
@@ -85,7 +85,9 @@ const details = computed(() =>
         <option v-for="(name, key) in metrics" :key="key" :value="key">{{ name }}</option>
       </select>
     </div>
-    <p v-if="error" role="alert" class="problem">{{ error }}</p>
+    <p v-if="error" role="alert" class="problem">
+      {{ error }} <button class="link" @click="load">重试调用统计</button>
+    </p>
     <p v-else-if="busy" role="status">正在汇总…</p>
     <p v-else-if="!sum.calls" class="empty">所选范围尚无模型调用，可扩大统计范围后重试。</p>
     <template v-else>

@@ -18,7 +18,9 @@ interface Plugin {
   enabled: boolean
   available: boolean
 }
-const catalog = useRead((ctx) => governanceJson<{ admin: boolean }>(root + '/catalog', ctx))
+import { useWorkspacePermissions } from './permissions'
+const { can } = useWorkspacePermissions()
+const catalog = useRead((ctx) => governanceJson<{ admin: boolean }>(root + '/catalog', ctx), can('role-admin'))
 const { data, busy, error, load } = useRead((ctx) => rows<Plugin>(root + '/plugins', ctx))
 const tools = useRead((ctx) => rows<string>(root + '/plugins/mcp/tools', ctx), false)
 const submitting = ref(false),
@@ -27,8 +29,6 @@ const submitting = ref(false),
   req = useAbortable()
 const term = useDesk('plugins.term', () => ref(''))
 const availability = useDesk('plugins.availability', () => ref(''))
-import { useWorkspacePermissions } from './permissions'
-const { can } = useWorkspacePermissions()
 const admin = computed(() => can('role-admin') && catalog.data.value?.admin)
 function state(plugin: Plugin) {
   return !plugin.available ? '服务未配置' : plugin.enabled ? '已启用' : '已停用'
@@ -47,7 +47,8 @@ function clearFilters() {
 }
 function refresh() {
   msg.value = ''
-  void catalog.load()
+  tools.reset()
+  if (can('role-admin')) void catalog.load()
   void load()
 }
 async function toggle(p: Plugin) {
@@ -82,10 +83,15 @@ async function toggle(p: Plugin) {
           展示平台登记的工具。租户管理员可控制本工作台的智能体工具绑定，不影响其他业务接口。
         </p>
       </template>
-      <button class="btn btn--ghost" :disabled="busy || submitting" @click="refresh">刷新</button>
+      <button class="btn btn--ghost" :disabled="busy || catalog.busy.value || submitting" @click="refresh">刷新</button>
     </PageHeading>
-    <p v-if="error || msg || catalog.error.value" class="problem">
-      {{ error || msg || catalog.error.value }}
+    <p v-if="msg" class="problem" role="alert">{{ msg }}</p>
+    <p v-if="error" class="problem" role="alert">
+      插件列表加载失败。{{ error }} <button class="link" :disabled="submitting" @click="load">重试插件列表</button>
+    </p>
+    <p v-if="catalog.error.value && can('role-admin')" class="problem" role="alert">
+      无法确认管理权限，暂不可更改插件状态。{{ catalog.error.value }}
+      <button class="link" :disabled="submitting" @click="catalog.load">重试权限检查</button>
     </p>
     <p v-if="busy" class="skeleton" role="status">正在读取插件…</p>
     <div v-else-if="data" class="box stack">
@@ -141,8 +147,10 @@ async function toggle(p: Plugin) {
             {{ tools.busy.value ? '检查中…' : '检查连接与工具' }}
           </button>
         </div>
-        <template v-if="p.id === 'mcp'"
-          ><p v-if="!p.available" class="muted">需先在对话服务配置可信 MCP 服务并通过启动握手。</p>
+        <p v-if="p.id === 'mcp' && !p.available" class="muted">
+          需先在对话服务配置可信 MCP 服务并通过启动握手。
+        </p>
+        <template v-if="p.id === 'mcp' && admin && p.available">
           <p v-if="tools.error.value" class="problem">{{ tools.error.value }}</p>
           <p v-if="tools.data.value">连接正常 · {{ tools.data.value.length }} 个工具</p>
           <PagedList :rows="tools.data.value ?? []" label="插件工具" v-slot="{ items: toolPage }"

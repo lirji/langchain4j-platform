@@ -5,7 +5,7 @@ import { governanceJson } from '../../api/governanceTransport'
 import { root } from './assets'
 import type { Summary } from './report'
 import { useDesk } from './desk'
-const props = defineProps<{ days: number; sum: Summary }>()
+const props = defineProps<{ days: number; sum?: Summary; summaryFailed: boolean }>()
 type Audience = {
   active: number
   previous: number
@@ -30,7 +30,7 @@ const threshold = useDesk('threshold', () => ref({ failure: 5, slow: 5000, cost:
 const alerts = computed(() => {
   const r = props.sum,
     t = threshold.value
-  if (!r.calls) return []
+  if (!r?.calls) return []
   return [
     t.failure > 0 && (r.failures * 100) / r.calls >= t.failure ? '失败率达到 ' + t.failure + '%' : '',
     t.slow > 0 && r.elapsed / r.calls >= t.slow ? '平均耗时达到 ' + t.slow + ' ms' : '',
@@ -85,7 +85,12 @@ defineExpose({
       <p v-if="data.capped" class="problem">已达到一万条记录上限，实际覆盖期可能较短。</p></template
     >
     <details>
-      <summary>本次会话预警阈值 · {{ alerts.length }} 项提醒</summary>
+      <summary>
+        本次会话预警阈值 ·
+        <span role="status">{{
+          summaryFailed ? '调用统计不可用，无法判断' : !sum ? '正在计算…' : alerts.length + ' 项提醒'
+        }}</span>
+      </summary>
       <div class="row">
         <label>失败率 % <input type="number" min="0" max="100" v-model.number="threshold.failure" /></label>
         <label>平均毫秒 <input type="number" min="0" v-model.number="threshold.slow" /></label>

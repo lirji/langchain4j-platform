@@ -929,6 +929,7 @@ onUnmounted(() => run.abort())
         <textarea
           v-model="message"
           class="form-control chat__textarea"
+          aria-label="输入消息"
           rows="2"
           placeholder="输入消息，⌘/Ctrl+Enter 发送…"
           @keydown="onComposerKey"

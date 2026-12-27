@@ -224,7 +224,7 @@ function refresh() {
             >
             <small v-else-if="c.denied">无审批权限</small>
             <small v-else-if="c.source.busy.value">加载中…</small>
-            <button v-else class="link" @click="c.source.load">重新加载</button>
+            <button v-else class="link" :aria-label="'重新加载' + c.label" @click="c.source.load">重新加载</button>
           </div>
           <span class="symbol" aria-hidden="true"><Icon :name="c.icon" /></span>
         </div>
@@ -270,7 +270,9 @@ function refresh() {
             {{ t }}
           </button>
         </div>
-        <p v-if="jobs.error.value" class="problem">{{ jobs.error.value }}</p>
+        <p v-if="jobs.error.value" class="problem" role="alert">
+          {{ jobs.error.value }} <button class="link" @click="jobs.load">重试任务列表</button>
+        </p>
         <div v-else-if="recent.length" class="scroll" tabindex="0" role="region" aria-label="任务记录">
           <table class="actions">
             <thead>
@@ -351,8 +353,11 @@ function refresh() {
               </tbody>
             </table>
           </div>
-          <p v-else :class="inbox.error.value ? 'problem' : 'empty'">
-            {{ inbox.error.value || (inbox.busy.value ? '正在加载待办…' : '租户暂无待审批事项') }}
+          <p v-else-if="inbox.error.value" class="problem" role="alert">
+            {{ inbox.error.value }} <button class="link" @click="inbox.load">重试审批待办</button>
+          </p>
+          <p v-else class="empty" role="status">
+            {{ inbox.busy.value ? '正在加载待办…' : '租户暂无待审批事项' }}
           </p>
         </section>
         <section v-if="breakdown.length" class="box distribution">
@@ -369,9 +374,9 @@ function refresh() {
             >
           </div>
         </section>
-        <section class="box" v-if="!canApprove || (!breakdown.length && !inbox.data.value?.length)">
+        <section class="box" v-if="jobs.data.value?.length === 0 && (!canApprove || inbox.data.value?.length === 0)">
           <h2>开始使用</h2>
-          <p class="muted">上传文档后，可在知识库管理中检查检索结果。</p>
+          <p class="muted">{{ can('ingest') ? '上传文档后，可在知识库管理中检查检索结果。' : '在知识库中查看共享给你的文档集合。' }}</p>
           <RouterLink to="/work/libraries">查看知识库 →</RouterLink>
         </section>
       </aside>
@@ -386,7 +391,9 @@ function refresh() {
         <RouterLink to="/work/operations">运营分析 →</RouterLink>
       </div>
       <p v-if="trend.busy.value" class="skeleton">正在汇总…</p>
-      <p v-else-if="trend.error.value" class="muted">{{ trend.error.value }}</p>
+      <p v-else-if="trend.error.value" class="problem" role="alert">
+        {{ trend.error.value }} <button class="link" @click="trend.load">重试调用统计</button>
+      </p>
       <p v-else-if="!trend.data.value?.length" class="muted">暂无可见调用，完成一次对话后可回来查看。</p>
       <template v-else
         ><strong v-if="comparison">{{ comparison }}</strong

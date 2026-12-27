@@ -159,7 +159,9 @@ function turnPage(delta: number) {
       <section class="box">
         <div class="line">
           <h2>个人模板</h2>
-          <button class="link" :disabled="busy" @click="list.load">刷新</button>
+          <button class="link" :disabled="busy || list.busy.value" @click="list.load">
+            {{ list.error.value ? '重试模板列表' : '刷新' }}
+          </button>
           <button
             class="btn btn--primary"
             :disabled="busy || list.busy.value || !!list.error.value"
@@ -168,8 +170,8 @@ function turnPage(delta: number) {
             新建
           </button>
         </div>
-        <p v-if="list.error.value" class="problem">
-          {{ list.error.value }} 请确认服务已启用 JDBC 画像存储并完成模板迁移。
+        <p v-if="list.error.value" class="problem" role="alert">
+          个人模板加载失败。{{ list.error.value }}
         </p>
         <p v-else-if="!list.data.value?.length" class="empty">
           {{ list.busy.value ? '加载中…' : '本页暂无个人模板' }}
@@ -208,8 +210,10 @@ function turnPage(delta: number) {
           </div>
         </div>
       </section>
-      <section class="box">
-        <p v-if="!draft" class="empty">选择已有模板，或新建智能体并设置目标。</p>
+      <section v-if="draft || list.data.value" class="box">
+        <p v-if="!draft" class="empty">
+          {{ list.data.value?.length ? '选择已有模板，或新建智能体并设置目标。' : '点击「新建」设置智能体目标。' }}
+        </p>
         <template v-else>
           <h2>
             {{ draft.revision ? '编辑模板 · v' + draft.revision : '新建智能体'
