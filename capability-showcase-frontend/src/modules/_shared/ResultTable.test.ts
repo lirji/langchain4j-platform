@@ -36,4 +36,44 @@ describe('结果表格', () => {
     expect(wrapper.text()).not.toContain('导出已选')
     expect(all.element.disabled).toBe(true)
   })
+
+  it('按排序后的序号连续查看，跨页定位并关闭后保留位置', async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ name: 12 - i }))
+    const view = mount(ResultTable, { props: { rows } })
+    await view.get('.rt__order').trigger('click')
+    await view.findAll('tbody .rt__action button')[9].trigger('click')
+    expect(view.get('.rt__pager').text()).toContain('10 / 12')
+    await view.findAll('.rt__pager button')[1].trigger('click')
+    expect(view.get('.rt__detail p').text()).toBe('11')
+    expect(view.findAll('tbody tr')).toHaveLength(2)
+    await view.findAll('.rt__pager button')[1].trigger('click')
+    expect(view.findAll('.rt__pager button')[1].attributes('disabled')).toBeDefined()
+    await view.findAll('.rt__pager button')[0].trigger('click')
+    await view.get('dialog header button').trigger('click')
+    expect(view.find('dialog').exists()).toBe(false)
+    expect(view.get('tbody .rt__td').text()).toBe('11')
+    view.unmount()
+  })
+  it('服务端分页只浏览当前已加载数据，替换数据后关闭旧详情', async () => {
+    const view = mount(ResultTable, { props: { rows: [{ name: 'A' }, { name: 'B' }], serverPage: true } })
+    await view.get('tbody .rt__action button').trigger('click')
+    expect(view.get('.rt__pager').text()).toContain('本页 1 / 2')
+    await view.setProps({ rows: [{ name: 'C' }] })
+    expect(view.find('dialog').exists()).toBe(false)
+    view.unmount()
+  })
+
+  it('移动摘要仅收起空值，保留零、布尔值、权限标记和排序列', async () => {
+    const rows = [{ id: 1, missing: null, empty: '', elapsed: 0, active: false, scope: '—', state: '未上报' }]
+    const view = mount(ResultTable, { props: { rows } })
+    expect(view.findAll('td.rt__blank').map((cell) => cell.attributes('data-label'))).toEqual([
+      'missing',
+      'empty',
+    ])
+    await view.get('[aria-label="排序字段"]').setValue('missing')
+    expect(view.findAll('td.rt__blank')).toHaveLength(1)
+    await view.get('.rt__mobile-sort button').trigger('click')
+    expect(view.findAll('td.rt__blank')).toHaveLength(0)
+    view.unmount()
+  })
 })
