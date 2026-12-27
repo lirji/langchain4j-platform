@@ -183,5 +183,16 @@ node scripts/verify-workspace.mjs
 
 脚本从菜单读取入口，在 320 到 1920 像素的八种宽度检查页面边距和横向溢出，并模拟通知预览、配置切换、长对话回看等操作。可用 `PLAYWRIGHT_MODULE_URL` 指向已有 Playwright 的入口文件 URL，用 `REPORT_SHOTS` 指向已创建的截图目录。业务接口由浏览器拦截，真实账户的权限仍需在登录环境中验证。
 
+登录、注册和顶栏凭证检查可以单独运行。先准备前端依赖、能力目录和 Playwright，命令会启动本机临时 Vite，退出时关闭。脚本不读取项目环境文件或代理配置，只在内存中模拟组织、登录会话和注册开关，外部请求会拦截。使用 `REPORT_SHOTS` 保留截图。Chrome 是默认 Chromium 通道，指定其他浏览器前先准备相应的 Playwright 浏览器。
+
+```sh
+npm run gen:catalog
+node scripts/verify-auth-ui.mjs
+# 已安装三个浏览器时
+node scripts/verify-auth-ui.mjs chromium firefox webkit
+```
+
+检查 320×640、568×320、640/641、1023/1024 和 1366 像素的视口，覆盖组织选词、空表单、关闭注册、凭证覆盖与清除、逐层退出及搜索返回焦点。实际身份提供方跳转、系统输入法候选窗、移动软键盘与后端权限另行验证。
+
 
 能力→前端模块拆分说明见[能力前端模块拆分建议](../docs/平台工程/能力前端模块拆分建议.md)。
