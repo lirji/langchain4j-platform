@@ -51,8 +51,8 @@ const dirty = computed(() => start.value && !result.value && !pending.value &&
   Object.values(values.value).some(v => String(v ?? '').trim()))
 usePendingChanges(() => dirty.value || pending.value)
 function leave() {
-  if (busy.value) return ask('申请或查询尚未完成。离开后请先核对流程记录，避免重复操作。确认离开？')
-  return !dirty.value || ask('退款申请尚未提交。确认放弃本页修改？')
+  if (busy.value) return ask('申请或查询尚未完成。离开后请先核对流程记录，避免重复操作。确认离开？', '仍然离开')
+  return !dirty.value || ask('退款申请尚未提交。确认放弃本页修改？', '放弃申请并离开')
 }
 onBeforeRouteLeave(leave)
 onBeforeRouteUpdate((to, from) => to.path === from.path ? true : leave())
@@ -85,7 +85,7 @@ async function submit() {
   if (start.value) {
     const original = values.value
     confirming.value = true
-    const ok = await ask('请核对本次退款申请。提交后可在流程记录中查看进度。\n\n' + text)
+    const ok = await ask('请核对本次退款申请。提交后可在流程记录中查看进度。\n\n' + text, '提交退款申请')
     confirming.value = false
     if (!ok || original !== values.value || !props.gate.allowed || pending.value) return
   }

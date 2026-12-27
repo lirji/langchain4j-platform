@@ -69,7 +69,7 @@ export function useDeleteConfirmation() {
         assertDocumentSnapshot(target.expectedDocument)
         detail = '\n版本 ' + version + ' · 上传时间 ' + uploadedAt
       }
-      const accepted = await ask('租户「' + tenant + '」 · 用户「' + username + '」\n' + action.impact + detail + '\n确认' + action.label + '？')
+      const accepted = await ask('租户「' + tenant + '」 · 用户「' + username + '」\n' + action.impact + detail + '\n确认' + action.label + '？', '确认' + action.label)
       if (accepted && !signal.aborted && started === scope.value) return target
     } catch {
       if (!signal.aborted && started === scope.value) {

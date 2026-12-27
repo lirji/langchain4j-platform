@@ -53,7 +53,8 @@ const path = computed(() => base + '/' + draft.value?.id)
 const valid = computed(() => !!draft.value?.name.trim() && !!draft.value?.prompt.trim())
 usePendingChanges(() => dirty.value || busy.value)
 function canLeave() {
-  return !(dirty.value || busy.value) || ask('离开后未保存的内容将丢失，已发起的操作可能仍会完成。确认离开？')
+  if (busy.value) return ask('离开后未保存的内容将丢失，已发起的操作可能仍会完成。确认离开？', '仍然离开')
+  return !dirty.value || ask('离开后未保存的内容将丢失。确认离开？', '放弃修改')
 }
 onBeforeRouteLeave(canLeave)
 async function select(v?: Version) {
@@ -82,7 +83,7 @@ async function restore(v: Version) {
 async function act(action: 'history' | 'save' | 'publish' | 'test' | 'run') {
   const v = draft.value
   if (!v || busy.value) return
-  if (action === 'publish' && !(await ask('将「' + v.name + '」发布为本人使用的版本？'))) return
+  if (action === 'publish' && !(await ask('将「' + v.name + '」发布为本人使用的版本？', '发布个人版'))) return
   busy.value = true
   error.value = note.value = output.value = task.value = ''
   const { signal } = request.fresh()

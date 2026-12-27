@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isPlainKey, takeActionKey } from '../../utils/keyboard'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUiStore } from '../../stores/ui'
@@ -242,15 +243,14 @@ function selectAt(i: number): void {
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  if (e.isComposing || e.keyCode === 229) return
+  if (!isPlainKey(e)) return
   if (e.key === 'ArrowDown') {
     e.preventDefault()
     move(1)
   } else if (e.key === 'ArrowUp') {
     e.preventDefault()
     move(-1)
-  } else if (e.key === 'Enter') {
-    e.preventDefault()
+  } else if (e.key === 'Enter' && takeActionKey(e)) {
     selectAt(activeIndex.value)
   }
   // Esc 由焦点陷阱统一处理

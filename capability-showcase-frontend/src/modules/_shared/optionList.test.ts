@@ -28,6 +28,10 @@ it('单选列表保留一个键盘入口，方向键跳过禁用项且不读取�
     const stops = () => entries().filter(item => !item.element.disabled && item.element.tabIndex === 0).map(el => el.text())
     expect(stops()).toEqual(['C'])
     entries()[2].element.focus()
+    for (const init of [{ isComposing: true }, { keyCode: 229 }, { shiftKey: true }]) {
+      await entries()[2].trigger('keydown', { key: 'End', ...init })
+      expect(document.activeElement).toBe(entries()[2].element)
+    }
     for (const [key, target] of [['ArrowUp','A'], ['ArrowDown','C'], ['End','D'], ['Home','A']]) {
       document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key }))
       expect(document.activeElement?.textContent).toBe(target)

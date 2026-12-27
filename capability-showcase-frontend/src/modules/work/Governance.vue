@@ -245,8 +245,12 @@ async function update(isTenant: boolean) {
   if (!isLimit(limit)) return
   const who = isTenant ? '当前租户' : '用户「' + q.user + '」'
   const expected = isTenant ? q.tenantLimit : q.userLimit
-  if (!(await ask('确认修改' + who + '的每日请求上限？\n' + limitLabel(expected) + ' → ' + limitLabel(limit) +
-    (isTenant ? '\n立即生效，影响当前租户的全部成员。' : '\n立即生效，仅修改此用户。')))) return
+  const message = [
+    '确认修改' + who + '的每日请求上限？',
+    limitLabel(expected) + ' → ' + limitLabel(limit),
+    isTenant ? '立即生效，影响当前租户的全部成员。' : '立即生效，仅修改此用户。',
+  ].join('\n')
+  if (!(await ask(message, isTenant ? '更新租户上限' : '更新用户上限'))) return
   if (q !== quota.data.value || changedUser.value || limit !== edit.value || saving.value || verifyQuota.value) return
   saving.value = true
   note.value = ''

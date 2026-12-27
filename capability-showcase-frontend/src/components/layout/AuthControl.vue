@@ -1,33 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useBreakpoint } from '../../composables/useBreakpoint'
+import { useHeaderPanel } from './useHeaderPanel'
+import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
 import { AUTH_MODE } from '../../config'
 import ApiKeyInput from './ApiKeyInput.vue'
 
+const { root, trigger, opened, toggle, dismiss, escape } = useHeaderPanel()
+const { isPhone } = useBreakpoint()
 const auth = useAuthStore()
+const accountPanel = computed(() => auth.isAuthenticated && isPhone.value)
 const session = useSessionStore()
 const router = useRouter()
-const { isPhone } = useBreakpoint()
-const account = ref<HTMLDetailsElement>()
-function closeAccount(restoreFocus = false) {
-  if (!account.value?.open) return
-  account.value.open = false
-  if (restoreFocus) account.value.querySelector('summary')?.focus()
-}
-function closeOutside(event: Event) {
-  if (event.target instanceof Node && !account.value?.contains(event.target)) closeAccount()
-}
-onMounted(() => {
-  document.addEventListener('pointerdown', closeOutside)
-  document.addEventListener('focusin', closeOutside)
-})
-onUnmounted(() => {
-  document.removeEventListener('pointerdown', closeOutside)
-  document.removeEventListener('focusin', closeOutside)
-})
 
 /**
  * 是否展示 api-key 直连入口（#2）：纯 oidc 模式隐藏——Casdoor 是唯一凭证，client.ts 只发 Bearer，
@@ -53,6 +39,10 @@ async function doLogout(): Promise<void> {
   await auth.logout()
   void router.push({ name: 'login' })
 }
+function clearOverride() {
+  session.clearApiKey()
+  trigger.value?.focus({ preventScroll: true })
+}
 </script>
 
 <template>
@@ -74,53 +64,39 @@ async function doLogout(): Promise<void> {
           <span aria-hidden="true">{{ credBadge.icon }}</span>{{ credBadge.label }}
         </span>
       </span>
+    </template>
+    <RouterLink v-else class="authctl__btn authctl__btn--primary" :to="{ name: 'login' }">登录</RouterLink>
 
-      <details v-if="showApiKeyUi || isPhone" ref="account" class="authctl__adv" @keydown.esc.stop="closeAccount(true)">
-        <summary class="authctl__advbtn" :title="isPhone ? '查看当前账号与租户' : '高级：直连 API Key'">
-          {{ isPhone ? '账号' : '高级' }}
-        </summary>
-        <div class="authctl__panel">
-          <template v-if="isPhone">
-            <strong>{{ auth.username }}</strong>
-            <span v-if="auth.user?.tenant">租户 {{ auth.user.tenant }}</span>
-            <span>当前凭证 {{ credBadge.label }}</span>
-          </template>
-          <template v-if="showApiKeyUi">
-            <p class="authctl__hint">{{ AUTH_MODE === 'dual' ? '单点登录优先，未登录时才使用 API Key。' : '填写 X-Api-Key 后将覆盖登录会话。' }}</p>
-            <ApiKeyInput />
-          </template>
-        </div>
-      </details>
-
-      <button type="button" class="authctl__btn" @click="doLogout">登出</button>
-
-      <!-- API Key 覆盖登录会话：高对比警告 + 一键清除。 -->
-      <div
-        v-if="session.apiKeyOverridesBearer"
-        class="authctl__warn"
-        role="status"
-        aria-live="polite"
-      >
-        <span class="authctl__warn-text">
-          <span aria-hidden="true">⚠</span>
-          能力请求将用 API Key，账号权限预判暂停（以服务端结果为准）。
-        </span>
-        <button type="button" class="authctl__warn-clear" @click="session.clearApiKey()">
-          清除 Key
-        </button>
+    <div v-if="showApiKeyUi || accountPanel" ref="root" class="authctl__adv" @keydown.esc="escape">
+      <button
+        ref="trigger"
+        type="button"
+        class="authctl__advbtn"
+        :aria-expanded="opened"
+        :aria-controls="opened ? 'key-options' : undefined"
+        :title="accountPanel ? '查看当前账号与租户' : session.hasApiKey ? '已设置 API Key，仅保留在内存中' : '设置直连 API Key'"
+        @click="toggle"
+      >{{ accountPanel ? '账号' : auth.isAuthenticated ? '高级' : 'API Key' }}</button>
+      <div v-if="opened" id="key-options" class="authctl__panel" role="group" :aria-label="accountPanel ? '当前账号与凭证' : 'API Key 设置'">
+        <template v-if="accountPanel">
+          <strong>{{ auth.username }}</strong>
+          <span v-if="auth.user?.tenant">租户 {{ auth.user.tenant }}</span>
+          <span>当前凭证 {{ credBadge.label }}</span>
+        </template>
+        <p v-if="showApiKeyUi" class="authctl__hint">{{ AUTH_MODE === 'dual'
+          ? '单点登录优先，未登录时才使用 API Key。'
+          : auth.isAuthenticated ? '保存后，能力请求将优先使用 API Key。' : '未登录时可用 API Key 直连。' }}</p>
+        <ApiKeyInput v-if="showApiKeyUi" @saved="session.apiKeyOverridesBearer && dismiss()" />
       </div>
-    </template>
+    </div>
+    <button v-if="auth.isAuthenticated" type="button" class="authctl__btn" @click="doLogout">登出</button>
 
-    <template v-else>
-      <RouterLink class="authctl__btn authctl__btn--primary" :to="{ name: 'login' }">登录</RouterLink>
-      <details v-if="showApiKeyUi" ref="account" class="authctl__adv" @keydown.esc.stop="closeAccount(true)">
-        <summary class="authctl__advbtn" title="高级：直连 API Key">API Key</summary>
-        <div class="authctl__panel">
-          <p class="authctl__hint">未登录也可用 X-Api-Key 直连（老流程）。</p>
-          <ApiKeyInput />
-        </div>
-      </details>
-    </template>
+    <Teleport defer to="#credential-notice">
+      <div v-if="session.apiKeyOverridesBearer" class="authctl__warn" role="status">
+        <span class="authctl__warn-text">能力请求将用 API Key，账号权限预判暂停（以服务端结果为准）。</span>
+        <button type="button" class="authctl__warn-clear" @click="clearOverride">清除 Key</button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -135,7 +111,7 @@ async function doLogout(): Promise<void> {
   display: inline-flex;
   align-items: center;
   gap: var(--unit-6);
-  padding: var(--unit-6) var(--unit-10);
+  padding: var(--space-1) var(--unit-10);
   font-size: var(--fs-sm);
   color: var(--text);
   background: var(--surface-2);
@@ -177,6 +153,7 @@ async function doLogout(): Promise<void> {
   background: var(--neutral-soft);
   border: 1px solid var(--neutral-border);
 }
+.authctl__advbtn,
 .authctl__btn {
   padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-sm);
@@ -187,6 +164,7 @@ async function doLogout(): Promise<void> {
   cursor: pointer;
   text-decoration: none;
 }
+.authctl__advbtn:hover,
 .authctl__btn:hover {
   color: var(--text);
   background: var(--surface-3);
@@ -199,30 +177,21 @@ async function doLogout(): Promise<void> {
 .authctl__adv {
   position: relative;
 }
-.authctl__advbtn {
-  list-style: none;
-  padding: var(--unit-6) var(--unit-10);
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  cursor: pointer;
-  user-select: none;
-}
-.authctl__advbtn::-webkit-details-marker {
-  display: none;
+.authctl__advbtn[aria-expanded='true'] {
+  color: var(--primary);
+  border-color: var(--primary);
 }
 .authctl__panel {
   position: absolute;
   right: 0;
   top: calc(100% + var(--unit-6));
-  z-index: calc(var(--z-popover) + 1);
-  overflow-wrap: anywhere;
-  max-height: calc(100dvh - var(--header-h) - var(--space-4));
+  z-index: var(--z-popover);
+  width: min(var(--credential-panel-w), calc(100vw - 2 * var(--page-px)));
+  max-height: calc(100dvh - var(--header-h) - var(--space-3) - env(safe-area-inset-bottom));
   overflow-y: auto;
-  width: var(--popover-max);
-  max-width: 80vw;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  scroll-padding-block: var(--space-2);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -236,34 +205,27 @@ async function doLogout(): Promise<void> {
   font-size: var(--fs-xs);
   color: var(--text-subtle);
 }
-/* API Key 覆盖警告条：高对比 warning，落于身份区下方（popover 层，不挤压顶栏布局） */
+/* 在正文上方占一行，打开其他顶栏面板也能按原来的位置找到清除入口。 */
 .authctl__warn {
-  position: absolute;
-  right: 0;
-  top: calc(100% + var(--unit-6));
-  z-index: var(--z-popover);
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  width: var(--panel-max);
-  max-width: 86vw;
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--fs-xs);
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--page-px);
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--warning);
   background: var(--warning-soft);
-  border: 1px solid var(--warning-border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-lg);
+  border-bottom: 1px solid var(--warning-border);
 }
 .authctl__warn-text {
-  flex: 1;
   min-width: 0;
 }
 .authctl__warn-clear {
-  flex-shrink: 0;
+  flex: none;
+  min-height: var(--control-h-sm);
   padding: var(--space-1) var(--unit-10);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--danger);
   background: var(--surface);
@@ -274,17 +236,16 @@ async function doLogout(): Promise<void> {
 .authctl__warn-clear:hover {
   background: var(--danger-soft);
 }
-
-/* 窄屏在账号面板里完整展示身份，顶栏为每个相邻操作预留触控空间。 */
+@media (pointer: coarse) {
+  .authctl__warn-clear { min-height: var(--nav-touch-min); }
+}
 @media (max-width: 640px) {
   .authctl { white-space: nowrap; }
-  .authctl__panel,
-  .authctl__warn {
+  .authctl__panel {
     position: fixed;
     top: calc(var(--header-h) + var(--space-1));
     right: var(--page-px);
     white-space: normal;
-    max-width: calc(100vw - 2 * var(--page-px));
   }
 }
 </style>

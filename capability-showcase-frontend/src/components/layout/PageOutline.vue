@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { takeActionKey } from '../../utils/keyboard'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useKnowledgeScope } from '../../modules/rag/useKnowledgeScope'
 import { useRoute } from 'vue-router'
@@ -77,7 +78,7 @@ defineExpose({ open })
         type="search"
         placeholder="搜索本页标题"
         aria-label="搜索本页标题"
-        @keydown.enter.prevent="!$event.isComposing && matches[0] && jump(matches[0].el)"
+        @keydown.enter="takeActionKey($event) && matches[0] && jump(matches[0].el)"
       />
       <p class="muted" role="status">{{ matches.length ? '按 Enter 跳到首项' : '没有匹配的标题' }}</p>
       <button v-for="({ title, el }, index) in matches" :key="index" type="button" @click="jump(el)">

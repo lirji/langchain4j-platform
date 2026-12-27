@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { takeActionKey } from '../../utils/keyboard'
 const clientHref = import.meta.env.BASE_URL + 'workspace-client.mjs'
 import { useSearchTarget } from './searchTarget'
 import PendingSearch from './PendingSearch.vue'
@@ -259,7 +260,8 @@ async function configure(v: Asset) {
   if (await choose(v)) switchStep(steps[1])
 }
 function leave() {
-  return !(busy.value || dirty.value) || ask('有未保存内容或请求正在处理，仍要离开？')
+  if (busy.value) return ask('离开后未保存的内容将丢失，已发起的操作可能仍会完成。确认离开？', '仍然离开')
+  return !dirty.value || ask('离开后未保存的内容将丢失。确认离开？', '放弃修改')
 }
 onBeforeRouteLeave(leave)
 async function choose(v?: Asset) {
@@ -390,7 +392,7 @@ function remember(label: string, reply: Reply) {
 }
 async function usePrompt(item: Asset) {
   if (draft.value) {
-    if (draft.value.config.prompt?.trim() && !(await ask('用所选模板替换当前提示词？'))) return
+    if (draft.value.config.prompt?.trim() && !(await ask('用所选模板替换当前提示词？', '替换提示词'))) return
     draft.value.config.prompt = item.config.prompt
     dirty.value = true
   }
@@ -407,6 +409,7 @@ async function manageKey(revoke: boolean, bound = false) {
         ? '撤销当前应用密钥？'
         : (bound ? '仅允许用户 ' + user + ' 调用？' : '生成不限定用户的密钥？') +
             '旧密钥立即失效，新密钥仅显示一次。',
+      revoke ? '撤销密钥' : '生成密钥',
     ))
   )
     return
@@ -447,12 +450,13 @@ async function act(action: string) {
           : action === 'OFF'
             ? '现有调用将无法继续使用此发布版。'
             : '仅本人可访问，其他成员将失去访问权限。'),
+      action === 'TEAM' ? '发布到租户' : action === 'OFF' ? '停用发布版' : '发布个人版',
     ))
   )
     return
   if (
     ['test', 'run', 'probe', 'compare'].includes(action) &&
-    !(await ask('将调用真实模型，可能产生费用。已绑定的工具可能执行操作，确认继续？'))
+    !(await ask('将调用真实模型，可能产生费用。已绑定的工具可能执行操作，确认继续？', '开始测试'))
   )
     return
   const { signal } = request.fresh(),
@@ -652,7 +656,7 @@ function clearRuns() {
             v-model="search"
             maxlength="120"
             placeholder="按名称跨页搜索"
-            @keydown.enter="!$event.isComposing && searchAll()"
+            @keydown.enter="takeActionKey($event) && searchAll()"
           /><button class="link" @click="searchAll">搜索</button>
         </div>
         <PendingSearch :draft="search" :applied="term" />

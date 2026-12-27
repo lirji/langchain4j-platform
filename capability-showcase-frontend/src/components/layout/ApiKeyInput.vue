@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { takeActionKey } from '../../utils/keyboard'
 import { nextTick, ref } from 'vue'
 import { useSessionStore } from '../../stores/session'
 import { useCatalogStore } from '../../stores/catalog'
@@ -6,6 +7,8 @@ import { useCatalogStore } from '../../stores/catalog'
 const session = useSessionStore()
 const catalog = useCatalogStore()
 
+const emit = defineEmits<{ saved: [] }>()
+const chip = ref<HTMLButtonElement>()
 const editing = ref(false)
 const draft = ref('')
 const inputEl = ref<HTMLInputElement | null>(null)
@@ -18,9 +21,10 @@ async function startEdit(): Promise<void> {
 }
 
 function save(): void {
+  if (!draft.value.trim()) return
   session.setApiKey(draft.value)
-  draft.value = ''
-  editing.value = false
+  cancel()
+  emit('saved')
   // 填 Key 后触发一次 live discovery 合并（best-effort）。
   void catalog.refreshLive()
 }
@@ -28,10 +32,12 @@ function save(): void {
 function cancel(): void {
   draft.value = ''
   editing.value = false
+  void nextTick(() => chip.value?.focus({ preventScroll: true }))
 }
 
 function clearKey(): void {
   session.clearApiKey()
+  chip.value?.focus({ preventScroll: true })
 }
 </script>
 
@@ -47,16 +53,19 @@ function clearKey(): void {
         spellcheck="false"
         placeholder="粘贴 X-Api-Key（仅存于内存）"
         aria-label="API Key 输入（仅存于内存，不落盘）"
-        @keydown.enter.prevent="save"
-        @keydown.esc.prevent="cancel"
+        @keydown.enter="takeActionKey($event) && save()"
+        @keydown.esc="takeActionKey($event) && cancel()"
       />
-      <button type="button" class="apikey__btn apikey__btn--primary" @click="save">保存</button>
-      <button type="button" class="apikey__btn" @click="cancel">取消</button>
+      <div class="apikey__actions">
+        <button type="button" class="apikey__btn" @click="cancel">取消</button>
+        <button type="button" class="apikey__btn apikey__btn--primary" :disabled="!draft.trim()" @click="save">保存</button>
+      </div>
     </template>
 
     <template v-else>
       <button
         type="button"
+        ref="chip"
         class="apikey__chip"
         :data-set="session.hasApiKey"
         :title="session.hasApiKey ? '已设置 API Key（仅内存，尾 4 位可见）' : '未设置 API Key'"
@@ -80,15 +89,21 @@ function clearKey(): void {
 </template>
 
 <style scoped>
-.apikey {
+.apikey,
+.apikey__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--unit-6);
+  gap: var(--space-2);
+}
+.apikey__actions {
+  width: 100%;
+  justify-content: flex-end;
 }
 .apikey__input {
-  width: var(--field-long);
-  max-width: 44vw;
-  padding: var(--unit-6) var(--unit-10);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2) var(--unit-10);
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
   color: var(--text);
@@ -96,16 +111,13 @@ function clearKey(): void {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
 }
-/* 手机档：放宽输入框可用宽度；触屏 16px 防 iOS 聚焦缩放 */
-@media (max-width: 640px) {
-  .apikey__input {
-    max-width: 60vw;
-  }
+.apikey button {
+  min-height: var(--control-h);
+  white-space: nowrap;
 }
 @media (pointer: coarse) {
-  .apikey__input {
-    font-size: var(--type-touch);
-  }
+  .apikey__input { font-size: var(--type-touch); }
+  .apikey button { min-height: var(--nav-touch-min); }
 }
 .apikey__chip {
   display: inline-flex;
@@ -129,7 +141,7 @@ function clearKey(): void {
   letter-spacing: 0.06em;
 }
 .apikey__btn {
-  padding: var(--unit-6) var(--unit-10);
+  padding: var(--unit-6) var(--space-3);
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: var(--surface-2);
@@ -145,7 +157,13 @@ function clearKey(): void {
   background: var(--primary);
   border-color: var(--primary);
 }
-.apikey__btn--primary:hover {
+.apikey__btn:disabled {
+  border-color: var(--border);
+  color: var(--text-muted);
+  background: var(--surface-2);
+  cursor: not-allowed;
+}
+.apikey__btn--primary:enabled:hover {
   background: var(--primary-hover);
   color: var(--primary-fg);
 }

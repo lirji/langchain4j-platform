@@ -46,7 +46,7 @@ async function openCollection(item?: Asset) {
   if (
     busy.value ||
     (!item && !can('ingest')) ||
-    (hasChanges() && !(await ask('切换集合将清除未保存的名称和勾选，确认继续？')))
+    (hasChanges() && !(await ask('切换集合将清除未保存的名称和勾选，确认继续？', '放弃修改并切换')))
   )
     return
   select(item)
@@ -77,7 +77,7 @@ watch(preview, (d) => {
 })
 async function showSnippets() {
   if (!snippetQuery.value.trim() || snippets.busy.value) return
-  if (await ask('将对当前文档执行检索，可能产生向量模型费用。仅显示有权访问的命中片段。'))
+  if (await ask('将对当前文档执行检索，可能产生向量模型费用。仅显示有权访问的命中片段。', '开始检索'))
     void snippets.load()
 }
 const filter = ref(String(route.query.term || '')),
@@ -205,7 +205,7 @@ function hasChanges() {
   return !!current.value && (current.value.title !== savedTitle.value || checked.value.length > 0)
 }
 usePendingChanges(hasChanges)
-onBeforeRouteLeave(() => !hasChanges() || ask('离开将清除未保存的名称和文档勾选，确认继续？'))
+onBeforeRouteLeave(() => !hasChanges() || ask('离开将清除未保存的名称和文档勾选，确认继续？', '放弃修改并离开'))
 const changes = computed(() => ({
   add: checked.value.filter((id) => !ids.value.includes(id)).length,
   remove: checked.value.filter((id) => ids.value.includes(id)).length,
@@ -275,7 +275,7 @@ async function move(keys: string[], folder: string, tags: string) {
     tags ? '替换标签为「' + tags + '」。' : '清除这些文档的原有标签。',
     '同时保存集合名称「' + collection.title + '」到草稿。',
   ].join('\n')
-  if (!(await ask(message)) || current.value !== collection) return
+  if (!(await ask(message, '移动并保存')) || current.value !== collection) return
   await update('DRAFT', '', Object.fromEntries(keys.map((id) => [id, { folder, tags }])))
 }
 async function update(state: string, action: 'add' | 'remove' | '' = '', moved?: Asset['config']['locations']) {
@@ -298,8 +298,9 @@ async function update(state: string, action: 'add' | 'remove' | '' = '', moved?:
     const pending = remaining.length ? '另有 ' + remaining.length + ' 份勾选不处理，保存后保留。' : ''
     const message = '确认更新「' + v.title + '」？' + operation + pending +
       '更新后共 ' + values.length + ' 份文档，发布范围为' + states[state] + '。'
-    if (!(await ask(message)) || busy.value || current.value !== v || checked.value !== selection || !can('ingest'))
-      return
+    const label = action === 'remove' ? '移出文档' : state === 'TEAM' ? '共享给团队' : '停用集合'
+    if (!(await ask(message, label))) return
+    if (busy.value || current.value !== v || checked.value !== selection || !can('ingest')) return
   }
   busy.value = true
   msg.value = ''

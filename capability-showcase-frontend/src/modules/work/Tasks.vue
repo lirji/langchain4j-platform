@@ -138,7 +138,7 @@ watch(
   { immediate: true },
 )
 async function cancel(job: Job) {
-  if (!active(job) || cancelling.value || !(await ask('确认取消任务 ' + job.taskId + '？'))) return
+  if (!active(job) || cancelling.value || !(await ask('确认取消任务 ' + job.taskId + '？', '确认取消任务'))) return
   if (selected.value !== job.taskId || detail.data.value !== job || cancelling.value || !active(job)) return
   forgetSubmitted([job])
   const { signal } = cancelRequest.fresh()
@@ -159,7 +159,7 @@ async function cancel(job: Job) {
 }
 async function retry(job: Job) {
   if (cancelling.value || !canRetry(job)) return
-  if (!(await ask('确认重试任务 ' + job.taskId + '？沿用原始输入，可能产生费用，不重复发送回调。'))) return
+  if (!(await ask('确认重试任务 ' + job.taskId + '？沿用原始输入，可能产生费用，不重复发送回调。', '确认重试'))) return
   if (selected.value !== job.taskId || detail.data.value !== job || cancelling.value || !canRetry(job)) return
   forgetSubmitted([job])
   const { signal } = cancelRequest.fresh()
@@ -251,6 +251,7 @@ async function dispatch(retry: boolean) {
         targets.length +
         ' 项' + (skipped ? '，跳过 ' + skipped + ' 项' : '') + '。\n' +
         targets.map((t) => t.taskId).join('、'),
+      retry ? '批量重试' : '批量取消',
     ))
   )
     return

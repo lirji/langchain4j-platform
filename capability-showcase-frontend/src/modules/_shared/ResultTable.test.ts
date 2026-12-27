@@ -77,3 +77,17 @@ describe('结果表格', () => {
     view.unmount()
   })
 })
+
+it('输入法选词和按住回车不保存半成品，单次回车保存最终视图名', async () => {
+  const view = table()
+  const input = view.get<HTMLInputElement>('[aria-label="视图名称"]')
+  await input.setValue('复核')
+  for (const init of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }, { ctrlKey: true }]) {
+    await input.trigger('keydown', { key: 'Enter', ...init })
+    expect(view.find('.rt__saved').exists()).toBe(false)
+    expect(input.element.value).toBe('复核')
+  }
+  await input.trigger('keydown', { key: 'Enter' })
+  expect(view.get('.rt__saved').text()).toContain('复核')
+  view.unmount()
+})

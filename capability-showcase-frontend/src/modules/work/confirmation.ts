@@ -1,57 +1,92 @@
 import { cycleTab } from '../../composables/useFocusTrap'
-import { watch, inject, onScopeDispose, provide, type InjectionKey } from 'vue'
-const key: InjectionKey<(message: string, signal: AbortSignal) => Promise<boolean>> = Symbol()
+import { watch, inject, onScopeDispose, provide, useId, type InjectionKey } from 'vue'
+
+type Confirm = (message: string, action: string, signal: AbortSignal) => Promise<boolean>
+const key: InjectionKey<Confirm> = Symbol()
+
 export function provideConfirmation() {
+  const prefix = useId()
+  let index = 0
   provide(
     key,
-    (message, signal) =>
-      new Promise((resolve) => {
+    (message, action, signal) =>
+      new Promise<boolean>((resolve) => {
         if (signal.aborted) return resolve(false)
         const dialog = document.createElement('dialog')
         if (!dialog.showModal) return resolve(window.confirm(message))
         dialog.onkeydown = (event) => cycleTab(event, dialog)
         dialog.className = 'work confirm-box'
-        dialog.setAttribute('aria-label', '请核对操作')
-        const heading = document.createElement('h2'),
-          body = document.createElement('p'),
-          actions = document.createElement('div')
+        const header = document.createElement('div')
+        header.className = 'confirm-heading'
+        const heading = document.createElement('h2')
+        const hint = document.createElement('span')
+        hint.setAttribute('aria-hidden', 'true')
+        hint.hidden = true
+        hint.textContent = '可滚动查看'
+        header.append(heading, hint)
+        const body = document.createElement('p')
+        const actions = document.createElement('div')
+        const id = prefix + '-confirm-' + ++index
+        heading.id = id + '-title'
         heading.textContent = '请核对操作'
+        body.id = id + '-message'
         body.textContent = message
+        dialog.setAttribute('aria-labelledby', heading.id)
+        dialog.setAttribute('aria-describedby', body.id)
         actions.className = 'row'
-        function close() {
-          dialog.close()
-          dialog.remove()
-          signal.removeEventListener('abort', close)
-          resolve(false)
+
+        // 短说明不增加 Tab 停靠点。窗口缩放或横竖屏切换后重新判断正文能否完全读到。
+        function syncScroll() {
+          const overflow = body.scrollHeight > body.clientHeight + 1
+          hint.hidden = !overflow
+          if (overflow) body.tabIndex = 0
+          else body.removeAttribute('tabindex')
         }
-        signal.addEventListener('abort', close, { once: true })
-        dialog.oncancel = (e) => {
-          e.preventDefault()
-          close()
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncScroll)
+        function finish(accepted: boolean) {
+          observer?.disconnect()
+          signal.removeEventListener('abort', cancel)
+          dialog.onclose = null
+          if (dialog.open) dialog.close()
+          dialog.remove()
+          resolve(accepted)
+        }
+        function cancel() {
+          finish(false)
+        }
+        signal.addEventListener('abort', cancel, { once: true })
+        dialog.onclose = cancel
+        dialog.oncancel = (event) => {
+          event.preventDefault()
+          cancel()
         }
         for (const ok of [false, true]) {
-          const b = document.createElement('button')
-          b.type = 'button'
-          b.className = 'btn ' + (ok ? 'btn--primary' : 'btn--ghost')
-          b.textContent = ok ? '确认执行' : '取消'
-          b.onclick = () => {
-            resolve(ok)
-            close()
-          }
-          actions.append(b)
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.className = 'btn ' + (ok ? 'btn--primary' : 'btn--ghost')
+          button.textContent = ok ? action : '取消'
+          button.autofocus = !ok
+          button.onclick = () => finish(ok)
+          actions.append(button)
         }
-        dialog.append(heading, body, actions)
+        dialog.append(header, body, actions)
         document.body.append(dialog)
         dialog.showModal()
+        syncScroll()
+        observer?.observe(body)
       }),
   )
 }
+
 // 路由或身份变更后，旧视图的二次确认不能继续执行。
 export function useConfirmation() {
   const ask = inject(key, null)
   const life = new AbortController()
   onScopeDispose(() => life.abort())
-  return (message: string) => (ask ? ask(message, life.signal) : window.confirm(message))
+  return (message: string, action: string) => {
+    if (life.signal.aborted) return false
+    return ask ? ask(message, action, life.signal) : window.confirm(message)
+  }
 }
 
 export function usePendingChanges(pending: () => boolean) {

@@ -1,11 +1,14 @@
+import { mountRoutePage } from '../../test/routeHarness'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Capability } from '../../types/catalog'
 import { useCatalogStore } from '../../stores/catalog'
 import { loadCatalog } from '../../test/fixtures'
 import CapabilityRunner from '../../components/capability/CapabilityRunner.vue'
 import WorkflowDeskView from './WorkflowDeskView.vue'
+
+enableAutoUnmount(afterEach)
 
 function setupCatalog(): void {
   setActivePinia(createPinia())
@@ -16,24 +19,24 @@ describe('WorkflowDeskView', () => {
   beforeEach(setupCatalog)
   afterEach(() => document.body.querySelectorAll('*').forEach((n) => n.remove()))
 
-  it('着陆页渲染 发起 / 待办 / 危险区 分区', () => {
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+  it('着陆页渲染 发起 / 待办 / 危险区 分区', async () => {
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
     const text = wrapper.text()
     expect(text).toContain('① 发起退款流程')
     expect(text).toContain('② 待办清单')
     expect(text).toContain('④ 危险区')
   })
 
-  it('② 待办清单渲染主从两栏（未拉取占位 + 未选择详情占位）', () => {
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+  it('② 待办清单渲染主从两栏（未拉取占位 + 未选择详情占位）', async () => {
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
     const text = wrapper.text()
     // 主：尚未拉取待办占位；从：未选择任务占位。主从结构均须渲染。
     expect(text).toContain('尚未拉取待办')
     expect(text).toContain('选择一个待办任务')
   })
 
-  it('危险区（purge）默认锁定：显示破坏性提示且运行器不可执行', () => {
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+  it('危险区（purge）默认锁定：显示破坏性提示且运行器不可执行', async () => {
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
     const text = wrapper.text()
     // 视图侧危险提示 + StateBadge 已锁定 + 运行器 gate 锁定原因
     expect(text).toContain('破坏性操作，默认锁定')
@@ -42,7 +45,7 @@ describe('WorkflowDeskView', () => {
   })
 
   it('发起成功后把 StartResult 记入本会话列表（串联，不发网络）', async () => {
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
     const runners = wrapper.findAllComponents(CapabilityRunner)
     expect(runners.length).toBeGreaterThan(0)
     const startCap = useCatalogStore().capabilityById('workflow.refund.start') as Capability
@@ -59,8 +62,8 @@ describe('WorkflowDeskView', () => {
     expect(text).toContain('task-9')
   })
 
-  it('deep-link 到具体能力时聚焦单个运行器', () => {
-    const wrapper = mount(WorkflowDeskView, {
+  it('deep-link 到具体能力时聚焦单个运行器', async () => {
+    const wrapper = await mountRoutePage(WorkflowDeskView, {
       props: { moduleId: 'workflow', capId: 'workflow.refund.start' },
     })
     expect(wrapper.findAllComponents(CapabilityRunner).length).toBe(1)
@@ -68,8 +71,8 @@ describe('WorkflowDeskView', () => {
     expect(wrapper.text()).not.toContain('② 待办清单')
   })
 
-  it('未知能力 id 优雅报错', () => {
-    const wrapper = mount(WorkflowDeskView, {
+  it('未知能力 id 优雅报错', async () => {
+    const wrapper = await mountRoutePage(WorkflowDeskView, {
       props: { moduleId: 'workflow', capId: 'workflow.nope' },
     })
     expect(wrapper.text()).toContain('能力不存在')

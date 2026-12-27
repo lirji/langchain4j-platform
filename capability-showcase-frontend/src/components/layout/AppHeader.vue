@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { useHeaderPanel } from './useHeaderPanel'
 import Brand from '../common/Brand.vue'
 import PageOutline from './PageOutline.vue'
 import WorkHelp from '../../modules/work/WorkHelp.vue'
 import NoticeBell from "../../modules/work/NoticeBell.vue"
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import NavModuleIcon from './navigation/NavModuleIcon.vue'
 import AuthControl from './AuthControl.vue'
 import ThemeToggle from './ThemeToggle.vue'
@@ -15,50 +16,17 @@ import { useHistoryStore } from '../../stores/history'
 import { useIsDesktop } from '../../composables/useIsDesktop'
 import { CATALOG_URL } from '../../config'
 
-const route = useRoute()
+
 const outline = ref<InstanceType<typeof PageOutline>>()
 const help = ref<InstanceType<typeof WorkHelp>>()
 const ui = useUiStore()
 const history = useHistoryStore()
 const { isDesktop } = useIsDesktop()
 
-// 面板中包含普通操作、链接与偏好控件，使用原生 Tab 顺序，离开面板时不抢焦点。
-const moreOpen = ref(false)
-const moreWrap = ref<HTMLElement>()
-const moreTrigger = ref<HTMLButtonElement>()
-
-function toggleMore() {
-  moreOpen.value = !moreOpen.value
-  // 部分浏览器通过指针点击按钮时不会自动聚焦，确保随后可用 Tab 和 Esc。
-  moreTrigger.value?.focus({ preventScroll: true })
-}
-function closeMore() {
-  moreOpen.value = false
-}
-function dismissMore() {
-  if (!moreOpen.value) return
-  closeMore()
-  moreTrigger.value?.focus({ preventScroll: true })
-}
-function outside(e: Event) {
-  if (moreOpen.value && !moreWrap.value?.contains(e.target as Node)) closeMore()
-}
-watch(() => route.fullPath, closeMore)
-// 通过快捷键打开浮层时，先让新浮层记住一个关闭后还存在的入口。
-// 持续订阅每个开关，避免短路求值在搜索开启时退订历史，随后重新订阅落到弹层之后。
-watch(
-  [() => ui.cmdkOpen, () => ui.historyOpen, () => ui.shortcutsOpen, () => ui.authModalOpen, () => ui.sidebarOpen],
-  states => { if (states.some(Boolean)) dismissMore() },
-  { flush: 'sync' },
-)
-onMounted(() => {
-  document.addEventListener('click', outside)
-  document.addEventListener('focusin', outside)
-})
-onUnmounted(() => {
-  document.removeEventListener('click', outside)
-  document.removeEventListener('focusin', outside)
-})
+const {
+  opened: moreOpen, root: moreWrap, trigger: moreTrigger, toggle: toggleMore,
+  dismiss: dismissMore, escape: escapeMore,
+} = useHeaderPanel()
 
 /** ☰ 菜单按钮：桌面折叠/展开侧栏、窄屏开合移动抽屉（按断点分流用显式 action）。 */
 function toggleNav(): void {
@@ -109,7 +77,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
     <AuthControl />
     <ThemeToggle class="header-theme" />
 
-    <div ref="moreWrap" class="header__morewrap" @keydown.esc.stop="dismissMore">
+    <div ref="moreWrap" class="header__morewrap" @keydown.esc="escapeMore">
       <button
         ref="moreTrigger"
         type="button"

@@ -244,7 +244,8 @@ async function execute(): Promise<void> {
   recordSnapshot = { ...original }
   if (capId === 'workflow.tasks.complete' && !(await ask(
     '确认' + (recordSnapshot.approved ? '通过' : '驳回') + '任务 ' + recordSnapshot.taskId +
-    '？\n审批意见：' + (recordSnapshot.comment || '未填写')))) return
+    '？\n审批意见：' + (recordSnapshot.comment || '未填写'),
+    recordSnapshot.approved ? '确认通过' : '确认驳回'))) return
   if(props.cap.id!==capId||!gate.value.allowed||run.running.value)return
   if (isRefund.value) {
     receiptNote.value = ''
@@ -296,7 +297,7 @@ onMounted(() => {
 async function releaseReceipt() {
   const pending = refund.pending
   if (!pending || checking.value) return
-  if (!(await ask('原申请可能已经生效。确认已人工核实，结束核对并清空当前表单？')) ||
+  if (!(await ask('原申请可能已经生效。确认已人工核实，结束核对并清空当前表单？', '结束核对并清空')) ||
       refund.pending !== pending || checking.value) return
   refund.pending = null
   resetWorkflow()

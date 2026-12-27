@@ -1,4 +1,4 @@
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { setupCatalog, buttonByText, deferred, jsonResponse } from '../../test/interactionHarness'
 import { useSessionStore } from '../../stores/session'
@@ -15,7 +15,7 @@ function fill() {
   return state
 }
 const wrappers: ReturnType<typeof mount>[] = []
-function render(props = {}) { const wrapper = mount(KnowledgeIngestionPanel, { props }); wrappers.push(wrapper); return wrapper }
+function render(props = {}) { const wrapper = mount(KnowledgeIngestionPanel, { props, global: { stubs: { RouterLink: RouterLinkStub } } }); wrappers.push(wrapper); return wrapper }
 beforeEach(() => { setupCatalog(); vi.useFakeTimers() })
 afterEach(() => { wrappers.forEach(wrapper => wrapper.unmount()); wrappers.length = 0; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 

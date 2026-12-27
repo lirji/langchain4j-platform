@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { RouterLink, useRoute } from 'vue-router'
-import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
+import { useHeaderPanel } from '../../components/layout/useHeaderPanel'
+import { RouterLink } from 'vue-router'
+import { computed } from 'vue'
 import { useFeed } from './feed'
 import Icon from '../../components/layout/navigation/NavModuleIcon.vue'
 const { remaining, busy, error, data, readKnown, load, saving, attention, action } = useFeed()
-const route = useRoute()
-const opened = ref(false)
-const el = ref<HTMLElement>()
-const trigger = ref<HTMLButtonElement>()
+const { root: el, trigger, opened, toggle, dismiss: close, escape } = useHeaderPanel()
 const count = computed(() => (remaining.value.length > 99 ? '99+' : String(remaining.value.length)))
 const label = computed(() => {
   if (busy.value) return '通知中心，正在读取'
@@ -18,37 +16,16 @@ const label = computed(() => {
   return '通知中心，' + count.value + ' 条未读'
 })
 const preview = computed(() => remaining.value.slice(0, 5))
-function outside(e: Event) {
-  if (!el.value?.contains(e.target as Node)) opened.value = false
-}
-function close() {
-  opened.value = false
-  trigger.value?.focus()
-}
-watch(
-  () => route.fullPath,
-  () => {
-    opened.value = false
-  },
-)
-onMounted(() => {
-  document.addEventListener('click', outside)
-  document.addEventListener('focusin', outside)
-})
-onUnmounted(() => {
-  document.removeEventListener('click', outside)
-  document.removeEventListener('focusin', outside)
-})
 </script>
 <template>
-  <div ref="el" class="bell" @keydown.esc.stop="close">
+  <div ref="el" class="bell" @keydown.esc="escape">
     <button
       ref="trigger"
       type="button"
       :aria-label="label"
       :aria-expanded="opened"
       :aria-controls="opened ? 'notice-preview' : undefined"
-      @click="opened = !opened"
+      @click="toggle"
     >
       <Icon name="bell" /><b v-if="remaining.length" aria-hidden="true">{{ count }}</b>
     </button>

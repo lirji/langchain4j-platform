@@ -40,7 +40,9 @@
 
   --header-h: 56px;
   --header-options-w: 240px;
+  --credential-panel-w: var(--popover-max);
   --shortcuts-w: 440px;
+  --confirmation-w: var(--dialog-max);
   /* 方案③ 侧栏宽度：280px（较旧 288 收窄 8，容纳「中文名 + 英文副名 + 计数 + caret」双行模块行）。 */
   --sidenav-w: 280px;
 

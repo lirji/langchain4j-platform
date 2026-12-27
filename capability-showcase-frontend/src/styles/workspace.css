@@ -735,7 +735,24 @@
   }
 }
 
-#app .lp-form > .lp-label {
+/* 短屏由外层滚动。垂直空间不够时取消自动留白，避免居中裁掉首尾控件。 */
+#app .lp-stage {
+  margin-block: auto;
+}
+#app .lp-card {
+  flex-shrink: 0;
+}
+#app .lp-oidc {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+#app .lp-error {
+  overflow-wrap: anywhere;
+  scroll-margin-block: var(--space-3);
+}
+#app .lp-form > .lp-label,
+#app .lp-oidc > .lp-label {
   margin-top: var(--space-5);
 }
 #app .lp-tenant-help {

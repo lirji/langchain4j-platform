@@ -63,7 +63,7 @@ const conflict = computed(() => !!editBase.value && editBase.value.version !== s
 const canSave = computed(() => !busy.value && !needsRefresh.value && !conflict.value && editing.value &&
   (!editBase.value || (editable.value && selected.value?.id === editBase.value.id)))
 function discard() {
-  return !saving.value && (!dirty.value || ask('离开将放弃「' + (title.value || '未命名草稿') + '」的未保存修改，确定继续？'))
+  return !saving.value && (!dirty.value || ask('离开将放弃「' + (title.value || '未命名草稿') + '」的未保存修改，确定继续？', '放弃修改'))
 }
 usePendingChanges(() => dirty.value || saving.value)
 if (inject(matchedRouteKey, null)) {

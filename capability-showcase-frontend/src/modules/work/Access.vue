@@ -237,7 +237,7 @@ const hiddenChanges = computed(() =>
 const dirty = computed(() => !!editRow.value && !!(added.value.length || removed.value.length))
 usePendingChanges(() => dirty.value || writing.value)
 function discard() {
-  return !dirty.value || ask('离开将放弃 ' + target.value + ' 未保存的修改，确定继续？')
+  return !dirty.value || ask('离开将放弃 ' + target.value + ' 未保存的修改，确定继续？', '放弃修改')
 }
 onBeforeRouteLeave(() => !writing.value && discard())
 async function switchMembership(next: boolean) {
@@ -372,7 +372,8 @@ async function commit() {
     !selected.length ? '将清空全部' + label.value + '。' : '',
     impactWarning.value,
   ]
-  if (!(await ask(question.filter(Boolean).join('\n')))) return
+  const action = (selected.length ? '更新' : '清空') + label.value
+  if (!(await ask(question.filter(Boolean).join('\n'), action))) return
   if (row !== editRow.value || writing.value || blocked.value || !sameGrants(picked.value, selected) ||
       !identity.value?.scopes.includes('role-admin')) return
   const { signal } = writeRequest.fresh()

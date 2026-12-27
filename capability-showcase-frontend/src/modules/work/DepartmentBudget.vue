@@ -97,7 +97,7 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
     text + '？部门「' + entry.department + '」',
     '日上限 ' + label(entry.expected) + ' → ' + label(entry.limit),
     item ? '申请人 ' + item.request.author + ' · 编号 ' + item.request.id : '另一位管理员批准后生效。',
-  ].join('\n')))) return
+  ].join('\n'), text))) return
   if (saving.value || verify.value || budget.data.value !== current || !can('role-admin') || expired()) return
   if (item ? !pending.data.value?.includes(item) : !canRequest.value || edit.value !== value) return
   const { signal } = request.fresh()

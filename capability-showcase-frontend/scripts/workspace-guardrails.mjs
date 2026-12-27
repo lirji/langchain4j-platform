@@ -52,7 +52,7 @@ scenario('五种删除或取消均可用 Esc 放弃，重新按快捷键确认�
     await dialog.waitFor()
     assert.equal(writes.length, i)
     const response = page.waitForResponse(r => r.request().method() === 'DELETE')
-    await button(dialog, '确认执行').click()
+    await button(dialog, '确认' + label).click()
     await response
     await action.waitFor()
     assert.equal(writes.length, i + 1)
@@ -78,7 +78,7 @@ scenario('删除文档锁定已确认版本，拒绝不同租户及错误回执'
     document.version = version
     await remove.click()
     await page.getByRole('dialog').getByText('版本 ' + version + ' · 上传时间').waitFor()
-    await button(page, '确认执行').click()
+    await button(page, '确认删除文档').click()
     await page.getByText(message).waitFor()
     const query = requests.at(-1).searchParams
     assert.equal(query.get('expectedVersion'), String(version))
@@ -109,11 +109,11 @@ scenario('对话工具按用户读写画像，拒绝 HTTP 200 错误体，允许
   await button(page, '取消').click()
   assert.deepEqual(calls, [['GET', '']])
   await button(tools, '清除画像').click()
-  await button(page, '确认执行').click()
+  await button(page, '确认清除全部画像').click()
   await tools.locator('[data-mem-error]').waitFor()
   assert.equal(await tools.getByText(/已清除/).count(), 0)
   await button(tools, '清除画像').click()
-  await button(page, '确认执行').click()
+  await button(page, '确认清除全部画像').click()
   await tools.getByText('已清除 0 条记忆').waitFor()
   assert.deepEqual(calls, [['GET', ''], ['DELETE', ''], ['DELETE', '']])
 })

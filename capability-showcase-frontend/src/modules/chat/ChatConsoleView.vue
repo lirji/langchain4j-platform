@@ -325,7 +325,7 @@ const canSend = computed(() => activeGate.value.allowed && !working.value && mes
 async function consult(id: string, text: string, repeat = false) {
   if (!id || working.value || !text || text.length > 4000) return
   if (
-    !(await ask('将本条问题发送给已发布的智能体，不携带会话历史。可能产生费用并调用已配置工具，确认继续？'))
+    !(await ask('将本条问题发送给已发布的智能体，不携带会话历史。可能产生费用并调用已配置工具，确认继续？', '发送给智能体'))
   )
     return
   const { signal } = agentRequest.fresh()
@@ -486,7 +486,7 @@ async function rate(m: ChatMsg, good: boolean) {
   const { signal } = feedback
   m.pending = 'confirming'
   try {
-    if (!(await ask('将本次问题与评价发送到租户知识反馈收件箱。请确认问题不含敏感信息。')) || signal.aborted)
+    if (!(await ask('将本次问题与评价发送到租户知识反馈收件箱。请确认问题不含敏感信息。', '提交反馈')) || signal.aborted)
       return
     m.pending = 'sending'
     m.failure = ''
@@ -510,12 +510,12 @@ async function rate(m: ChatMsg, good: boolean) {
 }
 onUnmounted(stash)
 async function editQuestion(text: string) {
-  if (message.value.trim() && !(await ask('替换编辑框里的草稿？'))) return
+  if (message.value.trim() && !(await ask('替换编辑框里的草稿？', '替换草稿'))) return
   message.value = text
   void nextTick(() => document.querySelector<HTMLTextAreaElement>('.chat__textarea')?.focus())
 }
-async function confirmClear(){
- if(await ask('清空当前对话中的全部消息？此操作无法撤销。'))clearAll()
+async function confirmClear() {
+  if (await ask('清空当前对话中的全部消息？此操作无法撤销。', '清空对话')) clearAll()
 }
 function clearAll(): void {
   agentRequest.abort()
