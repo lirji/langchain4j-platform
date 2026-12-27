@@ -128,8 +128,43 @@ const delta = computed(() => {
 })
 import FolderTree from './FolderTree.vue'
 import { submitFeedback } from '../../api/knowledgeOperations'
-const capture = ref(false),
-  captured = ref('')
+const capture = ref(false)
+// 同一集合内连续调整检索参数时，沿用最近一次未命中反馈的提交编号。
+type Receipt = { question: string; key: string; state: 'sending' | 'sent' | 'unknown'; error?: string }
+const receipt = ref<Receipt>()
+const showReceipt = ref(false)
+async function recordMiss(entry: Receipt, signal: AbortSignal) {
+  entry.state = 'sending'
+  try {
+    const feedback = await submitFeedback(
+      {
+        question: entry.question,
+        reason: 'NO_ANSWER',
+        comment: '集合检索未命中',
+        documentId: null,
+        idempotencyKey: entry.key,
+      },
+      session.runContext(signal),
+    )
+    if (signal.aborted) return
+    if (!feedback?.id || feedback.input?.idempotencyKey !== entry.key)
+      throw new Error('未收到匹配的反馈回执。')
+    entry.state = 'sent'
+  } catch (e) {
+    if (signal.aborted) return
+    entry.state = 'unknown'
+    entry.error = humanizeError(e)
+  }
+}
+async function retryMiss() {
+  if (busy.value || !showReceipt.value || receipt.value?.state !== 'unknown') return
+  busy.value = true
+  try {
+    await recordMiss(receipt.value, request.fresh().signal)
+  } finally {
+    busy.value = false
+  }
+}
 const checks = ref(0),
   counts = ref<Record<string, number>>({})
 const health = computed(() => {
@@ -182,13 +217,15 @@ const review = ref<{ question: string; documents: { id: string; name: string }[]
 const results = ref<Record<string, unknown>[]>([])
 const comparison = ref('')
 watch([query, a, b, threshold], () => {
+  showReceipt.value = false
   results.value = []
   review.value = undefined
   comparison.value = ''
 })
 function select(item?: Asset, remaining: string[] = []) {
   capture.value = false
-  captured.value = ''
+  receipt.value = undefined
+  showReceipt.value = false
   checks.value = 0
   counts.value = {}
   if (current.value?.id !== item?.id) query.value = ''
@@ -300,6 +337,7 @@ async function compare() {
   comparison.value = ''
   results.value = []
   review.value = undefined
+  showReceipt.value = false
   const question = query.value.trim()
   try {
     const data = await governanceJson<{ hits: Hit[] }>('/rag/query', session.runContext(signal), 'POST', {
@@ -320,26 +358,16 @@ async function compare() {
     const unique = new Map(hits.map((h) => [h.docId, h.displayName]))
     checks.value++
     for (const id of unique.keys()) counts.value[id] = (counts.value[id] || 0) + 1
-    captured.value = ''
     if (!hits.length && capture.value) {
-      try {
-        await submitFeedback(
-          {
-            question,
-            reason: 'NO_ANSWER',
-            comment: '集合检索未命中',
-            documentId: null,
-            idempotencyKey: requestUuid(),
-          },
-          session.runContext(signal),
-        )
-        captured.value = '未命中问题已进入反馈收件箱'
-      } catch (e) {
-        captured.value = '自动记录未确认，请先核对收件箱。' + humanizeError(e)
+      showReceipt.value = true
+      if (receipt.value?.question !== question) {
+        receipt.value = { question, key: requestUuid(), state: 'sending' }
+        await recordMiss(receipt.value, signal)
+        if (signal.aborted) return
       }
-      if (signal.aborted) return
+    } else {
+      review.value = { question, documents: Array.from(unique, ([id, name]) => ({ id, name })) }
     }
-    review.value = { question, documents: Array.from(unique, ([id, name]) => ({ id, name })) }
     comparison.value = hits.length
       ? '候选覆盖 ' +
         unique.size +
@@ -726,7 +754,6 @@ function loadVersions() {
             :disabled="busy"
           />自动将本集合未命中问题发送到租户反馈收件箱，请勿输入敏感信息</label
         >
-        <p v-if="captured" role="status">{{ captured }}</p>
         <div class="line">
           <h2>检索对比</h2>
           <RouterLink to="/m/rag/rag.query">常规知识检索 →</RouterLink>
@@ -762,9 +789,21 @@ function loadVersions() {
                 max="1"
                 step="0.01"
                 v-model.number="threshold" /></label
-            ><button class="btn btn--primary" :disabled="busy || !ids.length">运行对比</button>
+            ><button class="btn btn--primary" :disabled="busy || !ids.length || !query.trim()">运行对比</button>
           </form>
           <p v-if="comparison" role="status">{{ comparison }}</p>
+          <div v-if="showReceipt && receipt" class="divider">
+            <p>反馈问题 · {{ receipt.question }}</p>
+            <p v-if="receipt.state === 'sending'" role="status">正在提交未命中反馈…</p>
+            <p v-else-if="receipt.state === 'sent'" role="status">未命中问题已进入反馈收件箱。</p>
+            <template v-else>
+              <p class="problem" role="alert">自动记录未确认。{{ receipt.error }}</p>
+              <p class="muted">重试沿用原提交编号，不会重新检索。</p>
+              <button type="button" class="btn btn--ghost" :disabled="busy" @click="retryMiss">
+                仅重试反馈
+              </button>
+            </template>
+          </div>
           <ResultTable v-if="results.length" :rows="results" />
           <RetrievalFeedback v-if="review" v-bind="review"
         /></template>

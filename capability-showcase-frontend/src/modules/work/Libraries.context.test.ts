@@ -61,3 +61,63 @@ it.each([200, 503])('切换集合后清除历史版本错误，隔离旧请求�
   expect(view.find('[role=alert]').exists()).toBe(false)
   view.unmount()
 })
+
+it.each([503, 200])('自动反馈回执异常（HTTP %i）只重试反馈，同一问题不会重复记录', async status => {
+  setupCatalog()
+  const queries: string[] = []
+  const submissions: { question: string; idempotencyKey: string }[] = []
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url.includes('/assets?')) return jsonResponse([{
+      id: 'lib', title: '资料', mine: true, state: 'TEAM', revision: 1, config: { documents: ['one'] },
+    }])
+    if (url.includes('/rag/documents')) return jsonResponse({ items: [], total: 0 })
+    if (url.endsWith('/rag/query')) {
+      queries.push(JSON.parse(String(init?.body)).query)
+      return jsonResponse({ hits: [] })
+    }
+    if (url.endsWith('/operations/feedback')) {
+      const input = JSON.parse(String(init?.body))
+      submissions.push(input)
+      if (submissions.length === 1) return jsonResponse({}, status)
+      return jsonResponse({ id: 'ok', input })
+    }
+    return jsonResponse([])
+  })
+  const view = mount(Libraries, { global: { stubs: { RouterLink: RouterLinkStub } } })
+  await flushPromises()
+  await view.get('[aria-label="打开集合 资料"]').trigger('click')
+  await flushPromises()
+  const click = async (label: string) => {
+    if (label === '运行对比')
+      question.element.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    else await buttonByText(view, label).trigger("click")
+    await flushPromises()
+  }
+  await click('检索对比')
+  const question = view.get('[aria-label="测试问题"]')
+  const section = question.element.closest('section')!
+  const capture = view.findAll('input[type=checkbox]').find(node => section.contains(node.element))!
+  await capture.setValue(true)
+  await question.setValue('问题甲')
+  await click('运行对比')
+  expect(section.textContent).toContain('自动记录未确认')
+  expect(section.textContent).not.toContain('反馈本次检索')
+  await click('仅重试反馈')
+  expect(queries).toEqual(['问题甲'])
+  expect(submissions).toHaveLength(2)
+  expect(submissions[1]).toEqual(submissions[0])
+  expect(section.textContent).toContain('已进入反馈收件箱')
+  await click('运行对比')
+  expect(submissions).toHaveLength(2)
+  await question.setValue('问题乙')
+  expect(section.textContent).not.toContain('已进入反馈收件箱')
+  await click('运行对比')
+  expect(submissions[2].question).toBe('问题乙')
+  expect(submissions[2].idempotencyKey).not.toBe(submissions[0].idempotencyKey)
+  await capture.setValue(false)
+  await question.setValue('问题丙')
+  await click('运行对比')
+  expect(section.textContent).toContain('反馈本次检索')
+  expect(submissions).toHaveLength(3)
+  view.unmount()
+})
