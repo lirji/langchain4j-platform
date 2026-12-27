@@ -7,7 +7,7 @@ import Drawer from './Drawer.vue'
 import { usePageSize } from './preferences'
 import SizeSelect from './SizeSelect.vue'
 const pageSize = usePageSize()
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { active, statuses, taskName, listJobs, useRead, type Job } from './read'
 import { knowledgeDate } from '../rag/knowledgePresentation'
@@ -66,6 +66,35 @@ function filter(key: string, value: string) {
     },
   })
 }
+const position = computed(() => filtered.value.findIndex((t) => t.taskId === selected.value))
+const taskList = ref<HTMLElement>()
+const taskNav = ref<HTMLElement>()
+async function browse(step: number) {
+  const index = position.value + step
+  const target = filtered.value[index]
+  if (position.value < 0 || !target || cancelling.value) return
+  const nextPage = Math.floor(index / pageSize.value) + 1
+  await router.replace({
+    query: { ...route.query, id: target.taskId, page: nextPage > 1 ? nextPage : undefined },
+  })
+  await nextTick()
+  if (selected.value !== target.taskId) return
+  taskNav.value?.closest('dialog')?.scrollTo?.(0, 0)
+  const buttons = taskNav.value?.querySelectorAll('button')
+  if (buttons?.[step > 0 ? 1 : 0]?.disabled) buttons[step > 0 ? 0 : 1]?.focus()
+}
+// 抽屉切换记录后，原生对话框记住的触发元素可能已经不在当前页。
+watch(
+  selected,
+  (id, previous) => {
+    if (id || !previous || !taskList.value) return
+    const link = Array.from(taskList.value.querySelectorAll<HTMLElement>('[data-task]')).find(
+      (el) => el.dataset.task === previous,
+    )
+    ;(link ?? taskList.value).focus()
+  },
+  { flush: 'post' },
+)
 const cancelling = ref(false)
 const notice = ref('')
 function path(id: string) {
@@ -105,7 +134,8 @@ async function cancel(job: Job) {
   }
 }
 async function retry(job: Job) {
-  if (cancelling.value || !(await ask('按原始输入重新派发只读任务？将沿用原始输入，不重复发送回调。'))) return
+  if (cancelling.value || !(await ask('按原始输入重新派发只读任务？将沿用原始输入，不重复发送回调。')))
+    return
   const { signal } = cancelRequest.fresh()
   cancelling.value = true
   try {
@@ -180,7 +210,11 @@ async function dispatch(retry: boolean) {
           session.runContext(signal),
           retry ? 'POST' : 'DELETE',
         )
-        result = retry ? (reply?.taskId ? '新任务 ' + reply.taskId : result) : '取消请求已受理，刷新核对终态'
+        result = retry
+          ? reply?.taskId
+            ? '新任务 ' + reply.taskId
+            : result
+          : '取消请求已受理，刷新核对终态'
       } catch (e) {
         if (!signal.aborted) result = humanizeError(e) + '，重试前请核对'
       }
@@ -225,22 +259,71 @@ function reset() {
       title="任务详情"
       @close="router.replace({ query: { ...route.query, id: undefined } })"
     >
-      <p v-if="notice" class="problem">{{ notice }}</p>
-      <p v-if="detail.error.value" class="problem">{{ detail.error.value }}</p>
-      <p v-else-if="detail.busy.value">加载中…</p>
+      <nav v-if="position >= 0" ref="taskNav" class="line task-nav" aria-label="浏览筛选结果">
+        <span role="status">第 {{ position + 1 }} / {{ filtered.length }} 项</span>
+        <div class="row" v-if="filtered.length > 1">
+          <button
+            type="button"
+            class="btn btn--ghost"
+            :disabled="cancelling || position === 0"
+            @click="browse(-1)"
+          >
+            上一项
+          </button>
+          <button
+            type="button"
+            class="btn btn--ghost"
+            :disabled="cancelling || position === filtered.length - 1"
+            @click="browse(1)"
+          >
+            下一项
+          </button>
+        </div>
+      </nav>
+      <p v-if="notice" class="problem" role="alert">{{ notice }}</p>
+      <div v-if="detail.error.value" class="line problem" role="alert">
+        {{ detail.error.value }}
+        <button class="link" :disabled="cancelling" @click="detail.load()">重新加载详情</button>
+      </div>
+      <p v-else-if="detail.busy.value" role="status">正在读取任务 {{ selected }}…</p>
       <div v-else-if="detail.data.value" class="stack">
         <div class="line">
-          <strong>{{ taskName(detail.data.value.kind) }} · {{ selected }}</strong
-          ><small>类型代码 {{ detail.data.value.kind }}</small>
+          <strong class="task-title">{{ taskName(detail.data.value.kind) }}</strong>
           <span class="state" :data-status="detail.data.value.status">{{
             statuses[detail.data.value.status] || detail.data.value.status
           }}</span>
         </div>
-        <p>
-          创建于 {{ knowledgeDate(detail.data.value.createdAt) }} · 最后更新
-          {{ knowledgeDate(detail.data.value.updatedAt) }}
-        </p>
-        <p v-if="detail.data.value.error" class="problem">失败原因 · {{ detail.data.value.error }}</p>
+        <dl class="task-meta">
+          <div>
+            <dt>任务 ID</dt>
+            <dd>
+              <code>{{ selected }}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>类型代码</dt>
+            <dd>
+              <code>{{ detail.data.value.kind }}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>创建时间</dt>
+            <dd>{{ knowledgeDate(detail.data.value.createdAt) }}</dd>
+          </div>
+          <div>
+            <dt>最后更新</dt>
+            <dd>{{ knowledgeDate(detail.data.value.updatedAt) }}</dd>
+          </div>
+        </dl>
+        <div class="line">
+          <small>时间均为北京时间</small>
+          <button class="link" :disabled="cancelling" @click="detail.load()">刷新详情</button>
+        </div>
+        <div v-if="detail.data.value.error" class="problem task-failure">
+          <strong>失败原因</strong>
+          <p>{{ detail.data.value.error }}</p>
+        </div>
+        <strong v-if="detail.data.value.result != null">执行结果</strong>
         <pre v-if="detail.data.value.result != null">{{
           typeof detail.data.value.result === 'string'
             ? detail.data.value.result
@@ -350,7 +433,9 @@ function reset() {
       <div v-if="jobs.error.value" class="line problem" role="alert">
         {{ jobs.error.value }}
         <button v-if="session.hasCredential" class="link" @click="refresh">重试</button>
-        <RouterLink v-else :to="{ path: '/login', query: { redirect: route.fullPath } }">前往登录</RouterLink>
+        <RouterLink v-else :to="{ path: '/login', query: { redirect: route.fullPath } }"
+          >前往登录</RouterLink
+        >
       </div>
       <div v-else-if="!filtered.length" class="empty" role="status">
         <p v-if="jobs.busy.value">正在加载…</p>
@@ -375,7 +460,7 @@ function reset() {
           </label>
           <small role="status">符合条件 {{ filtered.length }} 项</small>
         </div>
-        <div class="scroll" tabindex="0" aria-label="任务列表">
+        <div ref="taskList" class="scroll" tabindex="0" aria-label="任务列表">
           <table class="actions">
             <thead>
               <tr>
@@ -408,6 +493,8 @@ function reset() {
                 <td data-label="更新时间">{{ knowledgeDate(t.updatedAt) }}</td>
                 <td data-label="操作">
                   <RouterLink
+                    :data-task="t.taskId"
+                    :aria-label="(t.status === 'FAILED' ? '查原因' : '详情') + ' · ' + t.taskId"
                     :to="{ query: { ...route.query, id: t.taskId } }"
                     @click="selected === t.taskId && detail.load()"
                     >{{ t.status === 'FAILED' ? '查原因' : '详情' }}</RouterLink
@@ -428,3 +515,50 @@ function reset() {
     </section>
   </div>
 </template>
+
+<style scoped>
+.task-nav {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.task-title {
+  font-size: var(--fs-lg);
+}
+.task-meta {
+  margin: 0;
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.task-meta div {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.task-meta dt {
+  color: var(--text-muted);
+}
+.task-meta dd {
+  text-align: end;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.task-meta code {
+  font-size: var(--fs-sm);
+}
+.task-failure p {
+  white-space: pre-wrap;
+}
+@media (max-width: 640px) {
+  .task-meta div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+  .task-meta dd {
+    text-align: start;
+  }
+}
+</style>

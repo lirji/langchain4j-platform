@@ -69,13 +69,27 @@ const inboxLoaded = ref(false)
 const selectedTaskId = ref<string | null>(props.initialId || null)
 const search = ref('')
 const unclaimed = ref(false)
+const draftOnly = ref(false)
+const comments = reactive<Record<string, string>>(Object.create(null))
+const drafts = computed(() => Object.keys(comments).filter(id => comments[id]?.trim()))
+const pendingDrafts = computed(() => inboxTasks.value.filter(t => comments[t.taskId]?.trim()).length)
 const returned = ref(false)
 const listPanel = ref<HTMLElement>()
-async function backToInbox(){
-  returned.value=true
-  selectedTaskId.value=null
+async function backToInbox() {
+  const previous = selectedTaskId.value
+  returned.value = true
+  selectedTaskId.value = null
+  // 已清空的草稿不再符合筛选，退出该筛选后重新定位到原任务。
+  if (draftOnly.value && previous && !comments[previous]?.trim()) {
+    draftOnly.value = false
+    await nextTick()
+    const index = visibleTasks.value.findIndex(t => t.taskId === previous)
+    if (index >= 0) locate(index)
+  }
   await nextTick()
-  listPanel.value?.focus()
+  const target = Array.from(listPanel.value?.querySelectorAll<HTMLButtonElement>('[data-review]') ?? [])
+    .find(button => button.dataset.review === previous)
+  ;(target ?? listPanel.value)?.focus()
 }
 const detailPanel = ref<HTMLElement>()
 const available = computed(() => inboxTasks.value.filter(t => !t.assignee).length)
@@ -85,15 +99,17 @@ watch(() => props.initialId, id => {
   if (!props.inboxOnly) return
   search.value = ''
   unclaimed.value = false
+  draftOnly.value = false
   returned.value=false
   selectedTaskId.value = id || null
   if (canAct.value) void refreshInbox()
 })
 const visibleTasks = computed(() => inboxTasks.value.filter(t =>
   (!unclaimed.value || !t.assignee) &&
+  (!draftOnly.value || comments[t.taskId]?.trim() || t.taskId === selectedTaskId.value) &&
   [t.taskId,t.name,t.summary,t.assignee,t.instanceId].some(v => v?.toLowerCase().includes(search.value.trim().toLowerCase()))))
 const {items:taskPage,page,go,locate}=usePagination(()=>visibleTasks.value,listSize)
-watch([search,unclaimed],()=>go(1))
+watch([search,unclaimed,draftOnly],()=>go(1))
 function turnPage(n:number){
   go(n)
   selectedTaskId.value=null
@@ -102,8 +118,6 @@ const receiptId=ref('')
 const actionError = ref<string | null>(null)
 const actionNote = ref<string | null>(null)
 const busyKey = ref<string | null>(null)
-const comments = reactive<Record<string, string>>(Object.create(null))
-const drafts = computed(() => Object.keys(comments).filter(id => comments[id]?.trim()))
 const processing = computed(() => !!busyKey.value && busyKey.value !== 'list')
 usePendingChanges(() => !!drafts.value.length || processing.value)
 onBeforeRouteLeave(() => {
@@ -113,6 +127,7 @@ onBeforeRouteLeave(() => {
 function clearFilters() {
   search.value = ''
   unclaimed.value = false
+  draftOnly.value = false
 }
 async function clearDraft(id: string) {
   if (await ask('清除任务 ' + id + ' 的未提交意见？')) delete comments[id]
@@ -416,12 +431,13 @@ const approveScopeHint = computed(() => {
       <div v-if="!denied && (!inboxOnly || session.hasCredential)" :class="inboxOnly ? 'work inbox' : 'wf__md'">
         <!-- 主：待办清单 -->
         <div v-show="!inboxOnly || !selectedTask" ref="listPanel" tabindex="-1" class="wf__master">
-          <div v-if="inboxOnly && inboxLoaded" class="wf__row-actions">
+          <div v-if="inboxOnly && inboxLoaded" class="wf__row-actions review-filters">
             <strong>租户待办 {{ inboxTasks.length }} · 待认领 {{ available }}</strong>
             <input class="form-control" v-model="search" type="search" placeholder="搜索任务、摘要或认领人" aria-label="搜索待办" />
             <label><input type="checkbox" v-model="unclaimed" /> 仅待认领</label>
-            <span v-if="search || unclaimed">匹配 {{ visibleTasks.length }} 项</span>
-            <button v-if="search || unclaimed" class="link" @click="clearFilters">清除筛选</button>
+            <label v-if="pendingDrafts || draftOnly"><input type="checkbox" v-model="draftOnly" /> 仅看有草稿（{{ pendingDrafts }}）</label>
+            <span role="status" v-if="search || unclaimed || draftOnly">匹配 {{ visibleTasks.length }} 项</span>
+            <button v-if="search || unclaimed || draftOnly" class="link" @click="clearFilters">清除筛选</button>
           </div>
           <Drawer v-if="inboxOnly && preview" title="申请摘要" @close="previewId=''">
             <h3>{{ preview.name || '审批任务' }} · {{ preview.taskId }}</h3>
@@ -434,12 +450,15 @@ const approveScopeHint = computed(() => {
             <thead><tr><th>事项</th><th>认领状态</th><th>认领人</th><th>优先级</th><th>申请摘要</th><th>任务 ID</th><th>流程 ID</th><th>操作</th></tr></thead>
             <tbody><tr v-for="t in taskPage" :key="t.taskId">
               <td data-label="事项">{{t.name || '审批任务'}} <span class="state" v-if="comments[t.taskId]?.trim()">意见待提交</span></td>
-              <td data-label="认领状态">{{t.assignee?'已认领':'待认领'}}</td>
+              <td data-label="认领状态"><span :class="t.assignee ? 'muted' : 'state'">{{ t.assignee ? '已认领' : '待认领' }}</span></td>
               <td data-label="认领人">{{t.assignee || '—'}}</td>
-              <td data-label="优先级">{{t.priority ? prioLabel(t.priority) : '—'}}</td>
+              <td data-label="优先级">
+                <span v-if="t.priority" class="wf__prio" :data-tone="prioTone(t.priority)">{{ prioLabel(t.priority) }}</span>
+                <span v-else>—</span>
+              </td>
               <td data-label="申请摘要"><button class="link wf__summary" :aria-label="'查看摘要 '+t.taskId" @click="previewId=t.taskId">{{t.summary || '查看摘要'}}</button></td>
               <td data-label="任务 ID">{{t.taskId}}</td><td data-label="流程 ID">{{t.instanceId || '—'}}</td>
-              <td data-label="操作"><button class="link" :disabled="!!busyKey" :aria-label="'核对任务 '+t.taskId" @click="selectTask(t.taskId)">核对</button></td>
+              <td data-label="操作"><button class="link" :data-review="t.taskId" :disabled="!!busyKey" :aria-label="'核对任务 '+t.taskId" @click="selectTask(t.taskId)">核对</button></td>
             </tr></tbody>
           </table>
           </div>
@@ -487,89 +506,100 @@ const approveScopeHint = computed(() => {
         <!-- 从：任务详情 + 审批动作（桌面吸顶） -->
         <div v-if="!inboxOnly || selectedTask" class="wf__detail">
           <div v-if="selectedTask" ref="detailPanel" tabindex="-1" class="wf__detail-card">
-            <button v-if="inboxOnly" class="link" :disabled="!!busyKey" @click="backToInbox">← 返回待办列表</button><div class="wf__detail-head">
-              <span
-                v-if="selectedTask.priority"
-                class="wf__prio"
-                :data-tone="prioTone(selectedTask.priority)"
-              >
-                {{ prioLabel(selectedTask.priority) }}
-              </span>
-              <h3 class="wf__detail-title">{{ selectedTask.name ?? '审批任务' }}</h3>
-            </div>
-            <dl class="wf__kv">
-              <div class="wf__kv-row">
-                <dt>任务</dt>
-                <dd><code class="wf__id">{{ selectedTask.taskId }}</code></dd>
+            <button v-if="inboxOnly" class="link" :disabled="!!busyKey" @click="backToInbox">← 返回待办列表</button>
+            <div class="review-layout">
+              <div class="review-facts">
+                <div class="wf__detail-head">
+                  <span
+                    v-if="selectedTask.priority"
+                    class="wf__prio"
+                    :data-tone="prioTone(selectedTask.priority)"
+                  >
+                    {{ prioLabel(selectedTask.priority) }}
+                  </span>
+                  <h3 class="wf__detail-title">{{ selectedTask.name ?? '审批任务' }}</h3>
+                </div>
+                <dl class="wf__kv">
+                  <div class="wf__kv-row">
+                    <dt>任务</dt>
+                    <dd><code class="wf__id">{{ selectedTask.taskId }}</code></dd>
+                  </div>
+                  <div v-if="selectedTask.instanceId" class="wf__kv-row">
+                    <dt>实例</dt>
+                    <dd><code class="wf__id">{{ selectedTask.instanceId }}</code></dd>
+                  </div>
+                  <div class="wf__kv-row">
+                    <dt>认领</dt>
+                    <dd>
+                      <span v-if="selectedTask.assignee" class="wf__assignee">@{{ selectedTask.assignee }}</span>
+                      <span v-else class="wf__unassigned">未认领</span>
+                    </dd>
+                  </div>
+                </dl>
+                <div v-if="inboxOnly" class="review-summary">
+                  <strong>申请摘要</strong>
+                  <p>{{ selectedTask.summary || '未提供摘要，请核对原始申请。' }}</p>
+                </div>
+                <p v-else-if="selectedTask.summary" class="wf__reply">{{ selectedTask.summary }}</p>
               </div>
-              <div v-if="selectedTask.instanceId" class="wf__kv-row">
-                <dt>实例</dt>
-                <dd><code class="wf__id">{{ selectedTask.instanceId }}</code></dd>
-              </div>
-              <div class="wf__kv-row">
-                <dt>认领</dt>
-                <dd>
-                  <span v-if="selectedTask.assignee" class="wf__assignee">@{{ selectedTask.assignee }}</span>
-                  <span v-else class="wf__unassigned">未认领</span>
-                </dd>
-              </div>
-            </dl>
-            <p v-if="selectedTask.summary" class="wf__reply">{{ selectedTask.summary }}</p>
+              <div class="review-editor">
 
-            <label class="wf__comment-label">
-              审批意见（可选）
-              <textarea
-                v-model="comments[selectedTask.taskId]"
-                :disabled="!!busyKey"
-                class="form-control wf__comment-area"
-                rows="2"
-                placeholder="填写审批意见，将随「通过 / 驳回」一并提交…"
-                :aria-label="`任务 ${selectedTask.taskId} 审批意见`"
-              />
-            </label>
+                <label class="wf__comment-label">
+                  审批意见（可选）
+                  <textarea
+                    v-model="comments[selectedTask.taskId]"
+                    :disabled="!!busyKey"
+                    class="form-control wf__comment-area"
+                    rows="2"
+                    placeholder="填写审批意见，将随「通过 / 驳回」一并提交…"
+                    :aria-label="`任务 ${selectedTask.taskId} 审批意见`"
+                  />
+                </label>
 
-            <div v-if="comments[selectedTask.taskId]?.trim()" class="wf__row-actions">
-              <small>意见仅暂存在当前页面，提交后才会生效。</small>
-              <button class="link" :disabled="!!busyKey" @click="clearDraft(selectedTask.taskId)">清除意见</button>
-            </div>
-            <div class="wf__detail-actions">
-              <button
-                v-if="claimCap && (!inboxOnly || !selectedTask.assignee)"
-                type="button"
-                class="btn wf__btn"
-                :disabled="!canAct"
-                @click="claim(selectedTask.taskId)"
-              >
-                {{ busyKey === `claim:${selectedTask.taskId}` ? '认领中…' : '认领' }}
-              </button>
-              <button
-                v-if="unclaimCap && (!inboxOnly || selectedTask.assignee)"
-                type="button"
-                class="btn wf__btn"
-                :disabled="!canAct"
-                @click="unclaim(selectedTask.taskId)"
-              >
-                {{ busyKey === `unclaim:${selectedTask.taskId}` ? '处理中…' : '取消认领' }}
-              </button>
-              <span class="wf__actions-spacer" />
-              <button
-                v-if="completeCap"
-                type="button"
-                class="btn btn--primary wf__btn"
-                :disabled="!canAct"
-                @click="complete(selectedTask.taskId, true)"
-              >
-                {{ busyKey === `complete:${selectedTask.taskId}` ? '提交中…' : '✓ 通过' }}
-              </button>
-              <button
-                v-if="completeCap"
-                type="button"
-                class="btn btn--danger wf__btn"
-                :disabled="!canAct"
-                @click="complete(selectedTask.taskId, false)"
-              >
-                ✕ 驳回
-              </button>
+                <div v-if="comments[selectedTask.taskId]?.trim()" class="wf__row-actions">
+                  <small>意见仅暂存在当前页面，提交后才会生效。</small>
+                  <button class="link" :disabled="!!busyKey" @click="clearDraft(selectedTask.taskId)">清除意见</button>
+                </div>
+                <div class="wf__detail-actions">
+                  <button
+                    v-if="claimCap && (!inboxOnly || !selectedTask.assignee)"
+                    type="button"
+                    class="btn wf__btn"
+                    :disabled="!canAct"
+                    @click="claim(selectedTask.taskId)"
+                  >
+                    {{ busyKey === `claim:${selectedTask.taskId}` ? '认领中…' : '认领' }}
+                  </button>
+                  <button
+                    v-if="unclaimCap && (!inboxOnly || selectedTask.assignee)"
+                    type="button"
+                    class="btn wf__btn"
+                    :disabled="!canAct"
+                    @click="unclaim(selectedTask.taskId)"
+                  >
+                    {{ busyKey === `unclaim:${selectedTask.taskId}` ? '处理中…' : '取消认领' }}
+                  </button>
+                  <span class="wf__actions-spacer" />
+                  <button
+                    v-if="completeCap"
+                    type="button"
+                    class="btn btn--primary wf__btn"
+                    :disabled="!canAct"
+                    @click="complete(selectedTask.taskId, true)"
+                  >
+                    {{ busyKey === `complete:${selectedTask.taskId}` ? '提交中…' : '✓ 通过' }}
+                  </button>
+                  <button
+                    v-if="completeCap"
+                    type="button"
+                    class="btn btn--danger wf__btn"
+                    :disabled="!canAct"
+                    @click="complete(selectedTask.taskId, false)"
+                  >
+                    ✕ 驳回
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -755,6 +785,43 @@ const approveScopeHint = computed(() => {
 }
 .inbox .wf__master input[type=search] { width:auto; flex:1 1 220px; min-width:0; }
 .inbox .wf__detail-card { background:var(--surface); box-shadow:none; }
+.inbox .review-filters label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  cursor: pointer;
+}
+.inbox .review-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.inbox .review-facts .wf__detail-head,
+.inbox .review-editor .wf__comment-label {
+  margin-top: 0;
+}
+.inbox .review-summary {
+  background: var(--surface-2);
+  padding: var(--space-3);
+  border-radius: var(--radius);
+}
+.inbox .review-summary p {
+  margin-top: var(--space-1);
+  white-space: pre-wrap;
+}
+.inbox .review-editor textarea { min-height: var(--space-8); }
+@media (min-width: 1024px) {
+  .inbox .review-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    gap: var(--space-5);
+  }
+  .inbox .review-editor {
+    border-inline-start: 1px solid var(--border);
+    padding-inline-start: var(--space-5);
+  }
+}
 .inbox .wf__detail-card code { overflow-wrap:anywhere; }
 .inbox .wf__detail { position:static; }
 .inbox .wf__detail-head { margin-top: 16px; }

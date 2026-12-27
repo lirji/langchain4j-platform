@@ -8,6 +8,15 @@ try {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   let many = false
+  let browsingTasks = false
+  const taskRows = Array.from({length: 11}, (_, i) => ({
+    taskId: 'report-' + (i + 1),
+    kind: 'analysis',
+    status: 'FAILED',
+    createdAt: '2026-12-16T09:25:00Z',
+    updatedAt: '2026-12-16T09:25:10Z',
+    error: '第 ' + (i + 1) + ' 次分析超时',
+  }))
   const receipt = (i) => ({
     id: 'W-' + i,
     started: '2026-12-14T00:00:00Z',
@@ -218,6 +227,9 @@ try {
     }
     if (path.endsWith('/agent-metrics'))
       return reply([{ agent: 'agent-qa', runs: 20, succeeded: 18, retrievals: 12, matched: 9, tools: 7 }])
+    if (browsingTasks && path === '/async/tasks') return reply(taskRows)
+    if (browsingTasks && path.startsWith('/async/tasks/report-'))
+      return reply(taskRows.find(t => path.endsWith('/' + t.taskId)))
     if (path.endsWith('/async/tasks/qa-1'))
       return reply({
         taskId: 'qa-1',
@@ -307,6 +319,31 @@ try {
       useSessionStore().setApiKey('test-fixture')
     })
   }
+  browsingTasks = true
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({width, height: 844})
+    await open('tasks?status=FAILED&q=report')
+    await page.locator('[data-task="report-10"]').click()
+    const drawer = page.getByRole('dialog', {name: '任务详情'})
+    await drawer.getByText('第 10 次分析超时').waitFor()
+    await drawer.getByRole('button', {name: '下一项'}).click()
+    await drawer.getByText('第 11 次分析超时').waitFor()
+    assert(await drawer.getByRole('button', {name: '下一项'}).isDisabled())
+    assert.equal(new URL(page.url()).searchParams.get('page'), '2')
+    if (process.env.REPORT_SHOTS)
+      await page.screenshot({path: process.env.REPORT_SHOTS + '/tasks' + width + '.png'})
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.activeElement.dataset.task === 'report-11')
+    await page.keyboard.press('Enter')
+    await drawer.getByRole('button', {name: '上一项'}).click()
+    await drawer.getByText('第 10 次分析超时').waitFor()
+    await drawer.getByRole('button', {name: '关闭详情'}).click()
+    await page.waitForFunction(() => document.activeElement.dataset.task === 'report-10')
+    assert.equal(await page.getByLabel('搜索任务 ID 或类型').inputValue(), 'report')
+    assert.equal(await page.getByLabel('任务状态', {exact:true}).inputValue(), 'FAILED')
+  }
+  browsingTasks = false
+  await page.setViewportSize({width: 1280, height: 720})
   await open('plugins')
   await page.getByLabel('搜索插件').fill('团队')
   await page.getByText('匹配 1 / 2 个插件').waitFor()
@@ -587,6 +624,11 @@ try {
     assert(!calls.some((u) => u.pathname.endsWith('/T-1/complete')))
     await page.getByText('← 返回待办列表').click()
     await page.getByText('意见待提交').waitFor()
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.review), 'T-1')
+    await page.getByLabel('仅待认领').uncheck()
+    await page.getByLabel(/仅看有草稿/).check()
+    assert.equal(await page.locator('.inbox tbody tr').count(), 1)
+    await page.getByLabel('仅待认领').check()
     assert(await page.getByLabel('仅待认领').isChecked())
     await page.getByRole('button', { name: '核对任务 T-1' }).click()
     await page.locator('.wf').getByText('流程记录',{exact:true}).click()

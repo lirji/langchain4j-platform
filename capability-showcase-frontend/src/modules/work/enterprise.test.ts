@@ -629,6 +629,17 @@ it('多笔待办先展示列表，返回后保留筛选和按任务隔离的意�
   await buttonByText(view, '← 返回待办列表').trigger('click')
   await view.get('[aria-label="核对任务 A"]').trigger('click')
   expect((view.get('textarea').element as HTMLTextAreaElement).value).toBe('甲的意见')
+  await buttonByText(view, '← 返回待办列表').trigger('click')
+  const draft = view.findAll('label').find(label => label.text().includes('仅看有草稿'))!
+  await draft.get('input').setValue(true)
+  expect(view.find('[aria-label="核对任务 B"]').exists()).toBe(false)
+  await view.get('[aria-label="核对任务 A"]').trigger('click')
+  await view.get('textarea').setValue('')
+  expect(view.find('textarea').exists()).toBe(true)
+  await buttonByText(view, '← 返回待办列表').trigger('click')
+  await flushPromises()
+  expect(view.find('[aria-label="核对任务 B"]').exists()).toBe(true)
+  expect(view.text()).not.toContain('仅看有草稿')
   view.unmount()
 })
 
