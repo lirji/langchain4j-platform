@@ -2,7 +2,7 @@
 import PageHeading from '../_shared/PageHeading.vue'
 import { usePageSize } from '../work/preferences'
 const listSize = usePageSize()
-import { watch, computed, ref } from 'vue'
+import { watch, computed, ref, nextTick, inject } from 'vue'
 import { usePagination } from '../_shared/pagination'
 import PageNav from '../_shared/PageNav.vue'
 import { knowledgeDate } from '../rag/knowledgePresentation'
@@ -11,7 +11,6 @@ const { busy, error, data, load, isRead, attention, action, mark, saving, msg } 
 const onlyUnread = ref(false),
   keyword = ref('')
 const filters = ['全部', '需关注', '审批', '任务', '模型与配额', '已办结']
-import { inject } from 'vue'
 import { routeLocationKey } from 'vue-router'
 const category = ref(inject(routeLocationKey, null)?.query.view === 'attention' ? '需关注' : '全部')
 function priority(id: string) {
@@ -21,25 +20,28 @@ function priority(id: string) {
       ? 2
       : 1
 }
+function topic(id: string) {
+  return /^(review|approve|flow):/.test(id) ? '审批' : id.startsWith('task:') ? '任务' : '模型与配额'
+}
+function matches(id: string, filter: string) {
+  if (filter === '全部') return true
+  if (filter === '已办结') return !attention(id)
+  if (filter === '需关注') return attention(id)
+  return filter === topic(id)
+}
+const searched = computed(() => {
+  const term = keyword.value.trim().toLowerCase()
+  return (data.value?.items || []).filter((n) => (n.title + ' ' + n.summary).toLowerCase().includes(term))
+})
+const counts = computed(() =>
+  filters.map(
+    (filter) =>
+      searched.value.filter(({ id }) => matches(id, filter) && (!onlyUnread.value || !isRead(id))).length,
+  ),
+)
 const selected = computed(() =>
-  (data.value?.items || [])
-    .filter((n) => (n.title + n.summary).toLowerCase().includes(keyword.value.trim().toLowerCase()))
-    .filter(({ id }) => {
-      switch (category.value) {
-        case '已办结':
-          return !attention(id)
-        case '需关注':
-          return attention(id)
-        case '审批':
-          return /^(review|approve|flow):/.test(id)
-        case '模型与配额':
-          return !/^(review|approve|flow|task):/.test(id)
-        case '任务':
-          return id.startsWith('task:')
-        default:
-          return true
-      }
-    })
+  searched.value
+    .filter(({ id }) => matches(id, category.value))
     .sort((a, b) => priority(b.id) - priority(a.id)),
 )
 const unread = computed(() => selected.value.filter((n) => !isRead(n.id)))
@@ -51,33 +53,74 @@ function clearFilters() {
   onlyUnread.value = false
 }
 const pageUnread = computed(() => pageItems.value.filter((n) => !isRead(n.id)))
-watch([onlyUnread, category, keyword], () => go(1))
+// 自动刷新时 useRead 会暂时清空数据，等新列表到达再恢复有效页码。
+let resumePage = 1
+watch(
+  busy,
+  (loading) => {
+    if (loading) resumePage = page.value
+    else if (data.value) go(resumePage)
+  },
+  { flush: 'sync' },
+)
+watch([onlyUnread, category, keyword], () => {
+  resumePage = 1
+  go(1)
+})
+const list = ref<HTMLElement>()
+const search = ref<HTMLInputElement>()
+async function markOne(id: string, index: number, event: Event) {
+  const trigger = event.currentTarget
+  await mark([id])
+  await nextTick()
+  if (
+    !isRead(id) ||
+    !list.value ||
+    (document.activeElement !== document.body && document.activeElement !== trigger)
+  )
+    return
+  const links = list.value.querySelectorAll('article a')
+  const target = links[Math.min(index, links.length - 1)] as HTMLElement | undefined
+  ;(target ?? search.value)?.focus()
+}
 </script>
 <template>
   <div class="work">
     <PageHeading icon="bell" title="通知中心" hint="页面可见时每分钟更新一次。">
       <button class="btn btn--ghost" :disabled="busy || saving" @click="load">刷新</button>
     </PageHeading>
-    <section class="box stack">
+    <section class="box stack feed">
       <nav class="work-tabs" aria-label="通知分类">
-        <button v-for="f in filters" :key="f" :aria-pressed="category === f" @click="category = f">
-          {{ f }}
+        <button v-for="(f, i) in filters" :key="f" :aria-pressed="category === f" @click="category = f">
+          {{ f }} <span v-if="data" aria-hidden="true" class="count">{{ counts[i] }}</span>
         </button>
       </nav>
-      <div class="line">
-        <input v-model="keyword" type="search" placeholder="搜索标题或摘要" aria-label="搜索通知" /><label
-          ><input type="checkbox" v-model="onlyUnread" /> 只看未读（{{ unread.length }}）</label
+      <div class="controls">
+        <input
+          ref="search"
+          v-model="keyword"
+          type="search"
+          placeholder="搜索标题或摘要"
+          aria-label="搜索通知"
+        /><label><input type="checkbox" v-model="onlyUnread" /> 只看未读（{{ unread.length }}）</label
         ><button
-          class="link"
+          class="link batch"
           :disabled="saving || !pageUnread.length"
           @click="mark(pageUnread.map((v) => v.id))"
         >
-          {{ keyword || category === '全部' || visible.length > listSize ? '本页全部已读' : '本类全部已读' }}
+          {{
+            keyword || category === '全部' || visible.length > listSize ? '本页全部已读' : '本类全部已读'
+          }}
         </button>
       </div>
       <div class="line">
-        <small role="status">{{ data ? '匹配 ' + visible.length + ' 条。' : '' }}已读仅表示看过通知，需关注的事项仍需单独处理。</small>
-        <button v-if="keyword || onlyUnread || category !== '全部'" class="link" @click="clearFilters">清除筛选</button>
+        <small role="status" v-if="data"
+          >匹配 {{ visible.length }} 条 · 本页未读 {{ pageUnread.length }} 条 ·
+          标为已读后，待办仍需处理</small
+        >
+        <button v-if="keyword || onlyUnread || category !== '全部'" class="link" @click="clearFilters">
+          清除筛选
+        </button>
       </div>
       <details>
         <summary>哪些通知需要关注？</summary>
@@ -86,63 +129,178 @@ watch([onlyUnread, category, keyword], () => go(1))
         </p>
         <small>汇总最近 100 项已结束任务、50 项待办及最近 30 笔申请的结果。已读标记保存 30 天。</small>
       </details>
-      <p class="problem" v-if="error || msg">{{ error || msg }}</p>
+      <p class="problem" role="alert" v-if="error || msg">{{ error || msg }}</p>
       <p class="problem" v-for="issue in data?.issues" :key="issue">{{ issue }}</p>
-      <p v-if="busy">正在读取…</p>
-      <p v-else-if="data && !visible.length">当前没有匹配的通知</p>
-      <article class="line divider" :class="{ unread: !isRead(n.id) }" v-for="n in pageItems" :key="n.id">
-        <div class="notice">
-          <small
-            >{{
-              /^(review|approve|flow):/.test(n.id) ? '审批' : n.id.startsWith('task:') ? '任务' : '模型与配额'
-            }}
-            · {{ isRead(n.id) ? '已读' : '未读' }}</small
-          ><br />
-          <b :class="{ muted: isRead(n.id) }"
-            ><span v-if="attention(n.id)" class="priority" :class="{ urgent: priority(n.id) === 2 }">{{
-              priority(n.id) === 2 ? '优先处理' : '需关注'
-            }}</span
-            >{{ n.title }}</b
-          >
-          <p class="muted">
-            {{ n.summary }} <time v-if="n.at">· {{ knowledgeDate(n.at) }} 北京时间</time>
-          </p>
-        </div>
-        <div class="row">
-          <RouterLink :to="n.link">{{ action(n.id) }} →</RouterLink
-          ><button v-if="!isRead(n.id)" class="btn btn--ghost" :disabled="saving" @click="mark([n.id])">
-            标为已读
-          </button>
-        </div>
-      </article>
+      <p v-if="busy" role="status">正在读取通知…</p>
+      <p v-else-if="data && !visible.length" class="empty">
+        {{
+          keyword
+            ? '没有匹配的通知，请更换关键词。'
+            : onlyUnread
+              ? '当前范围没有未读通知。'
+              : data.issues.length
+                ? '已加载的来源中没有通知。'
+                : '当前分类暂无通知。'
+        }}
+      </p>
+      <div ref="list" class="entries">
+        <article v-for="(n, index) in pageItems" :key="n.id" :class="{ fresh: !isRead(n.id) }">
+          <div class="notice">
+            <div class="meta">
+              <small>{{ topic(n.id) }} · {{ isRead(n.id) ? '已读' : '未读' }}</small>
+              <span v-if="attention(n.id)" class="priority" :class="{ urgent: priority(n.id) === 2 }">{{
+                priority(n.id) === 2 ? '优先处理' : '需关注'
+              }}</span>
+              <small v-else>已办结</small>
+              <time v-if="n.at">{{ knowledgeDate(n.at) }} 北京时间</time>
+            </div>
+            <h2>{{ n.title }}</h2>
+            <p class="muted">{{ n.summary }}</p>
+          </div>
+          <div class="actions-row">
+            <RouterLink :to="n.link">{{ action(n.id) }} →</RouterLink>
+            <button
+              v-if="!isRead(n.id)"
+              class="link"
+              :aria-label="'标为已读 · ' + n.title + ' · ' + n.summary"
+              :disabled="saving"
+              @click="markOne(n.id, index, $event)"
+            >
+              标为已读
+            </button>
+          </div>
+        </article>
+      </div>
       <PageNav :size="listSize" label="通知" :page="page" :count="visible.length" @change="go" />
     </section>
   </div>
 </template>
 
 <style scoped>
-.priority.urgent {
-  color: var(--danger);
-  background: var(--danger-soft);
+.feed .work-tabs {
+  margin: 0;
+  gap: var(--space-1) var(--space-4);
 }
-details {
-  font-size: 13px;
+.count {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.controls,
+.actions-row,
+.meta,
+article {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.controls input[type='search'] {
+  flex: 1 1 var(--card-min);
+  max-width: 100%;
+  min-width: 0;
+}
+.controls label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+.batch {
+  margin-inline-start: auto;
+}
+details,
+time {
+  font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 summary {
   cursor: pointer;
 }
+article {
+  border-top: 1px solid var(--border);
+  padding: var(--space-4) var(--space-2);
+}
+article:focus-within,
+article:hover {
+  background: var(--surface-2);
+}
 .notice {
-  overflow-wrap: anywhere;
-  flex: 1 1 300px;
   min-width: 0;
+  flex: 1 1 var(--card-min);
+  overflow-wrap: anywhere;
+}
+.meta {
+  gap: var(--space-1) var(--space-2);
+}
+.meta small:first-child {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.meta small:first-child::before {
+  content: '';
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+}
+.fresh .meta small:first-child::before {
+  background: var(--primary);
+}
+.notice h2 {
+  font-size: var(--fs-md);
+  margin-block: var(--space-1);
+  font-weight: 500;
+}
+.fresh h2 {
+  font-weight: 650;
 }
 .priority {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--primary);
   background: var(--primary-soft);
-  padding: 3px 6px;
-  margin-right: 8px;
-  border-radius: 4px;
+  padding: var(--unit-2) var(--space-2);
+  border-radius: var(--radius-sm);
+}
+.urgent {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.actions-row {
+  gap: var(--space-4);
+}
+.actions-row .link {
+  color: var(--text-muted);
+}
+.actions-row > * {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--unit-36);
+}
+@media (max-width: 640px) {
+  .controls input[type='search'] {
+    flex-basis: 100%;
+    width: 100%;
+  }
+  .actions-row {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .actions-row > * {
+    min-height: var(--nav-touch-min);
+  }
+  article {
+    gap: var(--space-1);
+    padding: var(--space-3) 0;
+  }
+  .feed .work-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-1);
+  }
+  .feed .work-tabs button {
+    font-size: var(--fs-sm);
+    padding-inline: 0;
+  }
 }
 </style>

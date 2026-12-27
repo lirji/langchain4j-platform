@@ -28,31 +28,97 @@ const { data, error, busy, load } = useRead(async (ctx) => {
   <section class="box stack" ref="panel" tabindex="-1" aria-label="流程详情">
     <div class="line">
       <h2>{{ handled ? '我已审批' : '我的申请' }} · 流程详情</h2>
-      <button class="link" :disabled="busy" @click="load">刷新详情</button>
+      <div class="row">
+        <button class="link" :disabled="busy" @click="load">刷新详情</button>
+        <slot />
+      </div>
     </div>
     <p v-if="error" role="alert" class="problem">{{ error }}</p>
-    <p v-else-if="busy">正在读取流程…</p>
+    <p v-else-if="busy" role="status">正在读取流程…</p>
     <template v-else-if="data">
-      <div class="line">
-        <strong>{{ data.summary || '未提供摘要' }}</strong
-        ><span class="state">{{ outcomeText(data) }}</span>
+      <div class="line overview">
+        <div>
+          <strong>{{ data.summary || '未提供摘要' }}</strong>
+          <p class="muted">流程编号 {{ data.id }}</p>
+        </div>
+        <span class="outcome" :data-outcome="data.outcome">{{ outcomeText(data) }}</span>
       </div>
-      <p class="muted">流程编号 {{ data.id }}</p>
-      <div class="row">
-        <span>发起 {{ knowledgeDate(data.started) }}</span
-        ><span v-if="data.finished">办结 {{ knowledgeDate(data.finished) }}</span
-        ><small>北京时间</small>
-      </div>
-      <template v-if="data.finished">
+      <ol class="progress" aria-label="流程进度（北京时间）">
+        <li>
+          <strong>发起申请</strong>
+          <time>{{ knowledgeDate(data.started) }} 北京时间</time>
+        </li>
+        <li :class="{ pending: !data.finished }">
+          <strong>{{ data.finished ? '流程办结' : '尚未办结' }}</strong>
+          <time v-if="data.finished">{{ knowledgeDate(data.finished) }} 北京时间</time>
+          <span v-else>可稍后刷新详情查看进度。</span>
+        </li>
+      </ol>
+      <div v-if="data.finished" class="decision">
         <p>审批人 · {{ data.reviewer || '未记录' }}</p>
         <p class="opinion">审批意见 · {{ data.comment || '未填写' }}</p>
-      </template>
-      <p v-else>尚未办结，可稍后刷新详情查看进度。</p>
+      </div>
     </template>
   </section>
 </template>
 <style scoped>
+.overview {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+.overview strong {
+  font-size: var(--fs-lg);
+}
+.outcome {
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--primary-soft);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+}
+.outcome[data-outcome='granted'] {
+  color: var(--success);
+  background: var(--success-soft);
+}
+.outcome:is([data-outcome='rejected'], [data-outcome='timeout']) {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.progress {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.progress li {
+  border-inline-start: var(--space-1) solid var(--primary);
+  padding-inline-start: var(--space-3);
+  display: grid;
+  gap: var(--space-1);
+}
+.progress .pending {
+  border-color: var(--border-strong);
+}
+.progress time,
+.progress span {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.decision {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3) var(--space-4);
+  display: grid;
+  gap: var(--space-1);
+}
 .opinion {
   white-space: pre-wrap;
+}
+@media (max-width: 640px) {
+  .progress {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

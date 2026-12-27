@@ -115,6 +115,32 @@ it('通知汇总在单个来源失败时仍保留任务并按用户确认已读'
   expect(view.text()).toContain('只看未读（0）')
   view.unmount()
 })
+it('通知分类按当前关键词和未读条件计数，阅读失败任务不等于办结', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/async/tasks')
+      return jsonResponse(['FAILED', 'SUCCEEDED'].map((status, i) => ({
+        status, kind: 'analysis', taskId: 'report-' + i,
+      })))
+    if (url.endsWith('mark=true')) return jsonResponse(JSON.parse(String(options.body)))
+    return jsonResponse([])
+  }))
+  const view = mount(Notifications, { global })
+  await flushPromises()
+  const counts = () => view.findAll('.count').map(el => el.text())
+  expect(counts()).toEqual(['2', '1', '0', '2', '0', '1'])
+  await view.get('input[type=search]').setValue('REPORT-0')
+  expect(counts()).toEqual(['1', '1', '0', '1', '0', '0'])
+  await view.get('article button').trigger('click')
+  await flushPromises()
+  expect(view.get('article').text()).toContain('已读')
+  expect(view.get('article').text()).toContain('优先处理')
+  await view.get('input[type=checkbox]').setValue(true)
+  expect(view.findAll('article')).toHaveLength(0)
+  expect(counts()).toEqual(['0', '0', '0', '0', '0', '0'])
+  await buttonByText(view, '清除筛选').trigger('click')
+  expect(view.findAll('article')).toHaveLength(2)
+  view.unmount()
+})
 it('需关注批量已读只提交失败任务，保留已完成任务未读', async () => {
   const calls = vi.fn(async (url: string, options: RequestInit) => {
     if (url === '/async/tasks')
@@ -545,6 +571,20 @@ it('通知只标记当前页，未读末页清空后回到上一页', async () =
   await flushPromises()
   expect(writes).toEqual([['task:t10:FAILED', 'task:t11:FAILED', 'task:t12:FAILED']])
   expect(view.findAll('article')).toHaveLength(10)
+  view.unmount()
+})
+it('未办结流程只显示发起信息和等待状态，不展示未确认的审批意见', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+    url.includes('/history/')
+      ? jsonResponse({ id: 'W-8', started: '2026-12-10T10:00:00Z', outcome: 'WAITING_APPROVAL', comment: '未确认的意见' })
+      : jsonResponse([]),
+  ))
+  const view = mount(History, { global, props: { id: 'W-8' } })
+  await flushPromises()
+  expect(view.get('.progress').text()).toContain('尚未办结')
+  expect(view.get('.progress').findAll('time')).toHaveLength(1)
+  expect(view.text()).not.toContain('未确认的意见')
+  expect(view.text()).toContain('待审批')
   view.unmount()
 })
 it('流程详情只显示目标记录，未授权的已办链接不会发出详情请求', async () => {

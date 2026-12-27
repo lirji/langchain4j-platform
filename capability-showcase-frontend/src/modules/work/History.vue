@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import PageHeading from '../_shared/PageHeading.vue'
-import { computed, watch } from 'vue'
+import { computed, watch, ref } from 'vue'
 import { pageSize } from '../_shared/pagination'
 import FlowReceipt from './FlowReceipt.vue'
 import { type FlowRecord, outcomeText, recordLink } from './flowHistory'
@@ -23,8 +23,24 @@ const { data, error, busy, load } = useRead((ctx) =>
   ),
 )
 watch([handled, offset], load)
+const list = ref<HTMLElement>()
+// 收起详情或浏览器返回时，优先回到同一页的触发链接，筛选后不可见则回到列表。
+watch(
+  () => props.id,
+  (current, previous) => {
+    if (current || !previous || !list.value) return
+    const origin = Array.from(list.value.querySelectorAll<HTMLElement>('[data-flow]')).find(
+      (el) => el.dataset.flow === previous && el.getClientRects().length,
+    )
+    ;(origin ?? list.value).focus()
+  },
+  { flush: 'post' },
+)
 function listLink(reviewed: boolean, n = 0) {
-  return { path: '/work/history', query: { handled: reviewed ? 'true' : undefined, offset: n || undefined } }
+  return {
+    path: '/work/history',
+    query: { handled: reviewed ? 'true' : undefined, offset: n || undefined },
+  }
 }
 const records = computed(
   () =>
@@ -45,17 +61,21 @@ const records = computed(
       <RouterLink v-if="canApprove" to="/work/approvals">审批待办</RouterLink
       ><RouterLink v-else to="/work/access">查看我的权限</RouterLink>
     </PageHeading>
-    <p v-if="reviewed && !canApprove" class="box problem">当前账号无权查阅已审批记录。下方仅显示本人申请。</p>
+    <p v-if="reviewed && !canApprove" class="box problem">
+      当前账号无权查阅已审批记录。下方仅显示本人申请。
+    </p>
     <template v-else-if="id">
-      <FlowReceipt :key="String(handled) + id" :id="id" :handled="handled" />
-      <RouterLink :to="listLink(handled, offset)">收起详情</RouterLink>
+      <FlowReceipt :key="String(handled) + id" :id="id" :handled="handled">
+        <RouterLink :to="listLink(handled, offset)">收起详情</RouterLink>
+      </FlowReceipt>
     </template>
-    <section class="box stack">
+    <section ref="list" class="box stack" aria-label="流程列表" tabindex="-1">
       <div class="row">
         <button
           v-for="(t, i) in ['我的申请', '我已审批']"
           :key="t"
           :disabled="!!i && !canApprove"
+          :aria-pressed="handled === !!i"
           class="btn"
           :class="handled === !!i ? 'btn--primary' : 'btn--ghost'"
           @click="$router.push(listLink(!!i))"
@@ -69,7 +89,10 @@ const records = computed(
       <p v-else-if="busy">正在查询…</p>
       <ResultTable v-else-if="records.length" :rows="records">
         <template #first="{ row }"
-          ><RouterLink :to="recordLink(String(row.流程), handled, offset)"
+          ><RouterLink
+            :data-flow="row.流程"
+            :aria-current="id === row.流程 ? 'true' : undefined"
+            :to="recordLink(String(row.流程), handled, offset)"
             >查看 · {{ row.流程 }}</RouterLink
           ></template
         >
