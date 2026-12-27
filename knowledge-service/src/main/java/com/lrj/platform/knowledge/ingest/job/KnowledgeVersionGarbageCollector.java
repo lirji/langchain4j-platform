@@ -106,7 +106,15 @@ public class KnowledgeVersionGarbageCollector {
     /** 仅清理调用方已确认不可见的指定版本。同步上传复用已校验维度的向量库。 */
     public static int purgeVersion(DocumentInfo current, long version, Supplier<EmbeddingStore<TextSegment>> store,
                                    DocumentMirror mirror, SegmentIndexer segmentIndexer, GraphIngestor graphIngestor) {
+        return purgeVersion(current, version, store, mirror, segmentIndexer, graphIngestor, () -> { });
+    }
+
+    /** 同步写入补偿逐个存储确认占用，防止清除已由另一实例接管的候选版本。 */
+    public static int purgeVersion(DocumentInfo current, long version, Supplier<EmbeddingStore<TextSegment>> store,
+                                   DocumentMirror mirror, SegmentIndexer segmentIndexer, GraphIngestor graphIngestor,
+                                   Runnable checkOwnership) {
         int failures = 0;
+        checkOwnership.run();
         try {
             store.get().removeAll(
                     dev.langchain4j.store.embedding.filter.Filter.and(
@@ -118,12 +126,14 @@ public class KnowledgeVersionGarbageCollector {
             failures++;
             warn("vector", current, version, exception);
         }
+        checkOwnership.run();
         try {
-        mirror.removeWhere(segment -> segment.metadata() != null
+            mirror.removeWhere(segment -> segment.metadata() != null
                 && Objects.equals(current.tenantId(), segment.metadata().getString("tenantId"))
                 && Objects.equals(current.docId(), segment.metadata().getString("docId"))
                 && Objects.equals(Long.toString(version), segment.metadata().getString("version")));
         } catch (RuntimeException exception) { failures++; warn("mirror", current, version, exception); }
+        checkOwnership.run();
         try {
             segmentIndexer.deleteByDocVersion(current.tenantId(), current.docId(), version);
         } catch (RuntimeException exception) {
@@ -131,6 +141,7 @@ public class KnowledgeVersionGarbageCollector {
             warn("elasticsearch", current, version, exception);
         }
         if (graphIngestor != null) {
+            checkOwnership.run();
             try {
                 graphIngestor.removeBySourcePrefix(
                         current.tenantId(), GraphSourceId.prefix(current.docId(), version));

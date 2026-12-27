@@ -312,25 +312,37 @@ public class DocumentService {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                         "cannot determine uploader's home department; refusing document creation under enforce");
             }
-            // 注册表仍指向旧版本。所有必要写入完成后才允许切换可见性。
-            try {
-                for (var batch : batches) {
-                    var part = segments.subList(batch.from(), batch.to());
-                    store.addAll(embeddings.subList(batch.from(), batch.to()), part);
-                    segmentIndexer.index(part);
-                    if (graphIngestor != null) graphIngestor.ingestSynchronously(part, () -> { });
+            // 模型准备期间不占用文档。写入首个片段前，先排除同版本的另一份内容。
+            var change = new DocumentRegistry.Change(existing.orElse(null), info);
+            var preparedSegments = segments;
+            boolean published = registry.applyIfCurrent(change, checkOwnership -> {
+                try {
+                    for (var batch : batches) {
+                        var part = preparedSegments.subList(batch.from(), batch.to());
+                        checkOwnership.run();
+                        store.addAll(embeddings.subList(batch.from(), batch.to()), part);
+                        checkOwnership.run();
+                        segmentIndexer.index(part);
+                        if (graphIngestor != null) graphIngestor.ingestSynchronously(part, checkOwnership);
+                    }
+                    checkOwnership.run();
+                    documentMirror.add(preparedSegments);
+                    if (createOwner) {
+                        checkOwnership.run();
+                        knowledgeAuthz.onDocumentCreated(tenantId, docId, TenantContext.current().userId(), department);
+                    }
+                } catch (RuntimeException failure) {
+                    // 失去占用后，同版本可能已被新请求使用。提交结果未知时也不能清理。
+                    try {
+                        KnowledgeVersionGarbageCollector.purgeVersion(info, nextVersion, () -> store,
+                                documentMirror, segmentIndexer, graphIngestor, checkOwnership);
+                    } catch (RuntimeException lost) {
+                        if (lost != failure) failure.addSuppressed(lost);
+                    }
+                    throw failure;
                 }
-                documentMirror.add(segments);
-                if (createOwner) {
-                    knowledgeAuthz.onDocumentCreated(tenantId, docId, TenantContext.current().userId(), department);
-                }
-            } catch (RuntimeException failure) {
-                KnowledgeVersionGarbageCollector.purgeVersion(info, nextVersion, () -> store,
-                        documentMirror, segmentIndexer, graphIngestor);
-                throw failure;
-            }
-            // 提交超时可能已经生效，不能在异常分支删除候选版本。
-            if (!registry.commitVersion(info)) {
+            });
+            if (!published) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "document version changed");
             }
             existing.ifPresent(previous -> KnowledgeVersionGarbageCollector.purgeVersion(

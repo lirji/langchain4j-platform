@@ -29,12 +29,22 @@ class RegistryDeleteGuardTest {
     }
 
     private void exercise(DocumentRegistry first, DocumentRegistry second) {
-        first.put(original);
+        var create = new DocumentRegistry.Change(null, original);
+        var update = new DocumentRegistry.Change(original, next);
+        assertTrue(first.applyIfCurrent(create, check -> {
+            check.run();
+            assertFalse(second.applyIfCurrent(create, ignored -> fail("duplicate create")));
+            assertFalse(second.commitVersion(original));
+            assertThrows(IllegalStateException.class, () -> second.put(original));
+            assertTrue(second.get(tenant, "doc").isEmpty());
+        }));
+        assertFalse(second.applyIfCurrent(create, ignored -> fail("already created")));
         assertFalse(first.removeIfCurrent(document("doc", 1, 2), check -> fail("stale snapshot")));
         var failure = new IllegalStateException("cleanup failed");
         assertSame(failure, assertThrows(IllegalStateException.class, () ->
                 first.removeIfCurrent(original, check -> {
                     check.run();
+                    assertFalse(second.applyIfCurrent(update, ignored -> fail("deleting")));
                     assertFalse(second.commitVersion(next));
                     assertThrows(IllegalStateException.class, () -> second.put(next));
                     assertFalse(second.retireVersion(tenant, "doc", 1));
@@ -43,7 +53,16 @@ class RegistryDeleteGuardTest {
                     throw failure;
                 })));
         assertEquals(original, second.get(tenant, "doc").orElseThrow());
-        assertTrue(second.commitVersion(next));
+        assertSame(failure, assertThrows(IllegalStateException.class, () ->
+                second.applyIfCurrent(update, check -> { throw failure; })));
+        assertTrue(second.applyIfCurrent(update, check -> {
+            check.run();
+            assertEquals(original, first.get(tenant, "doc").orElseThrow());
+            assertTrue(first.remove(tenant, "doc").isEmpty());
+            assertFalse(first.applyIfCurrent(update, ignored -> fail("duplicate update")));
+        }));
+        assertFalse(first.applyIfCurrent(update, ignored -> fail("stale retry")));
+        assertEquals(next, first.get(tenant, "doc").orElseThrow());
         assertTrue(second.markCleaned(next, 0, 1));
         assertTrue(first.removeIfCurrent(next, Runnable::run));
         assertTrue(second.get(tenant, "doc").isEmpty());
@@ -69,6 +88,12 @@ class RegistryDeleteGuardTest {
             String guard = "rag:deleting:" + tenant.length() + ":" + tenant + ":doc";
             try {
                 exercise(first, second);
+                var create = new DocumentRegistry.Change(null, original);
+                assertThrows(IllegalStateException.class, () -> first.applyIfCurrent(create, check ->
+                        client.opsForValue().set(guard, "replacement", Duration.ofSeconds(30))));
+                assertEquals("replacement", client.opsForValue().get(guard));
+                assertTrue(second.get(tenant, "doc").isEmpty());
+                client.delete(guard);
                 first.put(original);
                 for (boolean renew : new boolean[]{true, false}) {
                     assertThrows(IllegalStateException.class, () -> first.removeIfCurrent(original, check -> {

@@ -98,6 +98,25 @@ class DocumentServiceTest {
     }
 
     @Test
+    void concurrentOverwriteDuringAuthorizationCannotMixSegmentsOfSameVersion() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
+        var old = service.upload("guide.md", "text/plain", "old text", null);
+        var other = new DocumentService(new InMemoryEmbeddingStore<>(),
+                new KnowledgeEmbeddingConfig.HashEmbeddingModel(), mirror, splitterFactory(),
+                registry, mock(AuditLogger.class));
+        var access = mock(com.lrj.platform.knowledge.authz.KnowledgeAuthz.class);
+        service.setKnowledgeAuthz(access);
+        org.mockito.Mockito.when(access.checkDocument("acme", "alice", old.docId(), "edit")).thenAnswer(call -> {
+            other.upload("guide.md", "text/plain", "winning text", null);
+            return true;
+        });
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                service.upload("guide.md", "text/plain", "stale text", null)).hasMessageContaining("409");
+        assertThat(registry.get("acme", old.docId()).orElseThrow().version()).isEqualTo(2);
+        assertThat(mirror.all("acme")).extracting(TextSegment::text).containsExactly("winning text");
+    }
+
+    @Test
     void publisherWinningDuringAuthorizationPreventsRevocationAndRemoval() {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
         var old = service.upload("guide.md", "text/plain", "old text", null);
@@ -156,12 +175,27 @@ class DocumentServiceTest {
     }
 
     @Test
+    void compensationStopsBetweenStoresWhenOwnershipIsLost() {
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
+        var info = service.upload("guide", "text/plain", "replacement", null);
+        var indexer = mock(com.lrj.platform.knowledge.es.SegmentIndexer.class);
+        var checks = new java.util.concurrent.atomic.AtomicInteger();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                com.lrj.platform.knowledge.ingest.job.KnowledgeVersionGarbageCollector.purgeVersion(
+                        info, info.version(), InMemoryEmbeddingStore::new, mirror, indexer, null, () -> {
+                            if (checks.incrementAndGet() == 2) throw new IllegalStateException("lost ownership");
+                        })).hasMessage("lost ownership");
+        assertThat(mirror.all("acme")).extracting(TextSegment::text).containsExactly("replacement");
+        org.mockito.Mockito.verifyNoInteractions(indexer);
+    }
+
+    @Test
     void unknownCommitOutcomeNeverRemovesPublishedCandidate() {
         TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("ingest")));
         var ambiguous = new InMemoryDocumentRegistry() {
             @Override
-            public boolean commitVersion(DocumentInfo info) {
-                super.commitVersion(info);
+            public boolean applyIfCurrent(Change change, GuardedWrite write) {
+                super.applyIfCurrent(change, write);
                 throw new IllegalStateException("response lost");
             }
         };

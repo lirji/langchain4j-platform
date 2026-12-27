@@ -22,15 +22,20 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
     private final ConcurrentMap<String, ConcurrentMap<String, DocumentInfo>> map = new ConcurrentHashMap<>();
 
     // 占用与写入按同一文档串行检查，外部清理期间不持有 ConcurrentHashMap 的桶锁。
-    private final java.util.Set<DocumentInfo> deleting = ConcurrentHashMap.newKeySet();
+    private record DocumentKey(String tenant, String doc) { }
+    private final java.util.Set<DocumentKey> writing = ConcurrentHashMap.newKeySet();
 
     private final ConcurrentMap<String, ConcurrentMap<String, Long>> cleaned = new ConcurrentHashMap<>();
+
+    private boolean unavailable(DocumentInfo info, DocumentInfo current) {
+        return (current != null && current.deleted()) || writing.contains(new DocumentKey(info.tenantId(), info.docId()));
+    }
 
     @Override
     public void put(DocumentInfo info) {
         map.computeIfAbsent(info.tenantId(), k -> new ConcurrentHashMap<>())
                 .compute(info.docId(), (key, current) -> {
-                    if (current != null && (current.deleted() || deleting.contains(current))) throw new IllegalStateException("document retired or deleting");
+                    if (unavailable(info, current)) throw new IllegalStateException("document retired or busy");
                     return info;
                 });
     }
@@ -40,7 +45,7 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
     public boolean commitVersion(DocumentInfo info) {
         var accepted = new java.util.concurrent.atomic.AtomicBoolean();
         map.computeIfAbsent(info.tenantId(), key -> new ConcurrentHashMap<>()).compute(info.docId(), (key, current) -> {
-            if (current != null && (current.deleted() || deleting.contains(current))) return current;
+            if (unavailable(info, current)) return current;
             int version = current == null ? 0 : current.version();
             if (version == info.version()) { accepted.set(true); return current; }
             if (version + 1 == info.version()) { accepted.set(true); return info; }
@@ -54,7 +59,7 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
     public boolean retireVersion(String tenantId, String docId, long expectedVersion) {
         var accepted = new java.util.concurrent.atomic.AtomicBoolean();
         map.computeIfAbsent(tenantId, key -> new ConcurrentHashMap<>()).computeIfPresent(docId, (key, current) -> {
-            if (deleting.contains(current) || current.version() != expectedVersion) return current;
+            if (writing.contains(new DocumentKey(tenantId, docId)) || current.version() != expectedVersion) return current;
             accepted.set(true); return current.tombstone();
         });
         return accepted.get();
@@ -75,25 +80,29 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
     }
 
     @Override
-    public boolean removeIfCurrent(DocumentInfo observed, DeleteCleanup cleanup) {
-        var docs = map.get(observed.tenantId());
-        if (docs == null || observed.deleted()) return false;
+    public boolean applyIfCurrent(Change change, GuardedWrite write) {
+        var target = change.target();
+        var key = new DocumentKey(target.tenantId(), target.docId());
+        var docs = map.computeIfAbsent(key.tenant(), ignored -> new ConcurrentHashMap<>());
         var acquired = new java.util.concurrent.atomic.AtomicBoolean();
-        docs.computeIfPresent(observed.docId(), (id, current) -> {
-            if (current.equals(observed)) acquired.set(deleting.add(current));
+        docs.compute(key.doc(), (id, current) -> {
+            if (java.util.Objects.equals(current, change.before())) acquired.set(writing.add(key));
             return current;
         });
         if (!acquired.get()) return false;
         try {
-            cleanup.run(() -> { });
-            docs.compute(observed.docId(), (id, current) -> {
-                if (!observed.equals(current)) throw new IllegalStateException("document changed during deletion");
-                cleaned.computeIfAbsent(observed.tenantId(), ignored -> new ConcurrentHashMap<>()).remove(id);
-                return null;
+            write.run(() -> { });
+            docs.compute(key.doc(), (id, current) -> {
+                if (!java.util.Objects.equals(change.before(), current))
+                    throw new IllegalStateException("document changed during write");
+                if (change.after() == null) {
+                    cleaned.computeIfAbsent(key.tenant(), ignored -> new ConcurrentHashMap<>()).remove(id);
+                }
+                return change.after();
             });
             return true;
         } finally {
-            deleting.remove(observed);
+            writing.remove(key);
         }
     }
 

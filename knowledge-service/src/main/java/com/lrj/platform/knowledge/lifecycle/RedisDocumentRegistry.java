@@ -60,16 +60,17 @@ public class RedisDocumentRegistry implements DocumentRegistry {
         return projectPrefix + "rag:doc-pages:" + generation + ":" + tenant;
     }
 
-    // 服务异常退出时自动释放。外部清理分阶段续期，不能靠超时后的旧令牌提交删除。
-    private static final String DELETE_LEASE_SECONDS = "300";
+    // 服务异常退出时自动释放。外部写入分阶段续期，不能靠超时后的旧令牌提交变更。
+    private static final String WRITE_LEASE_SECONDS = "300";
 
-    private String deleteKey(String tenant, String doc) {
+    private String writeGuardKey(String tenant, String doc) {
+        // 延用已有删除锁键，滚动升级时旧实例仍能识别占用。
         return projectPrefix + "rag:deleting:" + tenant.length() + ":" + tenant + ":" + doc;
     }
 
     private List<String> writeKeys(String tenant, String doc) {
-        return generation.isEmpty() ? List.of(key(tenant), deleteKey(tenant, doc))
-                : List.of(key(tenant), deleteKey(tenant, doc), pageKey(tenant));
+        return generation.isEmpty() ? List.of(key(tenant), writeGuardKey(tenant, doc))
+                : List.of(key(tenant), writeGuardKey(tenant, doc), pageKey(tenant));
     }
 
     /** 使用独立键空间，避免索引被文档维护任务当成 Hash 扫描。 */
@@ -90,7 +91,7 @@ public class RedisDocumentRegistry implements DocumentRegistry {
                 redis.call('HSET', KEYS[1], ARGV[1], ARGV[2]); return 1
                 """, Long.class);
         if (!Long.valueOf(1).equals(redis.execute(script, writeKeys(info.tenantId(), info.docId()), info.docId(), toJson(info))))
-            throw new IllegalStateException("document retired or deleting");
+            throw new IllegalStateException("document retired or busy");
     }
 
     /** Redis Lua 在同一原子操作中读取版本并提交；重复版本保留首次提交的元数据。 */
@@ -176,13 +177,13 @@ public class RedisDocumentRegistry implements DocumentRegistry {
 
     // 比对原始字节串，兼容历史 JSON 字段顺序和纳秒时间；不能用 Lua 浮点数比较时间。
     private static final DefaultRedisScript<Long> CLAIM = new DefaultRedisScript<>("""
-            if redis.call('HGET', KEYS[1], ARGV[1]) ~= ARGV[2] then return 0 end
+            if (redis.call('HGET', KEYS[1], ARGV[1]) or '') ~= ARGV[2] then return 0 end
             if redis.call('SET', KEYS[2], ARGV[3], 'NX', 'EX', ARGV[4]) then return 1 end
             return 0
             """, Long.class);
     private static final DefaultRedisScript<Long> RENEW = new DefaultRedisScript<>("""
             if redis.call('GET', KEYS[2]) ~= ARGV[3] then return 0 end
-            if redis.call('HGET', KEYS[1], ARGV[1]) ~= ARGV[2] then return 0 end
+            if (redis.call('HGET', KEYS[1], ARGV[1]) or '') ~= ARGV[2] then return 0 end
             return redis.call('EXPIRE', KEYS[2], ARGV[4])
             """, Long.class);
     private static final DefaultRedisScript<Long> RELEASE = new DefaultRedisScript<>("""
@@ -191,35 +192,40 @@ public class RedisDocumentRegistry implements DocumentRegistry {
             """, Long.class);
     private static final DefaultRedisScript<Long> FINISH = new DefaultRedisScript<>("""
             if redis.call('GET', KEYS[2]) ~= ARGV[3] then return 0 end
-            if redis.call('HGET', KEYS[1], ARGV[1]) ~= ARGV[2] then return 0 end
+            if (redis.call('HGET', KEYS[1], ARGV[1]) or '') ~= ARGV[2] then return 0 end
             if KEYS[4] then redis.call('UNLINK', KEYS[4]) end
-            redis.call('HDEL', KEYS[3], ARGV[1])
-            redis.call('HDEL', KEYS[1], ARGV[1])
+            if ARGV[4] == '' then
+                redis.call('HDEL', KEYS[3], ARGV[1])
+                redis.call('HDEL', KEYS[1], ARGV[1])
+            else
+                redis.call('HSET', KEYS[1], ARGV[1], ARGV[4])
+            end
             redis.call('DEL', KEYS[2])
             return 1
             """, Long.class);
 
-    /** 登记删除资格后才执行外部操作，最终一次性清除文档、回收检查点及分页缓存。 */
+    /** 空串代表不存在的字段，合法文档始终是非空 JSON。占用与提交都核对原始快照。 */
     @Override
-    public boolean removeIfCurrent(DocumentInfo observed, DeleteCleanup cleanup) {
-        String tenant = observed.tenantId();
-        String doc = observed.docId();
-        String guard = deleteKey(tenant, doc);
+    public boolean applyIfCurrent(Change change, GuardedWrite write) {
+        String tenant = change.target().tenantId();
+        String doc = change.target().docId();
+        String guard = writeGuardKey(tenant, doc);
         Object json = redis.opsForHash().get(key(tenant), doc);
-        if (observed.deleted() || json == null || !observed.equals(fromJson(json.toString()))) return false;
-        String raw = json.toString();
+        if (json == null ? change.before() != null : !fromJson(json.toString()).equals(change.before())) return false;
+        String raw = json == null ? "" : json.toString();
+        String replacement = change.after() == null ? "" : toJson(change.after());
         String token = UUID.randomUUID().toString();
         var keys = List.of(key(tenant), guard);
-        if (!Long.valueOf(1).equals(redis.execute(CLAIM, keys, doc, raw, token, DELETE_LEASE_SECONDS))) return false;
+        if (!Long.valueOf(1).equals(redis.execute(CLAIM, keys, doc, raw, token, WRITE_LEASE_SECONDS))) return false;
         try {
-            cleanup.run(() -> {
-                if (!Long.valueOf(1).equals(redis.execute(RENEW, keys, doc, raw, token, DELETE_LEASE_SECONDS)))
-                    throw new IllegalStateException("document deletion ownership lost");
+            write.run(() -> {
+                if (!Long.valueOf(1).equals(redis.execute(RENEW, keys, doc, raw, token, WRITE_LEASE_SECONDS)))
+                    throw new IllegalStateException("document write ownership lost");
             });
             var finishKeys = generation.isEmpty() ? List.of(key(tenant), guard, gcKey(tenant))
                     : List.of(key(tenant), guard, gcKey(tenant), pageKey(tenant));
-            if (!Long.valueOf(1).equals(redis.execute(FINISH, finishKeys, doc, raw, token)))
-                throw new IllegalStateException("document deletion could not be confirmed");
+            if (!Long.valueOf(1).equals(redis.execute(FINISH, finishKeys, doc, raw, token, replacement)))
+                throw new IllegalStateException("document write could not be confirmed");
             return true;
         } catch (RuntimeException | Error failure) {
             try {

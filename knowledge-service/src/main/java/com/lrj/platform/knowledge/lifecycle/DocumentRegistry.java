@@ -60,11 +60,33 @@ public interface DocumentRegistry {
     }
 
     /** 先原子核对并占用当前文档，再执行撤权和清理。占用失败时不得调用清理逻辑。 */
-    boolean removeIfCurrent(DocumentInfo observed, DeleteCleanup cleanup);
+    default boolean removeIfCurrent(DocumentInfo observed, GuardedWrite cleanup) {
+        return applyIfCurrent(new Change(observed, null), cleanup);
+    }
+
+    /** 创建时 before 为空，删除时 after 为空。同步覆盖只能从判权时看到的快照推进一版。 */
+    record Change(DocumentInfo before, DocumentInfo after) {
+        public Change {
+            if (before == null && after == null) throw new IllegalArgumentException("empty change");
+            if (before != null && before.deleted()) throw new IllegalArgumentException("retired document");
+            if (after != null && (after.deleted() || after.version() != (before == null ? 1L : before.version() + 1L)
+                    || before != null && (!before.tenantId().equals(after.tenantId())
+                    || !before.docId().equals(after.docId())))) {
+                throw new IllegalArgumentException("invalid document transition");
+            }
+        }
+
+        DocumentInfo target() {
+            return after == null ? before : after;
+        }
+    }
+
+    /** 在外部写入前占用快照，回调成功后原子切换元数据。与异步任务的幂等重放分开。 */
+    boolean applyIfCurrent(Change change, GuardedWrite write);
 
     @FunctionalInterface
-    interface DeleteCleanup {
-        /** 外部操作前校验删除资格，失去资格立即中止，不能继续清理其他存储。 */
+    interface GuardedWrite {
+        /** 外部操作前校验写入资格，失去资格立即中止，不能继续改动其他存储。 */
         void run(Runnable checkOwnership);
     }
 
