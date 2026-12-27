@@ -9,6 +9,18 @@ const state = { enabled: true, generation: 0, items: [row] }
 describe('记忆治理', () => {
   beforeEach(() => setupCatalog())
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); cleanup() })
+  it('格式异常不渲染操作，重新加载后恢复', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse([])).mockResolvedValueOnce(jsonResponse(state)))
+    const view = mount(MemoryGovernancePanel)
+    await buttonByText(view, '管理记忆').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('记忆列表返回格式异常')
+    await buttonByText(view, '管理记忆').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain(row.text)
+    expect(view.text()).not.toContain('格式异常')
+    view.unmount()
+  })
   it('按真实版本确认候选并刷新，遗忘需要确认', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(state))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))

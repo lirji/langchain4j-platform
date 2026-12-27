@@ -181,6 +181,12 @@ async function run(operation?: (ctx: RunContext) => Promise<unknown>) {
     }
     const data = await fetchMemory(ctx)
     if (seq !== sequence) return
+    if (!Array.isArray(data?.items) || typeof data.enabled !== 'boolean' || !Number.isSafeInteger(data.generation)
+      || data.items.some(item => !item || typeof item.text !== 'string' || !Number.isSafeInteger(item.recordId))) {
+      snapshot.value = null
+      error.value = '记忆列表返回格式异常，请重新加载。'
+      return
+    }
     replacing.value = null; targetId.value = null
     sharing.value = undefined; historyRow.value = undefined; versions.value = []; clearing.value = false
     hits.value = null; comparing.value = undefined; merging.value = ''; audience.value = ''
