@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PendingSearch from './PendingSearch.vue'
 import PageHeading from '../_shared/PageHeading.vue'
 import { usePendingChanges, useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
@@ -76,7 +77,7 @@ async function showSnippets() {
     void snippets.load()
 }
 const filter = ref(String(route.query.term || '')),
-  applied = ref(filter.value)
+  applied = ref(filter.value.trim())
 const libs = useRead((ctx) =>
   list(
     'library',
@@ -200,9 +201,11 @@ function resetSearch() {
   browse(1, true)
 }
 function browse(n: number, search = false) {
-  if (search) term.value = text.value
+  if (search && term.value !== text.value.trim()) {
+    term.value = text.value.trim()
+    checked.value = []
+  }
   page.value = n
-  if (search) checked.value = []
   void docs.load()
 }
 function turn(n: number) {
@@ -398,6 +401,7 @@ function loadVersions() {
         <button class="btn btn--ghost">查询</button
         ><button type="button" class="link" @click="resetFilters">重置</button>
       </form>
+      <PendingSearch :draft="filter" :applied="applied" />
       <AssetFilters
         v-model:state="scopeFilter"
         v-model:sort="sortOrder"
@@ -405,13 +409,16 @@ function loadVersions() {
         @change="turn(0)"
       />
       <p v-if="libs.busy.value" role="status">正在读取集合…</p>
-      <p v-else-if="libs.error.value" class="problem">{{ libs.error.value }}</p>
+      <p v-else-if="libs.error.value" class="problem" role="alert">
+        第 {{ offset / pageSize + 1 }} 页集合加载失败。{{ libs.error.value }}
+        <button class="link" @click="libs.load">重试本页</button>
+      </p>
       <p v-else-if="!matches.length" class="muted">
         {{
-          applied || scopeFilter
-            ? '没有匹配的集合，请调整筛选词。'
-            : offset
-              ? '已到末页，请返回上一页。'
+          offset
+            ? '本页已没有集合，请返回上一页。'
+            : applied || scopeFilter
+              ? '没有匹配的集合，请调整筛选词。'
               : !can('ingest')
                 ? '暂无可查看的集合，请联系维护者共享。'
                 : '还没有集合。点击「新建集合」，命名后从下方选择文档。'
@@ -608,9 +615,16 @@ function loadVersions() {
             </button></template
           >
         </form>
-        <p class="problem" v-if="docs.error.value">{{ docs.error.value }}</p>
+        <PendingSearch :draft="text" :applied="term" :clears-selection="checked.length > 0" />
+        <p class="problem" v-if="docs.error.value" role="alert">
+          第 {{ page }} 页文档加载失败。{{ docs.error.value }}
+          <button class="link" @click="docs.load">重试本页</button>
+        </p>
 
         <p v-else-if="docs.busy.value" role="status">正在读取文档…</p>
+        <p v-else-if="page > 1 && !docs.data.value?.items.length" role="status">
+          本页已没有文档，请返回上一页。
+        </p>
         <div v-else-if="!docs.data.value?.items.length" class="row">
           <span>{{ term ? '没有匹配的文档' : '暂无可选文档' }}</span>
           <button v-if="term" class="link" @click="resetSearch">重置搜索</button>
@@ -649,13 +663,14 @@ function loadVersions() {
             </tbody>
           </table>
         </div>
-        <div v-if="(docs.data.value?.totalPages || 0) > 1" class="row">
-          <button class="link" :disabled="!docs.data.value || page <= 1" @click="browse(page - 1)">
-            上一页</button
-          >{{ page }} / {{ docs.data.value?.totalPages
-          }}<button
+        <div v-if="page > 1 || (docs.data.value?.totalPages || 0) > 1" class="row">
+          <button class="link" :disabled="docs.busy.value || page <= 1" @click="browse(page - 1)">上一页</button>
+          <span role="status">
+            第 {{ page }} 页<template v-if="(docs.data.value?.totalPages || 0) >= page">，共 {{ docs.data.value?.totalPages }} 页</template>
+          </span>
+          <button
             class="link"
-            :disabled="page >= (docs.data.value?.totalPages || 1)"
+            :disabled="docs.busy.value || page >= (docs.data.value?.totalPages || 1)"
             @click="browse(page + 1)"
           >
             下一页

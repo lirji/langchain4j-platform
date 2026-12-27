@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PendingSearch from './PendingSearch.vue'
 import PageHeading from '../_shared/PageHeading.vue'
 import { scopeNames } from './permissions'
 import { usePendingChanges, useConfirmation } from '../work/confirmation'
@@ -86,11 +87,11 @@ const matrix = computed(() => {
 const entries = computed(() => (tab.value === 'users' ? data.value?.slice(0, pageSize.value) : data.value))
 function resetSearch() {
   keyword.value = ''
-  void select('users')
+  void select('users', 0, '')
 }
-async function select(key: Tab, position = 0) {
+async function select(key: Tab, position = 0, submitted?: string) {
   if (writing.value || !(await discard())) return
-  if (key === 'users' && !position) term.value = keyword.value.trim()
+  if (submitted !== undefined) term.value = submitted
   if (tab.value !== key) {
     compare.value = []
     differencesOnly.value = false
@@ -456,7 +457,7 @@ async function commit() {
         <ResultTable v-else-if="matrix.length" :rows="matrix" caption="角色对比" />
         <p v-else role="status">{{ differencesOnly ? '所选角色的权限一致。' : '所选角色未列出权限。' }}</p>
       </details>
-      <form class="row toolbar" v-if="tab === 'users'" @submit.prevent="select('users')">
+      <form class="row toolbar" v-if="tab === 'users'" @submit.prevent="select('users', 0, keyword.trim())">
         <input
           type="search"
           v-model="keyword"
@@ -467,6 +468,7 @@ async function commit() {
         <button class="btn btn--ghost" :disabled="writing">查询成员</button>
         <SizeSelect v-if="!dirty && !writing" v-model="pageSize" @change="select('users')" />
       </form>
+      <PendingSearch v-if="tab === 'users'" :draft="keyword" :applied="term" />
       <template v-if="data?.length">
         <div class="row" v-if="tab === 'users'">
           <button
@@ -541,7 +543,9 @@ async function commit() {
         {{ writing ? '正在处理，请稍候…' : message }}
       </p>
       <p v-if="busy">正在读取…</p>
-      <p v-else-if="error" class="problem">{{ error }} <button class="link" @click="load">重试</button></p>
+      <p v-else-if="error" class="problem" role="alert">
+        <template v-if="tab === 'users'">第 {{ offset / pageSize + 1 }} 页加载失败。</template>
+        {{ error }} <button class="link" @click="load">重试</button></p>
       <p v-else-if="!data">选择上方类别加载目录</p>
       <ResultTable v-else-if="entries?.length" :rows="displayRows" :server-page="tab === 'users'">
         <template #first="{ row }">
@@ -561,15 +565,16 @@ async function commit() {
         没有找到与「{{ term }}」匹配的成员。
         <button class="link" @click="resetSearch">清除搜索</button>
       </p>
+      <p v-else-if="tab === 'users' && offset" class="empty">本页已没有成员，请返回上一页。</p>
       <p v-else class="empty">本页暂无记录</p>
-      <div v-if="tab === 'users' && data" class="row">
+      <div v-if="tab === 'users' && (data || (offset && error))" class="row">
         <button class="btn btn--ghost" :disabled="offset === 0" @click="select('users', offset - pageSize)">
           上一页
         </button>
         第 {{ offset / pageSize + 1 }} 页
         <button
           class="btn btn--ghost"
-          :disabled="data.length <= pageSize"
+          :disabled="(data?.length ?? 0) <= pageSize"
           @click="select('users', offset + pageSize)"
         >
           下一页

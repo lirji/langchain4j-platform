@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PendingSearch from './PendingSearch.vue'
 import PageHeading from '../_shared/PageHeading.vue'
 import { usePendingChanges, useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
@@ -62,7 +63,7 @@ if (!route.query.term) {
   scopeFilter.value = memo.state
   pageSize.value = memo.size
 }
-const term = ref(String(route.query.term ?? memo.term))
+const term = ref(String(route.query.term ?? memo.term).trim())
 const market = ref(false)
 const items = useRead((ctx) =>
   list(
@@ -614,6 +615,7 @@ function clearRuns() {
             @keydown.enter="!$event.isComposing && searchAll()"
           /><button class="link" @click="searchAll">搜索</button>
         </div>
+        <PendingSearch :draft="search" :applied="term" />
         <div class="line">
           <AssetFilters
             v-model:state="scopeFilter"
@@ -660,7 +662,7 @@ function clearRuns() {
           </article>
         </div>
         <p v-if="!filtered?.length && !items.error.value" class="muted">
-          {{ items.busy.value ? '正在加载…' : '本页暂无匹配配置' }}
+          {{ items.busy.value ? '正在加载…' : offset ? '本页已没有配置，请返回上一页。' : '本页暂无匹配配置' }}
         </p>
         <nav class="row asset-pages" aria-label="配置分页" v-if="offset || (filtered?.length ?? 0) > pageSize">
           <button class="link" :disabled="items.busy.value || offset === 0" @click="changePage(offset - pageSize)">
