@@ -159,9 +159,11 @@ onUnmounted(() => {
           />
           <PermissionNotice v-else-if="denied" :scope="denied" :title="deniedTitle" />
           <RouterView v-else :key="identityVersion" v-slot="{ Component }">
-            <Transition name="route">
-              <component :is="Component" :key="route.path.startsWith('/work/') ? route.path : undefined" />
-            </Transition>
+            <component
+              :is="Component"
+              :key="route.path.startsWith('/work/') ? route.path : undefined"
+              class="route-page"
+            />
           </RouterView>
         </main>
       </div>
@@ -285,28 +287,15 @@ onUnmounted(() => {
   display: none;
 }
 
-/*
- * 路由切换过渡：淡入 + 轻微上移（仅 opacity/transform）。
- * 不用 mode="out-in"——它与 RouterView 的动态 <component :is> 组合在真实浏览器里
- * 会死锁（离场组件移除后入场组件永不挂载，表现为"点总览页面空白"）。
- * 改用同时进出的交叉淡入淡出；离场页绝对定位覆盖于上层淡出，不占文档流高度，
- * 从而避免两页纵向堆叠导致的高度跳动。
- */
-.route-enter-active {
-  transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
+/* 切页时同步移除旧视图，防止旧控件和标题覆盖工作标签。新视图保持原位淡入。 */
+@media (prefers-reduced-motion: no-preference) {
+  .route-page {
+    animation: route-arrival var(--dur-fast) var(--ease-out);
+  }
 }
-.route-leave-active {
-  position: absolute;
-  inset: 0;
-  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
-}
-.route-enter-from {
-  opacity: 0;
-  transform: translateY(6px);
-}
-.route-leave-to {
-  opacity: 0;
-  transform: translateY(6px);
+@keyframes route-arrival {
+  from { opacity: .8; }
+  to { opacity: 1; }
 }
 
 @media (max-width: 1023px) {

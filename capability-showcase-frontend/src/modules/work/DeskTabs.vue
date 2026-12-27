@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { hasOpenDialog } from '../../composables/useFocusTrap'
-import { computed, watch, nextTick, ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, watch, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { groups } from './menus'
 import { useWorkspacePermissions } from './permissions'
@@ -35,14 +35,12 @@ watch(
 const group = computed(() => groups.find((g) => g.items.some(([, path]) => path === route.path)))
 const current = computed(() => menus.value.find((m) => m.path === route.path))
 watch(
-  () => route.fullPath,
-  async (url) => {
-    if (!current.value) return
-    const t = tabs.value.find((t) => t.path === route.path)
+  [() => route.fullPath, current],
+  ([url, item]) => {
+    if (!item) return
+    const t = tabs.value.find((t) => t.path === item.path)
     if (t) t.url = url
-    else tabs.value.push({ ...current.value, url })
-    await nextTick()
-    bar.value?.querySelector('[aria-current=page]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    else tabs.value.push({ ...item, url })
   },
   { immediate: true },
 )
@@ -54,6 +52,28 @@ const visible = computed(() => [
   ),
   ...tabs.value.filter((t) => !prefs.fixed.includes(t.path)),
 ])
+// 仅平移标签栏。scrollIntoView 会连带滚动上层工作区，覆盖详情关闭后恢复的行位置。
+function alignTab() {
+  const rail = bar.value
+  const tab = rail?.querySelector<HTMLElement>('.active')
+  if (!rail || !tab || rail.scrollWidth <= rail.clientWidth) return
+  const left = rail.getBoundingClientRect().left + rail.clientLeft
+  const bounds = tab.getBoundingClientRect()
+  const delta = bounds.left < left ? bounds.left - left : Math.max(0, bounds.right - left - rail.clientWidth)
+  if (delta) rail.scrollLeft += delta
+}
+watch([() => route.path, visible], alignTab, { flush: 'post' })
+watch(bar, (rail, _, cleanup) => {
+  if (!rail) return
+  // 一帧内先放宽再缩回时，浏览器会把 scrollLeft 归零，观察器可能只收到相同的最终宽度。
+  window.addEventListener('resize', alignTab)
+  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(alignTab)
+  observer?.observe(rail)
+  cleanup(() => {
+    observer?.disconnect()
+    window.removeEventListener('resize', alignTab)
+  })
+})
 async function close(path: string) {
   if (path === route.path) {
     const index = visible.value.findIndex((tab) => tab.path === path)
