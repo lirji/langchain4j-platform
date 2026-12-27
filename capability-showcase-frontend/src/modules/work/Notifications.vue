@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from '../_shared/PageHeading.vue'
 import { usePageSize } from '../work/preferences'
 const listSize = usePageSize()
 import { watch, computed, ref } from 'vue'
@@ -44,16 +45,19 @@ const selected = computed(() =>
 const unread = computed(() => selected.value.filter((n) => !isRead(n.id)))
 const visible = computed(() => (onlyUnread.value ? unread.value : selected.value))
 const { items: pageItems, page, go } = usePagination(() => visible.value, listSize)
+function clearFilters() {
+  category.value = '全部'
+  keyword.value = ''
+  onlyUnread.value = false
+}
 const pageUnread = computed(() => pageItems.value.filter((n) => !isRead(n.id)))
 watch([onlyUnread, category, keyword], () => go(1))
 </script>
 <template>
   <div class="work">
-    <header class="line">
-      <h1>通知中心</h1>
-      <button class="btn btn--ghost" :disabled="busy || saving" @click="load">刷新</button
-      ><small>页面可见时每分钟更新</small>
-    </header>
+    <PageHeading icon="bell" title="通知中心" hint="页面可见时每分钟更新一次。">
+      <button class="btn btn--ghost" :disabled="busy || saving" @click="load">刷新</button>
+    </PageHeading>
     <section class="box stack">
       <nav class="work-tabs" aria-label="通知分类">
         <button v-for="f in filters" :key="f" :aria-pressed="category === f" @click="category = f">
@@ -71,7 +75,10 @@ watch([onlyUnread, category, keyword], () => go(1))
           {{ keyword || category === '全部' || visible.length > listSize ? '本页全部已读' : '本类全部已读' }}
         </button>
       </div>
-      <small>已读仅表示看过通知，需关注的事项仍需单独处理。</small>
+      <div class="line">
+        <small role="status">{{ data ? '匹配 ' + visible.length + ' 条。' : '' }}已读仅表示看过通知，需关注的事项仍需单独处理。</small>
+        <button v-if="keyword || onlyUnread || category !== '全部'" class="link" @click="clearFilters">清除筛选</button>
+      </div>
       <details>
         <summary>哪些通知需要关注？</summary>
         <p>
@@ -83,7 +90,7 @@ watch([onlyUnread, category, keyword], () => go(1))
       <p class="problem" v-for="issue in data?.issues" :key="issue">{{ issue }}</p>
       <p v-if="busy">正在读取…</p>
       <p v-else-if="data && !visible.length">当前没有匹配的通知</p>
-      <article class="line divider" v-for="n in pageItems" :key="n.id">
+      <article class="line divider" :class="{ unread: !isRead(n.id) }" v-for="n in pageItems" :key="n.id">
         <div class="notice">
           <small
             >{{

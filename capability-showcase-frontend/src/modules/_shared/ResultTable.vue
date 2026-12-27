@@ -33,6 +33,7 @@ const allCols = computed<string[]>(() => {
 })
 
 const cols = computed(() => allCols.value.filter((c, i) => !i || !hidden.value.includes(c)))
+const someChecked = computed(() => items.value.some((row) => selected.value.has(row)))
 const allChecked = computed(() => items.value.length > 0 && items.value.every((r) => selected.value.has(r)))
 function selectPage() {
   const on = !allChecked.value
@@ -55,8 +56,14 @@ const query = ref(''),
   sort = ref(''),
   direction = ref(1)
 function order(c: string) {
-  direction.value = sort.value === c ? -direction.value : 1
-  sort.value = c
+  if (sort.value !== c) {
+    sort.value = c
+    direction.value = 1
+  } else if (direction.value === 1) {
+    direction.value = -1
+  } else {
+    sort.value = ''
+  }
 }
 const results = computed(() => {
   const term = query.value.trim().toLowerCase()
@@ -199,7 +206,9 @@ function download(onlySelected = false) {
       <button type="button" class="btn btn--ghost" v-if="selected.size" @click="download(true)">
         导出已选 {{ selected.size }} 条
       </button>
-      <span role="status">{{ results.length }} / {{ rows.length }} 条</span>
+      <span role="status">{{ results.length }} / {{ rows.length }} 条{{ serverPage ? '（本页）' : '' }}</span>
+      <button v-if="selected.size" type="button" class="link" @click="selected.clear()">清空选择</button>
+      <button v-if="sort" type="button" class="link" @click="sort = ''">取消排序</button>
       <button v-if="query" class="btn btn--ghost" @click="query = ''">清除筛选</button>
       <button type="button" class="btn btn--ghost" :disabled="!results.length" @click="download()">
         导出筛选结果 JSON
@@ -215,7 +224,7 @@ function download(onlySelected = false) {
         <thead>
           <tr>
             <th class="rt__select">
-              <input type="checkbox" aria-label="选择本页" :checked="allChecked" @change="selectPage" />
+              <input type="checkbox" aria-label="选择本页" :checked="allChecked" :disabled="!items.length" :indeterminate="someChecked && !allChecked" @change="selectPage" />
             </th>
             <th
               v-for="c in cols"
@@ -225,7 +234,7 @@ function download(onlySelected = false) {
               :style="style(c)"
               :aria-sort="sort === c ? (direction === 1 ? 'ascending' : 'descending') : 'none'"
             >
-              <button type="button" class="rt__order" @click="order(c)">
+              <button type="button" class="rt__order" title="点击依次切换升序、降序和原始顺序" @click="order(c)">
                 {{ c
                 }}<span aria-hidden="true">{{
                   sort === c ? (direction === 1 ? ' ↑' : ' ↓') : ''
@@ -236,7 +245,7 @@ function download(onlySelected = false) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(row, i) in items" :key="i" class="rt__tr">
+          <tr v-for="(row, i) in items" :key="i" class="rt__tr" :class="{ marked: selected.has(row) }">
             <td class="rt__select">
               <input
                 type="checkbox"
@@ -256,7 +265,7 @@ function download(onlySelected = false) {
         </tbody>
       </table>
     </div>
-    <p v-if="!results.length" class="rt__empty">
+    <p v-if="!results.length" class="rt__empty" role="status">
       {{ query ? '已加载的数据中没有匹配结果，请修改或清除筛选。' : '暂无数据' }}
     </p>
     <Drawer v-if="detail" title="记录详情" @close="detail = undefined"

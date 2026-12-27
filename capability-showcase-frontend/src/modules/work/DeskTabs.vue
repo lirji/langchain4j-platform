@@ -8,6 +8,27 @@ const route = useRoute(),
   prefs = usePreferences()
 const tabs = ref<{ path: string; url: string; label: string }[]>([])
 const bar = ref<HTMLElement>()
+const menu = ref<HTMLDetailsElement>()
+function dismiss(focus = false) {
+  if (!menu.value?.open) return
+  menu.value.open = false
+  if (focus) menu.value.querySelector('summary')?.focus()
+}
+function pinCurrent() {
+  toggle(prefs.fixed, route.path)
+  dismiss(true)
+}
+function closeOthers() {
+  tabs.value = tabs.value.filter((t) => t.path === route.path)
+  dismiss(true)
+}
+function outside(event: Event) {
+  if (!menu.value?.contains(event.target as Node)) dismiss()
+}
+watch(
+  () => route.fullPath,
+  () => dismiss(),
+)
 const group = computed(() => groups.find((g) => g.items.some(([, path]) => path === route.path)))
 const current = computed(() => menus.find((m) => m.path === route.path))
 watch(
@@ -32,13 +53,18 @@ const visible = computed(() => [
 ])
 async function close(path: string) {
   if (path === route.path) {
-    const dest = visible.value.filter((t) => t.path !== path).at(-1)?.url ?? '/'
+    const index = visible.value.findIndex((tab) => tab.path === path)
+    const dest = visible.value[index + 1]?.url ?? visible.value[index - 1]?.url ?? '/'
     if (await router.push(dest)) return
   }
   tabs.value = tabs.value.filter((t) => t.path !== path)
 }
 function shortcut(e: KeyboardEvent) {
   if (
+    e.isComposing ||
+    e.defaultPrevented ||
+    e.shiftKey ||
+    (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]') ||
     !e.altKey ||
     e.ctrlKey ||
     e.metaKey ||
@@ -48,12 +74,20 @@ function shortcut(e: KeyboardEvent) {
     return
   const list = visible.value,
     i = list.findIndex((t) => t.path === route.path)
-  if (!list.length) return
+  if (!list.length || i < 0) return
   e.preventDefault()
   void router.push(list[(i + (e.key === '[' ? -1 : 1) + list.length) % list.length].url)
 }
-onMounted(() => window.addEventListener('keydown', shortcut))
-onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
+onMounted(() => {
+  window.addEventListener('keydown', shortcut)
+  document.addEventListener('pointerdown', outside)
+  document.addEventListener('focusin', outside)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', shortcut)
+  document.removeEventListener('pointerdown', outside)
+  document.removeEventListener('focusin', outside)
+})
 </script>
 <template>
   <div class="desk-tabs" v-if="visible.length">
@@ -70,15 +104,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
         </button></span
       >
     </nav>
-    <details v-if="current">
+    <details v-if="current" ref="menu" @keydown.esc.prevent.stop="dismiss(true)">
       <summary aria-label="管理标签">···</summary>
       <div>
         <small>{{ group?.name }} / {{ current.label }}</small>
-        <button @click="toggle(prefs.fixed, route.path)">
+        <button @click="pinCurrent">
           {{ prefs.fixed.includes(route.path) ? '取消固定' : '固定当前标签' }}
         </button>
-        <button @click="tabs = tabs.filter((t) => t.path === route.path)">关闭其他未固定标签</button>
+        <button @click="closeOthers">
+          关闭其他未固定标签
+        </button>
         <small>Alt + [ 或 ] 切换</small>
+        <small>Alt + J 打开本页目录</small>
       </div>
     </details>
   </div>

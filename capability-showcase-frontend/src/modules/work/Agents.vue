@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from '../_shared/PageHeading.vue'
 import PagedList from '../_shared/PagedList.vue'
 import {pageSize} from '../_shared/pagination'
 import { computed, ref } from 'vue'
@@ -146,13 +147,9 @@ function turnPage(delta: number) {
 </script>
 <template>
   <div class="work">
-    <header class="line">
-      <div>
-        <h1>我的智能体</h1>
-        <p class="muted">个人目标模板 · 提示词作为用户目标前缀，沿用平台模型和当前账号工具权限。</p>
-      </div>
+    <PageHeading icon="agent" title="我的智能体" hint="个人目标模板 · 提示词作为用户目标前缀，沿用平台模型和当前账号工具权限。">
       <RouterLink to="/m/agent">高级编排与调试 →</RouterLink>
-    </header>
+    </PageHeading>
     <p v-if="!allowed" class="problem">当前账号缺少 agent 权限</p>
     <div v-else class="studio">
       <section class="box">

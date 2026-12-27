@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDesk } from './work/desk'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -9,8 +10,8 @@ import StatCard from '../components/common/StatCard.vue'
 const catalog = useCatalogStore()
 const { catalog: cat, modules, allCapabilities, liveTools } = storeToRefs(catalog)
 
-const keyword = ref('')
-const state = ref<CapabilityState | ''>('')
+const keyword = useDesk('developer.keyword', () => ref(''))
+const state = useDesk('developer.state', () => ref<CapabilityState | ''>(''))
 const matches = computed(() => {
   const q = keyword.value.trim().toLowerCase()
   return modules.value.map(m => {

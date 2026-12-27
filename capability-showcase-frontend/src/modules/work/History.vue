@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from '../_shared/PageHeading.vue'
 import { computed, watch } from 'vue'
 import { pageSize } from '../_shared/pagination'
 import FlowReceipt from './FlowReceipt.vue'
@@ -40,11 +41,10 @@ const records = computed(
 </script>
 <template>
   <div class="work">
-    <header class="line">
-      <h1>流程记录</h1>
+    <PageHeading icon="review" title="流程记录" hint="查看流程进度，打开记录核对申请与审批结果。">
       <RouterLink v-if="canApprove" to="/work/approvals">审批待办</RouterLink
       ><RouterLink v-else to="/work/access">查看我的权限</RouterLink>
-    </header>
+    </PageHeading>
     <p v-if="reviewed && !canApprove" class="box problem">当前账号无权查阅已审批记录。下方仅显示本人申请。</p>
     <template v-else-if="id">
       <FlowReceipt :key="String(handled) + id" :id="id" :handled="handled" />

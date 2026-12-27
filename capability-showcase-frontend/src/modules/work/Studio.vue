@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from '../_shared/PageHeading.vue'
 import { useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
 import PagedList from '../_shared/PagedList.vue'
@@ -159,6 +160,11 @@ function changes(a: Asset, b: Asset) {
     .map((k) => ({ key: k, from: old[k], to: next[k] }))
 }
 const filtered = items.data
+function retryFailedReads() {
+  if (catalog.error.value) void catalog.load()
+  if (items.error.value) void items.load()
+  if (plugins.error.value) void plugins.load()
+}
 const permitted = computed(() => props.kind !== 'route' || catalog.data.value?.admin)
 const valid = computed(
   () =>
@@ -489,25 +495,28 @@ function clearRuns() {
 </script>
 <template>
   <div class="work">
-    <header class="line">
-      <h1>{{ title }}</h1>
+    <PageHeading :icon="kind === 'route' ? 'pulse' : kind === 'prompt' ? 'chat' : kind === 'app' ? 'channel' : 'agent'" :title="title">
+      <template #hint>
+        <p class="muted" v-if="kind === 'route'">
+          通过已部署的 LiteLLM
+          供应商别名路由。每分钟限额按租户和路由共享，主模型限流或服务错误时可切换备用模型。工具调用不自动重放。
+        </p>
+        <p v-else-if="kind === 'app'" class="muted">
+          绑定已发布的智能体。新发布时锁定智能体、路由及知识集合版本，变更后需重新发布，同时校验用户和应用密钥。
+        </p>
+        <p v-else-if="kind === 'prompt'" class="muted">
+          使用同一个问题比较两个已保存的提示词版本。每次比较会请求模型两次。
+        </p>
+        <p v-else class="muted">配置模型、知识集合和工具。草稿只对自己可见；共享前请检查提示词，不要填写凭据。</p>
+      </template>
       <RouterLink v-if="kind === 'app'" to="/work/studio">配置智能体 →</RouterLink>
       <RouterLink v-if="kind === 'agent'" to="/work/models">管理模型路由 →</RouterLink>
-    </header>
-    <p class="muted" v-if="kind === 'route'">
-      通过已部署的 LiteLLM
-      供应商别名路由。每分钟限额按租户和路由共享，主模型限流或服务错误时可切换备用模型。工具调用不自动重放。
-    </p>
-    <p v-else-if="kind === 'app'" class="muted">
-      绑定已发布的智能体。新发布时锁定智能体、路由及知识集合版本，变更后需重新发布，同时校验用户和应用密钥。
-    </p>
-    <p v-else-if="kind === 'prompt'" class="muted">
-      使用同一个问题比较两个已保存的提示词版本。每次比较会请求模型两次。
-    </p>
-    <p v-else class="muted">配置模型、知识集合和工具。草稿只对自己可见；共享前请检查提示词，不要填写凭据。</p>
-    <p v-if="catalog.error.value || items.error.value || plugins.error.value" class="problem">
+    </PageHeading>
+    <div v-if="catalog.error.value || items.error.value || plugins.error.value" class="line problem" role="alert">
       {{ catalog.error.value || items.error.value || plugins.error.value }}
-    </p>
+      <RouterLink v-if="!session.hasCredential" :to="{ path: '/login', query: { redirect: route.fullPath } }">前往登录</RouterLink>
+      <button v-else class="link" :disabled="busy" @click="retryFailedReads">重新加载失败项</button>
+    </div>
     <ModelDuel v-if="kind === 'route' || kind === 'prompt'" />
     <details v-if="backups.length" class="box">
       <summary>本次会话自动暂存 · {{ backups.length }} 份</summary>

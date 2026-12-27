@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { beijingTime } from '../../utils/beijingTime'
+import PageHeading from '../_shared/PageHeading.vue'
 import PagedList from '../_shared/PagedList.vue'
 import { computed, watch, ref, onMounted, onUnmounted } from 'vue'
 import { alarmThreshold, inAlarm } from './alerts'
@@ -101,7 +103,7 @@ const report = useRead(async (ctx) => {
     } catch (e) {
       problem = humanizeError(e)
     }
-  return { checks, models, problem, at: new Date().toLocaleTimeString() }
+  return { checks, models, problem, at: beijingTime(Date.now()) }
 })
 function needsAttention(c: Check) {
   return !['可访问', '已配置', '已发布'].includes(c.state)
@@ -139,16 +141,17 @@ onUnmounted(() => clearInterval(timer))
 </script>
 <template>
   <div class="work">
-    <header class="line">
-      <h1>接入与运行检查</h1>
+    <PageHeading icon="pulse" title="接入与运行检查">
+      <template #hint>
+        <p class="muted">
+          按当前账号读取业务接口，不调用模型。耗时含网络往返。按模型路由、智能体、应用的顺序发布。
+        </p>
+      </template>
       <div class="row">
         <label><input type="checkbox" v-model="auto" /> 每分钟刷新</label
         ><button class="btn btn--ghost" :disabled="report.busy.value" @click="report.load">重新检查</button>
       </div>
-    </header>
-    <p class="muted">
-      按当前账号读取业务接口，不调用模型。耗时含网络往返。按模型路由、智能体、应用的顺序发布。
-    </p>
+    </PageHeading>
     <p v-if="report.busy.value" role="status">正在检查…</p>
     <p v-if="report.error.value" class="problem">{{ report.error.value }}</p>
     <template v-if="report.data.value">

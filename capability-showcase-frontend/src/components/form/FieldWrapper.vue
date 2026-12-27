@@ -31,7 +31,7 @@ const IN_LABEL: Record<ParamIn, string> = {
 
     <slot />
 
-    <p v-if="help && !error" class="field__help">{{ help }}</p>
+    <p v-if="help && !error" :id="`${fieldId}-help`" class="field__help">{{ help }}</p>
     <p v-if="error" :id="`${fieldId}-error`" class="field__error" role="alert">{{ error }}</p>
   </div>
 </template>

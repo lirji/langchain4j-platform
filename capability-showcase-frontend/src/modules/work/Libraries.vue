@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from '../_shared/PageHeading.vue'
 import { useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
 import PagedList from '../_shared/PagedList.vue'
@@ -350,11 +351,7 @@ function loadVersions() {
         </article>
       </div></Drawer
     >
-    <header class="line">
-      <div>
-        <h1>知识库管理</h1>
-        <p class="muted">将相关文档整理为集合，测试检索效果后再共享给团队。</p>
-      </div>
+    <PageHeading icon="rag" title="知识库管理" hint="将相关文档整理为集合，测试检索效果后再共享给团队。">
       <div class="row">
         <RouterLink to="/work/review">文档版本对比与回滚</RouterLink
         ><RouterLink to="/m/rag/rag.documents.list">文档管理</RouterLink
@@ -364,7 +361,7 @@ function loadVersions() {
         </button>
         <button class="btn btn--primary" :disabled="busy" @click="openCollection()">新建集合</button>
       </div>
-    </header>
+    </PageHeading>
     <section v-show="listing" class="box stack">
       <div class="line">
         <h2>文档集合</h2>

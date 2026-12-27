@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Brand from '../common/Brand.vue'
+import PageOutline from './PageOutline.vue'
 import WorkHelp from '../../modules/work/WorkHelp.vue'
 import NoticeBell from "../../modules/work/NoticeBell.vue"
 import { computed, onMounted, onUnmounted, ref } from 'vue'
@@ -14,6 +15,7 @@ import { useHistoryStore } from '../../stores/history'
 import { useIsDesktop } from '../../composables/useIsDesktop'
 import { CATALOG_URL } from '../../config'
 
+const outline = ref<InstanceType<typeof PageOutline>>()
 const ui = useUiStore()
 const history = useHistoryStore()
 const { isDesktop } = useIsDesktop()
@@ -99,6 +101,10 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
         ⋯
       </button>
       <div v-if="moreOpen" class="header__pop" role="menu">
+        <button type="button" role="menuitem" class="header__pop-item" aria-keyshortcuts="Alt+J"
+          @click="dismissMore(); outline?.open()">
+          <NavModuleIcon name="tasks" /> 本页目录 <kbd>Alt J</kbd>
+        </button>
         <WorkHelp/>
         <div class="header__pop-item header__pop-item--static mobile-theme"><span>主题</span><ThemeToggle /></div>
         <button
@@ -134,6 +140,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
         </button>
       </div>
     </div>
+    <Teleport to="body"><PageOutline ref="outline" /></Teleport>
   </header>
 </template>
 

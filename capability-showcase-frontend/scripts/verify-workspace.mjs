@@ -114,6 +114,11 @@ try {
         answer: { model: path.split('/').at(-1), elapsed: 320, input: 14, output: 70, reply: '模拟回答' },
         usd: null,
       })
+    if (path.endsWith('/workspace/plugins') && request.method() === 'GET')
+      return reply([
+        { id: 'search', name: '知识检索', enabled: true, available: true, description: '查找团队文档' },
+        { id: 'mcp', name: '工具连接', enabled: false, available: false, description: '外部工具' },
+      ])
     if (path.endsWith('/catalog')) return reply({ admin: true, models: ['demo'], rag: true, mcp: false })
     if (request.method() === 'PUT' && path.includes('/workspace/assets/')) {
       const data = request.postDataJSON()
@@ -296,6 +301,18 @@ try {
       useSessionStore().setApiKey('test-fixture')
     })
   }
+  await open('plugins')
+  await page.getByLabel('搜索插件').fill('团队')
+  await page.getByText('匹配 1 / 2 个插件').waitFor()
+  await page.getByLabel('插件状态').selectOption({ label: '服务未配置' })
+  await page.getByText(/没有匹配的插件/).waitFor()
+  await page.getByRole('button', { name: '重置', exact: true }).click()
+  await page.getByText('匹配 2 / 2 个插件').waitFor()
+  if (process.env.REPORT_SHOTS) await page.screenshot({ path: process.env.REPORT_SHOTS + '/plugins.png' })
+  await page.keyboard.press('Alt+j')
+  await page.getByLabel('搜索本页标题').fill('工具连接')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.activeElement?.textContent === '工具连接')
   await open('notifications')
   await page.locator('#sidenav-filter').fill('审批')
   await page.locator('a[href="/work/approvals"]').first().waitFor()
@@ -317,9 +334,11 @@ try {
   await page.getByText('使用帮助', { exact: true }).click()
   await page.getByRole('dialog', { name: '使用帮助' }).waitFor()
   await page.getByText('关闭详情', { exact: true }).click()
-  await page.locator('.theme-toggle').click()
+  if (await page.getByRole('menu').isHidden()) await menu.click()
+  await page.locator('.mobile-theme .theme-toggle').click()
   await page.getByRole('button', { name: /当前主题 深色/ }).waitFor()
   assert(await page.locator('.header').evaluate((e) => e.scrollWidth <= e.clientWidth))
+  await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByText('偏好设置').click()
   await page.getByRole('dialog', { name: '工作台偏好' }).getByLabel('每页条数').selectOption('20')
@@ -327,7 +346,7 @@ try {
   await page.locator('.bell>button').click()
   await page.locator('.pop').getByText('查看全部通知 →').waitFor()
   await page.keyboard.press('Escape')
-  await page.locator('.shortcuts a[href="/work/notifications"]').click()
+  await page.locator('.launchpad a[href="/work/notifications"]').click()
   await page.getByRole('button', { name: '需关注' }).click()
   await page.locator('a[href="/work/operations#department"]').first().click()
   await page.waitForFunction(() => document.activeElement?.id === 'department')
@@ -634,7 +653,7 @@ try {
   await open('studio')
   await page.locator('.desk-tabs summary').click()
   await page.getByText('固定当前标签', { exact: true }).click()
-  await page.locator('.desk-tabs summary').click()
+  assert.equal(await page.locator('.desk-tabs details').evaluate((el) => el.open), false)
   await page.getByText('管理模型路由 →').click()
   await page.locator('.duel summary').click()
   await page.locator('.duel select').nth(0).selectOption('r1')

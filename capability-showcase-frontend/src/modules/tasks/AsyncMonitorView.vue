@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { beijingTime } from '../../utils/beijingTime'
 /**
  * Async Monitor —— 通用任务中心工作台（module=tasks）。
  *
@@ -56,7 +57,7 @@ const refreshSeqs = new Map<string, number>()
 const MAX_TASK_EVENTS = 2000
 
 function nowStr(): string {
-  return new Date().toLocaleTimeString()
+  return beijingTime(Date.now())
 }
 
 function upsert(id: string, patch: Partial<TrackedTask>): TrackedTask {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NavModuleIcon from './navigation/NavModuleIcon.vue'
 import { computed } from 'vue'
 import { useCatalogStore } from '../../stores/catalog'
 import type { CapabilityState } from '../../types/catalog'
@@ -49,12 +50,15 @@ const segments = computed(() =>
   <header v-if="mod" class="mh">
     <div class="mh__top">
       <div class="mh__intro">
-        <h1 class="mh__title">{{ mod.title }}</h1>
+        <h1 class="mh__title">
+          <span class="module-symbol" aria-hidden="true"><NavModuleIcon :name="moduleId" /></span>
+          {{ mod.title }}
+        </h1>
         <p class="mh__desc">{{ mod.description }}</p>
         <div class="mh__meta">
-          <span class="mh__meta-item"><span aria-hidden="true">⬡</span> {{ mod.service }}</span>
+          <span class="mh__meta-item">服务 {{ mod.service }}</span>
           <span class="mh__meta-sep" aria-hidden="true">·</span>
-          <span class="mh__meta-item">{{ total }} 能力</span>
+          <span class="mh__meta-item">{{ total }} 项能力</span>
           <span class="mh__meta-sep" aria-hidden="true">·</span>
           <span class="mh__meta-item mh__prio" :data-prio="mod.priority">{{ mod.priority }}</span>
         </div>

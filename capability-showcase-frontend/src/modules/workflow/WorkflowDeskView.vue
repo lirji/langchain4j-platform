@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { beijingTime } from '../../utils/beijingTime'
+import PageHeading from "../_shared/PageHeading.vue"
 import Drawer from '../work/Drawer.vue'
 import {useConfirmation} from '../work/confirmation'
 const ask=useConfirmation()
@@ -180,7 +182,7 @@ function onStartResult(payload: { cap: Capability; data: unknown; status: number
     status: asStr(o.status),
     reply: asStr(o.reply),
     deduplicated: o.deduplicated === true,
-    at: new Date().toLocaleTimeString(),
+    at: beijingTime(Date.now()),
   })
 }
 
@@ -307,6 +309,10 @@ const approveScopeHint = computed(() => {
   <!-- 工作台着陆：发起 → 待办工作台(主从) → 实例 → 危险区 -->
   <div v-else class="wf" :class="{ 'wf--inbox': inboxOnly }">
     <ModuleHeader v-if="!inboxOnly" :module-id="moduleId" />
+    <PageHeading v-else icon="review" title="审批待办" hint="核对申请内容和认领人，再决定如何处理。">
+      <RouterLink to="/work/history">流程记录</RouterLink>
+      <RouterLink to="/work/access">查看我的权限</RouterLink>
+    </PageHeading>
 
     <!-- ① 发起退款流程（可折叠） -->
     <WorkbenchSection
@@ -371,8 +377,8 @@ const approveScopeHint = computed(() => {
     <!-- ② 待办清单（主从工作台：左列表 / 右详情+审批动作） -->
     <WorkbenchSection
       v-if="tasksListCap"
-      :title="inboxOnly ? '审批待办' : '② 待办清单'"
-      subtitle="选择待办，核对申请摘要与认领人，再提交审批意见。认领用于分工，其他有审批权限的成员仍可处理。"
+      :title="inboxOnly ? '待处理申请' : '② 待办清单'"
+      subtitle="认领用于分工，其他有审批权限的成员仍可处理。"
     >
       <template #actions>
         <button type="button" class="btn btn--primary" :disabled="!canAct" @click="refreshInbox">
@@ -380,10 +386,6 @@ const approveScopeHint = computed(() => {
         </button>
       </template>
       <template #notice>
-        <div v-if="inboxOnly" class="wf__row-actions">
-          <RouterLink to="/work/history">流程记录</RouterLink>
-          <RouterLink to="/work/access">查看我的权限</RouterLink>
-        </div>
         <InfoNote v-if="denied" tone="warning">{{ listGate?.reason || '当前身份无审批权限。' }} 如需处理，请联系组织管理员。</InfoNote>
         <InfoNote v-else-if="!inboxOnly" tone="warning">
           审批需要 <strong>{{ approveScopeHint }}</strong> 权限。仅处理当前租户的申请。

@@ -169,7 +169,7 @@ function refresh() {
 }
 </script>
 <template>
-  <div class="work desk">
+  <div class="work desk" :class="{ connected: session.hasCredential }">
     <header class="work-horizon">
       <Ridge />
       <div class="horizon-copy">
@@ -191,7 +191,7 @@ function refresh() {
     <Personalize v-if="settings" @close="settings = false" />
     <template v-if="session.hasCredential">
       <section class="tiles" aria-label="工作概览">
-        <div v-for="c in cards" :key="c.label" class="box tile" :data-tone="c.tone">
+        <div v-for="c in cards" :key="c.label" class="box tile" :class="{ actionable: c.value != null }" :data-tone="c.tone">
           <div>
             <span>{{ c.label }}</span>
             <RouterLink
@@ -204,7 +204,7 @@ function refresh() {
             <small v-else-if="c.source.busy.value">加载中…</small>
             <button v-else class="link" @click="c.source.load">重新加载</button>
           </div>
-          <span class="symbol"><Icon :name="c.icon" /></span>
+          <span class="symbol" aria-hidden="true"><Icon :name="c.icon" /></span>
         </div>
       </section>
       <div class="alert-strip" v-if="alerts.length">

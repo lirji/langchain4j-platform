@@ -206,3 +206,22 @@ describe('LoginView', () => {
     expect(start).not.toHaveBeenCalled()
   })
 })
+
+it('唯一组织只预填，不自动登录，连续点击只发起一次跳转', async () => {
+  cfgState.oidcEnabled = true
+  const start = vi.spyOn(useAuthStore(), 'startOidcLogin').mockResolvedValue()
+  const wrapper = await mountLogin('/login')
+  expect(wrapper.get<HTMLInputElement>('#login-tenant').element.value).toBe('acme')
+  expect(start).not.toHaveBeenCalled()
+  await wrapper.get('.lp-btn--casdoor').trigger('click')
+  await wrapper.get('#login-tenant').trigger('keyup.enter')
+  expect(start).toHaveBeenCalledTimes(1)
+})
+
+it('有多个组织时保留用户选择，不默认进入第一个租户', async () => {
+  cfgState.oidcEnabled = true
+  cfgState.tenants = ['acme', 'globex']
+  const wrapper = await mountLogin('/login')
+  expect(wrapper.get<HTMLInputElement>('#login-tenant').element.value).toBe('')
+  expect(wrapper.findAll('#tenant-options option')).toHaveLength(2)
+})

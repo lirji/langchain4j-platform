@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{
-  fieldId: string
+  descriptionId?: string; fieldId: string
   options: string[]
   required?: boolean
   invalid?: boolean
@@ -10,7 +10,7 @@ const model = defineModel<unknown>()
 
 <template>
   <select
-    :id="fieldId"
+    :id="fieldId" :aria-describedby="descriptionId"
     class="form-control"
     :value="(model as string) ?? ''"
     :aria-invalid="invalid || undefined"

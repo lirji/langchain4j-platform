@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from '../_shared/PageHeading.vue'
 import { useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
 import { usePageSize } from './preferences'
@@ -261,7 +262,8 @@ async function commit() {
 </script>
 <template>
   <div class="work">
-    <h1>账号与权限</h1>
+    <PageHeading icon="workflow" title="账号与权限" hint="查看当前账号的访问范围，核对角色和权限来源。">
+    </PageHeading>
     <nav class="work-tabs" aria-label="权限管理" v-if="identity?.scopes.includes('role-admin')">
       <button :aria-pressed="personal" :disabled="writing" @click="personal = true">本人权限</button>
       <button

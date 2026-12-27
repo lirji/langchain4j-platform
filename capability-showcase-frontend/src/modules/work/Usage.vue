@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from '../_shared/PageHeading.vue'
 import { computed, ref } from 'vue'
 import { useRead } from './read'
 import { governanceJson } from '../../api/governanceTransport'
@@ -39,10 +40,9 @@ const calls = computed(() =>
 </script>
 <template>
   <div class="work">
-    <div class="line">
-      <h1>用量与费用</h1>
+    <PageHeading icon="pulse" title="用量与费用" hint="查看当日消耗、预算和计量状态。">
       <button v-if="allowed" class="btn btn--ghost" :disabled="busy" @click="load">刷新用量</button>
-    </div>
+    </PageHeading>
     <section class="box stack">
       <div class="line">
         <h2>租户日用量</h2>
@@ -53,12 +53,12 @@ const calls = computed(() =>
       <p v-else-if="busy">正在查询计量服务…</p>
       <template v-else-if="data">
         <p class="muted">{{ data.tenant }} · {{ data.day }} · {{ data.timezone }}</p>
-        <div class="line">
+        <div class="line token-balance">
           <strong>已用 Token</strong><span>{{ data.used?.toLocaleString() ?? '未启用计量' }}</span>
         </div>
         <progress
           v-if="data.used != null && data.budget > 0"
-          style="width: 100%"
+          class="budget-meter" :class="{ reached: data.used >= data.budget }"
           :max="data.budget"
           :value="data.used"
           aria-label="预算使用量"

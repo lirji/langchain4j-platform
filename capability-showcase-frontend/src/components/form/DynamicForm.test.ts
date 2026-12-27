@@ -118,3 +118,23 @@ describe('请求装配', () => {
     expect(fd.get('message')).toBeNull()
   })
 })
+
+it('帮助和校验错误关联输入框，校验失败时聚焦第一个无效字段', async () => {
+  const wrapper = mount(DynamicForm, {
+    attachTo: document.body,
+    props: { params: [{ name: 'q', in: 'body', type: 'text', required: true, label: '查询', help: '输入问题' }] },
+  })
+  try {
+    const input = wrapper.get('textarea')
+    const description = () => document.getElementById(input.attributes('aria-describedby') ?? '')
+    expect(description()?.textContent).toBe('输入问题')
+    wrapper.vm.validate()
+    await wrapper.vm.$nextTick()
+    expect(document.activeElement).toBe(input.element)
+    expect(description()?.getAttribute('role')).toBe('alert')
+    await input.setValue('查询示例')
+    expect(description()?.textContent).toBe('输入问题')
+  } finally {
+    wrapper.unmount()
+  }
+})

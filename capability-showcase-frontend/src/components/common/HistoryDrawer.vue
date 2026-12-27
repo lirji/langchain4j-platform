@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { beijingTime } from '../../utils/beijingTime'
 import PagedList from '../../modules/_shared/PagedList.vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -33,7 +34,7 @@ const filtered = computed<HistoryEntry[]>(() => {
 
 function fmtTime(at: number): string {
   try {
-    return new Date(at).toLocaleTimeString()
+    return beijingTime(at)
   } catch {
     return ''
   }

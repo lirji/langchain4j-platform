@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../_shared/PageHeading.vue"
 import PagedList from '../_shared/PagedList.vue'
 /**
  * RAG Workspace：异步入库、任务恢复、文档与检索来源纵向工作台。
@@ -568,7 +569,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
   <!-- 按上传、任务、文档和检索组织；深链只展示对应任务。 -->
   <div v-else class="rag" :class="{ dedicated: capId }">
     <ModuleHeader v-if="!capId" :module-id="moduleId" />
-    <header v-else class="rag__page-heading"><h1>{{ PAGE_TITLES[capId] }}</h1><p>{{ PAGE_HINTS[capId] }}</p></header>
+    <PageHeading v-else class="rag__page-heading" :icon="capId.includes('upload') ? 'upload' : 'rag'" :title="PAGE_TITLES[capId]" :hint="PAGE_HINTS[capId]" />
 
     <nav class="rag__nav" aria-label="知识库功能">
       <RouterLink to="/work/libraries">文档集合</RouterLink>

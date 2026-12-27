@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, watch, nextTick } from 'vue'
 import type { ParamSpec } from '../../types/catalog'
 import { validateParams, type FormValues } from '../../utils/validation'
 import FieldWrapper from './FieldWrapper.vue'
@@ -41,6 +41,7 @@ function setField(name: string, value: unknown): void {
   }
 }
 
+const form = ref<HTMLFormElement>()
 function fieldId(p: ParamSpec): string {
   return `${props.idPrefix ?? 'f'}-${p.name}`
 }
@@ -48,6 +49,12 @@ function fieldId(p: ParamSpec): string {
 /** 供父组件在提交前调用；返回错误映射（空则通过）。 */
 function validate(): Record<string, string> {
   errors.value = validateParams(props.params, model.value)
+  if (Object.keys(errors.value).length) {
+    void nextTick(() => {
+      const field = form.value?.querySelector('.field--error')
+      field?.querySelector<HTMLElement>('input:not([type=file]), textarea, select, .dropzone')?.focus()
+    })
+  }
   return errors.value
 }
 
@@ -55,7 +62,7 @@ defineExpose({ validate })
 </script>
 
 <template>
-  <form class="dynform" novalidate @submit.prevent>
+  <form ref="form" class="dynform" novalidate @submit.prevent>
     <p v-if="!params.length" class="dynform__none">该能力无需参数，可直接执行。</p>
 
     <FieldWrapper
@@ -71,6 +78,7 @@ defineExpose({ validate })
       <TextField
         v-if="p.type === 'text'"
         :field-id="fieldId(p)"
+        :description-id="errors[p.name] ? fieldId(p) + '-error' : p.help ? fieldId(p) + '-help' : undefined"
         :placeholder="p.placeholder"
         :maxlength="p.maxLength"
         :invalid="!!errors[p.name]"
@@ -80,6 +88,7 @@ defineExpose({ validate })
       <NumberField
         v-else-if="p.type === 'number' || p.type === 'integer'"
         :field-id="fieldId(p)"
+        :description-id="errors[p.name] ? fieldId(p) + '-error' : p.help ? fieldId(p) + '-help' : undefined"
         :placeholder="p.placeholder"
         :min="p.min"
         :max="p.max"
@@ -91,12 +100,14 @@ defineExpose({ validate })
       <BooleanField
         v-else-if="p.type === 'boolean'"
         :field-id="fieldId(p)"
+        :description-id="errors[p.name] ? fieldId(p) + '-error' : p.help ? fieldId(p) + '-help' : undefined"
         :model-value="model[p.name]"
         @update:model-value="setField(p.name, $event)"
       />
       <SelectField
         v-else-if="p.type === 'select'"
         :field-id="fieldId(p)"
+        :description-id="errors[p.name] ? fieldId(p) + '-error' : p.help ? fieldId(p) + '-help' : undefined"
         :options="p.enumValues ?? []"
         :required="p.required"
         :invalid="!!errors[p.name]"
@@ -106,6 +117,7 @@ defineExpose({ validate })
       <FileField
         v-else-if="p.type === 'file'"
         :field-id="fieldId(p)"
+        :description-id="errors[p.name] ? fieldId(p) + '-error' : p.help ? fieldId(p) + '-help' : undefined"
         :accept="p.accept"
         :invalid="!!errors[p.name]"
         :model-value="model[p.name]"
@@ -114,6 +126,7 @@ defineExpose({ validate })
       <JsonField
         v-else-if="p.type === 'json' || p.type === 'array' || p.type === 'object'"
         :field-id="fieldId(p)"
+        :description-id="errors[p.name] ? fieldId(p) + '-error' : p.help ? fieldId(p) + '-help' : undefined"
         :placeholder="p.placeholder"
         :invalid="!!errors[p.name]"
         :model-value="model[p.name]"
@@ -122,6 +135,7 @@ defineExpose({ validate })
       <StringField
         v-else
         :field-id="fieldId(p)"
+        :description-id="errors[p.name] ? fieldId(p) + '-error' : p.help ? fieldId(p) + '-help' : undefined"
         :placeholder="p.placeholder"
         :maxlength="p.maxLength"
         :invalid="!!errors[p.name]"

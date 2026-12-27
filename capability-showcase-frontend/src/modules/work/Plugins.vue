@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import PageHeading from '../_shared/PageHeading.vue'
 import { useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
 import PagedList from '../_shared/PagedList.vue'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useDesk } from './desk'
 import { governanceJson } from '../../api/governanceTransport'
 import { humanizeError } from '../../api/errors'
 import { useSessionStore } from '../../stores/session'
@@ -23,6 +25,28 @@ const submitting = ref(false),
   msg = ref(''),
   session = useSessionStore(),
   req = useAbortable()
+const term = useDesk('plugins.term', () => ref(''))
+const availability = useDesk('plugins.availability', () => ref(''))
+function state(plugin: Plugin) {
+  return !plugin.available ? '服务未配置' : plugin.enabled ? '已启用' : '已停用'
+}
+const results = computed(() => {
+  const query = term.value.trim().toLowerCase()
+  return (data.value ?? []).filter(
+    (plugin) =>
+      (!availability.value || availability.value === state(plugin)) &&
+      [plugin.id, plugin.name, plugin.description].some((value) => value?.toLowerCase().includes(query)),
+  )
+})
+function clearFilters() {
+  term.value = ''
+  availability.value = ''
+}
+function refresh() {
+  msg.value = ''
+  void catalog.load()
+  void load()
+}
 async function toggle(p: Plugin) {
   if (
     submitting.value ||
@@ -48,23 +72,60 @@ async function toggle(p: Plugin) {
 </script>
 <template>
   <div class="work">
-    <header class="line">
-      <h1>插件市场</h1>
-      <button class="btn btn--ghost" :disabled="busy || submitting" @click="load">刷新</button>
-    </header>
-    <p class="muted">展示平台登记的工具。租户管理员可控制本工作台的智能体工具绑定，不影响其他业务接口。</p>
+    <PageHeading icon="channel" title="插件市场">
+      <template #hint>
+        <p class="muted">
+          展示平台登记的工具。租户管理员可控制本工作台的智能体工具绑定，不影响其他业务接口。
+        </p>
+      </template>
+      <button class="btn btn--ghost" :disabled="busy || submitting" @click="refresh">刷新</button>
+    </PageHeading>
     <p v-if="error || msg || catalog.error.value" class="problem">
       {{ error || msg || catalog.error.value }}
     </p>
-    <PagedList :rows="data ?? []" label="插件" v-slot="{ items: subset }"
+    <p v-if="busy" class="skeleton" role="status">正在读取插件…</p>
+    <div v-else-if="data" class="box stack">
+      <div class="row toolbar">
+        <input v-model="term" type="search" aria-label="搜索插件" placeholder="搜索名称、插件 ID 或说明" />
+        <select v-model="availability" aria-label="插件状态">
+          <option value="">全部状态</option>
+          <option>已启用</option>
+          <option>已停用</option>
+          <option>服务未配置</option>
+        </select>
+        <button
+          class="link"
+          :disabled="!term && !availability"
+          @click="clearFilters"
+        >
+          重置
+        </button>
+      </div>
+      <span class="muted" role="status">匹配 {{ results.length }} / {{ data.length }} 个插件</span>
+      <p v-if="!results.length">
+        {{ data.length ? '没有匹配的插件，请调整搜索条件。' : '当前没有已登记的插件。' }}
+      </p>
+    </div>
+    <PagedList
+      :key="JSON.stringify([term, availability])"
+      :rows="results"
+      label="插件"
+      v-slot="{ items: subset }"
       ><section class="box stack" v-for="p in subset" :key="p.id">
         <div class="line">
           <h2>{{ p.name }}</h2>
-          <span class="state">{{ !p.available ? '服务未配置' : p.enabled ? '已启用' : '已停用' }}</span>
+          <span
+            class="state"
+            :data-status="!p.available ? 'unavailable' : p.enabled ? 'SUCCEEDED' : 'disabled'"
+            >{{ state(p) }}</span
+          >
         </div>
+        <small
+          >插件 ID <code>{{ p.id }}</code></small
+        >
         <p>{{ p.description }}</p>
         <div class="row">
-          <RouterLink v-if="p.enabled" to="/work/studio">绑定智能体 →</RouterLink>
+          <RouterLink v-if="p.enabled && p.available" to="/work/studio">绑定智能体 →</RouterLink>
           <button
             v-if="catalog.data.value?.admin"
             class="btn btn--ghost"
@@ -79,7 +140,7 @@ async function toggle(p: Plugin) {
             :disabled="tools.busy.value"
             @click="tools.load"
           >
-            检查连接与工具
+            {{ tools.busy.value ? '检查中…' : '检查连接与工具' }}
           </button>
         </div>
         <template v-if="p.id === 'mcp'"

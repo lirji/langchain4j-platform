@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from '../_shared/PageHeading.vue'
 import { useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
 import PagedList from '../_shared/PagedList.vue'
@@ -224,10 +225,9 @@ function turn(n: number) {
 </script>
 <template>
   <div class="work">
-    <header class="line">
-      <h1>运营与审计</h1>
+    <PageHeading icon="analytics" title="运营与审计" hint="按业务视图查看运行情况，追查用量与操作记录。">
       <RouterLink to="/work/usage">当日预算</RouterLink>
-    </header>
+    </PageHeading>
     <nav class="work-tabs" v-if="allowed" aria-label="运营视图">
       <button v-for="name in panels" :key="name" :aria-pressed="panel === name" @click="openPanel(name)">
         {{ name }}

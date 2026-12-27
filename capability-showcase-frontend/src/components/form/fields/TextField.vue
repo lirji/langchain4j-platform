@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{
-  fieldId: string
+  descriptionId?: string; fieldId: string
   placeholder?: string
   maxlength?: number
   invalid?: boolean
@@ -18,7 +18,7 @@ const model = defineModel<unknown>()
     :placeholder="placeholder"
     :maxlength="maxlength"
     :aria-invalid="invalid || undefined"
-    :aria-describedby="invalid ? `${fieldId}-error` : undefined"
+    :aria-describedby="descriptionId ?? (invalid ? `${fieldId}-error` : undefined)"
     @input="model = ($event.target as HTMLTextAreaElement).value"
   />
 </template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{
-  fieldId: string
+  descriptionId?: string; fieldId: string
   placeholder?: string
   min?: number
   max?: number
@@ -27,7 +27,7 @@ function onInput(e: Event): void {
     :max="max"
     :step="step"
     :aria-invalid="invalid || undefined"
-    :aria-describedby="invalid ? `${fieldId}-error` : undefined"
+    :aria-describedby="descriptionId ?? (invalid ? `${fieldId}-error` : undefined)"
     @input="onInput"
   />
 </template>

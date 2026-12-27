@@ -16,7 +16,7 @@ const catalog = useCatalogStore()
 const router = useRouter()
 const route = useRoute()
 
-const tenant = ref('') // 方案C：登录前选/输租户(=Casdoor org)，用 shared app 的 <base>-org-<tenant> 客户端
+const tenant = ref(CASDOOR_TENANTS.length === 1 ? CASDOOR_TENANTS[0] : '') // 方案C：登录前选/输租户(=Casdoor org)，用 shared app 的 <base>-org-<tenant> 客户端
 const username = ref('')
 const password = ref('')
 const passwordEl = ref<HTMLInputElement | null>(null)
@@ -38,6 +38,7 @@ const showLegacyForm = computed(() => AUTH_MODE === 'apikey')
 
 /** 跳 Casdoor OIDC 登录：returnTo 经 state 随 IdP 往返，回调后还原。成功则整页跳转、不回此处。 */
 async function casdoorLogin(): Promise<void> {
+  if (casdoorBusy.value) return
   errorMsg.value = ''
   if (!hasOidcTenants.value) {
     errorMsg.value = '当前未配置可用租户，请联系管理员'
@@ -168,7 +169,7 @@ async function demoLogin(u: string): Promise<void> {
         <section class="lp-form">
           <div class="lp-compact-head"><Brand /></div>
           <h1 class="lp-title">登录</h1>
-          <p class="lp-subtitle">登录后查看你的应用、知识库与任务。</p>
+          <p class="lp-subtitle">{{ OIDC_ENABLED ? '确认组织后，前往 Casdoor 完成身份验证。' : '登录后查看你的应用、知识库与任务。' }}</p>
 
           <!-- Casdoor OIDC 登录（oidc/dual 模式）：先选租户(org)，再整页跳转 IdP（方案C shared app）。 -->
           <label v-if="OIDC_ENABLED" for="login-tenant" class="lp-label">租户 / 组织名</label>
@@ -182,12 +183,17 @@ async function demoLogin(u: string): Promise<void> {
               autocomplete="organization"
               placeholder="租户 / 组织名（如 acme）"
               :disabled="casdoorBusy || !hasOidcTenants"
-              aria-describedby="login-tenant-help"
+              :list="CASDOOR_TENANTS.length > 1 ? 'tenant-options' : undefined"
+              :aria-describedby="hasOidcTenants ? 'login-tenant-help' : undefined"
+              :aria-invalid="errorMsg && !CASDOOR_TENANTS.includes(tenant.trim()) ? true : undefined"
               spellcheck="false"
               @input="errorMsg = ''"
               @keyup.enter="casdoorLogin"
             />
           </div>
+          <datalist v-if="OIDC_ENABLED && CASDOOR_TENANTS.length > 1" id="tenant-options">
+            <option v-for="org in CASDOOR_TENANTS" :key="org" :value="org" />
+          </datalist>
           <p v-if="OIDC_ENABLED && hasOidcTenants" id="login-tenant-help" class="lp-tenant-help">
             当前可用租户：{{ CASDOOR_TENANTS.join('、') }}
           </p>

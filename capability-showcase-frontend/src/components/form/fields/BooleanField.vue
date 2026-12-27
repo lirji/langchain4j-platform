@@ -1,12 +1,12 @@
 <script setup lang="ts">
-defineProps<{ fieldId: string; text?: string }>()
+defineProps<{ descriptionId?: string; fieldId: string; text?: string }>()
 const model = defineModel<unknown>()
 </script>
 
 <template>
   <label class="bool" :for="fieldId">
     <input
-      :id="fieldId"
+      :id="fieldId" :aria-describedby="descriptionId"
       type="checkbox"
       class="bool__input"
       :checked="!!model"

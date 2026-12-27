@@ -112,7 +112,7 @@ async function submit(): Promise<void> {
                 <div class="lp-input-wrap">
 
                   <input
-                    id="reg-password"
+                    id="reg-password" aria-describedby="password-rule"
                     v-model="password"
                     class="lp-input lp-input--pw"
                     :type="showPassword ? 'text' : 'password'"
@@ -136,7 +136,7 @@ async function submit(): Promise<void> {
                 <div class="lp-input-wrap">
 
                   <input
-                    id="reg-confirm"
+                    id="reg-confirm" aria-describedby="password-rule"
                     v-model="confirm"
                     class="lp-input lp-input--pw"
                     :type="showPassword ? 'text' : 'password'"
@@ -147,7 +147,7 @@ async function submit(): Promise<void> {
                 </div>
               </div>
 
-              <p class="lp-rule" role="note">{{ passwordRule }}（来自服务端策略）</p>
+              <p id="password-rule" class="lp-rule" role="note">{{ passwordRule }}（来自服务端策略）</p>
 
               <button type="submit" class="lp-btn" :disabled="submitting">
                 <span v-if="submitting" class="lp-spin" aria-hidden="true" />

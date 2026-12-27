@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { beijingTime } from '../../utils/beijingTime'
 import PagedList from '../_shared/PagedList.vue'
 import { ref, watch, onUnmounted } from 'vue'
 import WorkbenchSection from '../_shared/WorkbenchSection.vue'
@@ -64,7 +65,7 @@ function history(direction = 0) {
 function show(run: api.SyncRun) { const row = selected.value; if (row) return request(ctx => api.getRun(row.sourceId, run.id, ctx), value => { detail.value = value; runs.value = runs.value.map(r => r.id === value.id ? value : r) }) }
 const names: Record<string, string> = { NOT_STARTED: '尚未开始', IDLE: '等待下次同步', SYNCING: '同步中', RUNNING: '执行中', WAITING: '等待入库', BLOCKED: '需要处理', PAUSED: '已暂停', SUCCEEDED: '已完成', FAILED: '失败', CREATED: '新增', UPDATED: '更新', DELETED: '删除', SKIPPED: '跳过', LEGACY_CONFIRMED: '历史已确认' }
 function label(value: string) { return names[value] || value }
-function date(value: number | null) { return value ? new Date(value).toLocaleString() : '暂无' }
+function date(value: number | null) { return value !== null ? beijingTime(value) : '暂无' }
 function reason(code: string | null) {
   if (!code) return ''
   const messages: Record<string, string> = {

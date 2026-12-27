@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { formatBytes } from '../../../utils/json'
 
-defineProps<{ fieldId: string; accept?: string; invalid?: boolean }>()
+defineProps<{ descriptionId?: string; fieldId: string; accept?: string; invalid?: boolean }>()
 const model = defineModel<unknown>()
 const dragging = ref(false)
 const inputEl = ref<HTMLInputElement | null>(null)
@@ -67,6 +67,8 @@ function clear(): void {
       :class="{ 'dropzone--drag': dragging, 'dropzone--has': !!model }"
       :data-invalid="invalid || undefined"
       role="button"
+      :aria-describedby="descriptionId"
+      :aria-invalid="invalid || undefined"
       tabindex="0"
       @click="inputEl?.click()"
       @keydown.enter.prevent="inputEl?.click()"

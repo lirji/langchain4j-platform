@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 const props = defineProps<{
-  fieldId: string
+  descriptionId?: string; fieldId: string
   placeholder?: string
   invalid?: boolean
 }>()
@@ -33,7 +33,7 @@ function format(): void {
 <template>
   <div class="jsonf">
     <textarea
-      :id="fieldId"
+      :id="fieldId" :aria-describedby="descriptionId"
       class="form-control form-control--mono jsonf__area"
       rows="5"
       :value="text"

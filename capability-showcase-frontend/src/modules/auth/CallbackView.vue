@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Brand from '../../components/common/Brand.vue'
 /**
  * Casdoor OIDC 顶层重定向回调页（阶段④，public 全屏）。
  * onMounted 换 token、建立内存会话，成功还原 returnTo（原 state），失败展示错误 + 重新登录出口。
@@ -28,27 +29,31 @@ onMounted(async () => {
 })
 
 function retry(): void {
-  void auth.startOidcLogin('/')
+  // 失败时无法确认组织，回登录页重新选择，避免复用失效的回调参数。
+  void router.replace({ name: 'login' })
 }
 </script>
 
 <template>
-  <div class="callback">
-    <EmptyState
-      v-if="!failed"
-      variant="loading"
-      title="正在完成登录…"
-      description="正在与 Casdoor 交换凭证，请稍候。"
-    />
-    <EmptyState
-      v-else
-      variant="error"
-      title="登录未完成"
-      :description="message"
-      action-label="重新登录"
-      @action="retry"
-    />
-  </div>
+  <main class="callback">
+    <section class="callback-card">
+      <Brand />
+      <EmptyState
+        v-if="!failed"
+        variant="loading"
+        title="正在完成登录…"
+        description="正在与 Casdoor 交换凭证，请稍候。"
+      />
+      <EmptyState
+        v-else
+        variant="error"
+        title="登录未完成"
+        :description="message"
+        action-label="重新登录"
+        @action="retry"
+      />
+    </section>
+  </main>
 </template>
 
 <style scoped>

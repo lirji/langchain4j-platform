@@ -16,7 +16,11 @@ defineEmits<{ action: [] }>()
   <div class="empty" :class="`empty--${variant}`" role="status" aria-live="polite">
     <div v-if="variant === 'loading'" class="empty__spinner" aria-hidden="true" />
     <div v-else class="empty__icon" aria-hidden="true">
-      {{ icon ?? (variant === 'error' ? '⚠' : '◍') }}
+      <span v-if="icon">{{ icon }}</span>
+      <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path v-if="variant === 'error'" d="M12 3 2 21h20L12 3Zm0 6v5m0 3v.2" />
+        <path v-else d="M3 13 7 5h10l4 8v6H3zM3 13h5l2 3h4l2-3h5" />
+      </svg>
     </div>
     <p class="empty__title">{{ title }}</p>
     <p v-if="description" class="empty__desc">{{ description }}</p>

@@ -587,6 +587,7 @@ onUnmounted(() => run.abort())
   <div v-else class="chat">
     <div class="chat__top">
       <div class="chat-bar">
+        <h1 class="chat-heading">智能对话</h1>
         <button class="btn btn--ghost" :disabled="working" @click="showThreads">会话记录</button>
         <button class="btn btn--ghost" :disabled="working" @click="resume()">新会话</button>
         <button class="btn btn--ghost" @click="duel = true">模型对比</button>
@@ -706,7 +707,7 @@ onUnmounted(() => run.abort())
         variant="empty"
         icon="✦"
         title="开始对话"
-        description="输入问题，或选择示例填入输入框。按 ⌘ / Ctrl + Enter 发送。"
+        :description="starters.length ? '输入问题，或先选择一个示例。示例只会填入草稿。' : '在下方输入问题，开始本次对话。'"
       >
         <div v-if="starters.length && !message.trim()" class="chat__starters" aria-label="目录示例">
           <button

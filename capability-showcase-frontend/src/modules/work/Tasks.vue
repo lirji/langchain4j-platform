@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from '../_shared/PageHeading.vue'
 import { useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
 import PageNav from '../_shared/PageNav.vue'
@@ -31,14 +32,26 @@ const selected = computed(() => (typeof route.query.id === 'string' ? route.quer
 const status = computed(() => String(route.query.status ?? ''))
 const kind = computed(() => String(route.query.kind ?? ''))
 const kinds = computed(() => Array.from(new Set(jobs.data.value?.map((t) => t.kind))).sort())
-const filtered = computed(() =>
+const matching = computed(() =>
   (jobs.data.value || []).filter(
     (t) =>
-      (status.value === 'active' ? active(t) : !status.value || t.status === status.value) &&
       (!kind.value || t.kind === kind.value) &&
       [t.taskId, t.kind, taskName(t.kind)].some((v) =>
         v?.toLowerCase().includes(search.value.trim().toLowerCase()),
       ),
+  ),
+)
+function matchesStatus(task: Job, code: string) {
+  return code === 'active' ? active(task) : !code || task.status === code
+}
+const filtered = computed(() => matching.value.filter((task) => matchesStatus(task, status.value)))
+const shortcuts = computed(() =>
+  Object.entries({ '': '全部', active: '进行中', FAILED: '失败', SUCCEEDED: '已完成' }).map(
+    ([code, label]) => ({
+      code,
+      label,
+      count: matching.value.filter((task) => matchesStatus(task, code)).length,
+    }),
   ),
 )
 const last = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
@@ -111,6 +124,29 @@ import ResultTable from '../_shared/ResultTable.vue'
 const batch = ref<string[]>([]),
   batchLog = useDesk('tasks-log', () => ref<Record<string, string>[]>([]))
 const pending = ref(0)
+const pageTasks = computed(() =>
+  filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value),
+)
+function actionable(t: Job) {
+  return active(t) || (t.status === 'FAILED' && t.kind.startsWith('agent.readonly.'))
+}
+const pageIds = computed(() => pageTasks.value.filter(actionable).map((job) => job.taskId))
+const selectedCount = computed(() => pageIds.value.filter((id) => batch.value.includes(id)).length)
+function selectPage() {
+  const ids = new Set(batch.value)
+  const remove = selectedCount.value === pageIds.value.length
+  for (const id of pageIds.value) {
+    if (remove) ids.delete(id)
+    else ids.add(id)
+  }
+  batch.value = [...ids]
+}
+watch(
+  () => jobs.data.value,
+  () => {
+    batch.value = []
+  },
+)
 watch([search, kind, status], () => {
   batch.value = []
 })
@@ -176,18 +212,14 @@ function reset() {
 </script>
 <template>
   <div class="work">
-    <header class="line">
-      <div>
-        <h1>我的任务</h1>
-        <p class="muted">当前账号的异步任务 · 北京时间</p>
-      </div>
+    <PageHeading icon="tasks" title="我的任务" hint="当前账号的异步任务 · 北京时间">
       <div class="row">
         <RouterLink to="/m/tasks">开发者工具</RouterLink>
         <button class="btn btn--ghost" :disabled="jobs.busy.value || cancelling" @click="refresh">
           刷新
         </button>
       </div>
-    </header>
+    </PageHeading>
     <Drawer
       v-if="selected"
       title="任务详情"
@@ -239,7 +271,23 @@ function reset() {
         </div>
       </div>
     </Drawer>
-    <section class="box">
+    <section class="box" :aria-busy="jobs.busy.value">
+      <div
+        v-if="jobs.data.value"
+        class="task-switch"
+        role="group"
+        aria-label="按状态筛选当前搜索和类型中的任务"
+      >
+        <button
+          v-for="item in shortcuts"
+          :key="item.code"
+          type="button"
+          :aria-pressed="status === item.code"
+          @click="filter('status', item.code)"
+        >
+          {{ item.label }} <strong>{{ item.count }}</strong>
+        </button>
+      </div>
       <div class="row toolbar">
         <input
           v-model="search"
@@ -276,7 +324,7 @@ function reset() {
         <ResultTable :rows="batchLog" />
       </details>
       <div v-if="batch.length" class="row">
-        <span>已选 {{ batch.length }} 项 {{ cancelling ? ' · 剩余 ' + pending : '' }}</span>
+        <span>当前筛选共选中 {{ batch.length }} 项 {{ cancelling ? ' · 剩余 ' + pending : '' }}</span>
         <button
           class="link"
           :disabled="cancelling || !filtered.some((t) => batch.includes(t.taskId) && active(t))"
@@ -299,16 +347,39 @@ function reset() {
         </button>
         <button class="link" :disabled="cancelling" @click="batch = []">清空选择</button>
       </div>
-      <p v-if="jobs.error.value" class="problem">{{ jobs.error.value }}</p>
-      <p v-else-if="!filtered.length" class="empty">
-        {{ jobs.busy.value ? '正在加载…' : '没有符合条件的任务' }}
-      </p>
+      <div v-if="jobs.error.value" class="line problem" role="alert">
+        {{ jobs.error.value }}
+        <button v-if="session.hasCredential" class="link" @click="refresh">重试</button>
+        <RouterLink v-else :to="{ path: '/login', query: { redirect: route.fullPath } }">前往登录</RouterLink>
+      </div>
+      <div v-else-if="!filtered.length" class="empty" role="status">
+        <p v-if="jobs.busy.value">正在加载…</p>
+        <template v-else-if="search || status || kind">
+          <p>没有符合条件的任务</p>
+          <button class="link" @click="reset">清除筛选</button>
+        </template>
+        <p v-else>还没有异步任务。提交任务后，可以在这里查看进度和结果。</p>
+      </div>
       <template v-else>
+        <div class="line task-range">
+          <label>
+            <input
+              type="checkbox"
+              aria-label="选择本页可操作任务"
+              :checked="!!pageIds.length && selectedCount === pageIds.length"
+              :indeterminate="selectedCount > 0 && selectedCount < pageIds.length"
+              :disabled="cancelling || !pageIds.length"
+              @change="selectPage"
+            />
+            选择本页可操作任务（{{ pageIds.length }}）
+          </label>
+          <small role="status">符合条件 {{ filtered.length }} 项</small>
+        </div>
         <div class="scroll" tabindex="0" aria-label="任务列表">
           <table class="actions">
             <thead>
               <tr>
-                <th>选择</th>
+                <th scope="col">选择</th>
                 <th>任务类型</th>
                 <th>任务 ID</th>
                 <th>状态</th>
@@ -318,16 +389,13 @@ function reset() {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="t in filtered.slice((page - 1) * pageSize, page * pageSize)" :key="t.taskId">
+              <tr v-for="t in pageTasks" :key="t.taskId">
                 <td data-label="选择">
                   <input
                     type="checkbox"
                     :aria-label="'选择任务 ' + t.taskId"
                     v-model="batch"
-                    :disabled="
-                      cancelling ||
-                      !(active(t) || (t.status === 'FAILED' && t.kind.startsWith('agent.readonly.')))
-                    "
+                    :disabled="cancelling || !actionable(t)"
                     :value="t.taskId"
                   />
                 </td>

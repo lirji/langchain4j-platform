@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { beijingTime } from '../../utils/beijingTime'
 import PagedList from '../_shared/PagedList.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import WorkbenchSection from '../_shared/WorkbenchSection.vue'
@@ -253,7 +254,7 @@ const reasonNames: Record<api.FeedbackReason, string> = { NO_ANSWER: '未找到�
         <ul><li v-for="(check, index) in evidence!.results" :key="index">{{ check.passed ? '通过' : '未通过' }} · {{ check.question }} · {{ check.reason }}</li></ul>
       </div>
       <p v-if="summary">关联文档主动反馈：未找到答案 {{ summary.NO_ANSWER || 0 }} · 内容不正确 {{ summary.INCORRECT || 0 }} · 有帮助 {{ summary.HELPFUL || 0 }}（不等于完整线上质量指标）</p>
-      <PagedList  :rows="history ?? []" label="审核历史" v-slot="{items:subset}"><ol v-if="history.length" class="ops-history"><li v-for="event in subset" :key="event.id">{{ event.action }} · {{ event.actor }} · 修订 {{ event.version }} · {{ new Date(event.occurredAt).toLocaleString() }}</li></ol></PagedList>
+      <PagedList  :rows="history ?? []" label="审核历史" v-slot="{items:subset}"><ol v-if="history.length" class="ops-history"><li v-for="event in subset" :key="event.id">{{ event.action }} · {{ event.actor }} · 修订 {{ event.version }} · {{ beijingTime(event.occurredAt) }}</li></ol></PagedList>
     </article>
     <form v-if="editing" class="governance-block" aria-label="知识草稿" @submit.prevent="save">
       <h3>{{ selected ? '编辑草稿' : '新建草稿' }}</h3><p v-if="feedbackId" class="ops-hint">来源反馈：{{ feedbackId }}</p>

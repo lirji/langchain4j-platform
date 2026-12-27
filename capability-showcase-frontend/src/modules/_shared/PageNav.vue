@@ -19,7 +19,12 @@ function jump() {
     >
       上一页
     </button>
-    <span aria-live="polite">第 {{ page }} / {{ last }} 页 · {{ count }} 条</span>
+    <span aria-live="polite"
+      >第 {{ page }} / {{ last }} 页 · {{ (page - 1) * (size ?? pageSize) + 1 }}–{{
+        Math.min(page * (size ?? pageSize), count)
+      }}
+      / {{ count }} 条</span
+    >
     <button
       type="button"
       class="btn btn--ghost"
@@ -30,7 +35,7 @@ function jump() {
     </button>
     <div v-if="last > 5" class="jump">
       <input
-        :key="page"
+        :key="page + '-' + last"
         ref="destination"
         @keydown.enter.prevent="jump"
         type="number"

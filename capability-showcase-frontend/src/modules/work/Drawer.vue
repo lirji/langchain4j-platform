@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
-defineProps<{ title: string; wide?: boolean }>()
+defineProps<{ title: string; wide?: boolean; closeLabel?: string }>()
 defineEmits<{ close: [] }>()
 const panel = ref<HTMLDialogElement>()
 onMounted(() => panel.value?.showModal?.())
@@ -8,6 +8,7 @@ onBeforeUnmount(() => panel.value?.close?.())
 </script>
 <template>
   <dialog
+    @keydown.esc.stop
     ref="panel"
     class="work sheet"
     :class="{ wide }"
@@ -16,7 +17,9 @@ onBeforeUnmount(() => panel.value?.close?.())
   >
     <header class="line">
       <h2>{{ title }}</h2>
-      <button type="button" class="btn btn--ghost" @click="$emit('close')" autofocus>关闭详情</button>
+      <button type="button" class="btn btn--ghost" @click="$emit('close')" autofocus>
+        {{ closeLabel || '关闭详情' }}
+      </button>
     </header>
     <slot />
   </dialog>
