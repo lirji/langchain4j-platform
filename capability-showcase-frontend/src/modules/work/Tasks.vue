@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useBreakpoint } from '../../composables/useBreakpoint'
+import TaskCard from '../_shared/TaskCard.vue'
+const { isPhone } = useBreakpoint()
 import PageHeading from '../_shared/PageHeading.vue'
 import { useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
@@ -553,7 +556,30 @@ function reset() {
           <small role="status">符合条件 {{ filtered.length }} 项</small>
         </div>
         <div ref="taskList" class="scroll" tabindex="0" aria-label="任务列表">
-          <table class="actions">
+          <ul v-if="isPhone" class="task-cards" aria-label="任务">
+            <TaskCard v-for="t in pageTasks" :key="t.taskId" :id="t.taskId" :title="taskName(t.kind)">
+              <template #select>
+                <label class="task-select">
+                  <input v-model="batch" type="checkbox" :aria-label="'选择任务 ' + t.taskId"
+                    :disabled="cancelling || !actionable(t)" :value="t.taskId" />
+                </label>
+              </template>
+              <template #action>
+                <RouterLink class="btn btn--ghost" :data-task="t.taskId"
+                  :aria-label="(t.status === 'FAILED' ? '查原因' : '详情') + ' · ' + t.taskId"
+                  :to="{ query: { ...route.query, id: t.taskId } }"
+                  @click="selected === t.taskId && detail.load()">{{ t.status === 'FAILED' ? '查原因' : '详情' }}</RouterLink>
+              </template>
+              <template #status>
+                <span class="state" :data-status="t.status">{{ statuses[t.status] || t.status }}</span>
+              </template>
+              <template #time>
+                <span>创建时间 {{ knowledgeDate(t.createdAt) }}</span>
+                <span>更新时间 {{ knowledgeDate(t.updatedAt) }}</span>
+              </template>
+            </TaskCard>
+          </ul>
+          <table v-else class="actions">
             <thead>
               <tr>
                 <th scope="col">选择</th>
@@ -609,6 +635,18 @@ function reset() {
 </template>
 
 <style scoped>
+.task-select {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--control-h);
+  min-height: var(--control-h);
+}
+.task-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 .work .selection-note {
   margin-block: var(--space-3);
 }

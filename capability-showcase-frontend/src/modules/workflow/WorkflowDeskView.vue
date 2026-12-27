@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useBreakpoint } from '../../composables/useBreakpoint'
+import TaskCard from '../_shared/TaskCard.vue'
+const { isPhone } = useBreakpoint()
 import { beijingTime } from '../../utils/beijingTime'
 import PageHeading from "../_shared/PageHeading.vue"
 import Drawer from '../work/Drawer.vue'
@@ -552,7 +555,23 @@ const approveScopeHint = computed(() => {
             <button class="btn" :disabled="!!busyKey" @click="selectTask(preview.taskId)">进入核对</button>
           </Drawer>
           <div v-if="inboxOnly && visibleTasks.length" class="scroll" tabindex="0" aria-label="租户审批列表">
-          <table class="actions">
+          <ul v-if="isPhone" class="task-cards" aria-label="审批事项">
+            <TaskCard v-for="t in taskPage" :key="t.taskId" :id="t.taskId"
+              :title="t.name || '审批任务'" :flow="t.instanceId || undefined">
+              <template #action>
+                <button class="btn btn--ghost" :data-review="t.taskId" :disabled="!!busyKey"
+                  :aria-label="'核对任务 ' + t.taskId" @click="selectTask(t.taskId)">核对</button>
+              </template>
+              <template #status>
+                <span :class="t.assignee ? 'muted' : 'state'">{{ t.assignee ? '已认领 · ' + t.assignee : '待认领' }}</span>
+                <span v-if="t.priority" class="wf__prio" :data-tone="prioTone(t.priority)">{{ prioLabel(t.priority) }}</span>
+                <span v-if="comments[t.taskId]?.trim()" class="state">意见待提交</span>
+              </template>
+              <button class="link wf__summary" :aria-label="'查看摘要 ' + t.taskId + (t.summary ? ' · ' + t.summary : '')"
+                @click="previewId = t.taskId">{{ t.summary || '查看摘要' }}</button>
+            </TaskCard>
+          </ul>
+          <table v-else class="actions">
             <thead><tr><th>事项</th><th>认领状态</th><th>认领人</th><th>优先级</th><th>申请摘要</th><th>任务 ID</th><th>流程 ID</th><th>操作</th></tr></thead>
             <tbody><tr v-for="t in taskPage" :key="t.taskId">
               <td data-label="事项">{{t.name || '审批任务'}} <span class="state" v-if="comments[t.taskId]?.trim()">意见待提交</span></td>
@@ -747,6 +766,12 @@ const approveScopeHint = computed(() => {
 </template>
 
 <style scoped>
+.task-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 .saved-opinions {
   margin-block: var(--space-3);
   padding: var(--space-3) var(--space-4);
