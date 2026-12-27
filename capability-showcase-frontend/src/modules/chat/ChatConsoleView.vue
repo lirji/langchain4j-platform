@@ -1026,12 +1026,14 @@ onUnmounted(() => run.abort())
   padding: 0;
 }
 .agent-query {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-1);
 }
-.agent-query summary {
+.agent-query > summary {
   cursor: pointer;
+  min-block-size: var(--control-h-sm);
+  padding-block: var(--space-1);
 }
 .chat {
   display: flex;

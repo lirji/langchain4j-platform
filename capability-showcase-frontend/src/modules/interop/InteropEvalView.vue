@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vOptionList } from '../_shared/optionList'
 import PagedList from '../_shared/PagedList.vue'
 /**
  * Interop & Eval Tools —— 互操作与评测工作台（module=interop-eval）。
@@ -473,8 +474,8 @@ watch(
       <div class="ie__mcp">
         <!-- 主：工具列表 -->
         <div class="ie__mcp-master">
-          <PagedList v-if="tools && tools.length" :rows="tools ?? []" label="工具" v-slot="{items:subset}"><ul class="ie__toollist" role="listbox">
-            <li v-for="t in subset" :key="t.name">
+          <PagedList v-if="tools && tools.length" :rows="tools ?? []" label="工具" v-slot="{items:subset}"><ul v-option-list class="ie__toollist" role="listbox" aria-label="MCP 工具">
+            <li v-for="t in subset" :key="t.name" role="presentation">
               <button
                 type="button"
                 class="ie__tool"
@@ -750,6 +751,8 @@ watch(
   min-width: 0;
 }
 .ie__toollist {
+  padding: 0;
+  margin: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
@@ -777,10 +780,6 @@ watch(
   border-color: var(--primary);
   box-shadow: inset 0 0 0 1px var(--primary);
   background: var(--primary-soft);
-}
-.ie__tool:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--primary-border);
 }
 .ie__tool-name {
   font-family: var(--font-mono);

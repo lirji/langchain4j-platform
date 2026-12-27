@@ -98,6 +98,10 @@
   outline: var(--ring-w) solid var(--ring);
   outline-offset: var(--unit-2);
 }
+/* 选项紧贴可滚动容器时，外侧焦点环易被裁切，内侧焦点仍需和选中边框区分。 */
+#app [role='listbox'] button[role='option']:focus-visible {
+  outline-offset: calc(-1 * var(--space-1));
+}
 #app :is(.work, .wf) :is(input:not([type='checkbox'], [type='radio']), textarea, select):focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 var(--unit-2) var(--primary-soft);
