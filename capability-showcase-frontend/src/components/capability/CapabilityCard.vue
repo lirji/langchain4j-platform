@@ -60,7 +60,7 @@ defineProps<{ cap: Capability; moduleId: string }>()
   content: '';
   position: absolute;
   inset: 0 0 auto 0;
-  height: 1px;
+  height: var(--hairline);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: linear-gradient(90deg, transparent, var(--glass-highlight) 50%, transparent);
   pointer-events: none;
@@ -138,18 +138,18 @@ defineProps<{ cap: Capability; moduleId: string }>()
 .card__foot {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   margin-top: auto;
-  padding-top: 4px;
+  padding-top: var(--space-1);
 }
 .card__sse {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   color: var(--stream);
   background: linear-gradient(135deg, var(--stream-soft), transparent 86%);
   border: 1px solid var(--stream-border);
   border-radius: var(--radius-sm);
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   box-shadow: var(--glow-stream);
 }
 </style>

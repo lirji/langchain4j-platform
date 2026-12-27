@@ -174,7 +174,7 @@ useFocusTrap({
   top: 0;
   right: 0;
   bottom: 0;
-  width: 360px;
+  width: var(--panel-max);
   max-width: 92vw;
   padding-bottom: var(--safe-bottom);
   display: flex;
@@ -218,14 +218,14 @@ useFocusTrap({
 }
 .drawer__filters {
   display: inline-flex;
-  gap: 2px;
-  padding: 2px;
+  gap: var(--unit-2);
+  padding: var(--unit-2);
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 .drawer__filter {
-  padding: 0 10px;
+  padding: 0 var(--unit-10);
   height: var(--control-h-sm);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
@@ -275,7 +275,7 @@ useFocusTrap({
 .entry {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   padding: var(--row-py) var(--space-2);
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
@@ -290,8 +290,8 @@ useFocusTrap({
   gap: var(--space-2);
 }
 .entry__dot {
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--neutral);
@@ -307,7 +307,7 @@ useFocusTrap({
   font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
   color: var(--text-muted);
-  min-width: 30px;
+  min-width: var(--space-6);
 }
 .entry__title {
   flex: 1;
@@ -320,7 +320,7 @@ useFocusTrap({
 .entry__meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
 }
@@ -340,7 +340,7 @@ useFocusTrap({
 .entry__actions {
   display: flex;
   gap: var(--space-2);
-  margin-top: 4px;
+  margin-top: var(--space-1);
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
 }
@@ -356,8 +356,8 @@ useFocusTrap({
 }
 @media (pointer: coarse) {
   .entry__btn {
-    min-height: 32px;
-    padding: 4px 10px;
+    min-height: var(--control-h-sm);
+    padding: var(--space-1) var(--unit-10);
   }
 }
 /* 手机档：抽屉全宽 */
@@ -369,7 +369,7 @@ useFocusTrap({
   }
 }
 .entry__btn {
-  padding: 2px 8px;
+  padding: var(--unit-2) var(--space-2);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   color: var(--text-muted);

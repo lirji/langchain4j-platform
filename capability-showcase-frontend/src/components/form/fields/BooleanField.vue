@@ -20,13 +20,13 @@ const model = defineModel<unknown>()
 .bool {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   cursor: pointer;
   user-select: none;
 }
 .bool__input {
-  width: 18px;
-  height: 18px;
+  width: var(--unit-20);
+  height: var(--unit-20);
   accent-color: var(--primary);
 }
 .bool__text {
@@ -36,11 +36,11 @@ const model = defineModel<unknown>()
 /* 触屏：不走 .form-control 的勾选目标单独抬升 */
 @media (pointer: coarse) {
   .bool {
-    min-height: 32px;
+    min-height: var(--control-h-sm);
   }
   .bool__input {
-    width: 22px;
-    height: 22px;
+    width: var(--space-5);
+    height: var(--space-5);
   }
 }
 </style>

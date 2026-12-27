@@ -83,12 +83,12 @@ function clearKey(): void {
 .apikey {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .apikey__input {
-  width: 220px;
+  width: var(--field-long);
   max-width: 44vw;
-  padding: 6px 10px;
+  padding: var(--unit-6) var(--unit-10);
   font-family: var(--font-mono);
   font-size: var(--fs-sm);
   color: var(--text);
@@ -104,14 +104,14 @@ function clearKey(): void {
 }
 @media (pointer: coarse) {
   .apikey__input {
-    font-size: 16px;
+    font-size: var(--type-touch);
   }
 }
 .apikey__chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: var(--unit-6);
+  padding: var(--unit-6) var(--space-3);
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: var(--surface-2);
@@ -129,7 +129,7 @@ function clearKey(): void {
   letter-spacing: 0.06em;
 }
 .apikey__btn {
-  padding: 6px 10px;
+  padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: var(--surface-2);

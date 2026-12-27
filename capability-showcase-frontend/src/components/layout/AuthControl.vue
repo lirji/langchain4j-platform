@@ -129,13 +129,13 @@ async function doLogout(): Promise<void> {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .authctl__user {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: var(--unit-6);
+  padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-sm);
   color: var(--text);
   background: var(--surface-2);
@@ -155,9 +155,9 @@ async function doLogout(): Promise<void> {
 .authctl__cred {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  margin-left: 2px;
-  padding: 1px 7px;
+  gap: var(--space-1);
+  margin-left: var(--unit-2);
+  padding: var(--unit-2) var(--space-2);
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
   border-radius: var(--radius-pill);
@@ -178,7 +178,7 @@ async function doLogout(): Promise<void> {
   border: 1px solid var(--neutral-border);
 }
 .authctl__btn {
-  padding: 6px 10px;
+  padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: var(--surface-2);
@@ -201,7 +201,7 @@ async function doLogout(): Promise<void> {
 }
 .authctl__advbtn {
   list-style: none;
-  padding: 6px 10px;
+  padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: var(--surface-2);
@@ -216,12 +216,12 @@ async function doLogout(): Promise<void> {
 .authctl__panel {
   position: absolute;
   right: 0;
-  top: calc(100% + 6px);
+  top: calc(100% + var(--unit-6));
   z-index: calc(var(--z-popover) + 1);
   overflow-wrap: anywhere;
   max-height: calc(100dvh - var(--header-h) - var(--space-4));
   overflow-y: auto;
-  width: 320px;
+  width: var(--popover-max);
   max-width: 80vw;
   display: flex;
   flex-direction: column;
@@ -240,12 +240,12 @@ async function doLogout(): Promise<void> {
 .authctl__warn {
   position: absolute;
   right: 0;
-  top: calc(100% + 6px);
+  top: calc(100% + var(--unit-6));
   z-index: var(--z-popover);
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: 360px;
+  width: var(--panel-max);
   max-width: 86vw;
   padding: var(--space-2) var(--space-3);
   font-size: var(--fs-xs);
@@ -262,7 +262,7 @@ async function doLogout(): Promise<void> {
 }
 .authctl__warn-clear {
   flex-shrink: 0;
-  padding: 4px 10px;
+  padding: var(--space-1) var(--unit-10);
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
   color: var(--danger);
@@ -281,7 +281,7 @@ async function doLogout(): Promise<void> {
   .authctl__panel,
   .authctl__warn {
     position: fixed;
-    top: calc(var(--header-h) + 4px);
+    top: calc(var(--header-h) + var(--space-1));
     right: var(--page-px);
     white-space: normal;
     max-width: calc(100vw - 2 * var(--page-px));

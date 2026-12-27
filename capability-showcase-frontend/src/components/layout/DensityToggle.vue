@@ -33,14 +33,14 @@ const ui = useUiStore()
 <style scoped>
 .density {
   display: inline-flex;
-  padding: 2px;
-  gap: 2px;
+  padding: var(--unit-2);
+  gap: var(--unit-2);
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 .density__btn {
-  padding: 0 10px;
+  padding: 0 var(--unit-10);
   height: var(--control-h-sm);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);

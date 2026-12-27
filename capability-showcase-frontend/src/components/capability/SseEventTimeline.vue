@@ -104,7 +104,7 @@ function tone(name: string): string {
 .evtl__bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
@@ -112,14 +112,14 @@ function tone(name: string): string {
 .evtl__status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-xs);
   font-weight: 700;
   color: var(--text-muted);
 }
 .evtl__pulse {
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   background: var(--neutral, var(--text-subtle));
 }
@@ -199,21 +199,21 @@ function tone(name: string): string {
   position: relative;
   display: flex;
   gap: var(--space-3);
-  padding-left: 2px;
+  padding-left: var(--unit-2);
 }
 .evtl__item:not(:last-child)::before {
   content: '';
   position: absolute;
-  left: 13px;
-  top: 26px;
+  left: calc((var(--unit-28) - var(--unit-2)) / 2);
+  top: var(--unit-28);
   bottom: calc(-1 * var(--space-3));
-  width: 2px;
+  width: var(--unit-2);
   background: var(--border);
 }
 .evtl__node {
   flex-shrink: 0;
-  width: 26px;
-  height: 26px;
+  width: var(--unit-28);
+  height: var(--unit-28);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -256,7 +256,7 @@ function tone(name: string): string {
 }
 .evtl__name {
   display: inline-block;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
   font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
   text-transform: uppercase;

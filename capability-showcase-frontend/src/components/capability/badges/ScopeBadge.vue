@@ -17,8 +17,8 @@ defineProps<{ scopes: string[] }>()
 .scope {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
+  gap: var(--space-1);
+  padding: var(--unit-2) var(--space-2);
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--warning);
@@ -27,6 +27,6 @@ defineProps<{ scopes: string[] }>()
   border-radius: var(--radius-sm);
 }
 .scope__lock {
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 </style>

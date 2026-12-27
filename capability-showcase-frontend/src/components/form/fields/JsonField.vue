@@ -67,7 +67,7 @@ function format(): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--border-strong);
   border-top: none;
   border-bottom-left-radius: var(--radius);

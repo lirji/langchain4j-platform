@@ -59,7 +59,7 @@ const crumbs = computed<Crumb[]>(() => {
 .crumbs__list {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--unit-2);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -68,7 +68,7 @@ const crumbs = computed<Crumb[]>(() => {
 .crumbs__li {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--unit-2);
   min-width: 0;
 }
 .crumbs__item {
@@ -77,7 +77,7 @@ const crumbs = computed<Crumb[]>(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 2px 6px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   color: var(--text-subtle);

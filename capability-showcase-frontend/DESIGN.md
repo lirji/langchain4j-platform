@@ -36,6 +36,15 @@ Fluent 2 的全局序列为 0/2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56 px。�
 
 --type-touch 为 16px，--type-display 为 32px。登录区 --login-narrow 与 --login-wide 保留原值。品牌色覆盖原有主题槽位。源文件统一 LF，审核变更后用 shasum -a 256 src/styles/tokens.css 同步下方记录。
 
+## 既有页面迁移与项目尺寸
+
+2026-12-28 复核项目现有组件后统一以下用途。下列业务尺寸属于岚序的项目决策，Fluent 2 继续提供全局间距和基础字阶。
+
+- --work-gap 和 --work-group-gap 控制工作区同组与分组留白，紧凑、默认、宽松分别为 4/8、8/12、12/20。密度不再改写基础间距。手机和粗指针的相邻控件以 --nav-touch-min 预留 44 像素，复选框使用对应标签扩大点击范围。
+- --type-section 供页标题和指标在窄屏使用，--type-inline-code 适配段内等宽字，--radius-xs 用于图例形状和搜索命中，--hairline 用于分隔及辅助阅读内容。
+- --sidenav-work 和 --card-min-phone 约束业务导航与窄屏卡片。--drawer-max 与 --drawer-max-wide 保留详情抽屉 560 和 1040 像素两档上限，手机边距取页面留白。--dialog-max、--palette-max、--popover-max、--panel-max 与 --form-max-wide 分别用于对话框、命令面板、弹出菜单、信息面板和宽表单。
+- --field-*、--column-*、--stat-min* 分别控制表单、表格和统计卡片，--table-wide 限制宽表最小宽度。--chart-label 与 --term-width 按短标签和等宽内容分栏。--empty-min、--result-min、--preview-max 和 --scroll-* 分别约束空状态、执行结果、附件预览和可滚动的明细。
+
 页面宽度使用 --content-max（100%），--content-max-wide 引用同一令牌，边距使用 --page-px。
 
-tokens.css SHA256 28879e0e29f90ed11da4e1ace7051f3132b4d23a3e8fa07ce3b4f941087938cc
+tokens.css SHA256 00a134918a58da2648cc1cfe9c19301877dbc61308c24fccbb0c311f9337a983

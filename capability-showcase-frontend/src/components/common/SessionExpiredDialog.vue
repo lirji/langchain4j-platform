@@ -81,7 +81,7 @@ async function relogin(): Promise<void> {
 .sed__panel {
   position: relative;
   width: 100%;
-  max-width: 400px;
+  max-width: var(--dialog-max);
   padding: var(--space-4);
   background: var(--glass-bg-strong);
   -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(1.4);

@@ -497,7 +497,7 @@ function onKeydown(e: KeyboardEvent): void {
 .runner__confirm {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-sm);
   color: var(--danger);
 }
@@ -513,9 +513,9 @@ function onKeydown(e: KeyboardEvent): void {
   color: var(--text-muted);
 }
 .btn--chip {
-  padding: 3px 10px;
+  padding: var(--space-1) var(--unit-10);
   font-size: var(--fs-sm);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 .runner__reason {
   margin-top: var(--space-2);
@@ -537,8 +537,8 @@ function onKeydown(e: KeyboardEvent): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: var(--space-2);
+  padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface-2);
@@ -562,7 +562,7 @@ function onKeydown(e: KeyboardEvent): void {
 }
 .runner__res-body {
   flex: 1;
-  min-height: 320px;
+  min-height: var(--result-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   margin-bottom: var(--space-4);
@@ -593,7 +593,7 @@ function onKeydown(e: KeyboardEvent): void {
     flex: 1 1 100%;
   }
   .runner__res-body {
-    min-height: 200px;
+    min-height: var(--empty-min);
   }
 }
 </style>

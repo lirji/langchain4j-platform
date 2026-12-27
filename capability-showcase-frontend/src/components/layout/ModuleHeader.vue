@@ -175,14 +175,14 @@ const segments = computed(() =>
 .mh__dist {
   display: flex;
   width: 100%;
-  height: 6px;
+  height: var(--unit-6);
   border-radius: var(--radius-pill);
   overflow: hidden;
   background: var(--surface-2);
 }
 .mh__seg {
   height: 100%;
-  min-width: 3px;
+  min-width: var(--space-1);
 }
 
 /* 状态配色（分布条 + 图例共用 data-state；图例另附文字/计数，不靠纯色） */
@@ -218,7 +218,7 @@ const segments = computed(() =>
 .mh__legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }
@@ -226,9 +226,9 @@ const segments = computed(() =>
   opacity: 0.45;
 }
 .mh__swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: var(--unit-10);
+  height: var(--unit-10);
+  border-radius: var(--radius-xs);
   flex-shrink: 0;
 }
 .mh__legend-count {

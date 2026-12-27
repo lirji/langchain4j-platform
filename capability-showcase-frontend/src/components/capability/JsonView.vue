@@ -78,8 +78,8 @@ function display(v: unknown): string {
 .jv__row {
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  padding-left: calc(var(--depth) * 14px);
+  gap: var(--unit-6);
+  padding-left: calc(var(--depth) * var(--space-4));
   border-radius: var(--radius-sm);
   transition: background var(--dur-fast) var(--ease);
 }
@@ -98,7 +98,7 @@ function display(v: unknown): string {
 }
 .jv__caret {
   color: var(--text-subtle);
-  width: 10px;
+  width: var(--unit-10);
   flex-shrink: 0;
 }
 /* 子层左侧引导线（随缩进对齐父级 caret） */
@@ -111,14 +111,14 @@ function display(v: unknown): string {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--depth) * 14px + 6px);
-  width: 1px;
+  left: calc(var(--depth) * var(--space-4) + var(--unit-6));
+  width: var(--hairline);
   background: var(--border);
   opacity: 0.7;
   pointer-events: none;
 }
 .jv__close {
-  padding-left: calc(var(--depth) * 14px + 16px);
+  padding-left: calc(var(--depth) * var(--space-4) + var(--space-4));
 }
 .jv__key {
   color: var(--info);

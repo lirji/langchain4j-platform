@@ -169,7 +169,7 @@ function download(): void {
 .rv__bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
@@ -178,7 +178,7 @@ function download(): void {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   font-weight: 700;
-  padding: 2px 8px;
+  padding: var(--unit-2) var(--space-2);
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
 }
@@ -234,10 +234,10 @@ function download(): void {
 .rv__search {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .rv__search-input {
-  width: 118px;
+  width: var(--field-short);
   height: var(--control-h-sm);
   padding: 0 var(--space-2);
   font-size: var(--fs-xs);
@@ -249,7 +249,7 @@ function download(): void {
 /* 触屏 16px 防 iOS 聚焦缩放 */
 @media (pointer: coarse) {
   .rv__search-input {
-    font-size: 16px;
+    font-size: var(--type-touch);
   }
 }
 .rv__search-input:focus {
@@ -259,7 +259,7 @@ function download(): void {
 }
 .rv__search-count {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-subtle);
   min-width: 2ch;
   text-align: right;
@@ -271,7 +271,7 @@ function download(): void {
   overflow: hidden;
 }
 .rv__tab {
-  padding: 2px 10px;
+  padding: var(--unit-2) var(--unit-10);
   font-size: var(--fs-xs);
   color: var(--text-muted);
   background: var(--surface);
@@ -311,8 +311,8 @@ function download(): void {
   overflow-x: auto;
 }
 .rv__hit {
-  border-radius: 3px;
-  padding: 0 1px;
+  border-radius: var(--radius-xs);
+  padding: 0 var(--unit-2);
   color: var(--text);
   background: var(--warning-soft);
   box-shadow: 0 0 0 1px var(--warning-border);

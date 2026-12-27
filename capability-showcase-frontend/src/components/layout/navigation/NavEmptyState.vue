@@ -21,7 +21,7 @@ defineEmits<{ (e: 'clear'): void }>()
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   padding: var(--space-6) var(--space-3);
   text-align: center;
   color: var(--text-subtle);
@@ -41,8 +41,8 @@ defineEmits<{ (e: 'clear'): void }>()
   line-height: var(--lh-base);
 }
 .empty__clear {
-  margin-top: 4px;
-  padding: 5px 12px;
+  margin-top: var(--space-1);
+  padding: var(--unit-6) var(--space-3);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   color: var(--primary);

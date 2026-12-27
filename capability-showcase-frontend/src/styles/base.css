@@ -74,8 +74,8 @@ kbd {
   scrollbar-color: var(--border-strong) transparent;
 }
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: var(--unit-10);
+  height: var(--unit-10);
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -93,10 +93,10 @@ kbd {
 
 .visually-hidden {
   position: absolute !important;
-  width: 1px;
-  height: 1px;
+  width: var(--hairline);
+  height: var(--hairline);
   padding: 0;
-  margin: -1px;
+  margin: calc(-1 * var(--hairline));
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
@@ -105,7 +105,7 @@ kbd {
 
 kbd {
   display: inline-block;
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   font-size: var(--fs-xs);
   color: var(--text-muted);
   background: var(--surface-2);
@@ -139,7 +139,7 @@ kbd {
   box-shadow: 0 0 0 3px var(--primary-border);
 }
 textarea.form-control {
-  min-height: 84px;
+  min-height: var(--field-lines);
   padding: var(--space-2) var(--control-px);
   resize: vertical;
   line-height: 1.5;
@@ -157,7 +157,7 @@ textarea.form-control {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--unit-6);
   min-height: var(--control-h);
   padding: 0 var(--control-px);
   font-size: var(--fs-sm);
@@ -238,9 +238,9 @@ textarea.form-control {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 15px;
-  height: 15px;
-  margin: -8px 0 0 -8px;
+  width: var(--space-4);
+  height: var(--space-4);
+  margin: calc(-1 * var(--space-2)) 0 0 calc(-1 * var(--space-2));
   border-radius: 50%;
   border: 2px solid color-mix(in srgb, var(--primary-fg) 35%, transparent);
   border-top-color: var(--primary-fg);
@@ -288,8 +288,8 @@ textarea.form-control {
   }
   /* 玻璃模糊降档，降低移动/低性能设备负担 */
   :root {
-    --glass-blur: 6px;
-    --glass-blur-strong: 8px;
+    --glass-blur: var(--unit-6);
+    --glass-blur-strong: var(--space-2);
   }
 }
 
@@ -325,7 +325,7 @@ textarea.form-control {
     --page-py: var(--space-5);
     /* 手机档版式收窄：hero 字阶、卡墙最小列宽（320px 视口内容区约 288px，300 必横向溢出）、节间距 */
     --fs-display: var(--fs-2xl);
-    --card-min: 260px;
+    --card-min: var(--card-min-phone);
     --section-gap: var(--space-6);
   }
 }
@@ -334,8 +334,8 @@ textarea.form-control {
 @media (pointer: coarse) {
   :root {
     /* 玻璃模糊降档，降低移动 GPU 负担（与 reduced-motion 同值） */
-    --glass-blur: 6px;
-    --glass-blur-strong: 8px;
+    --glass-blur: var(--unit-6);
+    --glass-blur-strong: var(--space-2);
   }
   .form-control,
   .form-control--mono {

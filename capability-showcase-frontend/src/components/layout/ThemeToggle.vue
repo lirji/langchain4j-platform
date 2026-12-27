@@ -26,8 +26,8 @@ const label = computed(() =>
 .theme-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: var(--unit-6);
+  padding: var(--unit-6) var(--unit-10);
   color: var(--text-muted);
   background: var(--surface-2);
   border: 1px solid var(--border);

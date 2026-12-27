@@ -21,8 +21,8 @@ const meta = computed(() => STATE_META[props.state])
 .state {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
+  gap: var(--unit-6);
+  padding: var(--unit-2) var(--unit-10);
   font-size: var(--fs-xs);
   font-weight: 600;
   border-radius: var(--radius-pill);
@@ -30,7 +30,7 @@ const meta = computed(() => STATE_META[props.state])
   white-space: nowrap;
 }
 .state__icon {
-  font-size: 9px;
+  font-size: var(--fs-xs);
 }
 .state[data-tone='ok'] {
   color: var(--success);

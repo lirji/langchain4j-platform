@@ -39,7 +39,7 @@ function toggle(e: MouseEvent): void {
   justify-content: center;
   width: var(--control-h-sm);
   height: var(--control-h-sm);
-  font-size: 15px;
+  font-size: var(--fs-md);
   line-height: 1;
   color: var(--text-subtle);
   background: transparent;

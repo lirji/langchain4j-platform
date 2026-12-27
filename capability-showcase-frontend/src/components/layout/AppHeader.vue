@@ -166,8 +166,8 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 6px 10px;
-  font-size: 18px;
+  padding: var(--unit-6) var(--unit-10);
+  font-size: var(--fs-lg);
   color: var(--text-muted);
   background: transparent;
   border: 1px solid var(--border);
@@ -181,7 +181,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
 .header__brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--text);
   font-weight: var(--fw-bold);
   flex-shrink: 0;
@@ -191,7 +191,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
 }
 .header__logo {
   color: var(--primary);
-  font-size: 18px;
+  font-size: var(--fs-lg);
   text-shadow: 0 0 12px var(--aurora-1), 0 0 4px var(--aurora-2);
 }
 .header__title {
@@ -224,7 +224,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
   align-items: center;
   gap: var(--space-2);
   height: var(--control-h);
-  min-width: 200px;
+  min-width: var(--field-long);
   padding: 0 var(--space-2) 0 var(--space-3);
   color: var(--text-subtle);
   background: var(--surface-2);
@@ -237,7 +237,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
   background: var(--surface-3);
 }
 .header__search-icon {
-  font-size: 15px;
+  font-size: var(--fs-md);
 }
 .header__search-text {
   flex: 1;
@@ -260,7 +260,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
   justify-content: center;
   min-width: var(--control-h);
   height: var(--control-h);
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   color: var(--text-muted);
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -278,11 +278,11 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
 }
 .header__pop {
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + var(--unit-6));
   right: 0;
   z-index: var(--z-popover);
   /* min() 保留下限语义（桌面不变），窄屏钳到视口内 */
-  min-width: min(200px, calc(100vw - 2 * var(--page-px)));
+  min-width: min(var(--field-long), calc(100vw - 2 * var(--page-px)));
   padding: var(--space-1);
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -325,7 +325,7 @@ a.header__pop-item:hover {
   }
 }
 @media (max-width: 640px) {
-  .header { gap: 6px; padding-inline: 8px; }
+  .header { gap: var(--unit-6); padding-inline: var(--space-2); }
   .header__crumbs { display: none; }
   .header__search-text,
   .header__search-kbd {
@@ -336,7 +336,7 @@ a.header__pop-item:hover {
   }
 }
 @media (max-width: 375px) {
-  .header { gap: 2px; padding-inline: 4px; }
+  .header { gap: var(--unit-2); padding-inline: var(--space-1); }
   .header__brand { display:none; }
 }
 </style>

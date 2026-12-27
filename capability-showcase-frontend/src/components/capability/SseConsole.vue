@@ -167,7 +167,7 @@ function eventTone(name: string): string {
 .sse__bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
@@ -175,14 +175,14 @@ function eventTone(name: string): string {
 .sse__status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-xs);
   font-weight: 700;
   color: var(--text-muted);
 }
 .sse__pulse {
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   background: var(--neutral);
 }
@@ -259,10 +259,10 @@ function eventTone(name: string): string {
 .sse__search {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .sse__search-input {
-  width: 118px;
+  width: var(--field-short);
   height: var(--control-h-sm);
   padding: 0 var(--space-2);
   font-size: var(--fs-xs);
@@ -279,12 +279,12 @@ function eventTone(name: string): string {
 /* 触屏 16px 防 iOS 聚焦缩放 */
 @media (pointer: coarse) {
   .sse__search-input {
-    font-size: 16px;
+    font-size: var(--type-touch);
   }
 }
 .sse__search-count {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-subtle);
   min-width: 2ch;
   text-align: right;
@@ -296,7 +296,7 @@ function eventTone(name: string): string {
   overflow: hidden;
 }
 .sse__tab {
-  padding: 2px 10px;
+  padding: var(--unit-2) var(--unit-10);
   font-size: var(--fs-xs);
   color: var(--text-muted);
   background: var(--surface);
@@ -340,8 +340,8 @@ function eventTone(name: string): string {
   word-break: normal;
 }
 .sse__hit {
-  border-radius: 3px;
-  padding: 0 1px;
+  border-radius: var(--radius-xs);
+  padding: 0 var(--unit-2);
   color: var(--text);
   background: var(--warning-soft);
   box-shadow: 0 0 0 1px var(--warning-border);
@@ -356,7 +356,7 @@ function eventTone(name: string): string {
   top: 0;
   left: 0;
   width: 40%;
-  height: 2px;
+  height: var(--unit-2);
   background: linear-gradient(90deg, transparent, var(--stream-strong), transparent);
   animation: stream-scan 1.4s var(--ease-in-out) infinite;
   pointer-events: none;
@@ -392,22 +392,22 @@ function eventTone(name: string): string {
 }
 .sse__event {
   display: flex;
-  gap: 8px;
-  padding: 4px 0;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
   border-bottom: 1px dashed var(--border);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
 }
 .sse__event-name {
   flex-shrink: 0;
-  min-width: 120px;
+  min-width: var(--field-label);
   font-weight: 700;
   color: var(--text-muted);
 }
 /* 手机档：事件名列宽收窄，给数据列留空间 */
 @media (max-width: 640px) {
   .sse__event-name {
-    min-width: 80px;
+    min-width: var(--chart-label);
   }
 }
 .sse__event-name[data-tone='ok'] {

@@ -57,7 +57,7 @@ async function copy(): Promise<void> {
   background: var(--surface-3);
 }
 .copy-btn--compact {
-  padding: 2px 8px;
+  padding: var(--unit-2) var(--space-2);
 }
 .copy-btn--done {
   color: var(--success);

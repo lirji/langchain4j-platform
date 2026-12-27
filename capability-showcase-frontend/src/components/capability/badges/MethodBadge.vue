@@ -12,9 +12,9 @@ const m = computed(() => props.method.toUpperCase())
 <style scoped>
 .method {
   display: inline-block;
-  min-width: 52px;
+  min-width: var(--unit-52);
   text-align: center;
-  padding: 2px 8px;
+  padding: var(--unit-2) var(--space-2);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   font-weight: 700;
@@ -45,9 +45,9 @@ const m = computed(() => props.method.toUpperCase())
 }
 /* compact：密集导航列表专用——固定 40px、更小字、无描边渐变，仅纯色底色块，方便与能力名对齐。 */
 .method--compact {
-  min-width: 40px;
-  padding: 2px 4px;
-  font-size: 9px;
+  min-width: var(--unit-40);
+  padding: var(--unit-2) var(--space-1);
+  font-size: var(--fs-xs);
   border-color: transparent;
   background: var(--surface-3);
   color: var(--text-muted);

@@ -85,7 +85,7 @@ useFocusTrap({
 .sc__panel {
   position: relative;
   width: 100%;
-  max-width: 440px;
+  max-width: var(--dialog-max);
   background: var(--glass-bg-strong);
   -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(1.4);
   backdrop-filter: blur(var(--glass-blur-strong)) saturate(1.4);
@@ -145,7 +145,7 @@ useFocusTrap({
 }
 .sc__keys {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--space-1);
   margin: 0;
   flex-shrink: 0;
 }
