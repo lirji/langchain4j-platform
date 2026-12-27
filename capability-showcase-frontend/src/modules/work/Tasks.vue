@@ -26,7 +26,12 @@ const cancelRequest = useAbortable()
 function canRetry(job: Job) {
   return supportsRetry(job) && can('agent')
 }
-const jobs = useRead(listJobs)
+const jobs = useRead(async (ctx) => {
+  const items = await listJobs(ctx)
+  const ids = new Set(items.map(item => item.taskId))
+  if (ids.size !== items.length) throw new Error('任务编号重复，无法核对选择，请刷新重试。')
+  return items
+})
 const search = ref(String(route.query.q || ''))
 watch(
   () => route.query.q,
@@ -127,12 +132,14 @@ watch(
     notice.value = ''
     if (id) {
       void detail.load()
-    }
+    } else detail.reset()
   },
   { immediate: true },
 )
 async function cancel(job: Job) {
   if (!active(job) || cancelling.value || !(await ask('确认取消任务 ' + job.taskId + '？'))) return
+  if (selected.value !== job.taskId || detail.data.value !== job || cancelling.value || !active(job)) return
+  forgetSubmitted([job])
   const { signal } = cancelRequest.fresh()
   cancelling.value = true
   try {
@@ -152,6 +159,8 @@ async function cancel(job: Job) {
 async function retry(job: Job) {
   if (cancelling.value || !canRetry(job)) return
   if (!(await ask('确认重试任务 ' + job.taskId + '？沿用原始输入，可能产生费用，不重复发送回调。'))) return
+  if (selected.value !== job.taskId || detail.data.value !== job || cancelling.value || !canRetry(job)) return
+  forgetSubmitted([job])
   const { signal } = cancelRequest.fresh()
   cancelling.value = true
   try {
@@ -190,21 +199,48 @@ function selectPage() {
   }
   batch.value = [...ids]
 }
-watch(
-  () => jobs.data.value,
-  () => {
-    batch.value = []
-  },
-)
-watch([search, kind, status], () => {
+// 只跨刷新保留同一任务的同一操作。进行中变失败后，原取消意图不能变成付费重试。
+const dropped = ref(0)
+const previous = new Map<string, { kind: string; active: boolean }>()
+function clearSelection() {
   batch.value = []
-})
+  previous.clear()
+  dropped.value = 0
+}
+function forgetSubmitted(targets: Job[]) {
+  const ids = new Set(targets.map(t => t.taskId))
+  for (const id of ids) previous.delete(id)
+  batch.value = batch.value.filter(id => !ids.has(id))
+  dropped.value = 0
+}
+watch(jobs.data, (items, before) => {
+  if (!items) {
+    if (before) {
+      previous.clear()
+      for (const task of before) {
+        if (batch.value.includes(task.taskId)) {
+          previous.set(task.taskId, { kind: task.kind, active: active(task) })
+        }
+      }
+    }
+    return
+  }
+  const count = batch.value.length
+  batch.value = filtered.value.filter(task => {
+    const old = previous.get(task.taskId)
+    return old && old.kind === task.kind && old.active === active(task) && actionable(task)
+  }).map(task => task.taskId)
+  dropped.value = count - batch.value.length
+  previous.clear()
+}, { flush: 'sync' })
+watch([() => search.value.trim(), kind, status], clearSelection)
+const chosen = computed(() => filtered.value.filter(task => batch.value.includes(task.taskId)))
+const cancellable = computed(() => chosen.value.filter(active))
+const retryable = computed(() => chosen.value.filter(canRetry))
 async function dispatch(retry: boolean) {
-  const targets = filtered.value.filter(
-    (t) =>
-      batch.value.includes(t.taskId) &&
-      (retry ? canRetry(t) : active(t)),
-  )
+  const source = jobs.data.value
+  const selection = batch.value
+  const targets = retry ? retryable.value : cancellable.value
   if (!targets.length || cancelling.value) return
   const skipped = batch.value.length - targets.length
   if (
@@ -217,6 +253,10 @@ async function dispatch(retry: boolean) {
     ))
   )
     return
+  if (cancelling.value || source !== jobs.data.value || selection !== batch.value ||
+      targets.some(t => retry ? !canRetry(t) : !active(t))) return
+  // 已提交的任务即使回执未知也不自动勾回。仅保留本次明确跳过的任务。
+  forgetSubmitted(targets)
   const { signal } = cancelRequest.fresh()
   cancelling.value = true
   pending.value = targets.length
@@ -258,7 +298,6 @@ async function dispatch(retry: boolean) {
     }
   } finally {
     cancelling.value = false
-    batch.value = []
     if (!signal.aborted) void jobs.load()
   }
 }
@@ -457,23 +496,31 @@ function reset() {
           </ResultTable>
         </details>
       </div>
-      <div v-if="batch.length" class="row">
-        <span>当前筛选共选中 {{ batch.length }} 项</span>
+      <p v-if="dropped" class="muted selection-note" role="status">
+        刷新后有 {{ dropped }} 项不再可见或操作条件已变，已移出选择。
+      </p>
+      <div v-if="batch.length && !pending" class="row selection-note">
+        <span role="status" v-if="jobs.data.value">
+          当前筛选共选中 {{ batch.length }} 项<span v-if="batch.length > selectedCount">，其中 {{ batch.length - selectedCount }} 项在其他页</span>
+        </span>
+        <span v-else role="status">已保留 {{ batch.length }} 项，列表恢复后重新核对。</span>
         <button
           class="link"
-          :disabled="cancelling || !filtered.some((t) => batch.includes(t.taskId) && active(t))"
+          v-if="cancellable.length"
+          :disabled="cancelling"
           @click="dispatch(false)"
         >
-          取消进行中的任务
+          取消进行中的任务（{{ cancellable.length }}）
         </button>
         <button
           class="link"
-          :disabled="cancelling || !filtered.some((t) => batch.includes(t.taskId) && canRetry(t))"
+          v-if="retryable.length"
+          :disabled="cancelling"
           @click="dispatch(true)"
         >
-          重试失败的只读任务
+          重试失败的只读任务（{{ retryable.length }}）
         </button>
-        <button class="link" :disabled="cancelling" @click="batch = []">清空选择</button>
+        <button class="link" :disabled="cancelling" @click="clearSelection">清空选择</button>
       </div>
       <div v-if="jobs.error.value" class="line problem" role="alert">
         {{ jobs.error.value }}
@@ -562,6 +609,9 @@ function reset() {
 </template>
 
 <style scoped>
+.work .selection-note {
+  margin-block: var(--space-3);
+}
 .receipts {
   margin-block: var(--space-3);
   padding: var(--space-3);
