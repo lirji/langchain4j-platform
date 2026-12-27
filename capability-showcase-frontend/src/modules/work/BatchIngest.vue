@@ -47,7 +47,7 @@ function choose(e: Event) {
 async function reset() {
   if (
     !queue.value.some((r) => r.unknown) ||
-    (await ask('有文件尚未确认回执，清空后将失去原提交编号，确认清空？'))
+    (await ask('有文件尚未确认回执，清空后将失去原提交编号，确认清空？', '清空队列'))
   )
     queue.value = []
 }
@@ -67,6 +67,7 @@ async function send() {
     busy.value ||
     !(await ask(
       '按顺序提交剩余文件，可能产生解析和向量费用。回执未知的文件沿用原提交编号，已受理文件会跳过。',
+      '提交剩余文件',
     ))
   )
     return

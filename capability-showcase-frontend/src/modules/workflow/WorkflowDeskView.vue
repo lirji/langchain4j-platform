@@ -192,8 +192,12 @@ function stillListed(item: StartedItem) {
 const processing = computed(() => !!busyKey.value && busyKey.value !== 'list')
 usePendingChanges(() => !!drafts.value.length || processing.value)
 function confirmLeaving() {
-  if (processing.value) return ask('审批操作正在处理，离开后请求仍可能生效。确认离开？')
-  return !drafts.value.length || ask('还有 ' + drafts.value.length + ' 条审批意见未提交，离开后将丢失。确认离开？')
+  const count = drafts.value.length
+  if (processing.value) {
+    const warning = count ? '本页的 ' + count + ' 条审批意见不会保留。' : ''
+    return ask('审批操作正在处理，离开后请求仍可能生效。' + warning + '确认离开？', '仍然离开')
+  }
+  return !count || ask('还有 ' + count + ' 条审批意见未提交，离开后将丢失。确认离开？', '放弃意见并离开')
 }
 onBeforeRouteLeave(confirmLeaving)
 // /m/:moduleId 共用同一路由记录。切换业务模块会卸载审批工作台，仅改变查询条件则保留意见。
@@ -204,7 +208,7 @@ function clearFilters() {
   draftOnly.value = false
 }
 async function clearDraft(id: string) {
-  if (await ask('清除任务 ' + id + ' 的未提交意见？')) delete comments[id]
+  if (await ask('清除任务 ' + id + ' 的未提交意见？', '清除意见')) delete comments[id]
 }
 
 const selectedTask = computed<InboxTask | null>(
@@ -466,7 +470,7 @@ async function claim(taskId: string): Promise<void> {
 async function unclaim(taskId: string): Promise<void> {
   const current = selectedTask.value
   if (!canHandle(taskId) || current?.taskId !== taskId) return
-  if (!await ask('确认取消任务 ' + taskId + ' 的认领？当前认领人 ' + selectedTask.value?.assignee)) return
+  if (!await ask('确认取消任务 ' + taskId + ' 的认领？当前认领人 ' + selectedTask.value?.assignee, '取消认领')) return
   if (disposed || !canHandle(taskId) || current !== selectedTask.value) return
   await exec(unclaimCap.value, { taskId }, `unclaim:${taskId}`)
   await refreshAssignment(taskId, undefined)
@@ -478,8 +482,16 @@ async function complete(taskId: string, approved: boolean): Promise<void> {
   const item = inboxTasks.value.find(t => t.taskId === taskId) ?? startedItems.value.find(t => t.taskId === taskId)
   if (!item) return
   const summary = 'summary' in item ? item.summary : 'reply' in item ? item.reply : ''
-  if (!await ask(['确认' + (approved ? '通过' : '驳回') + '本次审批？', summary, '任务 ' + taskId,
-    '当前认领人 ' + (item && 'assignee' in item && item.assignee || '未认领'), '流程 ' + (item?.instanceId || '未提供'), '审批意见：' + (comment || '未填写')].filter(Boolean).join('\n'))) return
+  const action = approved ? '确认通过' : '确认驳回'
+  const message = [
+    action + '本次审批？',
+    summary,
+    '任务 ' + taskId,
+    '当前认领人 ' + (('assignee' in item && item.assignee) || '未认领'),
+    '流程 ' + (item.instanceId || '未提供'),
+    '审批意见：' + (comment || '未填写'),
+  ].filter(Boolean).join('\n')
+  if (!await ask(message, action)) return
   if (disposed || !canHandle(taskId) || comments[taskId]?.trim() !== comment ||
     (item !== inboxTasks.value.find(t => t.taskId === taskId) && item !== startedItems.value.find(t => t.taskId === taskId))) return
   const values: FormValues = { taskId, approved }

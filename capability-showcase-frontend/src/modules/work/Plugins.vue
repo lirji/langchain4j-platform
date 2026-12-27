@@ -57,6 +57,7 @@ async function toggle(p: Plugin) {
     submitting.value ||
     !(await ask(
       '确认在当前租户的智能体配置中' + (p.enabled ? '停用' : '启用') + p.name + '？变更影响后续调用。',
+      p.enabled ? '停用插件' : '启用插件',
     ))
   )
     return

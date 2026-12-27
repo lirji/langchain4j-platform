@@ -69,7 +69,7 @@ async function run() {
     .join('；')
   confirming = true
   try {
-    if (!(await ask(names + '。版本以执行时的发布版为准。将分别提交同一问题，可能产生两笔费用。确认运行？')))
+    if (!(await ask(names + '。版本以执行时的发布版为准。将分别提交同一问题，可能产生两笔费用。确认运行？', '开始对比')))
       return
   } finally {
     confirming = false

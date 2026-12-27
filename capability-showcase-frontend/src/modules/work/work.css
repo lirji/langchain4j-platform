@@ -290,9 +290,56 @@
   }
 }
 dialog::backdrop{background:rgb(12 25 46 / 42%)}
-.work.confirm-box{border:1px solid var(--border);border-radius:16px;background:var(--surface);width:min(440px,94vw);padding:24px;box-shadow:0 14px 50px #00133125}
-.work.confirm-box p{margin:16px 0 24px;white-space:pre-line;overflow-wrap:anywhere}
-.confirm-box .row{justify-content:flex-end}
+.work.confirm-box {
+  width: min(var(--confirmation-w), calc(100vw - 2 * var(--space-3) - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  max-height: calc(100dvh - 2 * var(--space-3) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-5);
+}
+.work.confirm-box[open] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.work.confirm-box .confirm-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-1);
+}
+.work.confirm-box .confirm-heading span {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.work.confirm-box p {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.work.confirm-box .row {
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.work.confirm-box .btn {
+  min-height: var(--nav-touch-min);
+}
+@media (min-height: 640px) {
+  .work.confirm-box {
+    max-height: 80dvh;
+  }
+}
+@media (max-width: 375px), (max-height: 375px) {
+  .work.confirm-box[open] {
+    padding: var(--space-4);
+    gap: var(--space-3);
+  }
+}
 .work summary{cursor:pointer}
 .work .savebar{position:sticky;bottom:0;background:var(--surface);padding:12px 0;border-top:1px solid var(--border);z-index:2}
 .work .skeleton{background:var(--surface-2);border-radius:8px;padding:14px;color:var(--text-muted)}

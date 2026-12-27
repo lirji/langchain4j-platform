@@ -548,7 +548,7 @@ try {
   assert(!calls.some((u) => u.pathname.endsWith('/test/a1')))
 
   await page.getByText('测试已保存版本').click()
-  await page.locator('.confirm-box').getByText('确认执行', { exact: true }).click()
+  await page.locator('.confirm-box').getByRole('button', { name: '开始测试', exact: true }).click()
   await page.getByText('本次调试记录').waitFor()
   await page.getByLabel('本次测试问题').fill('新问题')
   await page.getByText(/本次提问 · 能否退款/).waitFor()
@@ -571,7 +571,7 @@ try {
   assert.equal(writes[0].config.model, 'a1')
 
   await page.getByRole('button', { name: '个人发布' }).click()
-  await page.locator('.confirm-box').getByText('确认执行', { exact: true }).click()
+  await page.locator('.confirm-box').getByRole('button', { name: '发布个人版', exact: true }).click()
   await page.getByText('调用说明 · 生效版 v2').waitFor()
   assert.equal(writes[1].expected, 1)
   assert.equal(writes[1].state, 'PERSONAL')
@@ -604,7 +604,7 @@ try {
   assert.equal(await page.getByText(/检索问题 · 未命中测试/).count(), 0)
   await page.getByRole('button', { name: '新建集合' }).click()
   if (await page.locator('.confirm-box').isVisible())
-    await page.locator('.confirm-box').getByText('确认执行', { exact: true }).click()
+    await page.locator('.confirm-box').getByRole('button', { name: '放弃修改并切换', exact: true }).click()
   await page.getByRole('button', { name: '检索对比', exact: true }).click()
   await page.getByText('请先将文档加入集合', { exact: false }).waitFor()
   assert.equal(await page.getByRole('button', { name: '运行对比' }).count(), 0)
@@ -750,7 +750,7 @@ try {
       await page.screenshot({ path: process.env.REPORT_SHOTS + '/access' + width + '.png' })
     await page.getByRole('button', { name: '本人权限', exact: true }).click()
     await page.getByText('处理审批 →', { exact: true }).click()
-    await page.locator('.confirm-box').getByText('确认执行', { exact: true }).click()
+    await page.locator('.confirm-box').getByRole('button', { name: '放弃修改', exact: true }).click()
     await page.getByText('租户待办 2 · 待认领 1').waitFor()
     await page.getByLabel('仅待认领').check()
     assert.equal(await page.locator('.inbox tbody button[aria-label^="核对任务"]').count(), 1)
@@ -787,6 +787,70 @@ try {
     await page.getByLabel('任务 T-1 审批意见').waitFor()
     assert.equal(await page.getByLabel('任务 T-1 审批意见').inputValue(), '')
   }
+  // 从业务模块进入审批，跨页时经过实际共用的 /m/:moduleId 记录。
+  await page.goto(origin + '/m/workflow')
+  await page.locator('.wf').first().waitFor()
+  await page.evaluate(async () =>
+    (await import('/src/stores/session.ts')).useSessionStore().setApiKey('test-fixture'),
+  )
+  await page.getByText('刷新待办', { exact: true }).first().click()
+  const comment = page.locator('.wf__comment-area').first()
+  const draft = '核对订单和附件编号，原申请金额仍需补充。'.repeat(45) + '末笔核对说明'
+  const confirmation = page.getByRole('dialog', { name: '请核对操作' })
+  await comment.fill(draft)
+  for (const [width, height] of [[320, 568], [568, 320], [1366, 768]]) {
+    await page.setViewportSize({ width, height })
+    for (const action of ['通过', '驳回']) {
+      const trigger = page.locator('.wf__detail-actions').getByRole('button', { name: new RegExp(action) })
+      await trigger.press('Enter')
+      await confirmation.getByRole('button', { name: '确认' + action, exact: true }).waitFor()
+      assert(await confirmation.getByRole('button', { name: '取消', exact: true })
+        .evaluate(el => document.activeElement === el))
+      assert(await confirmation.evaluate(el => {
+        const body = document.getElementById(el.getAttribute('aria-describedby'))
+        const within = child => {
+          const rect = child.getBoundingClientRect()
+          return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth
+        }
+        return body?.tabIndex === 0 && body.scrollHeight > body.clientHeight && body.scrollTop === 0 &&
+          el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1 &&
+          [...el.querySelectorAll('h2, button')].every(within)
+      }), '标题、说明起点和操作应同时可见')
+      await page.keyboard.press('Shift+Tab')
+      assert(await confirmation.locator('p').evaluate(el => el === document.activeElement))
+      await page.keyboard.press('End')
+      await page.waitForFunction(() => {
+        const el = document.querySelector('.confirm-box p')
+        return el?.textContent.endsWith('末笔核对说明') && el.scrollHeight - el.clientHeight - el.scrollTop <= 2
+      })
+      if (process.env.REPORT_SHOTS && action === '驳回')
+        await page.screenshot({ path: process.env.REPORT_SHOTS + '/decision' + width + '.png' })
+      await page.keyboard.press('Escape')
+      await confirmation.waitFor({ state: 'hidden' })
+      assert(await trigger.evaluate(el => el === document.activeElement))
+      assert.equal(await comment.inputValue(), draft)
+    }
+  }
+  assert(!calls.some(u => u.pathname.endsWith('/complete')))
+  async function switchToChat() {
+    await page.keyboard.press('Control+k')
+    await page.locator('.cmdk__input').fill('智能对话')
+    await page.locator('.cmdk__title').filter({ hasText: '智能对话' }).first().click()
+    await confirmation.getByRole('button', { name: '放弃意见并离开' }).waitFor()
+  }
+  await comment.focus()
+  await switchToChat()
+  assert.equal(await confirmation.locator('p[tabindex]').count(), 0)
+  await page.keyboard.press('Escape')
+  await confirmation.waitFor({ state: 'hidden' })
+  assert.equal(new URL(page.url()).pathname, '/m/workflow')
+  assert.equal(await comment.inputValue(), draft)
+  assert(await comment.evaluate(el => el === document.activeElement))
+  await switchToChat()
+  await confirmation.getByRole('button', { name: '放弃意见并离开' }).click()
+  await page.waitForURL('**/m/chat')
+  await page.locator('.chat__textarea').waitFor()
+  assert.equal(await comment.count(), 0)
   many = true
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 844 })
@@ -899,7 +963,7 @@ try {
   await page.locator('.duel select').nth(1).selectOption('r2')
   await page.getByLabel('对比问题').fill('退款时效')
   await page.getByText('运行两条路由').click()
-  await page.locator('.confirm-box button').last().click()
+  await page.locator('.confirm-box').getByRole('button', { name: '开始对比', exact: true }).click()
   await page.locator('.duel').getByText('模拟回答').nth(1).waitFor()
   assert.equal(calls.filter((u) => u.pathname.includes('/compare/route/')).length, 2)
   await page.locator('.desk-tabs a').filter({ hasText: '智能体配置' }).click()
@@ -915,7 +979,7 @@ try {
   await page.locator('.agent-query select').selectOption('a1')
   await page.locator('.chat__textarea').fill('如何申请退款')
   await page.getByText('将输入框问题发给智能体').click()
-  await page.locator('.confirm-box button').last().click()
+  await page.locator('.confirm-box').getByRole('button', { name: '发送给智能体', exact: true }).click()
   await page.getByText(/检索参考 · 退款说明/).click()
   await page.getByText('核对订单号后再申请').waitFor()
   for (const width of [1440, 390, 320]) {
@@ -964,7 +1028,7 @@ try {
   await page.locator('.agent-query select').selectOption('a1')
   await page.locator('.chat__textarea').fill('如何申请退款')
   await page.getByText('将输入框问题发给智能体').click()
-  await page.locator('.confirm-box button').last().click()
+  await page.locator('.confirm-box').getByRole('button', { name: '发送给智能体', exact: true }).click()
   await page.getByText(/检索参考 · 退款说明/).waitFor()
   const log = page.getByRole('log', {name:'对话消息'})
   await log.evaluate(el => { el.scrollTop = 0 })
