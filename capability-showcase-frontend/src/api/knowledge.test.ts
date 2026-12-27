@@ -79,17 +79,26 @@ describe('api/knowledge —— 双模凭证 + visibility', () => {
     expect(calls[0].url).toContain('size=20')
   })
 
+  const snapshot = { docId: 'doc-1', version: 3, uploadedAt: '2026-07-17T00:00:00.123456789Z' }
+  it('删除缺少版本时间时不发送无条件请求', async () => {
+    await expect(deleteDocument({ ...snapshot, uploadedAt: '' }, 'tenant', bearerCtx())).rejects.toThrow('版本信息不完整')
+    expect(calls).toHaveLength(0)
+  })
+
   it('deleteDocument public 走 DELETE + visibility', async () => {
     nextResponse = () => res(200, { docId: 'doc-1', deleted: true })
-    await deleteDocument('doc-1', 'public', bearerCtx())
+    await deleteDocument(snapshot, 'public', bearerCtx())
     expect(calls[0].init.method).toBe('DELETE')
     expect(calls[0].url).toContain('/rag/documents/doc-1?visibility=public')
+    const params = new URL(calls[0].url, 'http://localhost').searchParams
+    expect(params.get('expectedVersion')).toBe('3')
+    expect(params.get('expectedUploadedAt')).toBe(snapshot.uploadedAt)
   })
 
   it.each([{}, { docId: 'other', deleted: true }, { docId: 'doc-1', deleted: false }])(
     '删除回执不完整、对象错配或未删除时拒绝报告成功 %j', async body => {
       nextResponse = () => res(200, body)
-      await expect(deleteDocument('doc-1', 'tenant', bearerCtx())).rejects.toThrow('删除回执')
+      await expect(deleteDocument(snapshot, 'tenant', bearerCtx())).rejects.toThrow('删除回执')
       expect(calls).toHaveLength(1)
     },
   )

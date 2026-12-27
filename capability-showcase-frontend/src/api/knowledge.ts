@@ -75,9 +75,21 @@ export const listDocumentsPaged = (
 export const getDocument = (docId: string, visibility: Visibility, ctx: RunContext): Promise<DocumentInfo> =>
   edgeJson<DocumentInfo>(`/rag/documents/${encodeURIComponent(docId)}${visQuery(visibility)}`, ctx)
 
-export async function deleteDocument(docId: string, visibility: Visibility, ctx: RunContext): Promise<void> {
+export async function deleteDocument(
+  document: Pick<DocumentInfo, 'docId' | 'version' | 'uploadedAt'>,
+  visibility: Visibility,
+  ctx: RunContext,
+): Promise<void> {
+  const { docId, version, uploadedAt } = document
+  if (!docId || !Number.isSafeInteger(version) || version < 1 || typeof uploadedAt !== 'string' || !uploadedAt.trim()) {
+    throw new Error('文档版本信息不完整，未发送删除请求。')
+  }
+  const params = new URLSearchParams(visQuery(visibility))
+  params.set('expectedVersion', String(version))
+  // 直接传回服务端原始时间，避免 Date 往返丢失毫秒以下的精度。
+  params.set('expectedUploadedAt', uploadedAt)
   const receipt = await edgeJson<{ docId: string; deleted: boolean }>(
-    `/rag/documents/${encodeURIComponent(docId)}${visQuery(visibility)}`,
+    `/rag/documents/${encodeURIComponent(docId)}?${params}`,
     ctx,
     { method: 'DELETE' },
   )

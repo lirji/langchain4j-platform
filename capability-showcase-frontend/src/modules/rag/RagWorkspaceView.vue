@@ -25,7 +25,7 @@ import { executionGate } from '../../utils/gate'
 import { highlightSegments } from '../../utils/highlight'
 import { SHARED_KB_UI_ENABLED } from '../../config'
 import { deleteDocument, fetchRagConfig, getDocument, listDocumentsPaged } from '../../api/knowledge'
-import { humanizeError, isAbortError } from '../../api/errors'
+import { ApiError, humanizeError, isAbortError } from '../../api/errors'
 import type { DocumentInfo, IngestionJobView, KnowledgeRuntimeView, Visibility } from '../../types/knowledge'
 import type { Capability } from '../../types/catalog'
 import { validateParams, type FormValues } from '../../utils/validation'
@@ -196,7 +196,7 @@ const docsError = ref<string | null>(null)
 const docsNote = ref<string | null>(null)
 const pendingDelete = ref<DocumentInfo | null>(null)
 const unconfirmed = ref(new Set<string>())
-const deleteNotice = ref<{ id: string; error?: string } | null>(null)
+const deleteNotice = ref<{ id: string; error?: string; stale?: boolean } | null>(null)
 const detailDocId = ref<string | null>(null)
 const detailData = ref<DocumentInfo | null>(null)
 const detailVisibility = ref<Visibility>('tenant')
@@ -381,7 +381,7 @@ async function confirmDelete(row: DocumentInfo): Promise<void> {
   deleteNotice.value = null
   try {
     // 删共享需 public-ingest（后端 403 兜底并翻译为人话）。
-    await deleteDocument(docId, requestedVisibility, session.runContext(controller.signal))
+    await deleteDocument(row, requestedVisibility, session.runContext(controller.signal))
     if (controller.signal.aborted || requestIdentity !== identity.value || requestedVisibility !== visibility.value) return
     if (detailDocId.value === docId && detailVisibility.value === requestedVisibility) {
       resetDetail()
@@ -391,7 +391,7 @@ async function confirmDelete(row: DocumentInfo): Promise<void> {
   } catch (e) {
     if (isAbortError(e) || controller.signal.aborted || requestIdentity !== identity.value || requestedVisibility !== visibility.value) return
     unconfirmed.value.add(docId)
-    deleteNotice.value = { id: docId, error: humanizeError(e) }
+    deleteNotice.value = { id: docId, error: humanizeError(e), stale: e instanceof ApiError && e.status === 412 }
   } finally {
     if (!controller.signal.aborted && requestIdentity === identity.value) {
       deleting.value = null
@@ -734,7 +734,10 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
               请先登录 才能加载文档库。
             </InfoNote>
             <template v-if="!hitPreview && deleteNotice">
-              <InfoNote v-if="deleteNotice.error" tone="danger" role="alert">
+              <InfoNote v-if="deleteNotice.stale" tone="warning" role="alert">
+                文档 {{ deleteNotice.id }} 已更新，本次未删除。请刷新列表并核对最新版本。
+              </InfoNote>
+              <InfoNote v-else-if="deleteNotice.error" tone="danger" role="alert">
                 文档 {{ deleteNotice.id }} 删除未确认。{{ deleteNotice.error }} 请刷新列表核对后再操作。
               </InfoNote>
               <InfoNote v-else tone="success" role="status">文档 {{ deleteNotice.id }} 已删除。</InfoNote>

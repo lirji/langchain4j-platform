@@ -240,7 +240,7 @@ describe('RagWorkspaceView interaction', () => {
     // 精确断言：DELETE 打到完整编码后的文档 URL（租户库无 visibility query）。
     expect(fetchMock.mock.calls.some(
       ([url, init]) =>
-        url === '/rag/documents/a%2Fb%20%3F%E4%B8%AD%23' && (init as RequestInit)?.method === 'DELETE',
+        url === '/rag/documents/a%2Fb%20%3F%E4%B8%AD%23?expectedVersion=1&expectedUploadedAt=2026-07-17T00%3A00%3A00Z' && (init as RequestInit)?.method === 'DELETE',
     )).toBe(true)
     expect(wrapper.find('.rag__detail').exists()).toBe(false)
     // 真实翻页：点击「下一页」→ 发 page=2 请求并渲染第二页内容。
@@ -377,6 +377,33 @@ describe('RagWorkspaceView interaction', () => {
     await click('重试本页')
     expect(deletes).toBe(1)
     expect(wrapper.text()).toContain('上传第一份文档')
+    wrapper.unmount()
+  })
+
+  it('旧版本被服务端拒绝后必须刷新再确认，不自动删除新版', async () => {
+    const writes: string[] = []
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url === '/rag/config') return jsonResponse(config())
+      if (init.method === 'DELETE') {
+        writes.push(url)
+        return jsonResponse({}, 412)
+      }
+      return jsonResponse({ items: [{ ...doc('x'), version: writes.length + 1 }], page: 1, size: 10, total: 1, totalPages: 1 })
+    })
+    const wrapper = mount(RagWorkspaceView, { props: { moduleId: 'rag', capId: 'rag.documents.list' }, ...opts })
+    await settle()
+    await wrapper.get('.rag__del').trigger('click')
+    await buttonByText(wrapper, '确认删除').trigger('click')
+    await settle()
+    expect(wrapper.text()).toContain('已更新，本次未删除')
+    expect(wrapper.get('.rag__del').attributes('disabled')).toBeDefined()
+    await buttonByText(wrapper, '刷新文档').trigger('click')
+    await settle()
+    expect(wrapper.text()).not.toContain('确认删除')
+    await wrapper.get('.rag__del').trigger('click')
+    expect(wrapper.get('.rag__delete-target').text()).toContain('v2')
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toContain('expectedVersion=1')
     wrapper.unmount()
   })
 
