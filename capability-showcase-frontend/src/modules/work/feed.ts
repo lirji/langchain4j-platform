@@ -7,7 +7,7 @@ import { useAuthStore } from '../../stores/auth'
 import { useAbortable } from '../../composables/useAbortable'
 import { useRead, listJobs, rows, type Job } from './read'
 import { listApprovals, type Approval } from './approvalInbox'
-import { listFlows } from './flowHistory'
+import { listFlows, type FlowRecord } from './flowHistory'
 import type { ModelHealth } from './alerts'
 import { root } from './assets'
 import { checkedBudget, checkedQuota, checkedReviews, type Budget, type Quota, type Review } from './requestLimits'
@@ -149,6 +149,9 @@ function createFeed() {
           const group = parts.get('待办')
           if (group) parts.set('待办', { ...group, items: group.items.filter(item => item.id !== 'approve:' + id) })
         })
+      },
+      flows(records: FlowRecord[]) {
+        sync(parts => parts.set('审批结果', flowNotices(records)))
       },
       jobs(jobs: Job[]) {
         sync(parts => parts.set('任务', jobNotices(jobs)))
