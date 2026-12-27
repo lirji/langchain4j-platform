@@ -19,7 +19,8 @@ import SseStageConsole from './SseStageConsole.vue'
 import SseEventTimeline from './SseEventTimeline.vue'
 import CopyButton from '../common/CopyButton.vue'
 
-import { useRefundStore } from '../../modules/workflow/refund'
+import WorkflowTask from '../../modules/workflow/WorkflowTask.vue'
+import { flowReceipt, useRefundStore, type FlowReceipt } from '../../modules/workflow/refund'
 import { governanceJson } from '../../api/governanceTransport'
 import { buildJsonBody } from '../../api/client'
 import { useAbortable } from '../../composables/useAbortable'
@@ -28,10 +29,11 @@ import { ApiError } from '../../api/errors'
 import { deleteAction, useDeleteConfirmation } from '../../composables/useDeleteConfirmation'
 import {useConfirmation} from '../../modules/work/confirmation'
 const ask=useConfirmation()
-const props = defineProps<{ cap: Capability; taskId?: string; compact?: boolean }>()
+const props = defineProps<{ cap: Capability; taskId?: string; compact?: boolean; workflowTask?: boolean }>()
 const refund = useRefundStore()
 const lookup = useAbortable()
 const receiptNote = ref('')
+const verified = ref<FlowReceipt>()
 const checking = ref(false)
 const isRefund = computed(() => props.cap.id === 'workflow.refund.start')
 async function checkReceipt() {
@@ -43,7 +45,9 @@ async function checkReceipt() {
     const data = await governanceJson<{ instanceId: string }>('/workflow/refund/receipt',
       session.runContext(signal), 'POST', buildJsonBody(props.cap.params, original))
     if (signal.aborted || original !== refund.pending) return
-    if (!data?.instanceId) throw new Error()
+    const receipt = flowReceipt(data)
+    if (!receipt) throw new Error()
+    verified.value = receipt
     receiptNote.value = '已确认原申请，流程实例 ' + data.instanceId
     refund.pending = null
     run.reset()
@@ -181,7 +185,7 @@ watch(
       traceId: run.traceId.value,
       at: Date.now(),
       params: recordSnapshot,
-      ok: phase === 'success' || phase === 'done',
+      ok: phase === 'done' || (phase === 'success' && (!isRefund.value || !!flowReceipt(run.result.value?.data))),
     })
   },
 )
@@ -216,15 +220,24 @@ async function execute(): Promise<void> {
     }
     refund.pending = recordSnapshot
   }
+  verified.value = undefined
   const attempt = refund.pending
   pendingRecord = true
   const result = run.run(recordSnapshot, { confirmed: confirmed.value, expectedTenant })
   confirmed.value = false
   await result
-  if (isRefund.value && attempt === refund.pending && (run.phase.value === 'success' ||
-      [400, 401, 403, 422, 429].includes(run.httpStatus.value ?? 0))) refund.pending = null
+  if (isRefund.value && attempt === refund.pending) {
+    if (run.phase.value === 'success') {
+      verified.value = flowReceipt(run.result.value?.data)
+      if (!verified.value) {
+        receiptNote.value = '未收到有效流程回执。请先核对原申请，避免重复提交。'
+        return
+      }
+      refund.pending = null
+    } else if ([400, 401, 403, 422, 429].includes(run.httpStatus.value ?? 0)) refund.pending = null
+  }
   // 手机档单列堆叠：响应区在表单下方屏外，执行返回（SSE 为流开始）后自动滚过去。
-  if (isPhone.value) scrollResponseIntoView()
+  if (isPhone.value && !props.workflowTask) scrollResponseIntoView()
   if (run.phase.value === 'success' && run.result.value) {
     emit('result', {
       cap: props.cap,
@@ -247,9 +260,13 @@ async function releaseReceipt() {
   const pending=refund.pending
   if (!(await ask('原申请可能已经生效。确认已人工核实并结束本次核对？'))||refund.pending!==pending) return
   refund.pending = null
+  resetWorkflow()
+}
+function resetWorkflow() {
+  run.reset()
+  verified.value = undefined
   receiptNote.value = ''
   values.value = {}
-  run.reset()
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -265,7 +282,20 @@ function onKeydown(e: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="runner" :class="{ 'page page--wide': !compact }" @keydown="onKeydown">
+  <WorkflowTask v-if="workflowTask" v-model="values" :cap="cap" :gate="gate" :run="run"
+    :verified="verified" :checking="checking" :receipt-note="receiptNote"
+    @submit="execute" @check="checkReceipt" @release="releaseReceipt" @reset="resetWorkflow">
+    <template #technical>
+      <CapabilityHeader :cap="cap" />
+      <CopyButton :text="curlText" compact />
+      <pre class="runner__curl-code">{{ curlText }}</pre>
+      <ResponseViewer v-if="run.phase.value !== 'idle' && (run.phase.value !== 'success' || verified ||
+        (!isRefund && flowReceipt(run.result.value?.data, String(values.instanceId))))" :phase="run.phase.value"
+        :data="run.result.value?.data" :text="run.result.value?.text" :http-status="run.httpStatus.value"
+        :trace-id="run.traceId.value" :elapsed-ms="run.elapsedMs.value" :error="run.errorMessage.value" />
+    </template>
+  </WorkflowTask>
+  <div v-else class="runner" :class="{ 'page page--wide': !compact }" @keydown="onKeydown">
     <CapabilityHeader v-if="!compact" :cap="cap" />
 
     <div class="runner__grid">

@@ -105,7 +105,7 @@ describe('业务工作台', () => {
   it('退款响应未知只查询原始回执，核对失败不允许重复发起', async () => {
     const send = vi.fn().mockRejectedValueOnce(new Error('网络中断'))
       .mockResolvedValueOnce(jsonResponse({}, 404))
-      .mockResolvedValueOnce(jsonResponse({ instanceId: 'flow-1' }))
+      .mockResolvedValueOnce(jsonResponse({ instanceId: 'flow-1', status: 'WAITING_APPROVAL' }))
     vi.stubGlobal('fetch', send)
     const wrapper = mount(CapabilityRunner, { props: { cap: capability('workflow.refund.start') } })
     await buttonByText(wrapper, '执行').trigger('click')

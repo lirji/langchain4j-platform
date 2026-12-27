@@ -15,3 +15,24 @@ export const useRefundStore = defineStore('refund-receipt', () => {
   )
   return { pending }
 })
+
+export interface FlowReceipt {
+  instanceId: string
+  status: 'WAITING_APPROVAL' | 'COMPLETED'
+  taskId?: string | null
+  deduplicated?: boolean
+  reply?: string | null
+}
+
+// 查询结果必须属于本次输入的流程。不能把 HTTP 200、空对象或错误体当作申请成功。
+export function flowReceipt(value: unknown, expectedId?: string): FlowReceipt | undefined {
+  if (!value || typeof value !== 'object' || 'error' in value) return
+  const row = value as Partial<FlowReceipt>
+  if (typeof row.instanceId !== 'string' || !row.instanceId.trim() ||
+      (expectedId !== undefined && row.instanceId !== expectedId) ||
+      (row.status !== 'WAITING_APPROVAL' && row.status !== 'COMPLETED') ||
+      (row.taskId != null && typeof row.taskId !== 'string') ||
+      (row.reply != null && typeof row.reply !== 'string') ||
+      (row.deduplicated != null && typeof row.deduplicated !== 'boolean')) return
+  return row as FlowReceipt
+}

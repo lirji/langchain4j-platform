@@ -745,6 +745,52 @@ scenario('键盘选择智能体模式和多模态能力，切换后保留输入�
   assert(await page.locator('#media-panel-image').evaluate(el => el.contains(document.activeElement)))
 })
 
+scenario('退款提交取消、异常回执、原单核对与流程编号校验', async ({ page, open }) => {
+  const button = name => page.getByRole('button', { name, exact: true })
+  const starts = []
+  const checks = []
+  await page.route('**/workflow/refund/start', r => {
+    starts.push(r.request().postDataJSON())
+    return r.fulfill({ json: { error: '未取得完整回执' } })
+  })
+  await page.route('**/workflow/refund/receipt', r => {
+    checks.push(r.request().postDataJSON())
+    return r.fulfill({ json: { instanceId: 'F-1', status: 'WAITING_APPROVAL', taskId: 'T-1' } })
+  })
+  await open('workflow.refund.start', '/m/workflow/')
+  const message = '订单100，商品破损，申请退款'
+  const field = page.locator('#refund-message')
+  await field.fill(message)
+  await button('核对并提交申请').click()
+  await page.getByRole('dialog').getByText(new RegExp(message)).waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(starts.length, 0)
+  assert.equal(await field.inputValue(), message)
+  await field.press('Control+Enter')
+  await button('确认执行').click()
+  await button('核对原申请回执').waitFor()
+  assert(await field.isDisabled())
+  assert.equal(starts[0].message, message)
+  assert(starts[0].dedupeId)
+  await button('核对原申请回执').click()
+  await page.getByText('等待审批', { exact: true }).waitFor()
+  assert.equal(starts.length, 1)
+  assert.deepEqual(checks, starts)
+  await page.getByText('跟踪此流程 →').click()
+  await page.locator('#flow-id').waitFor()
+  assert.equal(await page.locator('#flow-id').inputValue(), 'F-1')
+  let instanceId = 'F-2'
+  await page.route('**/workflow/instances/F-1', r => r.fulfill({ json: { instanceId, status: 'COMPLETED', reply: '已处理' } }))
+  await button('查询流程').click()
+  await page.getByText(/返回的流程编号或状态不匹配/).waitFor()
+  assert.equal(await page.getByText('已处理', { exact: true }).count(), 0)
+  instanceId = 'F-1'
+  await button('查询流程').click()
+  await page.getByText('已处理', { exact: true }).waitFor()
+  await page.locator('#flow-id').fill('F-3')
+  assert.equal(await page.getByText('已处理', { exact: true }).count(), 0)
+})
+
 scenario('业务菜单全入口的八档宽度和主栏边距', async ({ page, open }) => {
   await open('tasks')
   // 从真实菜单读取入口。新页面须满足相同的主栏宽度与移动端边距约定。
