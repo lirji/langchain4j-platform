@@ -39,8 +39,10 @@ const changes = computed(() => {
 })
 </script>
 <template>
-  <section class="stack" @click.stop>
-    <button class="link" :disabled="busy" @click="load">核对配置版本与影响</button>
+  <section class="stack">
+    <button class="link" :disabled="busy" @click="i = 0; load()">
+      {{ busy ? '正在读取配置版本…' : '核对配置版本与影响' }}
+    </button>
     <p v-if="error" class="problem">{{ error }}</p>
     <template v-if="data"
       ><p>仅展示本人有权查看的版本。请按时间核对，审计请求未记录版本号。</p>

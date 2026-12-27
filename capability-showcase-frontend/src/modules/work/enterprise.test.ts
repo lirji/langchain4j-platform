@@ -3,6 +3,7 @@ import { beforeEach, afterEach, vi, it, expect } from 'vitest'
 import {
   buttonByText,
   cleanup,
+  deferred,
   jsonResponse,
   setupCatalog,
   RouterLinkStub,
@@ -1021,5 +1022,52 @@ it('模型失败第二批读取异常时保留时间范围，重试相同批次�
   expect(view.findAll('tbody tr')).toHaveLength(1)
   await click('上一批')
   expect(queries.at(-1)).toContain('offset=0&failures=true&days=7')
+  view.unmount()
+})
+
+it('审计抽屉翻条时清空旧版本与发布影响，迟到响应不能串到下一条', async () => {
+  const ids = ['11111111', '22222222'].map(prefix => prefix + '-1111-1111-1111-111111111111')
+  const delayed = deferred<Response>()
+  let pending = false
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/events?')) return jsonResponse(ids.map(id => ({
+      at: Date.now(), operation: 'PUT', resource: 'workspace/assets/' + id, status: 200, trace: id,
+    })))
+    const name = url.includes(ids[0]) ? 'Alpha' : 'Beta'
+    if (url.endsWith('/history')) {
+      if (pending) return delayed.promise
+      return jsonResponse([3, 2, 1].map(revision => ({
+        revision, title: name + revision, state: 'TEAM', createdAt: Date.now(), config: {},
+      })))
+    }
+    if (url.endsWith('/references'))
+      return jsonResponse([{ kind: 'app', title: name + '-app', revision: 1, config: {} }])
+    return jsonResponse([])
+  }))
+  const view = mount(Governance, { global })
+  async function click(label: string) {
+    await buttonByText(view, label).trigger('click')
+    await flushPromises()
+  }
+  await click('操作审计')
+  await view.get('[aria-label="查看第 1 条详情"]').trigger('click')
+  await click('核对配置版本与影响')
+  await view.get('[aria-label="审计版本对比"]').setValue('1')
+  await click('检查发布影响')
+  expect(view.get('dialog').text()).toContain('Alpha-app')
+  await click('下一条')
+  expect(view.get('dialog').text()).not.toContain('Alpha')
+  expect(view.find('[aria-label="审计版本对比"]').exists()).toBe(false)
+  await click('核对配置版本与影响')
+  expect(view.get('dialog').text()).toContain('新值 Beta3')
+  pending = true
+  await click('核对配置版本与影响')
+  await click('上一条')
+  delayed.resolve(jsonResponse([{ title: 'late', revision: 4, config: {} }]))
+  await flushPromises()
+  expect(view.get('dialog').text()).not.toContain('可见版本不足')
+  await click('追踪此请求')
+  expect(view.find('dialog').exists()).toBe(false)
+  expect(view.get<HTMLInputElement>('[aria-label="调用标识"]').element.value).toBe(ids[0])
   view.unmount()
 })

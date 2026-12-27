@@ -303,7 +303,7 @@ function turn(n: number) {
         </div>
         <p v-else-if="events.busy.value" role="status">正在读取第 {{ offset / 500 + 1 }} 批…</p>
         <ResultTable v-else-if="records.length" :key="mode + offset + windowDays" :rows="records">
-          <template #detail="{ row }"
+          <template #detail="{ row, dismiss }"
             ><div class="stack">
               <AuditHistory
                 v-if="typeof row.模块 === 'string' && /^workspace\/assets\/[a-f0-9-]{36}$/i.test(row.模块)"
@@ -320,7 +320,7 @@ function turn(n: number) {
                   /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(row.请求标识)
                 "
                 class="btn btn--primary"
-                @click="lookup(row.请求标识)"
+                @click="dismiss(); lookup(row.请求标识)"
               >
                 追踪此请求
               </button>

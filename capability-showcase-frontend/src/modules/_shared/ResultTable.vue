@@ -178,11 +178,19 @@ async function moveDetail(delta: number) {
   if (!props.serverPage) go(Math.floor(index / listSize.value) + 1)
   showDetail(index)
   await nextTick()
-  detailBody.value?.closest('dialog')?.scrollTo?.({ top: 0 })
+  const body = detailBody.value
+  if (!body || currentIndex.value !== index) return
+  body.closest('dialog')?.scrollTo?.({ top: 0 })
+  // 首尾处原按钮会被禁用，焦点留在当前抽屉的可用翻条按钮上。
+  if (index === 0 || index === results.value.length - 1)
+    body.querySelector<HTMLButtonElement>('.rt__pager button:enabled')?.focus({ preventScroll: true })
 }
 function chooseSort(event: Event) {
   sort.value = (event.target as HTMLSelectElement).value
   direction.value = 1
+}
+function dismissDetail() {
+  currentIndex.value = -1
 }
 async function closeDetail() {
   const localIndex = currentIndex.value - rowNumber(0) + 1
@@ -412,8 +420,11 @@ function download(onlySelected = false) {
         </div>
         <button type="button" class="btn btn--ghost" @click="copyRow">{{ copied || '复制完整记录' }}</button>
       </div>
-      <div @click="currentIndex = -1"><slot name="detail" :row="detail" /></div
-    ></Drawer>
+      <!-- 翻条时销毁上一条的版本、引用及其请求，保留抽屉本身和翻条控件。 -->
+      <div :key="currentIndex">
+        <slot name="detail" :row="detail" :dismiss="dismissDetail" />
+      </div>
+    </Drawer>
     <PageNav
       v-if="!serverPage"
       :size="listSize"
