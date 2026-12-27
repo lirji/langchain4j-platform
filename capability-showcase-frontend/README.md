@@ -179,6 +179,8 @@ PLAYWRIGHT_MODULE_URL=/path/to/playwright/index.mjs node scripts/verify-knowledg
 VITE_AUTH_MODE=apikey VITE_REQUIRE_LOGIN=false VITE_EDGE_BASE_URL='' VITE_LIVE_DISCOVERY=false npm run dev -- --host 127.0.0.1 --port 5187 --strictPort
 # 另一个终端
 node scripts/verify-workspace.mjs
+# 每个场景使用独立浏览器上下文。可按名称单独复验
+node --test --test-name-pattern='模型排查|检索反馈|操作审计' scripts/verify-workspace.mjs
 ```
 
 脚本从菜单读取入口，在 320 到 1920 像素的八种宽度检查页面边距和横向溢出，并模拟通知预览、配置切换、长对话回看等操作。可用 `PLAYWRIGHT_MODULE_URL` 指向已有 Playwright 的入口文件 URL，用 `REPORT_SHOTS` 指向已创建的截图目录。业务接口由浏览器拦截，真实账户的权限仍需在登录环境中验证。
