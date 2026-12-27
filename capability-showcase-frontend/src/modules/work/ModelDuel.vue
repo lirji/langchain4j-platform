@@ -22,7 +22,12 @@ const ask = useConfirmation(),
   session = useSessionStore(),
   request = useAbortable()
 type RouteChoice = Pick<Asset, 'id' | 'title' | 'revision'>
-type Outcome = { route: RouteChoice; data?: Result; error?: string; score?: number }
+type Outcome = {
+  route: RouteChoice
+  data?: Result
+  error?: string
+  score?: number
+}
 const q = ref('')
 const routes = ref<(RouteChoice | undefined)[]>([undefined, undefined])
 let confirming = false
@@ -34,7 +39,10 @@ const changed = computed(
     results.value.length > 0 &&
     (question.value !== q.value.trim() ||
       results.value.some(
-        ({ route }, i) => route.id !== routes.value[i]?.id || route.revision !== routes.value[i]?.revision,
+        ({ route }, i) =>
+          route.id !== routes.value[i]?.id ||
+          route.title !== routes.value[i]?.title ||
+          route.revision !== routes.value[i]?.revision,
       )),
 )
 const duplicate = computed(() => !!routes.value[0] && routes.value[0]?.id === routes.value[1]?.id)
@@ -49,11 +57,20 @@ async function run() {
   // 确认前固定两条路由和问题。服务端按 ID 执行，所选版本只描述选择时的状态。
   const pair = [a, b]
   const names = pair
-    .map((route, i) => label(i) + '：' + route.title + (a.title === b.title ? '（' + route.id + '）' : ''))
+    .map(
+      (route, i) =>
+        label(i) +
+        '：' +
+        route.title +
+        (a.title === b.title ? '（' + route.id + '）' : '') +
+        ' · v' +
+        route.revision,
+    )
     .join('；')
   confirming = true
   try {
-    if (!(await ask(names + '。将分别提交同一问题，可能产生两笔费用。确认运行？'))) return
+    if (!(await ask(names + '。版本以执行时的发布版为准。将分别提交同一问题，可能产生两笔费用。确认运行？')))
+      return
   } finally {
     confirming = false
   }
@@ -101,6 +118,7 @@ async function run() {
           :model-value="route?.id"
           @update:model-value="!$event && (routes[i] = undefined)"
           @pick="choose(i, $event)"
+          @refresh="choose(i, $event)"
         />
       </div>
       <small v-if="duplicate" class="problem" role="status">请选择两条不同的路由。</small>

@@ -47,7 +47,11 @@ it('响应乱序、部分失败、修改草稿和取消后，结果与评分仍�
   const [left, right] = view.findAll('section')
   expect(left.text()).toContain('等待响应')
   expect(right.text()).toContain('503')
-  first.resolve(jsonResponse({ answer: { model: 'alpha', elapsed: 12, reply: '原回答', fallback: true } }))
+  first.resolve(
+    jsonResponse({
+      answer: { model: 'alpha', elapsed: 12, reply: '原回答', fallback: true },
+    }),
+  )
   await flushPromises()
   await left.get('select').setValue('4')
   await a.setValue('r2')
@@ -92,5 +96,44 @@ it('同名不同路由可区分，空响应不再显示等待，也不自动重�
   expect(view.findAll('section')[1].text()).toContain('r1')
   expect(view.findAll('section')[0].text()).toContain('未收到有效回答')
   expect(calls).toHaveLength(2)
+  view.unmount()
+})
+
+it('同名同版本在选择前可区分，搜索到新版后确认信息同步，历史结果不变', async () => {
+  const choices = routes.map((r) => ({ ...r, title: '共享路由', revision: 2 }))
+  const { view, a, run, first, confirm, calls } = await prepare(choices)
+  expect(a.get('option[value="r0"]').text()).toContain('r0')
+  expect(a.get('option[value="r1"]').text()).toContain('r1')
+  first.resolve(jsonResponse({ answer: { reply: '旧回答', model: 'alpha', elapsed: 30 } }))
+  await run.trigger('click')
+  await flushPromises()
+  choices[0] = { ...choices[0], title: '新名称', revision: 3 }
+  await buttonByText(view, '搜索').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('仍为上次对比结果')
+  expect(view.get('section').text()).toContain('选择时版本 v2')
+  confirm.mockReturnValue(false)
+  await run.trigger('click')
+  await flushPromises()
+  expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/新名称.*v3.*共享路由.*v2/))
+  expect(calls).toHaveLength(2)
+  view.unmount()
+})
+
+it('跨页保留已选项的名称、版本和标识，清空后不残留', async () => {
+  const choices = Array.from({ length: 51 }, (_, i) => ({
+    ...routes[0],
+    id: 'r' + i,
+  }))
+  const { view, a } = await prepare(choices)
+  choices.splice(0, 50)
+  await buttonByText(view, '下一页').trigger('click')
+  await flushPromises()
+  expect(a.get('option[value="r0"]').text()).toMatch(/日常问答.*v2.*r0/)
+  expect(view.get('#' + a.attributes('aria-describedby')).text()).toContain('已选项不在本页 · r0')
+  expect(a.element.value).toBe('r0')
+  await a.setValue('')
+  expect(a.find('option[value="r0"]').exists()).toBe(false)
+  expect(a.attributes('aria-describedby')).toBeUndefined()
   view.unmount()
 })
