@@ -101,8 +101,8 @@ onUnmounted(() => {
 }
 b {
   position: absolute;
-  right: calc(-1 * var(--space-1));
-  top: calc(-1 * var(--unit-6));
+  right: 0;
+  top: calc(-1 * var(--unit-2));
   background: var(--danger);
   color: var(--surface);
   border-radius: var(--radius-pill);

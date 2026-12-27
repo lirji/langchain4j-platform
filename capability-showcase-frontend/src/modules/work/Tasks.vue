@@ -594,13 +594,15 @@ function reset() {
             <tbody>
               <tr v-for="t in pageTasks" :key="t.taskId">
                 <td data-label="选择">
-                  <input
-                    type="checkbox"
-                    :aria-label="'选择任务 ' + t.taskId"
-                    v-model="batch"
-                    :disabled="cancelling || !actionable(t)"
-                    :value="t.taskId"
-                  />
+                  <label class="task-select">
+                    <input
+                      type="checkbox"
+                      :aria-label="'选择任务 ' + t.taskId"
+                      v-model="batch"
+                      :disabled="cancelling || !actionable(t)"
+                      :value="t.taskId"
+                    />
+                  </label>
                 </td>
                 <td data-label="任务类型" :title="t.kind">{{ taskName(t.kind) }}</td>
                 <td data-label="任务 ID">{{ t.taskId }}</td>

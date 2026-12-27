@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useBreakpoint } from '../../composables/useBreakpoint'
 import { RouterLink, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
@@ -9,6 +10,24 @@ import ApiKeyInput from './ApiKeyInput.vue'
 const auth = useAuthStore()
 const session = useSessionStore()
 const router = useRouter()
+const { isPhone } = useBreakpoint()
+const account = ref<HTMLDetailsElement>()
+function closeAccount(restoreFocus = false) {
+  if (!account.value?.open) return
+  account.value.open = false
+  if (restoreFocus) account.value.querySelector('summary')?.focus()
+}
+function closeOutside(event: Event) {
+  if (event.target instanceof Node && !account.value?.contains(event.target)) closeAccount()
+}
+onMounted(() => {
+  document.addEventListener('pointerdown', closeOutside)
+  document.addEventListener('focusin', closeOutside)
+})
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', closeOutside)
+  document.removeEventListener('focusin', closeOutside)
+})
 
 /**
  * 是否展示 api-key 直连入口（#2）：纯 oidc 模式隐藏——Casdoor 是唯一凭证，client.ts 只发 Bearer，
@@ -40,7 +59,7 @@ async function doLogout(): Promise<void> {
   <div class="authctl">
     <template v-if="auth.isAuthenticated">
       <!-- 身份 chip 三段：用户名 · 租户 · 凭证模式 -->
-      <span class="authctl__user" :title="`租户 ${auth.user?.tenant ?? ''}`">
+      <span v-if="!isPhone" class="authctl__user" :title="`${auth.username} · 租户 ${auth.user?.tenant ?? ''}`">
         <span aria-hidden="true">👤</span>
         <span class="authctl__name">{{ auth.username }}</span>
         <template v-if="auth.user?.tenant">
@@ -56,11 +75,20 @@ async function doLogout(): Promise<void> {
         </span>
       </span>
 
-      <details v-if="showApiKeyUi" class="authctl__adv">
-        <summary class="authctl__advbtn" title="高级：直连 API Key">高级</summary>
+      <details v-if="showApiKeyUi || isPhone" ref="account" class="authctl__adv" @keydown.esc.stop="closeAccount(true)">
+        <summary class="authctl__advbtn" :title="isPhone ? '查看当前账号与租户' : '高级：直连 API Key'">
+          {{ isPhone ? '账号' : '高级' }}
+        </summary>
         <div class="authctl__panel">
-          <p class="authctl__hint">{{ AUTH_MODE === 'dual' ? '单点登录优先，未登录时才使用 API Key。' : '填写 X-Api-Key 后将覆盖登录会话。' }}</p>
-          <ApiKeyInput />
+          <template v-if="isPhone">
+            <strong>{{ auth.username }}</strong>
+            <span v-if="auth.user?.tenant">租户 {{ auth.user.tenant }}</span>
+            <span>当前凭证 {{ credBadge.label }}</span>
+          </template>
+          <template v-if="showApiKeyUi">
+            <p class="authctl__hint">{{ AUTH_MODE === 'dual' ? '单点登录优先，未登录时才使用 API Key。' : '填写 X-Api-Key 后将覆盖登录会话。' }}</p>
+            <ApiKeyInput />
+          </template>
         </div>
       </details>
 
@@ -85,7 +113,7 @@ async function doLogout(): Promise<void> {
 
     <template v-else>
       <RouterLink class="authctl__btn authctl__btn--primary" :to="{ name: 'login' }">登录</RouterLink>
-      <details v-if="showApiKeyUi" class="authctl__adv">
+      <details v-if="showApiKeyUi" ref="account" class="authctl__adv" @keydown.esc.stop="closeAccount(true)">
         <summary class="authctl__advbtn" title="高级：直连 API Key">API Key</summary>
         <div class="authctl__panel">
           <p class="authctl__hint">未登录也可用 X-Api-Key 直连（老流程）。</p>
@@ -189,7 +217,10 @@ async function doLogout(): Promise<void> {
   position: absolute;
   right: 0;
   top: calc(100% + 6px);
-  z-index: var(--z-popover);
+  z-index: calc(var(--z-popover) + 1);
+  overflow-wrap: anywhere;
+  max-height: calc(100dvh - var(--header-h) - var(--space-4));
+  overflow-y: auto;
   width: 320px;
   max-width: 80vw;
   display: flex;
@@ -244,16 +275,9 @@ async function doLogout(): Promise<void> {
   background: var(--danger-soft);
 }
 
-/* 手机档：身份 chip 收敛（藏租户段，保留用户名，租户仍在 title）；
-   浮层（高级面板/覆盖警告条）宽度钳到视口内 */
+/* 窄屏在账号面板里完整展示身份，顶栏为每个相邻操作预留触控空间。 */
 @media (max-width: 640px) {
   .authctl { white-space: nowrap; }
-  .authctl__name { overflow: hidden; text-overflow: ellipsis; max-width: 15vw; }
-  .authctl__cred { display: none; }
-  .authctl__tenant,
-  .authctl__sep {
-    display: none;
-  }
   .authctl__panel,
   .authctl__warn {
     position: fixed;

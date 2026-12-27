@@ -585,6 +585,9 @@
 #app .header .authctl {
   min-width: 0;
 }
+#app .header .authctl:not(:has(.authctl__user)) {
+  flex-shrink: 0;
+}
 #app .header .authctl__user {
   flex-shrink: 1;
 }
@@ -1007,7 +1010,7 @@
   #app .connected .work-horizon { order: -4; padding: var(--space-3); }
   #app .connected .workspace-kicker { display: none; }
   #app .connected .work-horizon .row { margin-top: var(--space-2); }
-  #app .connected .alert-strip { order: -3; }
+  #app .connected .alert-strip { order: -3; padding-block: var(--unit-2); }
   #app .connected .launchpad { order: -2; min-width: 0; }
   #app .desk .launchpad .line { gap: var(--space-2); }
   #app .desk .launchpad nav {
@@ -1033,4 +1036,17 @@
   width: 100%;
   min-width: 0;
   padding-inline: var(--page-px);
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  #app .app-header .header__search {
+    min-width: var(--nav-touch-min);
+  }
+  #app :is(.authctl__btn, .authctl__advbtn, .desk-tabs summary, .chat-more summary) {
+    text-align: center;
+    align-content: center;
+  }
+  #app .card__top {
+    padding-inline-end: var(--space-8);
+  }
 }

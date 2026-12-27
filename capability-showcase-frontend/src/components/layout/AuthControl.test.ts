@@ -46,6 +46,31 @@ describe('AuthControl', () => {
     expect(text).toContain('Bearer')
   })
 
+  it('手机可展开完整账号与租户，Esc 关闭面板', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('max-width'),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    try {
+      const auth = useAuthStore()
+      auth.accessToken = 'tok'
+      auth.user = { username: '一个很长的账号名称', tenant: '示例组织', scopes: ['chat'] }
+      const { wrapper } = await mountAuth()
+      const panel = wrapper.get('details')
+      expect(panel.get('summary').text()).toBe('账号')
+      expect(panel.text()).toContain('一个很长的账号名称')
+      expect(panel.text()).toContain('示例组织')
+      expect(panel.text()).toContain('Bearer')
+      panel.element.setAttribute('open', '')
+      await panel.trigger('keydown.esc')
+      expect(panel.element.hasAttribute('open')).toBe(false)
+      wrapper.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('api-key 覆盖登录会话：高对比警告 + 清除入口，可一键清除', async () => {
     const auth = useAuthStore()
     auth.accessToken = 'tok'

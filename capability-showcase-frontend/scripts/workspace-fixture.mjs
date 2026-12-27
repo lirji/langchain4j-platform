@@ -9,7 +9,7 @@ after(() => browser.close())
 
 export function scenario(name, exercise, options = {}) {
   test(name, async () => {
-    const page = await browser.newPage({ reducedMotion: 'reduce' })
+    const page = await browser.newPage({ reducedMotion: 'reduce', hasTouch: options.hasTouch ?? false })
     try {
       const env = await mockWorkspace(page, options)
       await exercise(env)

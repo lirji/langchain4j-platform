@@ -857,3 +857,42 @@ scenario('业务菜单全入口的八档宽度和主栏边距', async ({ page, o
     }
   }
 })
+
+scenario('手机与触屏平板的相邻操作可独立点击', async ({ page, open }) => {
+  // 检查浏览器实际分配的热区，并采样靠近边缘的落点，防止图标层或相邻链接截获点击。
+  const hitArea = async (locator) => {
+    await locator.first().waitFor()
+    for (const target of await locator.all()) {
+      await target.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }))
+      const result = await target.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect()
+        const center = x + width / 2
+        const row = y + height / 2
+        const points = [[center, row], [x + 4, row], [x + width - 4, row], [center, y + 4], [center, y + height - 4]]
+        const hits = points.every(([left, top]) => el.contains(document.elementFromPoint(left, top)))
+        return { width, height, hits, label: el.ariaLabel || el.textContent.trim() }
+      })
+      assert(result.width >= 44 && result.height >= 44 && result.hits, JSON.stringify(result))
+    }
+  }
+  for (const width of [320, 390, 641]) {
+    await page.setViewportSize({ width, height: 850 })
+    await open('tasks')
+    assert(await page.evaluate(() => matchMedia('(pointer: coarse)').matches))
+    await hitArea(page.locator('label.task-select'))
+    await hitArea(page.locator('.header__menu, .header__search, .bell > button, .authctl__btn, .header__more-btn'))
+    await open('notifications')
+    await hitArea(page.locator('button.batch'))
+    await hitArea(page.locator('main .work-tabs button'))
+    await open('approvals')
+    await hitArea(page.locator('.wf__summary'))
+    await open('libraries')
+    await hitArea(page.locator('main .link:visible'))
+    await open('chat.extract', '/m/chat/')
+    const presets = page.locator('main .btn--chip')
+    await hitArea(presets)
+    await presets.nth(1).tap()
+    assert.match(await page.getByLabel(/待抽取文本/).inputValue(), /支付失败/)
+    await hitArea(page.locator('main .btn--chip'))
+  }
+}, { hasTouch: true })

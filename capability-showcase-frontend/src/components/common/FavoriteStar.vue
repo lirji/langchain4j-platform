@@ -52,7 +52,7 @@ function toggle(e: MouseEvent): void {
   color: var(--warning);
   background: var(--surface-2);
 }
-.fav:active {
+.fav:active > span {
   transform: scale(0.9);
 }
 .fav.is-fav {
