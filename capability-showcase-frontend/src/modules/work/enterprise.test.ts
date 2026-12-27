@@ -509,7 +509,7 @@ it('成员角色冲突后保留增删与他人新授权，仅在重读确认后�
       if (url.startsWith('/auth/admin/users?'))
         return jsonResponse([{ username: 'alice', roles: ['reader'] }])
       if (url.endsWith('/users/alice'))
-        return jsonResponse({ version, roles: version === 3 ? ['reader'] : ['reader', 'auditor'] })
+        return jsonResponse({ username: 'alice', version, roles: version === 3 ? ['reader'] : ['reader', 'auditor'] })
       if (url.endsWith('/effective-permissions'))
         return jsonResponse({
           effectiveScopes: ['chat'],

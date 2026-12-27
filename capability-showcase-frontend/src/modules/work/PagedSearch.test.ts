@@ -166,3 +166,67 @@ it('跨页混选按动作分别保存，取消、失败和重试均保留未处�
   expect(view.text()).toContain('已选 0 份')
   view.unmount()
 })
+
+it.each([
+  ['成员', 'users', 'username', 'roles', 'reader'],
+  ['角色', 'roles', 'name', 'scopes', 'chat'],
+  ['用户组', 'groups', 'name', 'roles', 'reader'],
+  ['租户', 'tenants', 'tenant', 'baseRoles', 'reader'],
+])('%s详情重试只读当前对象，重读失败保留筛选和选择并阻止旧版本提交', async (title, kind, id, field, choice) => {
+  setupCatalog()
+  const path = '/auth/admin/' + kind
+  const record = { [id]: 'sales', [field]: [choice], version: 1 }
+  let reads = 0
+  let lists = 0
+  let writes = 0
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'PUT') writes++
+    if (url === '/auth/me') return jsonResponse({ username: 'admin', tenant: 'demo', scopes: ['role-admin'] })
+    if (url.split('?')[0] === path) {
+      lists++
+      return jsonResponse([record])
+    }
+    if (url === path + '/sales') {
+      reads++
+      if (reads === 1) return jsonResponse({}, 503)
+      if (reads === 3) return jsonResponse({ ...record, [id]: 'other' })
+      if (reads === 4) return jsonResponse({ ...record, [field]: [null] })
+      return jsonResponse({ ...record, version: reads })
+    }
+    if (url.endsWith('/effective-permissions')) return jsonResponse({ effectiveScopes: [], sources: {} })
+    return jsonResponse([{ name: choice }])
+  })
+  const view = mount(Access, { global, attachTo: document.body })
+  const click = async (label: string) => {
+    await buttonByText(view, label).trigger('click')
+    await flushPromises()
+  }
+  try {
+    await flushPromises()
+    await click(title)
+    await view.get('[aria-label=选择目录记录]').setValue('sales')
+    await flushPromises()
+    expect(view.get('[role=alert]').text()).toContain('sales')
+    expect(document.activeElement).toBe(buttonByText(view, '重试详情').element)
+    await click('重试详情')
+    const option = 'fieldset input[value=' + choice + ']'
+    await view.get(option).setValue(false)
+    const filter = view.get<HTMLInputElement>('[aria-label=筛选授权选项]')
+    await filter.setValue('none')
+    await click('重读详情')
+    for (const error of ['选择不一致', '授权列表']) {
+      expect(view.get('[role=alert]').text()).toContain(error)
+      expect(filter.element.value).toBe('none')
+      expect(buttonByText(view, '确认更新').attributes('disabled')).toBeDefined()
+      await click('重试详情')
+    }
+    expect(filter.element.value).toBe('none')
+    await click('清除授权筛选')
+    expect(document.activeElement).toBe(filter.element)
+    expect(view.get<HTMLInputElement>(option).element.checked).toBe(false)
+    expect(buttonByText(view, '确认更新').attributes('disabled')).toBeUndefined()
+    expect({ lists, reads, writes }).toEqual({ lists: 1, reads: 5, writes: 0 })
+  } finally {
+    view.unmount()
+  }
+})
