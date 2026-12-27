@@ -8,8 +8,9 @@ import PagedList from '../_shared/PagedList.vue'
 import { usePageSize } from './preferences'
 import AssetFilters from './AssetFilters.vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
+import KnowledgeNavigation from '../rag/KnowledgeNavigation.vue'
 import { useWorkspacePermissions } from './permissions'
-const { can, deniedScope } = useWorkspacePermissions()
+const { can } = useWorkspacePermissions()
 const route = useRoute()
 
 const pageSize = usePageSize(),
@@ -420,9 +421,6 @@ function loadVersions() {
       ? '将相关文档整理为集合，测试检索效果后再共享给团队。'
       : '可浏览和检索集合。新建集合、维护文档和知识审核需要知识入库权限（ingest）。'">
       <div class="row">
-        <RouterLink v-if="!deniedScope('/work/review')" to="/work/review">文档版本对比与回滚</RouterLink
-        ><RouterLink to="/m/rag/rag.documents.list">文档管理</RouterLink
-        ><RouterLink v-if="can('ingest')" to="/m/rag/rag.upload.file">上传文档</RouterLink>
         <RouterLink v-if="!can('ingest')" to="/work/access">查看本人权限</RouterLink>
         <button class="link" v-if="current" :disabled="busy" @click="listing = !listing">
           {{ listing ? '返回当前集合' : '返回集合列表' }}
@@ -432,6 +430,7 @@ function loadVersions() {
         </button>
       </div>
     </PageHeading>
+    <KnowledgeNavigation />
     <section v-show="listing" class="box stack">
       <div class="line">
         <h2>文档集合</h2>
@@ -551,15 +550,7 @@ function loadVersions() {
           {{ ids.length }} 份文档。成员需要同时具备集合访问权和原文档读取权。集合共享不会扩大文档权限。
         </p>
         <ReleaseImpact v-if="current.mine && current.revision" :id="current.id" />
-        <h2>租户知识运营</h2>
-        <p class="muted">以下入口按租户和当前账号权限展示，未限定为本集合。</p>
-        <div class="row">
-          <RouterLink v-if="!deniedScope('/work/sources')" to="/work/sources">数据源同步</RouterLink
-          ><RouterLink to="/m/rag/rag.ingestions.get">入库进度</RouterLink
-          ><RouterLink v-if="!deniedScope('/work/review')" to="/work/review">审核与版本</RouterLink
-          ><RouterLink v-if="!deniedScope('/work/quality')" to="/work/quality">质量评测</RouterLink
-          ><RouterLink to="/work/access">我的权限</RouterLink>
-        </div>
+        <p class="muted">顶部的知识库功能适用于当前租户，审核与版本对比不限于本集合。<RouterLink to="/work/access">我的权限</RouterLink></p>
       </section>
       <p v-if="msg" role="status">{{ msg }}</p>
       <section v-show="section === '集合设置'" class="box stack">

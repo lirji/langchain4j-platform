@@ -35,6 +35,7 @@ import EmptyState from '../../components/common/EmptyState.vue'
 import ModuleHeader from '../../components/layout/ModuleHeader.vue'
 import WorkbenchSection from '../_shared/WorkbenchSection.vue'
 import InfoNote from '../_shared/InfoNote.vue'
+import KnowledgeNavigation from './KnowledgeNavigation.vue'
 import KnowledgeOperationsPanel from './KnowledgeOperationsPanel.vue'
 import KnowledgeSyncPanel from './KnowledgeSyncPanel.vue'
 import RetrievalQualityPanel from './RetrievalQualityPanel.vue'
@@ -57,7 +58,7 @@ const detailAnchor = ref<HTMLElement | null>(null)
 const typedDocumentId = ref('')
 const SPECIALIZED_CAPS = new Set(['rag.upload.file', 'rag.ingestions.get', 'rag.query', 'rag.documents.list', 'rag.documents.get'])
 const specialized = computed(() => !!props.capId && SPECIALIZED_CAPS.has(props.capId))
-const PAGE_TITLES: Record<string, string> = { 'rag.upload.file': '上传文档', 'rag.ingestions.get': '入库任务', 'rag.query': '知识检索', 'rag.documents.list': '文档库', 'rag.documents.get': '文档详情' }
+const PAGE_TITLES: Record<string, string> = { 'rag.upload.file': '上传文档', 'rag.ingestions.get': '入库任务', 'rag.query': '知识检索', 'rag.documents.list': '文档管理', 'rag.documents.get': '文档详情' }
 const PAGE_HINTS: Record<string, string> = {
   'rag.upload.file': '让企业资料成为可检索的知识。上传、查看处理结果，再核对文档内容。',
   'rag.ingestions.get': '跟踪入库进度，查看失败原因，在处理问题后恢复原任务。',
@@ -692,17 +693,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
     <ModuleHeader v-if="!capId" :module-id="moduleId" />
     <PageHeading v-else class="rag__page-heading" :icon="capId.includes('upload') ? 'upload' : 'rag'" :title="PAGE_TITLES[capId]" :hint="PAGE_HINTS[capId]" />
 
-    <nav class="rag__nav" aria-label="知识库功能">
-      <RouterLink to="/work/libraries">文档集合</RouterLink>
-      <RouterLink v-if="canAccess('ingest')" to="/m/rag/rag.upload.file">上传文档</RouterLink>
-      <RouterLink to="/m/rag/rag.ingestions.get">入库任务</RouterLink>
-      <RouterLink to="/m/rag/rag.documents.list">文档库</RouterLink>
-      <RouterLink to="/m/rag/rag.query">知识检索</RouterLink>
-      <RouterLink v-if="canAccess('ingest')" to="/work/sources">数据源同步</RouterLink>
-      <RouterLink v-if="canAccess('ingest')" to="/work/review">审核与发布</RouterLink>
-      <RouterLink v-if="canAccess('ingest')" to="/work/quality">质量评测</RouterLink>
-      <RouterLink to="/m/rag">知识库总览</RouterLink>
-    </nav>
+    <KnowledgeNavigation />
     <div v-if="!capId || capId === 'rag.upload.file' || capId === 'rag.ingestions.get' || uploadRequested" ref="uploadAnchor" data-rag-section="ingestion">
       <InfoNote v-if="versionWarning" tone="warning" role="alert">{{ versionWarning }}</InfoNote>
       <KnowledgeIngestionPanel :show-upload="canAccess('ingest') && (capId !== 'rag.ingestions.get' || uploadRequested)" @ready="onReady" @open-document="openIngestedDocument" />
@@ -1505,8 +1496,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 /* 任务卡片纵排；字段分列，窄屏仅表格自身横向滚动。 */
 .rag__page-heading h1 { font-size:var(--fs-xl); margin:0 0 var(--space-2); }
 .rag__page-heading p { color:var(--text-muted); font-size:var(--fs-sm); line-height:1.6; }
-.rag__nav,.rag__lookup { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; }
-.rag__nav a { font-size:var(--fs-sm); padding:var(--space-2) var(--space-3); border:1px solid var(--border); border-radius:var(--radius); }
+.rag__lookup { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; }
 .rag__lookup { margin-bottom:var(--space-4); align-items:flex-end; }.rag__lookup label { display:grid; gap:var(--space-2); }
 .rag__table-scroll { overflow:auto; width:100%; margin-top:var(--space-4); }
 .rag__doctable { width:100%; border-collapse:collapse; font-size:var(--fs-sm); }
@@ -1521,15 +1511,10 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 .dedicated :deep(.wb-sec) {background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:clamp(14px,2vw,24px);min-width:0;margin:0}
 .dedicated :deep(.wb-sec::before){display:none}
 .dedicated [data-rag-section="ingestion"]{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
-.rag__nav{gap:4px;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
-.rag__nav a{border:0;text-decoration:none;color:var(--text-muted);font-weight:550}
-.rag__nav a:hover,.rag__nav .router-link-exact-active{background:var(--primary-soft);color:var(--primary)}
 .rag__first{display:block;text-align:center;color:var(--primary);font-size:var(--fs-sm)}
 .rag__snapshot{display:grid;gap:4px;background:var(--primary-soft);padding:14px;border-radius:10px;overflow-wrap:anywhere;font-size:var(--fs-sm)}
 .rag__lookup label{flex:1;min-width:min(200px,100%);max-width:500px}
 @media(max-width:600px){
- .rag__nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center}
- .rag__nav a{padding:9px 2px;font-size:13px}
  .dedicated :deep(.wb-sec__head){flex-wrap:wrap}
 }
 </style>

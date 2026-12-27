@@ -559,7 +559,7 @@ try {
     ),
     'upload overflow',
   )
-  await page.locator('.rag__nav').getByText('知识检索').click()
+  await page.getByRole('navigation', { name: '知识库功能' }).getByText('知识检索').click()
   await page.getByLabel('检索查询').fill('退款政策')
   await page.getByRole('button', { name: '检索', exact: true }).click()
   await page.getByText('检索结果 · 退款政策').waitFor()

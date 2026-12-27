@@ -1,3 +1,14 @@
+export const knowledgeItems = [
+  ['知识库管理', '/work/libraries'],
+  ['文档管理', '/m/rag/rag.documents.list'],
+  ['上传文档', '/m/rag/rag.upload.file'],
+  ['入库任务', '/m/rag/rag.ingestions.get'],
+  ['数据源同步', '/work/sources'],
+  ['知识审核与发布', '/work/review'],
+  ['知识检索', '/m/rag/rag.query'],
+  ['质量评测', '/work/quality'],
+]
+
 export const groups = [
   {
     name: '业务中心',
@@ -29,16 +40,7 @@ export const groups = [
   {
     name: '知识中心',
     icon: 'rag',
-    items: [
-      ['知识库管理', '/work/libraries'],
-      ['文档管理', '/m/rag/rag.documents.list'],
-      ['上传文档', '/m/rag/rag.upload.file'],
-      ['入库任务', '/m/rag/rag.ingestions.get'],
-      ['数据源同步', '/work/sources'],
-      ['知识审核与发布', '/work/review'],
-      ['知识检索', '/m/rag/rag.query'],
-      ['质量评测', '/work/quality'],
-    ],
+    items: knowledgeItems,
   },
   {
     name: '运营分析',

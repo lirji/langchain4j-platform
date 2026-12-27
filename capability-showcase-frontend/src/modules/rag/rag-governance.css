@@ -70,13 +70,8 @@
 .rag-governance .result { display: grid; gap: var(--space-4); min-width: 0; }
 .rag-governance fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .rag-governance legend { padding: 0; margin-bottom: var(--space-4); font-size: var(--fs-md); font-weight: var(--fw-semibold); }
-.rag-governance .ops-entry-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(250px, 1fr); gap: var(--space-6); }
 .rag-governance .ops-fields,
 .rag-governance .ops-check { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
-.rag-governance .ops-manage { display: grid; align-content: start; gap: var(--space-5); padding-left: var(--space-6); border-left: 1px solid var(--border); }
-.rag-governance .ops-manage-item { display: grid; gap: var(--space-2); }
-.rag-governance .ops-manage-item p { color: var(--text-muted); font-size: var(--fs-sm); }
-.rag-governance .ops-manage-item .btn { justify-self: start; margin-top: var(--space-1); }
 .rag-governance .ops-check,
 .rag-governance .ops-evidence { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); margin-bottom: var(--space-3); }
 .rag-governance .ops-check .btn { justify-self: start; }
@@ -123,9 +118,6 @@
 .rag-governance td { padding: var(--space-3) var(--space-4); text-align: left; vertical-align: top; border-top: 1px solid var(--border); max-width: 320px; overflow-wrap: anywhere; }
 .rag-governance th { background: var(--surface-2); color: var(--text-muted); font-weight: var(--fw-medium); }
 @container (max-width: 760px) {
-  .rag-governance .ops-entry-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
-  .rag-governance .ops-manage { padding: var(--space-5) 0 0; border-left: 0; border-top: 1px solid var(--border); grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
-  .rag-governance .ops-manage > .ops-hint { grid-column: 1 / -1; }
   .rag-governance .quality-workflow { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding: var(--space-4) 0; }
   .rag-governance .quality-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -133,7 +125,6 @@
   .rag-governance.wb-sec { padding: var(--space-4); }
   .rag-governance .ops-fields,
   .rag-governance .ops-check,
-  .rag-governance .ops-manage,
   .rag-governance .quality-target,
   .rag-governance .quality-execute { grid-template-columns: minmax(0, 1fr); }
   .rag-governance .sample { padding: var(--space-4); }
