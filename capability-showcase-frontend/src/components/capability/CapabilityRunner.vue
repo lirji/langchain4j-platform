@@ -33,7 +33,7 @@ import { ApiError } from '../../api/errors'
 import { deleteAction, useDeleteConfirmation } from '../../composables/useDeleteConfirmation'
 import {useConfirmation} from '../../modules/work/confirmation'
 const ask=useConfirmation()
-const props = defineProps<{ cap: Capability; taskId?: string; workflowTask?: boolean; compact?: boolean; settledRefundId?: string }>()
+const props = defineProps<{ cap: Capability; taskId?: string; initialFlowId?: string; workflowTask?: boolean; compact?: boolean; settledRefundId?: string }>()
 const refund = useRefundStore()
 const lookup = useAbortable()
 const receiptNote = ref('')
@@ -98,6 +98,12 @@ const run = useCapabilityRun(capRef)
 watch(run.running, running => emit('busy', running), { flush: 'sync' })
 
 const values = ref<FormValues>({})
+// 深链只在流程编号变化时回填。切换同一路径的开发者视图不能用旧地址覆盖手改的编号。
+watch(() => props.initialFlowId, id => {
+  if (props.cap.id !== 'workflow.instances.get' || id == null) return
+  run.reset()
+  values.value = { instanceId: id }
+}, { immediate: true })
 const formRef = ref<InstanceType<typeof DynamicForm> | null>(null)
 const confirmed = ref(false)
 const { confirmDelete, checking: verifying, issue } = useDeleteConfirmation()

@@ -57,11 +57,6 @@ function leave() {
 onBeforeRouteLeave(leave)
 onBeforeRouteUpdate((to, from) => to.path === from.path ? true : leave())
 
-watch(() => route?.query.id, id => {
-  if (start.value) return
-  props.run.reset()
-  values.value = { instanceId: typeof id === 'string' ? id : '' }
-}, { immediate: true })
 watch([result, failed, pending, busy], async () => {
   if (busy.value || (!result.value && !failed.value && !pending.value)) return
   await nextTick()
@@ -75,7 +70,9 @@ function input(name: string, event: Event) {
   values.value = { ...values.value, [name]: (event.target as HTMLInputElement).value }
 }
 function handleShortcut(event: KeyboardEvent) {
-  if (executionShortcut(event, busy.value) === 'run') field.value?.form?.requestSubmit()
+  const action = executionShortcut(event, busy.value)
+  if (action === 'run') field.value?.form?.requestSubmit()
+  if (action === 'stop' && props.run.running.value) props.run.abort()
 }
 async function submit() {
   if (busy.value || !props.gate.allowed || pending.value || (start.value && result.value)) return

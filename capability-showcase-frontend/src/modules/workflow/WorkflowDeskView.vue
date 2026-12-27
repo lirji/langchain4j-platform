@@ -60,6 +60,7 @@ const focusedCap = computed(() =>
 const route = inject(routeLocationKey, null)
 const workflowTask = computed(() => route?.query.view !== 'developer' &&
   (props.capId === 'workflow.refund.start' || props.capId === 'workflow.instances.get'))
+const initialFlowId = computed(() => typeof route?.query.id === 'string' ? route.query.id : '')
 const startCap = computed(() => catalog.capabilityById('workflow.refund.start'))
 const tasksListCap = computed(() => catalog.capabilityById('workflow.tasks.list'))
 const claimCap = computed(() => catalog.capabilityById('workflow.tasks.claim'))
@@ -532,7 +533,7 @@ if (!props.inboxOnly) provideModuleDirectory()
   />
 
   <!-- 深链：单能力聚焦（沿用通用运行器，含 gate/curl/危险确认） -->
-  <CapabilityRunner v-else-if="capId && focusedCap" :key="focusedCap.id" :cap="focusedCap" :workflow-task="workflowTask" :settled-refund-id="settledRefundId" @result="onRunnerResult" />
+  <CapabilityRunner v-else-if="capId && focusedCap" :key="focusedCap.id" :cap="focusedCap" :workflow-task="workflowTask" :initial-flow-id="initialFlowId" :settled-refund-id="settledRefundId" @result="onRunnerResult" />
 
   <EmptyState
     v-else-if="capId && !focusedCap"
