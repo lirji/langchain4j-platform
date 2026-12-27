@@ -122,9 +122,19 @@ async function markOne(id: string, index: number, event: Event) {
       <button class="btn btn--ghost" :disabled="busy || saving" @click="load">刷新</button>
     </PageHeading>
     <section class="box stack feed">
+      <p v-if="data?.unavailable" class="problem" role="alert">
+        通知来源暂不可用，请刷新重试。
+      </p>
+      <details v-if="data?.issues.length">
+        <summary>
+          <template v-if="data.unavailable">查看失败原因（{{ data.issues.length }}）</template>
+          <template v-else>{{ data.issues.length }} 个来源不可用，仅统计已加载项</template>
+        </summary>
+        <p v-for="issue in data.issues" :key="issue" class="problem">{{ issue }}</p>
+      </details>
       <nav class="work-tabs" aria-label="通知分类">
         <button v-for="(f, i) in filters" :key="f" :aria-pressed="category === f" @click="category = f">
-          {{ f }} <span v-if="data" aria-hidden="true" class="count">{{ counts[i] }}</span>
+          {{ f }} <span v-if="data && !data.unavailable" aria-hidden="true" class="count">{{ counts[i] }}</span>
         </button>
       </nav>
       <div class="controls">
@@ -151,7 +161,7 @@ async function markOne(id: string, index: number, event: Event) {
         </button>
       </div>
       <div class="line">
-        <small role="status" v-if="data">
+        <small role="status" v-if="data && !data.unavailable">
           匹配 {{ visible.length }} 条
           <template v-if="readKnown"> · 本页未读 {{ pageUnread.length }} 条 · 标为已读后，待办仍需处理</template>
         </small>
@@ -167,22 +177,18 @@ async function markOne(id: string, index: number, event: Event) {
         <small>汇总最近 100 项已结束任务、50 项待办及最近 30 笔申请的结果。已读标记保存 30 天。</small>
       </details>
       <p class="problem" role="alert" v-if="error || msg">{{ error || msg }}</p>
-      <p v-if="data && !readKnown && !msg" class="problem" role="alert">
+      <p v-if="data && !data.unavailable && !readKnown && !msg" class="problem" role="alert">
         已读状态暂不可用。仍可查看通知，刷新后再筛选未读或标为已读。
       </p>
-      <details v-if="data?.issues.length">
-        <summary>部分来源不可用（{{ data.issues.length }}）</summary>
-        <p v-for="issue in data.issues" :key="issue" class="problem">{{ issue }}</p>
-      </details>
       <p v-if="busy" role="status">正在读取通知…</p>
-      <p v-else-if="data && !visible.length" class="empty">
+      <p v-else-if="data && !data.unavailable && !visible.length" class="empty">
         {{
-          keyword
-            ? '没有匹配的通知，请更换关键词。'
-            : filterUnread
-              ? '当前范围没有未读通知。'
-              : data.issues.length
-                ? '已加载的来源中没有通知。'
+          data.issues.length
+            ? '已加载的来源中没有符合条件的通知。可刷新重试。'
+            : keyword
+              ? '没有匹配的通知，请更换关键词。'
+              : filterUnread
+                ? '当前范围没有未读通知。'
                 : '当前分类暂无通知。'
         }}
       </p>

@@ -938,3 +938,34 @@ it('批量已读回执不完整时暂停未读筛选，刷新以服务端为准'
   expect(view.findAll('article')).toHaveLength(2)
   view.unmount()
 })
+
+it('全部来源失败时不显示零条未读，刷新后区分部分可用与真正空列表', async () => {
+  let state = 'failed'
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (state === 'failed' || (state === 'partial' && url === '/workflow/tasks'))
+      return jsonResponse({}, 503)
+    return jsonResponse([])
+  }))
+  const view = mount(Notifications, { global })
+  await flushPromises()
+  expect(view.get('[role=alert]').text()).toContain('通知来源暂不可用')
+  expect(view.find('.count').exists()).toBe(false)
+  expect(view.find('.empty').exists()).toBe(false)
+  expect(view.text()).not.toContain('已读状态暂不可用')
+  expect(view.get('input[type=checkbox]').attributes('disabled')).toBeDefined()
+  await view.get('input[type=search]').setValue('退款')
+  state = 'partial'
+  await buttonByText(view, '刷新').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('1 个来源不可用，仅统计已加载项')
+  expect(view.get('.empty').text()).toContain('已加载的来源')
+  expect(view.get<HTMLInputElement>('input[type=search]').element.value).toBe('退款')
+  state = 'empty'
+  await buttonByText(view, '刷新').trigger('click')
+  await flushPromises()
+  expect(view.text()).not.toContain('来源不可用')
+  expect(view.get('.empty').text()).toContain('更换关键词')
+  await buttonByText(view, '清除筛选').trigger('click')
+  expect(view.get('.empty').text()).toContain('当前分类暂无通知')
+  view.unmount()
+})

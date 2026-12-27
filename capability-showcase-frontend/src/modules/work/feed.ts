@@ -47,9 +47,11 @@ function createFeed() {
   const { busy, error, data, load } = useRead(async (ctx) => {
     const items: Notice[] = [],
       issues: string[] = []
+    let loaded = 0
     async function part(name: string, get: () => Promise<void>) {
       try {
         await get()
+        loaded++
       } catch (e) {
         issues.push(name + ' · ' + humanizeError(e))
       }
@@ -164,7 +166,9 @@ function createFeed() {
         read = null
       }
     }
-    return { items, issues, read }
+    // 只统计当前身份实际请求的来源，来源可能在部分写入后失败。
+    const unavailable = loaded === 0 && items.length === 0
+    return { items, issues, read: unavailable ? null : read, unavailable }
   })
   function validReceipt(result: unknown, ids: string[]): result is string[] {
     return Array.isArray(result) && result.every(id => ids.includes(id))
