@@ -24,6 +24,10 @@ const { data: detail, error, busy, load } = useRead(async (ctx) => {
     throw e
   }
 })
+async function refresh() {
+  if (busy.value) return
+  await load()
+}
 // 两个请求可能乱序返回。详情必须独立校验成功，已办结记录不退回待审批。
 const data = computed(() => {
   if (detail.value && !detail.value.finished && props.listed?.id === props.id && props.listed.finished)
@@ -39,12 +43,14 @@ watch(detail, (record) => {
     <div class="line">
       <h2>{{ handled ? '我已审批' : '我的申请' }} · 流程详情</h2>
       <div class="row">
-        <button class="link" :disabled="busy" @click="load">刷新详情</button>
+        <button class="link" :aria-disabled="busy" @click="refresh">
+          {{ busy ? '正在刷新…' : error ? '重试详情' : '刷新详情' }}
+        </button>
         <slot />
       </div>
     </div>
-    <p v-if="error" role="alert" class="problem">{{ error }}</p>
-    <p v-else-if="busy" role="status">正在读取流程…</p>
+    <p v-if="error" role="alert" class="problem">流程 {{ id }} 读取失败。{{ error }}</p>
+    <p v-else-if="busy" role="status">正在读取流程 {{ id }}…</p>
     <template v-else-if="data">
       <div class="line overview">
         <div>
@@ -53,6 +59,9 @@ watch(detail, (record) => {
         </div>
         <span class="outcome" :data-outcome="data.outcome">{{ outcomeText(data) }}</span>
       </div>
+      <p v-if="!detail?.finished && data.finished" class="muted" role="status">
+        本次详情尚未同步，当前显示已核实的办结记录。
+      </p>
       <ol class="progress" aria-label="流程进度（北京时间）">
         <li>
           <strong>发起申请</strong>

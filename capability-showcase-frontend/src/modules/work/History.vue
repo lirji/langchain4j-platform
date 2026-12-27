@@ -25,30 +25,34 @@ const { data, error, busy, load } = useRead((ctx) =>
     ctx,
   ),
 )
-// 仅合并本页接口返回的记录，不把从通知打开的其他页详情插入列表。
+// 在当前查询范围内保留已核实的办结记录。列表与详情各自成功后才能采用同一编号的回执。
 const resolved = shallowReactive(new Map<string, FlowRecord>())
 function syncReceipt(record: FlowRecord) {
   if (record.id === props.id && record.finished) resolved.set(record.id, record)
 }
-// 列表已追上详情或记录移出本页后，不再需要这份回执。
+// 列表刷新期间 data 暂时为空，不能据此删除回执。只保留本页和正在查看的流程。
 watch(data, (items) => {
   if (!items) return
+  const page = items.slice(0, pageSize)
   for (const id of resolved.keys()) {
-    const row = items.find(item => item.id === id)
-    if (!row || row.finished) resolved.delete(id)
+    if (id !== props.id && !page.some(row => row.id === id)) resolved.delete(id)
+  }
+  for (const row of page) {
+    if (row.finished) resolved.set(row.id, row)
   }
 })
 watch([handled, offset], () => {
   resolved.clear()
   void load()
 })
-const listed = computed(() => data.value?.find(row => row.id === props.id))
+const listed = computed(() => props.id ? resolved.get(props.id) : undefined)
 const columns = ['流程', '申请摘要', '结果', '发起时间', '办结时间', '审批人', '意见']
 const list = ref<HTMLElement>()
 // 收起详情或浏览器返回时，优先回到同一页的触发链接，筛选后不可见则回到列表。
 watch(
   () => props.id,
   (current, previous) => {
+    if (previous && !data.value?.slice(0, pageSize).some(row => row.id === previous)) resolved.delete(previous)
     if (current || !previous || !list.value) return
     const origin = Array.from(list.value.querySelectorAll<HTMLElement>('[data-flow]')).find(
       (el) => el.dataset.flow === previous && el.getClientRects().length,
@@ -87,7 +91,7 @@ const records = computed(
     </p>
     <template v-else-if="id">
       <FlowReceipt
-        :key="String(handled) + id"
+        :key="[handled, offset, id].join(':')"
         :id="id"
         :handled="handled"
         :listed="listed"
