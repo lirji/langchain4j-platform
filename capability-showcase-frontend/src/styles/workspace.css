@@ -603,6 +603,9 @@
   min-width: 0;
   overflow: hidden;
 }
+#app .header__brand .lan-brand {
+  min-width: 0;
+}
 #app .header__brand .lan-brand span {
   overflow: hidden;
   text-overflow: ellipsis;

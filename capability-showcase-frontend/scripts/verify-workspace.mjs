@@ -977,6 +977,10 @@ scenario('手机与触屏平板的相邻操作可独立点击', async ({ page, o
     await open('tasks')
     assert(await page.evaluate(() => matchMedia('(pointer: coarse)').matches))
     await hitArea(page.locator('label.task-select'))
+    if (width === 641) {
+      const list = page.getByLabel('任务列表', { exact: true })
+      assert(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '更新日期被固定操作列遮挡')
+    }
     await hitArea(page.locator('.header__menu, .header__search, .bell > button, .authctl__btn, .header__more-btn'))
     await open('notifications')
     await hitArea(page.locator('button.batch'))
@@ -992,4 +996,10 @@ scenario('手机与触屏平板的相邻操作可独立点击', async ({ page, o
     assert.match(await page.getByLabel(/待抽取文本/).inputValue(), /支付失败/)
     await hitArea(page.locator('main .btn--chip'))
   }
+  await page.setViewportSize({ width: 1024, height: 850 })
+  await open('rag.upload.file.shared', '/m/rag/')
+  await hitArea(page.locator('.crumbs a'))
+  assert(await page.locator('.crumbs__li').evaluateAll(items =>
+    items.length === 3 && items.every(el => el.scrollWidth <= el.clientWidth + 1)
+  ), '面包屑链接和分隔符互相挤压')
 }, { hasTouch: true })

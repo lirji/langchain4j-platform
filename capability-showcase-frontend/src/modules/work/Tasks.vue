@@ -577,7 +577,7 @@ function reset() {
               </template>
             </TaskCard>
           </ul>
-          <table v-else class="actions">
+          <table v-else class="actions task-table">
             <thead>
               <tr>
                 <th scope="col">选择</th>
@@ -607,8 +607,8 @@ function reset() {
                 <td data-label="状态">
                   <span class="state" :data-status="t.status">{{ statuses[t.status] || t.status }}</span>
                 </td>
-                <td data-label="创建时间">{{ knowledgeDate(t.createdAt) }}</td>
-                <td data-label="更新时间">{{ knowledgeDate(t.updatedAt) }}</td>
+                <td class="task-date" data-label="创建时间">{{ knowledgeDate(t.createdAt) }}</td>
+                <td class="task-date" data-label="更新时间">{{ knowledgeDate(t.updatedAt) }}</td>
                 <td data-label="操作">
                   <RouterLink
                     :data-task="t.taskId"
@@ -635,6 +635,22 @@ function reset() {
 </template>
 
 <style scoped>
+.task-date {
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
+}
+/* 平板上给日期留出自然换行的宽度，避免操作列遮住更新日期。 */
+@media (min-width: 641px) and (max-width: 1023px) {
+  .work .task-table :is(td, th) {
+    min-width: var(--column-compact);
+    padding-inline: var(--unit-6);
+  }
+  .work .task-table :is(td, th):is(:first-child, :nth-child(4), :last-child) {
+    min-width: 0;
+    width: 1%;
+    white-space: nowrap;
+  }
+}
 .task-select {
   display: inline-grid;
   place-items: center;
