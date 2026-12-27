@@ -370,11 +370,6 @@ defineExpose({ openMemory })
 </template>
 
 <style scoped>
-.chat__tools {
-  flex-shrink: 0;
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-2);
-}
 .chat__tools-body {
   max-height: 40dvh;
   overflow-y: auto;

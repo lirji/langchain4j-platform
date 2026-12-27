@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { origin, scenario } from './workspace-fixture.mjs'
 import './workspace-guardrails.mjs'
+import { verifyShortChat } from './workspace-checks/chat.mjs'
 import { verifyCopy } from './workspace-checks/copy.mjs'
 import { verifyTaskActions } from './workspace-checks/tasks.mjs'
 
@@ -790,6 +791,8 @@ scenario('智能体会话、恢复和身份隔离', async ({ page }) => {
   await page.getByText('会话记录', { exact: true }).click()
   await page.getByText('没有匹配的会话').waitFor()
 })
+
+scenario('短屏会话、长编号和横竖屏回看', verifyShortChat, { suite: '--chat', hasTouch: true, longAnswer: true })
 
 scenario('长回答回看和导出菜单', async ({ page, open }) => {
   // 长回答只在隔离的模拟接口中生成，验证回看、回到最新和菜单退出。

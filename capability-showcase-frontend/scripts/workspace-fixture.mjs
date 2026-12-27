@@ -11,7 +11,7 @@ export const origin = 'http://127.0.0.1:' + port
 const { chromium, firefox, webkit } = await import(process.env.PLAYWRIGHT_MODULE_URL || 'playwright')
 const engines = { chromium, firefox, webkit }
 const suite = process.argv[2]
-if (suite) assert(['--tasks', '--confirmations', '--copy'].includes(suite), '未知工作台专项')
+if (suite) assert(['--tasks', '--confirmations', '--copy', '--chat'].includes(suite), '未知工作台专项')
 const selected = process.argv.length > 3 ? [...new Set(process.argv.slice(3))] : ['chromium']
 for (const name of selected) assert(Object.hasOwn(engines, name), '未知浏览器')
 if (process.env.REPORT_SHOTS) await mkdir(process.env.REPORT_SHOTS, { recursive: true })

@@ -98,6 +98,9 @@ kbd {
 
 .visually-hidden {
   position: absolute !important;
+  /* 嵌套滚动区域的播报文本不能用内容末尾的静态坐标撑大外层滚动范围。 */
+  inset-block-start: 0;
+  inset-inline-start: 0;
   width: var(--hairline);
   height: var(--hairline);
   padding: 0;

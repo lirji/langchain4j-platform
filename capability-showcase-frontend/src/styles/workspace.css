@@ -682,6 +682,10 @@
   border-color: var(--primary-border);
   background: var(--surface);
 }
+@media (max-height: 640px) {
+  #app .chat .chat__transcript .empty__icon { display: none; }
+  #app .chat .chat__starter { padding: var(--space-2); }
+}
 #app .chat .chat__starter:hover {
   background: var(--primary-soft);
 }
@@ -980,11 +984,15 @@
 @media (max-width: 640px) {
   #app :is(.wb-sec, .mh, .caphead) { padding: var(--space-3); }
   #app .mh__title { font-size: var(--type-subtitle); }
-  #app .chat-heading { flex-basis: 100%; font-size: var(--type-touch); }
+  #app .chat-heading { font-size: var(--type-touch); }
   #app .chat-bar { flex-wrap: wrap; }
   #app :is(.dynform, .work, .wb-sec, .lp-form, .chat) :is(textarea, input:not([type=checkbox], [type=radio]), select) {
     font-size: var(--type-touch);
   }
+}
+
+@media (max-width: 479px) {
+  #app .chat-heading { flex-basis: 100%; }
 }
 
 #app .task-range { margin-top: var(--space-3); gap: var(--space-2); }

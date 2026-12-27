@@ -149,6 +149,21 @@ const tools = ref<InstanceType<typeof ChatToolsPanel>>()
 const transcriptEl = ref<HTMLElement | null>(null)
 const readingEarlier = ref(false)
 const moreMenu = ref<HTMLDetailsElement>()
+function syncMenu(event: Event) {
+  const menu = moreMenu.value
+  if (!menu?.open) return
+  const panel = menu.querySelector('div')
+  const code = menu.querySelector('code')
+  if (!panel || !code) return
+  // 超长会话号独立滚动，普通编号不增加 Tab 停靠点。
+  if (code.scrollHeight > code.clientHeight + 1) code.tabIndex = 0
+  else code.removeAttribute('tabindex')
+  if (event.type === 'toggle') {
+    code.scrollTop = 0
+    panel.scrollTop = 0
+  }
+  panel.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
 function closeMore(restore = false) {
   const menu = moreMenu.value
   if (!menu?.open) return
@@ -161,10 +176,12 @@ function outsideMore(event: Event) {
 onMounted(() => {
   document.addEventListener('focusin', outsideMore)
   document.addEventListener('click', outsideMore)
+  window.addEventListener('resize', syncMenu)
 })
 onUnmounted(() => {
   document.removeEventListener('focusin', outsideMore)
   document.removeEventListener('click', outsideMore)
+  window.removeEventListener('resize', syncMenu)
 })
 
 /** 自动滚动守卫：用户上滑离底超过此阈值即暂停跟随（防流式/软键盘弹出时强拽回底部）。 */
@@ -175,6 +192,22 @@ function isNearBottom(el: HTMLElement): boolean {
 function updateReadingPosition() {
   readingEarlier.value = !!transcriptEl.value && !isNearBottom(transcriptEl.value)
 }
+// 长回答换行会改变内容高度，浏览器未必派发滚动事件。仅续接正在跟随的会话。
+watch(transcriptEl, (log, _, cleanup) => {
+  if (!log) return
+  const follow = () => {
+    if (messages.value.length && !readingEarlier.value) log.scrollTop = log.scrollHeight
+  }
+  // WebKit 可能先因缩放派发 scroll，再通知 ResizeObserver。先续接，防止误判为手动回看。
+  window.addEventListener('resize', follow)
+  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(follow)
+  observer?.observe(log)
+  cleanup(() => {
+    window.removeEventListener('resize', follow)
+    observer?.disconnect()
+  })
+}, { flush: 'post' })
+
 function jumpToLatest() {
   transcriptEl.value?.focus({ preventScroll: true })
   scrollToBottom(true)
@@ -607,7 +640,7 @@ onUnmounted(() => run.abort())
         <button class="btn btn--ghost" :disabled="working" @click="showThreads">会话记录</button>
         <button class="btn btn--ghost" :disabled="working" @click="resume()">新会话</button>
         <button class="btn btn--ghost" @click="duel = true">模型对比</button>
-        <details ref="moreMenu" class="chat-more" @keydown.esc.stop.prevent="closeMore(true)">
+        <details ref="moreMenu" class="chat-more" @toggle="syncMenu" @keydown.esc.stop.prevent="closeMore(true)">
           <summary aria-label="导出与清空会话">···</summary>
           <div>
             <p class="chat__session" aria-label="当前会话">
@@ -802,42 +835,37 @@ onUnmounted(() => run.abort())
         <button v-if="m.role === 'user'" class="msg__act" :disabled="working" @click="editQuestion(m.text)">
           编辑后重发
         </button>
-        <div
-          v-if="m.role === 'assistant' && !m.streaming && m.text && m.src?.message && !m.error && !m.aborted"
-        >
-          <small v-if="m.vote" role="status">已反馈 · {{ m.vote }}</small>
-          <small v-else-if="m.pending === 'sending'" role="status">正在提交评价…</small>
-          <template v-else
-            ><button class="msg__act" :disabled="!!m.pending" @click="rate(m, true)">
-              有帮助
-            </button>
-            <button class="msg__act" :disabled="!!m.pending" @click="rate(m, false)">
-              未解决
-            </button></template
-          >
-          <small class="vote-error" role="alert" v-if="m.failure && !m.pending">{{ m.failure }}</small>
-        </div>
-        <!-- 助手气泡消息级操作（hover 显现） -->
         <div v-if="m.role === 'assistant' && !m.streaming && m.text" class="msg__actions">
-          <CopyButton :text="m.text" compact label="复制" />
-          <button
-            type="button"
-            class="msg__act"
-            :disabled="working || !activeGate.allowed || !m.src"
-            title="用当前入参重新生成"
-            @click="regenerate(m)"
-          >
-            重新生成
-          </button>
-          <button
-            v-if="extractCap && m.text"
-            type="button"
-            class="msg__act"
-            title="把本条消息送入结构化抽取"
-            @click="extractFrom(m.text)"
-          >
-            抽取工单
-          </button>
+          <div v-if="m.src?.message && !m.error && !m.aborted" class="msg__rating">
+            <small v-if="m.vote" role="status">已反馈 · {{ m.vote }}</small>
+            <small v-else-if="m.pending === 'sending'" role="status">正在提交评价…</small>
+            <template v-else>
+              <button class="msg__act" :disabled="!!m.pending" @click="rate(m, true)">有帮助</button>
+              <button class="msg__act" :disabled="!!m.pending" @click="rate(m, false)">未解决</button>
+            </template>
+            <small v-if="m.failure && !m.pending" class="vote-error" role="alert">{{ m.failure }}</small>
+          </div>
+          <div class="msg__reuse">
+            <CopyButton :text="m.text" compact label="复制" />
+            <button
+              type="button"
+              class="msg__act"
+              :disabled="working || !activeGate.allowed || !m.src"
+              title="用当前入参重新生成"
+              @click="regenerate(m)"
+            >
+              重新生成
+            </button>
+            <button
+              v-if="extractCap"
+              type="button"
+              class="msg__act"
+              title="把本条消息送入结构化抽取"
+              @click="extractFrom(m.text)"
+            >
+              抽取工单
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -846,34 +874,26 @@ onUnmounted(() => run.abort())
       <button class="btn btn--ghost" @click="jumpToLatest">回到最新消息 ↓</button>
     </div>
 
-    <ChatToolsPanel
-      ref="tools"
-      :chat-id="chatId"
-      :session-epoch="sessionEpoch"
-      :extract-cap="extractCap"
-      :mem-get-cap="memGetCap"
-      :mem-clear-cap="memClearCap"
-      :cache-cap="cacheCap"
-      :extract-seed="extractSeed"
-    />
-
-    <!-- Composer：sticky 底部玻璃 -->
-    <footer class="chat__composer">
-      <p v-if="!activeGate.allowed && activeGate.reason" class="chat__gate" role="status">
-        {{ activeGate.reason }}
-      </p>
-      <p v-else-if="activeGate.hint" class="chat__gate chat__gate--hint" role="status">
-        {{ activeGate.hint }}
-      </p>
-
+    <div class="chat__options">
+      <ChatToolsPanel
+        ref="tools"
+        :chat-id="chatId"
+        :session-epoch="sessionEpoch"
+        :extract-cap="extractCap"
+        :mem-get-cap="memGetCap"
+        :mem-clear-cap="memClearCap"
+        :cache-cap="cacheCap"
+        :extract-seed="extractSeed"
+      />
       <button
         type="button"
         class="chat__params-toggle"
+        aria-label="参数（chatId · 类目）"
         :aria-expanded="showParams"
         @click="showParams = !showParams"
       >
         <span class="chat__chevron" :class="{ 'is-open': showParams }" aria-hidden="true">▸</span>
-        参数（chatId · 类目）
+        <span>参数<span class="chat__option-note">（chatId · 类目）</span></span>
       </button>
       <div v-show="showParams" class="chat__params">
         <label>
@@ -897,7 +917,9 @@ onUnmounted(() => run.abort())
         :open="agentPanel"
         @toggle="agentPanel = ($event.target as HTMLDetailsElement).open"
       >
-        <summary>向智能体单独提问 · 查看检索片段</summary>
+        <summary aria-label="向智能体单独提问 · 查看检索片段">
+          向智能体单独提问<span class="chat__option-note"> · 查看检索片段</span>
+        </summary>
         <div v-if="agentPanel" class="work stack chat-agent">
           <AssetPicker kind="agent" label="已发布智能体" empty="选择智能体" v-model="agentId" />
           <button
@@ -910,6 +932,26 @@ onUnmounted(() => run.abort())
           <small>最多 4000 字。下方发送键仍使用对话模式。检索参考仅表示模型收到的资料。</small>
         </div>
       </details>
+      <div v-if="lastAssistant && (lastAssistant.elapsedMs || lastAssistant.traceId)" class="chat__status">
+        <span v-if="lastAssistant.elapsedMs" class="chat__status-item">{{ lastAssistant.elapsedMs }} ms</span>
+        <span
+          v-if="lastAssistant.traceId"
+          class="chat__status-item"
+          :title="`X-Trace-Id: ${lastAssistant.traceId}`"
+        >
+          trace {{ lastAssistant.traceId.slice(0, 8) }}{{ lastAssistant.traceId.length > 8 ? '…' : '' }}
+        </span>
+      </div>
+    </div>
+
+    <footer class="chat__composer">
+      <p v-if="!activeGate.allowed && activeGate.reason" class="chat__gate" role="status">
+        {{ activeGate.reason }}
+      </p>
+      <p v-else-if="activeGate.hint" class="chat__gate chat__gate--hint" role="status">
+        {{ activeGate.hint }}
+      </p>
+
       <div class="chat__input-row">
         <textarea
           v-model="message"
@@ -925,17 +967,6 @@ onUnmounted(() => run.abort())
             发送 ⌘⏎
           </button>
         </div>
-      </div>
-
-      <div v-if="lastAssistant && (lastAssistant.elapsedMs || lastAssistant.traceId)" class="chat__status">
-        <span v-if="lastAssistant.elapsedMs" class="chat__status-item">{{ lastAssistant.elapsedMs }} ms</span>
-        <span
-          v-if="lastAssistant.traceId"
-          class="chat__status-item"
-          :title="`X-Trace-Id: ${lastAssistant.traceId}`"
-        >
-          trace {{ lastAssistant.traceId.slice(0, 8) }}…
-        </span>
       </div>
     </footer>
   </div>
@@ -969,7 +1000,10 @@ onUnmounted(() => run.abort())
   gap: var(--space-2);
   z-index: var(--z-popover);
   padding: var(--space-3);
-  width: min(var(--card-min), 100%);
+  width: min(var(--popover-max), 100%);
+  max-height: calc(100dvh - var(--header-h) - var(--nav-touch-min) - var(--space-4) - var(--safe-top) - var(--safe-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
   background: var(--surface);
   box-shadow: var(--shadow);
   border: 1px solid var(--border);
@@ -993,10 +1027,35 @@ onUnmounted(() => run.abort())
   padding-block: var(--space-1);
   background: var(--surface-2);
   border-top: 1px solid var(--border);
-
 }
 .chat-more code {
+  min-width: 0;
+  max-height: var(--unit-56);
+  overflow: auto;
   overflow-wrap: anywhere;
+}
+.chat__session span {
+  flex: none;
+}
+@media (max-height: 480px) {
+  .chat-more div {
+    padding: var(--space-2);
+    gap: var(--space-1);
+  }
+  .chat-more code {
+    max-height: var(--unit-40);
+  }
+}
+@media (min-width: 480px) and (max-height: 480px) {
+  .chat-more div {
+    width: fit-content;
+    max-width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .chat__session {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
 }
 .chat-agent {
   padding: var(--space-2);
@@ -1013,11 +1072,11 @@ onUnmounted(() => run.abort())
 .agent-query {
   font-size: var(--fs-sm);
   color: var(--text-muted);
-  margin-bottom: var(--space-1);
 }
 .agent-query > summary {
   cursor: pointer;
   min-block-size: var(--control-h-sm);
+  align-content: center;
   padding-block: var(--space-1);
 }
 .chat {
@@ -1142,11 +1201,14 @@ onUnmounted(() => run.abort())
   padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
 }
+.msg .chat__hint {
+  overflow-wrap: anywhere;
+}
 .chat__hint-desc {
   min-width: 0;
 }
 
-/* 转录区（唯一滚动区） */
+/* 回看只滚动消息，短屏或工具展开时允许外层工作区自然滚动。 */
 .chat__transcript {
   flex: 1;
   min-height: var(--empty-min);
@@ -1156,11 +1218,15 @@ onUnmounted(() => run.abort())
   gap: var(--space-4);
   padding: var(--space-4) 0;
 }
+.chat__transcript:has(> .empty) {
+  min-height: clamp(calc(3 * var(--nav-touch-min)), 25dvh, var(--empty-min));
+}
 .msg {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   max-width: 82%;
+  min-width: 0;
 }
 .msg--user {
   align-self: flex-end;
@@ -1313,29 +1379,22 @@ onUnmounted(() => run.abort())
   color: var(--text-muted);
 }
 
-/* 消息级操作：hover / focus-within 才显现 */
-.vote-error {
-  display: block;
-  margin-top: var(--space-1);
-  color: var(--danger);
-  overflow-wrap: anywhere;
-}
-.msg__actions {
+/* 评价与复用分别成组，窄屏整组换行。键盘和触屏无需悬停就能找到操作。 */
+.msg__actions,
+.msg__rating,
+.msg__reuse {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  opacity: 0;
-  transition: opacity var(--dur) var(--ease);
 }
-.msg:hover .msg__actions,
-.msg:focus-within .msg__actions {
-  opacity: 1;
+.msg__actions {
+  column-gap: var(--work-group-gap);
 }
-/* 触屏无 hover：复制/重新生成常显，否则手机上不可达 */
-@media (hover: none) {
-  .msg__actions {
-    opacity: 1;
-  }
+.vote-error {
+  flex-basis: 100%;
+  color: var(--danger);
+  overflow-wrap: anywhere;
 }
 .msg__act {
   padding: var(--unit-2) var(--space-2);
@@ -1355,13 +1414,23 @@ onUnmounted(() => run.abort())
   cursor: not-allowed;
 }
 
-/* 记忆画像抽屉 */
-.chat__memory {
-  flex-shrink: 0;
+/* 同组入口并排，展开的内容获得完整阅读宽度。 */
+.chat__options {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--work-gap) var(--work-group-gap);
   border-top: 1px solid var(--border);
-  padding-top: var(--space-2);
 }
-.chat__memory-toggle,
+.chat__options > * {
+  min-width: 0;
+}
+.chat__options > .chat__tools:has(> [aria-expanded="true"]),
+.chat__params,
+.agent-query[open] {
+  flex-basis: 100%;
+}
 .chat__params-toggle {
   display: inline-flex;
   align-items: center;
@@ -1380,35 +1449,8 @@ onUnmounted(() => run.abort())
 .chat__chevron.is-open {
   transform: rotate(90deg);
 }
-.chat__memory-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2) 0;
-}
-.chat__memory-actions {
-  display: flex;
-  gap: var(--space-2);
-}
-.chat__memory-pre {
-  margin: 0;
-  padding: var(--space-3);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-  background: var(--code-bg);
-  border: 1px solid var(--code-border);
-  border-radius: var(--radius);
-  max-height: var(--scroll-short);
-  overflow: auto;
-}
-
-/* Composer：sticky 底部玻璃（大面，允许 blur）；底衬 home 条安全区 */
+/* 消息区弹性占满余高，输入区随内容排布，避免在矮视口遮住消息。 */
 .chat__composer {
-  position: sticky;
-  bottom: 0;
   flex-shrink: 0;
   margin-top: var(--space-2);
   padding: var(--space-3) var(--space-4) calc(var(--space-4) + var(--safe-bottom));
@@ -1439,10 +1481,13 @@ onUnmounted(() => run.abort())
 }
 .chat__params label {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: var(--unit-6);
 }
 .chat__param-input {
+  min-width: 0;
   width: var(--field-medium);
   padding: var(--space-1) var(--space-2);
   font-size: var(--fs-xs);
@@ -1457,6 +1502,7 @@ onUnmounted(() => run.abort())
   align-items: flex-end;
 }
 .chat__textarea {
+  min-width: 0;
   flex: 1;
   resize: vertical;
 }
@@ -1470,8 +1516,10 @@ onUnmounted(() => run.abort())
 }
 .chat__status {
   display: flex;
-  gap: var(--space-3);
-  margin-top: var(--space-2);
+  flex-wrap: wrap;
+  gap: var(--work-gap);
+  margin-inline-start: auto;
+  overflow-wrap: anywhere;
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   font-family: var(--font-mono);
@@ -1493,8 +1541,8 @@ onUnmounted(() => run.abort())
     display: none;
   }
   .chat__composer {
-    position: relative;
-    padding: var(--unit-10);
+    margin-top: 0;
+    padding: var(--unit-10) var(--unit-10) calc(var(--unit-10) + var(--safe-bottom));
   }
   .chat__rail {
     flex-wrap: nowrap;
@@ -1516,6 +1564,36 @@ onUnmounted(() => run.abort())
     flex: 1 1 auto;
   }
 }
+@media (max-width: 640px), (max-height: 480px) {
+  .chat__option-note { display: none; }
+}
+@media (max-height: 640px) {
+  .chat__top {
+    gap: var(--space-2);
+  }
+  .chat__transcript {
+    padding-block: var(--space-2);
+  }
+  .chat__transcript :deep(.empty) {
+    flex: none;
+    min-height: 0;
+    padding: 0;
+  }
+  .msg__bubble {
+    padding: var(--space-2) var(--space-3);
+  }
+  .chat__starters {
+    margin-top: 0;
+  }
+  .chat__composer {
+    margin-top: 0;
+    padding: var(--space-2) var(--space-2) calc(var(--space-2) + var(--safe-bottom));
+  }
+  .chat__textarea {
+    min-height: var(--unit-56);
+    padding-block: var(--space-1);
+  }
+}
 /* 触屏：消息操作按钮触控目标抬升；参数输入 16px 防 iOS 聚焦缩放 */
 @media (pointer: coarse) {
   .msg__act {
@@ -1529,8 +1607,7 @@ onUnmounted(() => run.abort())
 
 @media (prefers-reduced-motion: reduce) {
   .chat__mode,
-  .chat__chevron,
-  .msg__actions {
+  .chat__chevron {
     transition: none;
   }
   .msg__cursor {
