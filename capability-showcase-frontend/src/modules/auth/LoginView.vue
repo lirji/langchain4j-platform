@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WorkspaceCover from './WorkspaceCover.vue'
+import Brand from '../../components/common/Brand.vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
@@ -95,16 +97,11 @@ const DEMO_PASSWORD: string = import.meta.env.VITE_DEMO_PASSWORD ?? ''
 const showRegister = computed(() => auth.publicConfig?.registrationEnabled === true)
 
 const DEMO = [
-  { username: 'alice', icon: '👑', label: '全权限', tenant: 'acme', desc: '全部能力 · chat/rag/agent/…', color: 'linear-gradient(135deg,#2d6cdf,#4f6ff0)', tag: '#2d6cdf', tagBg: '#e8f0ff' },
-  { username: 'bob', icon: '💬', label: '只读对话', tenant: 'globex', desc: '仅对话 chat', color: 'linear-gradient(135deg,#06b6d4,#22d3ee)', tag: '#0891b2', tagBg: '#e0f7fb' },
-  { username: 'analyst-a', icon: '📊', label: '数据分析', tenant: 'tenantA', desc: '对话 + 数据分析', color: 'linear-gradient(135deg,#7c3aed,#a855f7)', tag: '#7c3aed', tagBg: '#f1e9ff' },
+  { username: 'alice', icon: '👑', label: '全权限', tenant: 'acme', desc: '全部能力 · chat/rag/agent/…', color: 'linear-gradient(135deg,#2d6cdf,#4f6ff0)' },
+  { username: 'bob', icon: '💬', label: '只读对话', tenant: 'globex', desc: '仅对话 chat', color: 'linear-gradient(135deg,#06b6d4,#22d3ee)' },
+  { username: 'analyst-a', icon: '📊', label: '数据分析', tenant: 'tenantA', desc: '对话 + 数据分析', color: 'linear-gradient(135deg,#7c3aed,#a855f7)' },
 ]
 
-const FEATURES = [
-  { icon: '💬', title: '对话 · 检索增强', desc: '多轮记忆 · 混合 RAG · GraphRAG' },
-  { icon: '🤖', title: '智能体编排', desc: 'ReAct · 多 Agent DAG · 人在环' },
-  { icon: '🎙️', title: '多模态 · 语音', desc: '视觉描述 · 语音闭环 ASR→TTS' },
-]
 
 /** 优先展示后端人话 message（用户名或密码错误 / 账号禁用 / 登录过于频繁），否则退回通用翻译。 */
 function loginErrorText(e: unknown): string {
@@ -162,45 +159,21 @@ async function demoLogin(u: string): Promise<void> {
 
 <template>
   <div class="lp-root">
-    <div class="lp-aurora" aria-hidden="true">
-      <span class="lp-blob lp-blob-1" />
-      <span class="lp-blob lp-blob-2" />
-      <span class="lp-blob lp-blob-3" />
-      <span class="lp-blob lp-blob-4" />
-      <span class="lp-blob lp-blob-5" />
-    </div>
-
     <div class="lp-stage">
       <div class="lp-card">
         <!-- 品牌区（宽屏）-->
-        <aside class="lp-brand">
-          <div class="lp-brand-logo">◆ 能力控制台</div>
-          <div class="lp-brand-tag">对话 · 检索 · 智能体 · 多模态 一体化试用台</div>
-          <div class="lp-feats">
-            <div v-for="f in FEATURES" :key="f.title" class="lp-feat">
-              <span class="lp-feat-ico">{{ f.icon }}</span>
-              <div>
-                <div class="lp-feat-title">{{ f.title }}</div>
-                <div class="lp-feat-desc">{{ f.desc }}</div>
-              </div>
-            </div>
-          </div>
-          <div class="lp-brand-foot">微服务 AI 平台 · 两层网关 · 内部试用</div>
-        </aside>
+        <WorkspaceCover />
 
         <!-- 表单区 -->
         <section class="lp-form">
-          <div class="lp-compact-head">
-            <div class="lp-compact-logo">◆ 能力控制台</div>
-            <div class="lp-compact-tag">一体化能力试用台</div>
-          </div>
-
+          <div class="lp-compact-head"><Brand /></div>
           <h1 class="lp-title">登录</h1>
-          <p class="lp-subtitle">内部试用台 · 登录后即可体验全部能力</p>
+          <p class="lp-subtitle">登录后查看你的应用、知识库与任务。</p>
 
           <!-- Casdoor OIDC 登录（oidc/dual 模式）：先选租户(org)，再整页跳转 IdP（方案C shared app）。 -->
+          <label v-if="OIDC_ENABLED" for="login-tenant" class="lp-label">租户 / 组织名</label>
           <div v-if="OIDC_ENABLED" class="lp-input-wrap">
-            <span class="lp-input-ico" aria-hidden="true">🏢</span>
+
             <input
               id="login-tenant"
               v-model="tenant"
@@ -241,7 +214,7 @@ async function demoLogin(u: string): Promise<void> {
             <div class="lp-field">
               <label class="lp-label" for="login-username">用户名</label>
               <div class="lp-input-wrap">
-                <span class="lp-input-ico" aria-hidden="true">👤</span>
+
                 <input
                   id="login-username"
                   v-model="username"
@@ -258,7 +231,7 @@ async function demoLogin(u: string): Promise<void> {
             <div class="lp-field">
               <label class="lp-label" for="login-password">密码</label>
               <div class="lp-input-wrap">
-                <span class="lp-input-ico" aria-hidden="true">🔒</span>
+
                 <input
                   id="login-password"
                   ref="passwordEl"
@@ -275,7 +248,7 @@ async function demoLogin(u: string): Promise<void> {
                   :aria-label="showPassword ? '隐藏密码' : '显示密码'"
                   @click="showPassword = !showPassword"
                 >
-                  {{ showPassword ? '🙈' : '👁️' }}
+                  {{ showPassword ? '隐藏' : '显示' }}
                 </button>
               </div>
             </div>
@@ -298,16 +271,16 @@ async function demoLogin(u: string): Promise<void> {
                 class="lp-demo"
                 :disabled="busy"
                 :style="{ opacity: pending && pending !== u.username ? 0.45 : 1 }"
-                :aria-label="`使用演示账号 ${u.username}（${u.label}）登录`"
+                aria-description="使用演示账号登录"
                 @click="demoLogin(u.username)"
               >
-                <span class="lp-avatar" :style="{ background: u.color }">
+                <span aria-hidden="true" class="lp-avatar" :style="{ background: u.color }">
                   {{ pending === u.username ? '⏳' : u.icon }}
                 </span>
                 <span class="lp-demo-main">
                   <span class="lp-demo-name">
                     {{ u.username }}
-                    <span class="lp-tag" :style="{ color: u.tag, background: u.tagBg }">{{ u.label }}</span>
+                    <span class="lp-tag">{{ u.label }}</span>
                   </span>
                   <span class="lp-demo-desc">{{ u.desc }} · 租户 {{ u.tenant }}</span>
                 </span>
@@ -329,13 +302,13 @@ async function demoLogin(u: string): Promise<void> {
           </p>
         </section>
       </div>
-      <div class="lp-foot">内部试用台 · 数据仅供演示</div>
+      <div class="lp-foot">企业内部使用 · 请使用获授权的账号</div>
     </div>
   </div>
 </template>
 
 <style scoped>
-/* 自成一体的亮色配色（不跟随应用暗色主题，保证登录页始终明亮高级）。 */
+
 .lp-root {
   --lp-primary: #2d6cdf;
   --lp-ink: #1e2a44;
@@ -355,60 +328,6 @@ async function demoLogin(u: string): Promise<void> {
 }
 
 /* 极光背景：多枚模糊色团缓慢漂浮 */
-.lp-aurora {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-}
-.lp-blob {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(72px);
-  will-change: transform;
-}
-.lp-blob-1 {
-  width: 540px; height: 540px; top: -12%; left: -8%;
-  background: radial-gradient(circle at center, rgba(45, 108, 223, 0.8), rgba(45, 108, 223, 0) 68%);
-  animation: lp-float-a 24s ease-in-out infinite alternate;
-}
-.lp-blob-2 {
-  width: 480px; height: 480px; top: 4%; right: -8%;
-  background: radial-gradient(circle at center, rgba(34, 211, 238, 0.7), rgba(34, 211, 238, 0) 68%);
-  animation: lp-float-b 29s ease-in-out infinite alternate;
-}
-.lp-blob-3 {
-  width: 600px; height: 600px; bottom: -20%; left: 16%;
-  background: radial-gradient(circle at center, rgba(99, 102, 241, 0.68), rgba(99, 102, 241, 0) 68%);
-  animation: lp-float-c 33s ease-in-out infinite alternate;
-}
-.lp-blob-4 {
-  width: 440px; height: 440px; bottom: -8%; right: 8%;
-  background: radial-gradient(circle at center, rgba(139, 92, 246, 0.6), rgba(139, 92, 246, 0) 68%);
-  animation: lp-float-a 27s ease-in-out infinite alternate-reverse;
-}
-.lp-blob-5 {
-  width: 400px; height: 400px; top: 34%; left: 40%;
-  background: radial-gradient(circle at center, rgba(79, 124, 255, 0.48), rgba(79, 124, 255, 0) 70%);
-  animation: lp-float-b 31s ease-in-out infinite alternate;
-}
-@keyframes lp-float-a {
-  0% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(7%, -5%) scale(1.12); }
-  100% { transform: translate(-5%, 6%) scale(0.96); }
-}
-@keyframes lp-float-b {
-  0% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(-8%, 6%) scale(1.1); }
-  100% { transform: translate(5%, -6%) scale(0.94); }
-}
-@keyframes lp-float-c {
-  0% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(6%, 7%) scale(1.08); }
-  100% { transform: translate(-7%, -5%) scale(1); }
-}
-
-/* 舞台 + 玻璃卡片 */
 .lp-stage {
   position: relative;
   z-index: 1;
@@ -442,43 +361,6 @@ async function demoLogin(u: string): Promise<void> {
 }
 
 /* 品牌区 */
-.lp-brand {
-  position: relative;
-  flex: 0 0 44%;
-  padding: 52px 44px;
-  color: #fff;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  background: linear-gradient(150deg, rgba(45, 108, 223, 0.95) 0%, rgba(79, 70, 229, 0.92) 52%, rgba(6, 182, 212, 0.88) 100%);
-  overflow: hidden;
-}
-.lp-brand::before {
-  content: '';
-  position: absolute;
-  top: -30%;
-  left: -20%;
-  width: 70%;
-  height: 70%;
-  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 70%);
-  pointer-events: none;
-}
-.lp-brand-logo { font-size: 30px; font-weight: 800; letter-spacing: 0.5px; }
-.lp-brand-tag { font-size: 14px; opacity: 0.92; margin-top: 12px; line-height: 1.6; }
-.lp-feats { margin-top: 38px; display: flex; flex-direction: column; gap: 20px; }
-.lp-feat { display: flex; gap: 14px; align-items: flex-start; }
-.lp-feat-ico {
-  width: 40px; height: 40px; border-radius: 11px;
-  background: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: 18px; flex: 0 0 auto;
-}
-.lp-feat-title { font-weight: 600; font-size: 14.5px; }
-.lp-feat-desc { opacity: 0.84; font-size: 12.5px; margin-top: 2px; }
-.lp-brand-foot { margin-top: 42px; font-size: 12px; opacity: 0.72; }
-
-/* 表单区 */
 .lp-form {
   flex: 1;
   min-width: 0;
@@ -487,13 +369,6 @@ async function demoLogin(u: string): Promise<void> {
   flex-direction: column;
 }
 .lp-compact-head { display: none; text-align: center; margin-bottom: 22px; }
-.lp-compact-logo {
-  font-size: 24px; font-weight: 800;
-  background: linear-gradient(120deg, #2d6cdf, #6366f1 55%, #06b6d4);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
-.lp-compact-tag { font-size: 13px; color: var(--lp-muted); margin-top: 4px; }
-
 .lp-title { font-size: 22px; font-weight: 700; color: var(--lp-ink); }
 .lp-subtitle { font-size: 13px; color: var(--lp-muted); margin-top: 4px; }
 
@@ -542,7 +417,7 @@ async function demoLogin(u: string): Promise<void> {
   box-shadow: 0 0 0 3px rgba(45, 108, 223, 0.16);
 }
 .lp-tenant-help {
-  margin: -8px 2px 0;
+  margin: var(--space-2) 0 0;
   color: var(--lp-muted);
   font-size: 12px;
   line-height: 1.5;
@@ -655,11 +530,6 @@ async function demoLogin(u: string): Promise<void> {
 
 /* 窄屏：收起品牌区，表单卡片自带紧凑品牌头（canonical 1023，与主控制台抽屉断点对齐） */
 @media (max-width: 1023px) {
-  .lp-brand { display: none; }
-  .lp-card { max-width: 440px; }
-  .lp-compact-head { display: block; }
-}
-@media (max-width: 640px) {
   .lp-form { padding: 30px 22px 26px; }
   /* 演示账号描述改可换行，避免窄屏截断 */
   .lp-demo-desc { white-space: normal; }
@@ -670,7 +540,7 @@ async function demoLogin(u: string): Promise<void> {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lp-blob, .lp-card, .lp-spin { animation: none !important; }
+  .lp-card, .lp-spin { animation: none !important; }
   .lp-demo, .lp-arrow, .lp-btn, .lp-input { transition: none !important; }
 }
 </style>

@@ -484,8 +484,23 @@ function clearAll(): void {
   sessionEpoch.value += 1
 }
 
+function switchMode(event: KeyboardEvent) {
+  if (working.value || event.altKey || event.ctrlKey || event.metaKey) return
+  const tabs = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role=tab]'))
+  const i = tabs.indexOf(event.target as HTMLButtonElement)
+  if (i < 0) return
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+    : event.key === 'ArrowRight' ? (i + 1) % tabs.length
+    : event.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length : -1
+  if (next < 0) return
+  event.preventDefault()
+  tabs[next].click()
+  tabs[next].focus()
+}
+
 function applyStarter(text: string): void {
   message.value = text
+  void nextTick(() => document.querySelector<HTMLTextAreaElement>('.chat__textarea')?.focus())
 }
 
 const extractSeed = ref('')
@@ -650,7 +665,7 @@ onUnmounted(() => run.abort())
         </div></Drawer
       >
       <!-- 统一模式选择器（分段） -->
-      <div class="chat__rail" role="tablist" aria-label="对话模式">
+      <div class="chat__rail" role="tablist" aria-label="对话模式" @keydown="switchMode">
         <button
           v-for="m in availableModes"
           :key="m.id"
@@ -659,11 +674,12 @@ onUnmounted(() => run.abort())
           class="chat__mode"
           :class="{ active: m.id === modeId, 'is-off': m.cap.state === 'flag-off' }"
           :aria-selected="m.id === modeId"
+          :tabindex="m.id === modeId ? 0 : -1"
           :disabled="working"
           :title="m.cap.state === 'flag-off' ? `未启用：需开启 ${m.cap.featureFlag}` : m.cap.description"
           @click="modeId = m.id"
         >
-          <span class="chat__mode-icon" aria-hidden="true">{{ m.icon }}</span>
+          <span class="chat__mode-icon" aria-hidden="true" />
           <span class="chat__mode-label">{{ m.label }}</span>
           <span v-if="m.cap.state === 'flag-off'" class="chat__mode-flag">未启用</span>
         </button>
@@ -688,11 +704,11 @@ onUnmounted(() => run.abort())
       <EmptyState
         v-if="!messages.length"
         variant="empty"
-        icon="💬"
+        icon="✦"
         title="开始对话"
-        description="输入消息并按 ⌘/Ctrl+Enter 发送。切换上方模式复用同一对话流。"
+        description="输入问题，或选择示例填入输入框。按 ⌘ / Ctrl + Enter 发送。"
       >
-        <div v-if="starters.length" class="chat__starters" aria-label="目录示例">
+        <div v-if="starters.length && !message.trim()" class="chat__starters" aria-label="目录示例">
           <button
             v-for="s in starters"
             :key="s.label"

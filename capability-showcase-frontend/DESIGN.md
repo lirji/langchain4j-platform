@@ -1,0 +1,39 @@
+# 岚序 · 企业 AI 工作台
+
+## Selected system(s) + justification
+
+2026-12-27 采用 Microsoft Fluent 2，单一主系统。
+
+- 运营、知识维护和研发共同使用 Web 界面，正文与控件都适合 [Fluent Web 字阶](https://fluent2.microsoft.design/typography)。
+- [Fluent 布局](https://fluent2.microsoft.design/layout)的四像素间距与原有工作区密度一致。
+- 640 和 1024 的分档与既有触屏、抽屉和桌面导航衔接。保留项目既有断点边界。
+
+六家基础页比对见 [来源记录](docs/design-foundations.md)。Apple 与 Material 的原生单位、Carbon 与 Atlassian 的栅格、Ant 的列数均不混入本项目。品牌图形与颜色属于项目设计。变更参考版本时重新核对差异，连同令牌、检查及截图一起复验。
+
+## Spacing scale
+
+Fluent 2 的全局序列为 0/2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56 px。基数 4，细节可使用表内例外。保留项目原有语义编号。
+
+## Grid & breakpoints
+
+按内容区划分导航、工作区及详情。Fluent 分档 320/480/640/1024/1366/1920。项目沿用 src/composables/useBreakpoint.ts，640 及以下重排，641 至 1023 使用抽屉，1024 起允许常驻导航。宽表只在自身容器滚动。
+
+## Alignment & visual hierarchy rules
+
+沿标题、筛选和数据首列对齐。Web Body 1 为 14/20，Caption 1 为 12/16，Subtitle 1 为 20/28，Title 1 为 28/36。标题与主操作先于辅助说明。保留行业术语、权限和真实状态。登录与首页用山岚线稿识别产品，业务面板以工作内容为主。
+
+## Whitespace principles
+
+图标与标题紧邻，同组控件使用小间距，分区加大留白。缩窄时先换行，保持输入标签、操作与焦点可见。
+
+## Forbidden practices
+
+新增样式禁止任意间距、圆角、字号与固定组件尺寸。使用 npm run check:design。历史样式按文件记录未迁移声明摘要，只允许减少。禁用伪造业务数据、越权入口和缺失数据填零。窄屏不得用隐藏页面溢出来截断操作。
+
+## Token map
+
+项目入口 src/main.ts 加载 src/styles/tokens.css。--space-1/2/3/4/5/6/8 为 4/8/12/16/24/32/48。--unit-N 使用 Fluent 同值间距。--fs-xs/base/2xl 为 12/14/28，--type-subtitle 为 20。沿用 --radius-sm/--radius/--radius-lg/--radius-pill 和 --header-h、--sidenav-w。--surface、--border、--text、--primary、--primary-soft 按主题切换。--landscape、--horizon 为插图前景与背景。原项目圆角、辅助字号及页面最大宽度为兼容保留项，来源为 c8c626e 的 tokens.css、LoginView.vue 和 work.css。
+
+--type-touch 为 16px，--type-display 为 32px。登录区 --login-narrow 与 --login-wide 保留原值。品牌色覆盖原有主题槽位。源文件统一 LF，审核变更后用 shasum -a 256 src/styles/tokens.css 同步下方记录。
+
+tokens.css SHA256 65c22e3276feab4c955757701cc17d391917ff4b94d1546847cff77dd1d614a9

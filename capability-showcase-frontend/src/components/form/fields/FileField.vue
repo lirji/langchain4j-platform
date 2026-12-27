@@ -143,6 +143,13 @@ function clear(): void {
 .dropzone__input {
   display: none;
 }
+.dropzone__file,
+.dropzone__meta {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .dropzone__file {
   font-weight: 600;
 }

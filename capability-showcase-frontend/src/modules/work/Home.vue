@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Ridge from '../../components/common/Ridge.vue'
 import Icon from '../../components/layout/navigation/NavModuleIcon.vue'
 import { computed, ref } from 'vue'
 import { useAuthStore } from '../../stores/auth'
@@ -149,6 +150,15 @@ const breakdown = computed(() => {
 function links(paths: string[]) {
   return paths.flatMap((path) => menus.filter((m) => m.path === path).map((m) => [m.icon, m.label, m.path]))
 }
+const starters = [
+  ['agent', '配置智能体', '选择模型，连接知识库和工具，在发布前调试。', '/work/studio'],
+  ['rag', '管理知识库', '整理团队文档，查看入库进度与检索效果。', '/work/libraries'],
+  ['interop-eval', '开发者中心', '按模块查找接口，核对调用条件与权限。', '/developer'],
+]
+const shortcutIcons: Record<string, string> = {
+  '/m/chat': 'chat', '/m/analytics': 'analytics', '/work/notifications': 'bell',
+  '/work/readiness': 'pulse', '/work/tasks': 'tasks', '/m/workflow/workflow.refund.start': 'workflow',
+}
 const shortcuts = computed(() => links(prefs.pins))
 function refresh() {
   if (operator) void trend.load()
@@ -160,32 +170,25 @@ function refresh() {
 </script>
 <template>
   <div class="work desk">
-    <header class="line">
-      <div>
+    <header class="work-horizon">
+      <Ridge />
+      <div class="horizon-copy">
+        <span class="workspace-kicker">AI WORKSPACE</span>
+        <h1>工作台</h1>
+        <p v-if="bearer">{{ auth.user?.tenant }} · {{ auth.username }}</p>
+        <p v-else-if="session.hasCredential">当前使用 API Key 访问</p>
+        <p v-else>登录后查看任务进度、审批待办和团队文档。</p>
         <div class="row">
-          <h1>工作台</h1>
-          <button class="link" @click="settings = true">偏好设置</button>
+          <RouterLink v-if="!session.hasCredential" class="btn launch" to="/login">登录工作台 →</RouterLink>
+          <RouterLink v-else class="btn launch" to="/m/chat"><Icon name="chat" />智能对话</RouterLink>
+          <RouterLink class="btn upload" to="/m/rag/rag.upload.file"><Icon name="upload" />上传文档</RouterLink>
         </div>
-        <Personalize v-if="settings" @close="settings = false" />
-        <p class="muted">
-          {{
-            bearer
-              ? auth.user?.tenant + ' · ' + auth.username
-              : session.hasCredential
-                ? '当前使用 API Key 访问'
-                : '请先登录查看工作数据'
-          }}
-        </p>
       </div>
-      <div class="row">
-        <button class="btn btn--ghost" :disabled="cards.some((c) => c.source.busy.value)" @click="refresh">
-          <Icon name="refresh" />刷新
-        </button>
-        <RouterLink class="btn btn--primary upload" to="/m/rag/rag.upload.file"
-          ><Icon name="upload" />上传文档</RouterLink
-        >
-      </div>
+      <button v-if="session.hasCredential" class="btn sync" :disabled="cards.some((c) => c.source.busy.value)" @click="refresh">
+        <Icon name="refresh" />刷新
+      </button>
     </header>
+    <Personalize v-if="settings" @close="settings = false" />
     <template v-if="session.hasCredential">
       <section class="tiles" aria-label="工作概览">
         <div v-for="c in cards" :key="c.label" class="box tile" :data-tone="c.tone">
@@ -210,6 +213,23 @@ function refresh() {
       </div>
       <p v-if="docs.error.value" class="problem">文档数量未加载 · {{ docs.error.value }}</p>
     </template>
+    <section class="launchpad">
+      <div class="line">
+        <h2>常用操作</h2>
+        <button class="link" @click="settings = true">偏好设置</button>
+      </div>
+      <nav v-if="shortcuts.length" aria-label="常用操作">
+        <RouterLink v-for="[icon, label, to] in shortcuts" :key="to" :to="to">
+          <Icon :name="shortcutIcons[to] ?? icon" />{{ label }}
+        </RouterLink>
+      </nav>
+      <p v-else class="muted">在偏好设置中选择常用入口，或点击侧栏菜单旁的星标。</p>
+    </section>
+    <section class="workspace-start" v-if="!session.hasCredential" aria-label="探索工作台">
+      <RouterLink v-for="[icon, title, summary, to] in starters" :key="to" class="box" :to="to">
+        <Icon :name="icon" /><h2>{{ title }} <span aria-hidden="true">↗</span></h2><p class="muted">{{ summary }}</p>
+      </RouterLink>
+    </section>
     <div class="panes" v-if="session.hasCredential">
       <section class="box queue">
         <div class="line">
@@ -336,13 +356,7 @@ function refresh() {
       <h2>最近访问</h2>
       <RouterLink v-for="[, label, to] in links(prefs.recent)" :key="to" :to="to">{{ label }}</RouterLink>
     </nav>
-    <nav class="box shortcuts" aria-label="常用操作">
-      <h2>常用操作</h2>
-      <RouterLink v-for="[icon, label, to] in shortcuts" :key="to" :to="to"
-        ><Icon :name="icon" />{{ label }}</RouterLink
-      >
-    </nav>
-    <section v-if="operator" class="box stack">
+    <section v-if="operator && session.hasCredential" class="box stack">
       <div class="line">
         <h2>近 7 天模型调用</h2>
         <RouterLink to="/work/operations">运营分析 →</RouterLink>
@@ -432,9 +446,6 @@ function refresh() {
   align-items: center;
   gap: 7px;
 }
-.desk .upload {
-  color: var(--primary-fg);
-}
 .tiles,
 .panes {
   display: grid;
@@ -502,35 +513,6 @@ function refresh() {
 .symbol svg {
   width: 24px;
   height: 24px;
-}
-.desk .shortcuts {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 14px 18px;
-}
-.shortcuts h2 {
-  font-size: 15px;
-}
-.shortcuts a {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 3px;
-  color: var(--text);
-  font-weight: 500;
-  border-radius: 6px;
-}
-.shortcuts svg {
-  color: var(--primary);
-  width: 18px;
-  height: 18px;
-}
-.shortcuts a:hover {
-  color: var(--primary);
-  background: var(--primary-soft);
 }
 .panes {
   grid-template-columns: minmax(0, 1fr);
@@ -613,10 +595,6 @@ function refresh() {
   .panes {
     grid-template-columns: minmax(0, 1fr);
   }
-  .desk .shortcuts {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-  }
   .desk .tile {
     padding: 12px;
   }
@@ -630,26 +608,14 @@ function refresh() {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
-  .desk .shortcuts {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .shortcuts h2 {
-    grid-column: 1/-1;
-  }
   .tile a {
     font-size: 24px;
-  }
-  .desk .shortcuts a {
-    font-size: 13px;
   }
   .panes aside {
     grid-row: auto;
   }
 }
 @container (max-width:340px) {
-  .desk .shortcuts {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .symbol {
     display: none;
   }

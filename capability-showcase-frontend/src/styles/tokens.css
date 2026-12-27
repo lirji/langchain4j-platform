@@ -382,3 +382,77 @@
   :root:not([data-theme='light']):not([data-theme='dark']) [data-accent='slate']  { --g: #94a3b8; --g-text: #cbd5e1; --g-soft: rgba(148, 163, 184, 0.16); --g-line: rgba(148, 163, 184, 0.32); }
   :root:not([data-theme='light']):not([data-theme='dark']) [data-accent='gold']   { --g: #fbbf24; --g-text: #fcd34d; --g-soft: rgba(251, 191, 36, 0.18); --g-line: rgba(251, 191, 36, 0.34); }
 }
+
+/* 岚序 · Fluent 2 全局间距与 Web 字阶，见 DESIGN.md */
+:root {
+  --unit-2: 2px;
+  --unit-6: 6px;
+  --unit-10: 10px;
+  --unit-20: 20px;
+  --unit-28: 28px;
+  --unit-36: 36px;
+  --unit-40: 40px;
+  --unit-52: 52px;
+  --unit-56: 56px;
+  --type-touch: 16px;
+  --type-subtitle: 20px;
+  --type-display: 32px;
+  --login-narrow: 440px;
+  --login-wide: 920px;
+  --horizon: #073e43;
+  --landscape: #f5fff9;
+  --mist: #a9eada;
+  --sun: #ffcf82;
+}
+
+/* 岚序主题。保留既有控件 API 和紧凑密度。 */
+:root, :root[data-theme='light'] {
+  --bg: #f3f6f5;
+  --surface: #fff;
+  --surface-2: #f2f6f5;
+  --surface-3: #e5eeeb;
+  --text: #122e32;
+  --text-muted: #4c6368;
+  --text-subtle: #576f73;
+  --border: #dce6e3;
+  --border-strong: #bacdca;
+  --primary: #006c60;
+  --primary-hover: #004f47;
+  --primary-soft: #dcf4eb;
+  --primary-border: #96d7c7;
+  --primary-fg: #fff;
+  --ring: #008675;
+  --glass-bg: var(--surface);
+  --glass-bg-strong: var(--surface);
+  --glass-border: var(--border);
+  --gradient-app: var(--bg);
+  --gradient-primary: linear-gradient(115deg, var(--primary), var(--primary-hover));
+  --gradient-accent: linear-gradient(120deg,#007565,#187a92);
+  --elevation: 0 2px 4px #092b2710;
+  --floating: 0 16px 48px #052e3021;
+}
+:root[data-theme='dark'] {
+  --bg: #0b161a;
+  --surface: #122429;
+  --surface-2: #0f1e23;
+  --surface-3: #20383b;
+  --text: #ebf8f3;
+  --text-muted: #b6cbc8;
+  --text-subtle: #9bb7b3;
+  --border: #294246;
+  --border-strong: #456266;
+  --primary: #75e8ca;
+  --primary-hover: #a0f4de;
+  --primary-fg: #042c2a;
+  --primary-soft: #173e39;
+  --primary-border: #376e60;
+  --ring: #75e8ca;
+  --glass-bg: var(--surface);
+  --glass-bg-strong: var(--surface);
+  --glass-border: var(--border);
+  --gradient-app: var(--bg);
+  --gradient-primary: linear-gradient(120deg,var(--primary),var(--primary-hover));
+  --gradient-accent: linear-gradient(120deg,#5fdbbb,#95e1f5);
+  --elevation: 0 2px 4px #0002;
+  --floating: 0 16px 48px #0006;
+}

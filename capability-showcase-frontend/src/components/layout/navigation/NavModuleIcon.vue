@@ -19,7 +19,12 @@ defineProps<{ name: string }>()
     stroke-linejoin="round"
     aria-hidden="true"
   >
-    <template v-if="name === 'chat'">
+    <path v-if="name === 'bell'" d="M18 9a6 6 0 0 0-12 0c0 5-2 5-2 8h16c0-3-2-3-2-8M10 20q2 2 4 0" />
+    <path v-else-if="name === 'pulse'" d="M2 12h5l3-8 4 16 3-8h5" />
+    <path v-else-if="name === 'refresh'" d="M20 10a8 8 0 1 0 0 5M20 4v6h-6" />
+    <path v-else-if="name === 'upload'" d="M4 15v5h16v-5M12 15V4m-5 5 5-5 5 5" />
+    <path v-else-if="name === 'review'" d="M9 4H5v17h14V4h-4M9 3h6v4H9zM8 14l3 3 5-6" />
+    <template v-else-if="name === 'chat'">
       <path d="M20 12.5a7 7 0 0 1-7 7 7.6 7.6 0 0 1-2.8-.5L5 20.5l1.4-4.1A7 7 0 1 1 20 12.5z" />
     </template>
     <template v-else-if="name === 'rag'">

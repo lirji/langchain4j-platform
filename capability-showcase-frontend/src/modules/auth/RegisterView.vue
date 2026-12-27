@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import WorkspaceCover from './WorkspaceCover.vue'
+import Brand from '../../components/common/Brand.vue'
 /**
  * 自助注册页 /register（成功即登录）。
  *
  * 运行时门禁：仅当 auth.publicConfig.registrationEnabled===true 才可用（守卫已挡；此处再兜底提示）。
  * 字段仅 username / password / 确认密码——**不暴露 tenant / role 选择**（由后端规则引擎按用户名域名推导）。
- * 密码策略（min/max）来自 publicConfig，实时校验、提交前暴露错误。复用 LoginView 的极光玻璃视觉体系。
+ * 密码策略（min/max）来自 publicConfig，实时校验、提交前暴露错误。复用 LoginView 的工作台视觉体系。
  */
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -27,11 +29,6 @@ const passwordMin = computed(() => auth.publicConfig?.passwordMinLength ?? 8)
 const passwordMax = computed(() => auth.publicConfig?.passwordMaxLength ?? 64)
 const passwordRule = computed(() => `密码需 ${passwordMin.value}–${passwordMax.value} 位`)
 
-const FEATURES = [
-  { icon: '💬', title: '对话 · 检索增强', desc: '多轮记忆 · 混合 RAG · GraphRAG' },
-  { icon: '🤖', title: '智能体编排', desc: 'ReAct · 多 Agent DAG · 人在环' },
-  { icon: '🎙️', title: '多模态 · 语音', desc: '视觉描述 · 语音闭环 ASR→TTS' },
-]
 
 /** 优先展示后端人话 message（用户名已占用 / 注册未开放 / 频率限制），否则回落通用翻译。 */
 function registerErrorText(e: unknown): string {
@@ -71,38 +68,14 @@ async function submit(): Promise<void> {
 
 <template>
   <div class="lp-root">
-    <div class="lp-aurora" aria-hidden="true">
-      <span class="lp-blob lp-blob-1" />
-      <span class="lp-blob lp-blob-2" />
-      <span class="lp-blob lp-blob-3" />
-      <span class="lp-blob lp-blob-4" />
-    </div>
-
     <div class="lp-stage">
       <div class="lp-card">
-        <aside class="lp-brand">
-          <div class="lp-brand-logo">◆ 能力控制台</div>
-          <div class="lp-brand-tag">对话 · 检索 · 智能体 · 多模态 一体化试用台</div>
-          <div class="lp-feats">
-            <div v-for="f in FEATURES" :key="f.title" class="lp-feat">
-              <span class="lp-feat-ico">{{ f.icon }}</span>
-              <div>
-                <div class="lp-feat-title">{{ f.title }}</div>
-                <div class="lp-feat-desc">{{ f.desc }}</div>
-              </div>
-            </div>
-          </div>
-          <div class="lp-brand-foot">微服务 AI 平台 · 两层网关 · 内部试用</div>
-        </aside>
+        <WorkspaceCover />
 
         <section class="lp-form">
-          <div class="lp-compact-head">
-            <div class="lp-compact-logo">◆ 能力控制台</div>
-            <div class="lp-compact-tag">一体化能力试用台</div>
-          </div>
-
+          <div class="lp-compact-head"><Brand /></div>
           <h1 class="lp-title">创建账号</h1>
-          <p class="lp-subtitle">内部试用台 · 注册后自动登录</p>
+          <p class="lp-subtitle">注册成功后将自动登录工作台。</p>
 
           <!-- 注册未开放兜底（守卫外的双保险） -->
           <div v-if="!registrationEnabled" class="lp-closed">
@@ -120,7 +93,7 @@ async function submit(): Promise<void> {
               <div class="lp-field">
                 <label class="lp-label" for="reg-username">用户名</label>
                 <div class="lp-input-wrap">
-                  <span class="lp-input-ico" aria-hidden="true">👤</span>
+
                   <input
                     id="reg-username"
                     v-model="username"
@@ -137,7 +110,7 @@ async function submit(): Promise<void> {
               <div class="lp-field">
                 <label class="lp-label" for="reg-password">密码</label>
                 <div class="lp-input-wrap">
-                  <span class="lp-input-ico" aria-hidden="true">🔒</span>
+
                   <input
                     id="reg-password"
                     v-model="password"
@@ -153,7 +126,7 @@ async function submit(): Promise<void> {
                     :aria-label="showPassword ? '隐藏密码' : '显示密码'"
                     @click="showPassword = !showPassword"
                   >
-                    {{ showPassword ? '🙈' : '👁️' }}
+                    {{ showPassword ? '隐藏' : '显示' }}
                   </button>
                 </div>
               </div>
@@ -161,7 +134,7 @@ async function submit(): Promise<void> {
               <div class="lp-field">
                 <label class="lp-label" for="reg-confirm">确认密码</label>
                 <div class="lp-input-wrap">
-                  <span class="lp-input-ico" aria-hidden="true">🔒</span>
+
                   <input
                     id="reg-confirm"
                     v-model="confirm"
@@ -188,7 +161,7 @@ async function submit(): Promise<void> {
           </template>
         </section>
       </div>
-      <div class="lp-foot">内部试用台 · 数据仅供演示</div>
+      <div class="lp-foot">企业内部使用 · 请使用获授权的账号</div>
     </div>
   </div>
 </template>
@@ -211,53 +184,6 @@ async function submit(): Promise<void> {
   background: linear-gradient(160deg, #eaf1ff 0%, #f2f0ff 46%, #e9fbff 100%);
   color: var(--lp-ink);
   font-feature-settings: 'tnum';
-}
-.lp-aurora {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-}
-.lp-blob {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(72px);
-  will-change: transform;
-}
-.lp-blob-1 {
-  width: 540px; height: 540px; top: -12%; left: -8%;
-  background: radial-gradient(circle at center, rgba(45, 108, 223, 0.8), rgba(45, 108, 223, 0) 68%);
-  animation: lp-float-a 24s ease-in-out infinite alternate;
-}
-.lp-blob-2 {
-  width: 480px; height: 480px; top: 4%; right: -8%;
-  background: radial-gradient(circle at center, rgba(34, 211, 238, 0.7), rgba(34, 211, 238, 0) 68%);
-  animation: lp-float-b 29s ease-in-out infinite alternate;
-}
-.lp-blob-3 {
-  width: 600px; height: 600px; bottom: -20%; left: 16%;
-  background: radial-gradient(circle at center, rgba(99, 102, 241, 0.68), rgba(99, 102, 241, 0) 68%);
-  animation: lp-float-c 33s ease-in-out infinite alternate;
-}
-.lp-blob-4 {
-  width: 440px; height: 440px; bottom: -8%; right: 8%;
-  background: radial-gradient(circle at center, rgba(139, 92, 246, 0.6), rgba(139, 92, 246, 0) 68%);
-  animation: lp-float-a 27s ease-in-out infinite alternate-reverse;
-}
-@keyframes lp-float-a {
-  0% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(7%, -5%) scale(1.12); }
-  100% { transform: translate(-5%, 6%) scale(0.96); }
-}
-@keyframes lp-float-b {
-  0% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(-8%, 6%) scale(1.1); }
-  100% { transform: translate(5%, -6%) scale(0.94); }
-}
-@keyframes lp-float-c {
-  0% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(6%, 7%) scale(1.08); }
-  100% { transform: translate(-7%, -5%) scale(1); }
 }
 .lp-stage {
   position: relative;
@@ -290,41 +216,6 @@ async function submit(): Promise<void> {
   from { opacity: 0; transform: translateY(16px) scale(0.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-.lp-brand {
-  position: relative;
-  flex: 0 0 44%;
-  padding: 52px 44px;
-  color: #fff;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  background: linear-gradient(150deg, rgba(45, 108, 223, 0.95) 0%, rgba(79, 70, 229, 0.92) 52%, rgba(6, 182, 212, 0.88) 100%);
-  overflow: hidden;
-}
-.lp-brand::before {
-  content: '';
-  position: absolute;
-  top: -30%;
-  left: -20%;
-  width: 70%;
-  height: 70%;
-  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 70%);
-  pointer-events: none;
-}
-.lp-brand-logo { font-size: 30px; font-weight: 800; letter-spacing: 0.5px; }
-.lp-brand-tag { font-size: 14px; opacity: 0.92; margin-top: 12px; line-height: 1.6; }
-.lp-feats { margin-top: 38px; display: flex; flex-direction: column; gap: 20px; }
-.lp-feat { display: flex; gap: 14px; align-items: flex-start; }
-.lp-feat-ico {
-  width: 40px; height: 40px; border-radius: 11px;
-  background: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: 18px; flex: 0 0 auto;
-}
-.lp-feat-title { font-weight: 600; font-size: 14.5px; }
-.lp-feat-desc { opacity: 0.84; font-size: 12.5px; margin-top: 2px; }
-.lp-brand-foot { margin-top: 42px; font-size: 12px; opacity: 0.72; }
 .lp-form {
   flex: 1;
   min-width: 0;
@@ -333,12 +224,6 @@ async function submit(): Promise<void> {
   flex-direction: column;
 }
 .lp-compact-head { display: none; text-align: center; margin-bottom: 22px; }
-.lp-compact-logo {
-  font-size: 24px; font-weight: 800;
-  background: linear-gradient(120deg, #2d6cdf, #6366f1 55%, #06b6d4);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
-.lp-compact-tag { font-size: 13px; color: var(--lp-muted); margin-top: 4px; }
 .lp-title { font-size: 22px; font-weight: 700; color: var(--lp-ink); }
 .lp-subtitle { font-size: 13px; color: var(--lp-muted); margin-top: 4px; }
 .lp-error {
@@ -443,11 +328,6 @@ async function submit(): Promise<void> {
 
 /* canonical 1023，与主控制台抽屉断点对齐 */
 @media (max-width: 1023px) {
-  .lp-brand { display: none; }
-  .lp-card { max-width: 440px; }
-  .lp-compact-head { display: block; }
-}
-@media (max-width: 640px) {
   .lp-form { padding: 30px 22px 26px; }
 }
 /* 触屏 16px 防 iOS 聚焦缩放 */
@@ -455,7 +335,7 @@ async function submit(): Promise<void> {
   .lp-input { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lp-blob, .lp-card, .lp-spin { animation: none !important; }
+  .lp-card, .lp-spin { animation: none !important; }
   .lp-btn, .lp-input { transition: none !important; }
 }
 </style>

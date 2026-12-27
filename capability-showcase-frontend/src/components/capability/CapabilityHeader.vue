@@ -117,6 +117,10 @@ const isMultipart = computed(
   margin-bottom: 4px;
   color: var(--text);
 }
+.caphead__title,
+.caphead__desc {
+  overflow-wrap: anywhere;
+}
 .caphead__desc {
   color: var(--text-muted);
   font-size: var(--fs-sm);

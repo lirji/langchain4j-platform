@@ -1,0 +1,867 @@
+/* 统一壳层和组件外观，保留各功能模块的布局、滚动和密度控制。 */
+.lan-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+  color: var(--text);
+  font-size: var(--fs-lg);
+  font-weight: 750;
+}
+.lan-brand img {
+  width: var(--space-6);
+  height: var(--space-6);
+  flex-shrink: 0;
+}
+.lan-brand span {
+  font-weight: 500;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--border-strong);
+}
+#app .app-shell::before {
+  display: none;
+}
+#app .app-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: none;
+}
+#app .header__brand {
+  text-decoration: none;
+}
+#app .header__search-icon svg {
+  display: block;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+#app .header__search {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+#app .app-nav {
+  background: var(--surface);
+  box-shadow: none;
+}
+#app .nav__search-input {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+#app .nav__overview.active,
+#app .nav .entry a.router-link-active {
+  color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: none;
+  font-weight: 650;
+}
+#app .nav__overview.active .nav__overview-chip {
+  color: var(--primary);
+  background: var(--surface);
+}
+#app .nav .entry a {
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+#app .nav h2 button[aria-expanded='true'] {
+  color: var(--primary);
+}
+#app .nav-modes button[aria-pressed='true'] {
+  box-shadow: var(--elevation);
+  color: var(--primary);
+  background: var(--surface);
+}
+#app .desk-tabs .active {
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+}
+#app :is(.btn, .lp-btn) {
+  border-radius: var(--radius);
+  font-weight: 600;
+  transition:
+    background-color var(--dur-fast),
+    box-shadow var(--dur-fast),
+    color var(--dur-fast);
+}
+#app :is(.btn--primary, .lp-btn) {
+  color: var(--primary-fg);
+  background: var(--primary);
+  border-color: var(--primary);
+  box-shadow: var(--elevation);
+}
+#app :is(.btn--primary, .lp-btn):enabled:hover,
+#app a.btn--primary:hover {
+  background: var(--primary-hover);
+}
+#app :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: var(--ring-w) solid var(--ring);
+  outline-offset: var(--unit-2);
+}
+#app :is(.work, .wf) :is(input:not([type='checkbox'], [type='radio']), textarea, select):focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 var(--unit-2) var(--primary-soft);
+}
+#app :is(.work, .wf) :is(td, th) {
+  font-variant-numeric: tabular-nums;
+}
+#app :is(.work, .wf) th {
+  color: var(--text-muted);
+  background: var(--surface-2);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+}
+#app :is(.work, .wf) tbody tr:focus-within {
+  background: var(--primary-soft);
+}
+#app :is(.work, .wf) .box,
+#app .ov :is(.mod, .ov__dist-card, .stat) {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elevation);
+  border-color: var(--border);
+  background: var(--surface);
+}
+#app :is(.work, .wf) .box .box {
+  box-shadow: none;
+}
+#app .work:not(.desk) > header:first-child,
+#app .rag__page-heading,
+#app .mh {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-3);
+}
+#app :is(.work, .wf) h1,
+#app .mh__title,
+#app .ov__title {
+  letter-spacing: normal;
+  color: var(--text);
+  font-weight: 700;
+}
+#app .work:not(.desk) > header h1::before,
+#app .mh__title::before,
+#app .ov__title::before {
+  content: '';
+  display: inline-block;
+  width: var(--space-1);
+  height: var(--unit-20);
+  background: var(--primary);
+  border-radius: var(--radius-pill);
+  margin-right: var(--space-3);
+  vertical-align: baseline;
+}
+#app .work .work-tabs {
+  scrollbar-width: thin;
+}
+#app .work .work-tabs :is(a, button)[aria-current='page'] {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+#app .ov__hero {
+  background: var(--surface);
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+#app .ov__hero .eyebrow {
+  color: var(--primary);
+}
+#app .ov__title {
+  font-size: var(--fs-2xl);
+  -webkit-text-fill-color: currentColor;
+  background: none;
+}
+#app .ov .mod:hover,
+#app .workspace-start a:hover {
+  border-color: var(--primary-border);
+  box-shadow: var(--floating);
+  text-decoration: none;
+}
+#app .ov__quick-link {
+  border-radius: var(--radius-sm);
+}
+#app .work .problem {
+  border-inline-start: var(--unit-2) solid var(--danger);
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+@media (hover: hover) {
+  #app :is(.work, .wf) tbody tr:hover {
+    background: var(--surface-2);
+  }
+}
+@media (max-width: 1023px) {
+  #app .lan-brand span {
+    display: none;
+  }
+  #app .ov__hero {
+    padding: var(--space-4);
+  }
+}
+@media (max-width: 640px) {
+  #app .app-header .lan-brand {
+    font-size: var(--fs-md);
+    gap: var(--space-1);
+  }
+  #app .lan-brand img {
+    width: var(--unit-28);
+    height: var(--unit-28);
+  }
+  #app .work:not(.desk) > header h1 {
+    font-size: var(--fs-xl);
+  }
+}
+@media (max-width: 375px) {
+  #app .app-header .lan-brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+/* 登录与注册共用一套产品标识与插画。 */
+#app .lp-root {
+  --lp-ink: var(--text);
+  --lp-muted: var(--text-muted);
+  --lp-subtle: var(--text-subtle);
+  --lp-primary: var(--primary);
+  --lp-line: var(--border-strong);
+  background: radial-gradient(ellipse at 15% 0%, var(--primary-soft), transparent 62%), var(--bg);
+}
+#app .lp-card {
+  max-width: var(--login-wide);
+  border: 1px solid var(--border);
+  border-radius: var(--unit-20);
+  background: var(--surface);
+  box-shadow: var(--floating);
+  animation: none;
+}
+.workspace-cover,
+.work-horizon {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(130deg, #092e37 0%, var(--horizon) 52%, #0a6866 100%);
+  color: var(--landscape);
+}
+.workspace-cover {
+  display: flex;
+  flex: 0 0 48%;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--unit-40);
+  min-height: calc(9 * var(--unit-56));
+}
+.workspace-cover .lan-brand,
+.workspace-cover .lan-brand span {
+  color: var(--landscape);
+}
+.workspace-cover .lan-brand img {
+  outline: 1px solid #a9eada55;
+  border-radius: var(--radius);
+}
+.cover-intro {
+  margin-top: var(--space-8);
+  margin-bottom: auto;
+}
+.cover-intro strong {
+  font-size: var(--type-display);
+  line-height: 1.35;
+  letter-spacing: 0.035em;
+}
+.cover-intro p {
+  margin: var(--space-4) 0;
+  color: var(--mist);
+  line-height: 1.65;
+  font-size: var(--fs-base);
+}
+.ridge {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  bottom: 0;
+  right: 0;
+  width: 100%;
+  height: auto;
+}
+.workspace-cover .ridge {
+  width: 124%;
+  max-width: none;
+  right: -6%;
+}
+.cover-foot,
+.workspace-kicker {
+  font: 600 var(--fs-xs) / 1.4 var(--font-mono);
+  letter-spacing: 0.14em;
+  color: var(--mist);
+}
+.cover-foot span {
+  margin: 0 var(--space-2);
+  color: var(--sun);
+}
+#app .lp-form {
+  justify-content: center;
+  padding: var(--space-8);
+  background: var(--surface);
+}
+#app .lp-title {
+  font-size: var(--fs-2xl);
+  color: var(--text);
+}
+#app .lp-label {
+  color: var(--text);
+  margin-bottom: var(--space-2);
+}
+#app .lp-input {
+  background: var(--surface-2);
+  padding-left: var(--space-3);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+#app .lp-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 var(--unit-2) var(--primary-soft);
+}
+#app .lp-input::placeholder,
+#app :is(.lp-subtitle, .lp-tenant-help, .lp-foot, .lp-demo-desc, .lp-demo-hint) {
+  color: var(--text-muted);
+}
+#app .lp-form .login__pw-toggle {
+  width: auto;
+  color: var(--primary);
+  font-size: var(--fs-xs);
+  padding: var(--space-2);
+}
+#app .lp-form .lp-input--pw {
+  padding-right: var(--unit-56);
+}
+#app .lp-demo {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+#app .lp-demo:hover {
+  border-color: var(--primary);
+}
+#app .lp-error {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+@media (max-width: 1023px) {
+  .workspace-cover {
+    display: none;
+  }
+  #app .lp-card {
+    max-width: var(--login-narrow);
+  }
+  #app .lp-compact-head {
+    text-align: left;
+  }
+  #app .lp-compact-head .lan-brand span {
+    display: inline;
+  }
+}
+@media (max-width: 640px) {
+  #app .lp-stage {
+    padding: var(--space-4);
+  }
+  #app .lp-form {
+    padding: var(--unit-20);
+  }
+  #app .lp-input {
+    font-size: var(--type-touch);
+  }
+}
+
+/* 首页把身份与常用操作放在任务明细前，匿名访问只显示真实可到达的入口。 */
+#app .desk {
+  gap: var(--space-5);
+}
+#app .work-horizon {
+  border-radius: var(--radius-lg);
+  padding: var(--unit-28) var(--space-6);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.work-horizon .ridge {
+  width: 60%;
+  height: 100%;
+  mask-image: linear-gradient(to right, transparent, #000 42%);
+}
+.work-horizon .horizon-copy {
+  min-width: 0;
+  max-width: 60%;
+}
+#app .work-horizon h1 {
+  color: var(--landscape);
+  margin: var(--space-1) 0;
+  font-size: var(--fs-2xl);
+  line-height: var(--unit-36);
+}
+#app .work-horizon p {
+  color: var(--mist);
+}
+#app .work-horizon .row {
+  margin-top: var(--unit-20);
+  gap: var(--space-2);
+}
+#app .work-horizon .btn {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--fs-sm);
+  gap: var(--unit-6);
+  border: 1px solid #e6fff566;
+  background: #09343899;
+  color: var(--landscape);
+  text-decoration: none;
+}
+#app .work-horizon .launch {
+  color: var(--horizon);
+  background: var(--landscape);
+  border-color: transparent;
+}
+#app .work-horizon .btn:hover {
+  background: var(--mist);
+  color: var(--horizon);
+}
+#app .work-horizon .sync {
+  flex-shrink: 0;
+}
+#app .launchpad nav {
+  margin-top: var(--space-3);
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(2 * var(--space-8))), 1fr));
+}
+#app .launchpad nav a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-2);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  box-shadow: var(--elevation);
+}
+#app .launchpad nav a:hover {
+  color: var(--primary);
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+  text-decoration: none;
+}
+.launchpad svg,
+.workspace-start svg {
+  width: var(--unit-36);
+  height: var(--unit-36);
+  padding: var(--space-2);
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-radius: var(--radius);
+}
+.launchpad a:nth-child(3n + 2) svg,
+.workspace-start a:nth-child(2) svg {
+  color: var(--stream);
+  background: var(--stream-soft);
+}
+.launchpad a:nth-child(3n) svg,
+.workspace-start a:nth-child(3) svg {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+.workspace-start {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+#app .workspace-start h2 {
+  display: flex;
+  justify-content: space-between;
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--text);
+}
+#app .workspace-start span {
+  color: var(--primary);
+}
+#app .desk .tile {
+  box-shadow: var(--elevation);
+}
+#app .desk .tile a {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width:640px) {
+  #app .desk .launchpad nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  #app .launchpad nav a {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: var(--unit-10);
+    gap: var(--unit-6);
+  }
+  #app .launchpad svg {
+    width: var(--unit-28);
+    height: var(--unit-28);
+    padding: var(--unit-6);
+    flex-shrink: 0;
+  }
+  #app .workspace-start {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  #app .work-horizon {
+    padding: var(--space-4);
+  }
+  .work-horizon .horizon-copy {
+    max-width: 100%;
+  }
+  .work-horizon .ridge {
+    width: 100%;
+    opacity: 0.38;
+  }
+  #app .work-horizon .btn {
+    padding: var(--space-2);
+  }
+  #app .work-horizon h1 {
+    font-size: var(--fs-xl);
+  }
+  #app .work-horizon p {
+    color: var(--landscape);
+    font-size: var(--fs-sm);
+  }
+}
+
+/* 长接口路径保持完整，允许在自身容器换行。 */
+#app .caphead__path,
+#app .mh__meta-item {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#app .header .mobile-theme {
+  display: none;
+}
+#app .header .header__search-icon {
+  flex-shrink: 0;
+}
+#app .app-header .header__search {
+  overflow: hidden;
+}
+#app .app-header .header__brand {
+  flex-shrink: 0;
+}
+#app .theme-toggle {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#app .header__inline {
+  flex-shrink: 0;
+}
+#app .lp-form .login__pw-toggle {
+  opacity: 1;
+}
+#app .lp-tag {
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+#app :is(.ov__legend-item, .mh__legend-item)[data-zero='true'] {
+  opacity: 1;
+  color: var(--text-muted);
+}
+#app .app-header .header__search {
+  min-width: 0;
+  flex-shrink: 1;
+}
+#app .header__search-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#app .header .authctl {
+  min-width: 0;
+}
+#app .header .authctl__user {
+  flex-shrink: 1;
+}
+#app .header__search-kbd {
+  flex-shrink: 0;
+}
+#app .app-header .header__brand {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+#app .header__brand .lan-brand span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#app .module-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+#app .module-filter h2 {
+  margin: 0 auto 0 0;
+  font-size: var(--fs-lg);
+}
+#app .module-filter h2 span {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  margin-left: var(--space-2);
+}
+#app .module-filter input {
+  max-width: 100%;
+  width: var(--sidenav-w);
+}
+#app .module-filter select {
+  width: auto;
+}
+#app .module-empty {
+  padding: var(--space-6);
+  color: var(--text-muted);
+  text-align: center;
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+#app .chat .chat__rail {
+  padding: var(--space-1);
+  gap: var(--space-1);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+}
+#app .chat .chat__mode {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+#app .chat__mode .chat__mode-icon {
+  display: none;
+}
+#app .chat .chat__mode.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: var(--primary-border);
+}
+#app .chat .chat__mode:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+#app .chat .empty__icon {
+  color: var(--primary);
+  font-size: var(--type-display);
+}
+#app .chat .chat__starter {
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  color: var(--primary);
+  border-color: var(--primary-border);
+  background: var(--surface);
+}
+#app .chat .chat__starter:hover {
+  background: var(--primary-soft);
+}
+#app .chat .chat__composer {
+  background: var(--surface);
+  box-shadow: var(--floating);
+}
+#app .chat .chat__composer:focus-within {
+  border-color: var(--primary);
+}
+#app .chat .msg--user {
+  border-color: var(--primary-border);
+}
+@media (max-width: 1023px) {
+  #app .app-header .header__crumbs {
+    display: none;
+  }
+  #app .app-header .header__search {
+    min-width: 0;
+  }
+  #app .app-header .header__search-kbd,
+  #app .app-header .header__search-text {
+    display: none;
+  }
+  #app .module-filter h2 {
+    width: 100%;
+  }
+  #app .header .mobile-theme {
+    display: flex;
+  }
+  #app .header .header-theme {
+    display: none;
+  }
+  #app .header .authctl__tenant {
+    max-width: var(--unit-40);
+  }
+}
+@media (max-width: 640px) {
+  #app .header .header__search {
+    padding: 0 var(--space-2);
+  }
+  #app .module-filter input {
+    width: 100%;
+  }
+  #app .authctl {
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  #app .chat .chat__rail {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  #app .chat .chat__mode {
+    flex-shrink: 0;
+  }
+}
+
+#app .lp-form > .lp-label {
+  margin-top: var(--space-5);
+}
+#app .lp-tenant-help {
+  overflow-wrap: anywhere;
+}
+#app .lp-btn {
+  letter-spacing: normal;
+}
+#app .lp-form .lp-divider span {
+  background: var(--surface);
+  color: var(--text-muted);
+}
+#app .lp-form .lp-input {
+  min-width: 0;
+}
+#app .authctl__user {
+  min-width: 0;
+}
+#app .authctl__name,
+#app .authctl__tenant {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 10vw;
+}
+#app .authctl__btn,
+#app .authctl__adv {
+  flex-shrink: 0;
+}
+#app .workspace-cover .ridge {
+  mask-image: linear-gradient(transparent, #000 25%);
+}
+#app .ov__stats .stat {
+  box-shadow: var(--elevation);
+  border-color: var(--border);
+}
+@media (max-width: 1023px) {
+  #app .lp-compact-head {
+    display: block;
+    margin-bottom: var(--space-5);
+  }
+  #app .header .authctl__user {
+    padding-inline: var(--unit-6);
+    gap: var(--space-1);
+  }
+  #app .header .authctl__user > span:first-child {
+    display: none;
+  }
+  #app .header .authctl__user .authctl__name {
+    max-width: var(--unit-40);
+  }
+  #app .app-header {
+    gap: var(--unit-6);
+    padding-inline: var(--space-2);
+  }
+  #app .app-header .header__spacer {
+    min-width: 0;
+  }
+}
+@media (max-width: 640px) {
+  #app .app-header {
+    gap: var(--space-1);
+    padding-inline: var(--space-1);
+  }
+  #app .authctl__btn,
+  #app .authctl__advbtn {
+    padding-inline: var(--unit-6);
+  }
+  #app .ov__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  #app .ov__stats .stat {
+    padding: var(--space-3);
+  }
+  #app .ov__stats .stat:last-child {
+    grid-column: 1/-1;
+  }
+  #app .ov__stats .stat__label {
+    letter-spacing: normal;
+  }
+  #app .lp-card .lp-demo-desc {
+    white-space: normal;
+  }
+}
+.found-capabilities {
+  padding: var(--space-4);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+}
+.found-capabilities h3 {
+  font-size: var(--fs-md);
+  margin: 0;
+}
+.found-capabilities p {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  margin: var(--space-1) 0 var(--space-3);
+}
+.found-capabilities nav {
+  max-height: 45vh;
+  overflow: auto;
+  padding: var(--space-1);
+}
+.found-capabilities a {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-3) var(--space-2);
+  color: var(--primary);
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.found-capabilities code,
+.found-capabilities span {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  white-space: normal;
+}
+.found-capabilities a:hover {
+  text-decoration: none;
+  background: var(--primary-soft);
+}
+@media (max-width: 640px) {
+  .found-capabilities a {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .found-capabilities code {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  #app .app-header .header__brand {
+    flex-shrink: 0;
+  }
+}

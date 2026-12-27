@@ -36,6 +36,28 @@ describe('ChatConsoleView interaction', () => {
     cleanup()
   })
 
+  it('键盘切换模式时保留输入，示例只填入空草稿并聚焦', async () => {
+    const view = mount(ChatConsoleView, { attachTo: document.body, props: { moduleId: 'chat', capId: 'chat.sync' } })
+    try {
+      const tabs = view.findAll('.chat__mode')
+      await tabs[0].trigger('keydown', { key: 'End' })
+      expect(tabs.at(-1)!.attributes('aria-selected')).toBe('true')
+      await tabs.at(-1)!.trigger('keydown', { key: 'ArrowRight' })
+      expect(tabs[0].attributes('tabindex')).toBe('0')
+      await view.get('.chat__starter').trigger('click')
+      await flushPromises()
+      const field = view.get<HTMLTextAreaElement>('.chat__textarea')
+      expect(document.activeElement).toBe(field.element)
+      expect(field.element.value).not.toBe('')
+      expect(view.find('.chat__starter').exists()).toBe(false)
+      await field.setValue('未发送的问题')
+      await tabs[0].trigger('keydown', { key: 'ArrowRight' })
+      expect(field.element.value).toBe('未发送的问题')
+    } finally {
+      view.unmount()
+    }
+  })
+
   it('新会话保留上次草稿，可按分组和标题找回', async()=>{
     const view=mount(ChatConsoleView,{props:{moduleId:'chat',capId:'chat.sync'}})
     await view.get('.chat__textarea').setValue('未提交内容')

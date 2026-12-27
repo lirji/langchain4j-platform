@@ -8,13 +8,14 @@
     "gen:catalog": "node scripts/gen-catalog.mjs",
     "predev": "npm run gen:catalog",
     "dev": "vite",
-    "prebuild": "npm run gen:catalog",
+    "prebuild": "npm run check:design && npm run gen:catalog",
     "build": "vite build",
     "type-check": "vue-tsc --noEmit",
     "preview": "vite preview",
-    "pretest": "npm run gen:catalog",
+    "pretest": "npm run check:design && npm run gen:catalog",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "check:design": "node scripts/check-design.mjs"
   },
   "dependencies": {
     "dompurify": "^3.4.12",
@@ -34,6 +35,7 @@
     "typescript": "^5.6.3",
     "vite": "^6.0.3",
     "vitest": "^2.1.8",
-    "vue-tsc": "^2.1.10"
+    "vue-tsc": "^2.1.10",
+    "postcss": "^8.5.16"
   }
 }

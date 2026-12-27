@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Brand from '../common/Brand.vue'
 import WorkHelp from '../../modules/work/WorkHelp.vue'
 import NoticeBell from "../../modules/work/NoticeBell.vue"
 import { computed, onMounted, onUnmounted, ref } from 'vue'
@@ -61,8 +62,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
     </button>
 
     <RouterLink to="/" class="header__brand">
-      <span class="header__logo" aria-hidden="true">◆</span>
-      <span class="header__title">企业 AI 工作台</span>
+      <Brand />
     </RouterLink>
 
     <Breadcrumb class="header__crumbs" />
@@ -72,10 +72,10 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
     <button
       type="button"
       class="header__search"
-      aria-label="打开命令面板搜索能力"
+      aria-label="搜索工作台… ⌘K" aria-keyshortcuts="Meta+K Control+K"
       @click="ui.openCmdk()"
     >
-      <span class="header__search-icon" aria-hidden="true">⌕</span>
+      <span class="header__search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></span>
       <span class="header__search-text">搜索工作台…</span>
       <kbd class="header__search-kbd">⌘K</kbd>
     </button>
@@ -85,7 +85,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
     </div>
 
     <AuthControl />
-    <ThemeToggle />
+    <ThemeToggle class="header-theme" />
 
     <div ref="moreWrap" class="header__morewrap" @keydown.esc.stop="dismissMore">
       <button
@@ -98,7 +98,9 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
       >
         ⋯
       </button>
-      <div v-if="moreOpen" class="header__pop" role="menu"><WorkHelp/>
+      <div v-if="moreOpen" class="header__pop" role="menu">
+        <WorkHelp/>
+        <div class="header__pop-item header__pop-item--static mobile-theme"><span>主题</span><ThemeToggle /></div>
         <button
           type="button"
           role="menuitem"

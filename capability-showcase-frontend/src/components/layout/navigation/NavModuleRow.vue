@@ -29,7 +29,7 @@ function onModuleClick(): void {
         type="button"
         class="mod__link"
         :aria-expanded="mod.hasCaps ? open : undefined"
-        :aria-label="mod.hasCaps ? `进入 ${mod.name} 工作台并展开/收起` : `进入 ${mod.name}`"
+        :aria-description="mod.hasCaps ? '进入工作台并展开或收起能力列表' : '进入工作台'"
         @click="onModuleClick"
       >
         <span class="mod__chip"><NavModuleIcon :name="mod.id" /></span>

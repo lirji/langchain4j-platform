@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useCatalogStore } from '../stores/catalog'
@@ -8,6 +8,25 @@ import StatCard from '../components/common/StatCard.vue'
 
 const catalog = useCatalogStore()
 const { catalog: cat, modules, allCapabilities, liveTools } = storeToRefs(catalog)
+
+const keyword = ref('')
+const state = ref<CapabilityState | ''>('')
+const matches = computed(() => {
+  const q = keyword.value.trim().toLowerCase()
+  return modules.value.map(m => {
+    const match = [m.id, m.title, m.service].join(' ').toLowerCase().includes(q)
+    const capabilities = (m.capabilities ?? []).filter(c =>
+      (!state.value || c.state === state.value)
+      && (match || [c.id, c.title, c.path, c.method].join(' ').toLowerCase().includes(q)))
+    return { module: m, capabilities, visible: (match && !state.value) || capabilities.length > 0 }
+  }).filter(item => item.visible)
+})
+const filteredModules = computed(() => matches.value.map(item => item.module))
+const found = computed(() => keyword.value.trim() || state.value ? matches.value.flatMap(item => item.capabilities) : [])
+function clearFilters() {
+  keyword.value = ''
+  state.value = ''
+}
 
 const STATES: { key: CapabilityState; label: string }[] = [
   { key: 'ready', label: '就绪' },
@@ -54,12 +73,10 @@ const coreCaps = computed(() =>
   <div class="page ov">
     <!-- Hero -->
     <header class="ov__hero">
-      <p class="eyebrow">Capability Console</p>
+      <p class="eyebrow">Developer tools</p>
       <h1 class="ov__title">开发者中心</h1>
       <p class="ov__lede">
-        直连式（direct mode）试用后端已落地的能力：每个能力诚实呈现其
-        <strong>方法 / 请求形态 / scope / feature flag / 风险 / 来源</strong>，
-        不可执行的能力也会说明原因，绝不制造"看起来能用"的假象。
+        选择模块，查看接口方法、权限范围、功能开关与调用风险。调试请求将直接发送至当前网关。
       </p>
       <div class="ov__meta">
         <span>目录版本 <code>{{ cat?.version ?? '—' }}</code></span>
@@ -135,10 +152,31 @@ const coreCaps = computed(() =>
       </ul>
     </section>
 
-    <!-- 模块卡墙 -->
+    <section class="module-filter" aria-label="模块筛选">
+      <h2>能力模块 <span role="status">{{ filteredModules.length }} / {{ modules.length }}</span></h2>
+      <input v-model="keyword" class="form-control" type="search" placeholder="模块、能力名称或接口路径" aria-label="搜索模块或能力" />
+      <select v-model="state" class="form-control" aria-label="模块包含的能力状态">
+        <option value="">全部状态</option>
+        <option v-for="item in STATES" :key="item.key" :value="item.key">{{ item.label }}</option>
+      </select>
+      <button v-if="keyword || state" type="button" class="btn btn--ghost" @click="clearFilters">清除筛选</button>
+    </section>
+    <p v-if="!filteredModules.length" class="module-empty" role="status">没有匹配的模块。请更换关键词或清除筛选。</p>
+    <section v-if="found.length" class="found-capabilities">
+      <h3>匹配到 {{ found.length }} 项能力</h3>
+      <p>打开详情查看参数和执行条件。调用前请确认权限和操作影响。</p>
+      <nav aria-label="匹配能力">
+        <RouterLink v-for="cap in found" :key="cap.id" :to="`/m/${cap.module}/${cap.id}`">
+          <strong>{{ cap.title }}</strong>
+          <code>{{ cap.method }} {{ cap.path }}</code>
+          <span>{{ STATES.find(s => s.key === cap.state)?.label }}</span>
+        </RouterLink>
+      </nav>
+    </section>
+    <!-- 保留匹配模块的全部统计，避免误解为命中能力数。 -->
     <section class="ov__grid">
       <RouterLink
-        v-for="(m, i) in modules"
+        v-for="(m, i) in filteredModules"
         :key="m.id"
         :to="`/m/${m.id}`"
         class="mod"
