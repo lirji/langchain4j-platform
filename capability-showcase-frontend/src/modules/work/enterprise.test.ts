@@ -8,6 +8,7 @@ import {
   RouterLinkStub,
 } from '../../test/interactionHarness'
 import Access from './Access.vue'
+import PermissionSources from './PermissionSources.vue'
 import History from './History.vue'
 import WorkflowDeskView from '../workflow/WorkflowDeskView.vue'
 import Governance from './Governance.vue'
@@ -31,6 +32,56 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   cleanup()
+})
+it('授权影响按权限去重，优先核对所有来源拟移除项，撤回草稿后恢复全部', async () => {
+  const permissions = {
+    effectiveScopes: ['chat', 'vision', 'eval', 'agent', 'voice', 'approve', 'approve'],
+    sources: {
+      chat: ['group:sales:reader', 'group:sales-east:reader'],
+      vision: ['direct'],
+      eval: ['tenant:ops'],
+      agent: ['role:sales'],
+      approve: ['group:sales:a', 'group:sales:b'],
+    },
+  }
+  vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(permissions)))
+  const view = mount(PermissionSources, {
+    props: { username: 'alice', membership: true, removed: ['sales'] },
+  })
+  await flushPromises()
+  expect(view.get('[role=status]').text()).toContain('当前 6 项权限')
+  expect(view.get('[role=status]').text()).toContain('1 项缺少来源')
+  expect(view.findAll('li')).toHaveLength(5)
+  expect(view.get('li').text()).toContain('流程审批')
+  await buttonByText(view, '展开全部 6 项权限').trigger('click')
+  expect(view.findAll('li')).toHaveLength(6)
+  await view.get('input').setValue(true)
+  expect(view.findAll('li')).toHaveLength(2)
+  expect(view.text()).toContain('仍有其他授权来源')
+  expect(view.text()).not.toContain('拟移除 · 用户组 sales-east')
+  await view.setProps({ removed: [] })
+  expect(view.find('input').exists()).toBe(false)
+  expect(view.findAll('li')).toHaveLength(5)
+  await view.setProps({ membership: false, removed: ['sales'] })
+  expect(view.get('li').text()).toContain('个人角色 · sales')
+  expect(view.get('[role=status]').text()).toContain('涉及移除 1 项')
+  view.unmount()
+})
+it('权限清单异常时不显示空授权结论，刷新后可恢复，缺损来源不推断', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(jsonResponse({ effectiveScopes: 'chat' }))
+    .mockResolvedValueOnce(jsonResponse({ effectiveScopes: ['chat'], sources: { chat: ['role:reader', null] } }))
+  vi.stubGlobal('fetch', fetch)
+  const view = mount(PermissionSources, {
+    props: { username: 'alice', membership: false, removed: ['reader'] },
+  })
+  await flushPromises()
+  expect(view.get('[role=alert]').text()).toContain('权限清单格式异常')
+  await buttonByText(view, '刷新来源').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('来源未提供')
+  expect(view.text()).not.toContain('所列来源将全部移除')
+  view.unmount()
 })
 it('小数费用按数值排序', async () => {
   const view = mount(ResultTable, { props: { rows: [{ 费用: 0.2 }, { 费用: 0.12 }] } })

@@ -74,7 +74,10 @@ try {
       return reply([{ username: 'alice', roles: ['reader'], tenant: '示例组织', enabled: true }])
     if (path === '/auth/admin/users/alice') return reply({ username: 'alice', roles: ['reader'], version: 3 })
     if (path.endsWith('/effective-permissions'))
-      return reply({ effectiveScopes: ['chat'], sources: { chat: ['role:reader', 'group:sales:assistant'] } })
+      return reply({
+        effectiveScopes: ['chat', 'approve', 'voice'],
+        sources: { chat: ['role:reader', 'group:sales:assistant'], approve: ['role:reader'], voice: ['direct'] },
+      })
     if (path === '/auth/admin/roles') return reply([{ name: 'reader' }, { name: 'reviewer' }])
     if (many && path === '/workflow/history') {
       if (!url.searchParams.has('limit')) return reply([receipt(12)])
@@ -545,9 +548,16 @@ try {
     await page.getByRole('button', { name: '成员', exact: true }).click()
     if (width === 390) await page.getByRole('button', {name:'核对成员 alice'}).click()
     else await page.getByLabel('选择目录记录').selectOption('alice')
-    await page.getByText('个人角色 · reader').waitFor()
+    await page.getByText('个人角色 · reader').first().waitFor()
     await page.getByLabel('reader', { exact: true }).uncheck()
-    await page.getByText('仍有其他授权来源。').waitFor()
+    const sources = page.getByRole('region', { name: '当前有效权限来源' })
+    await sources.getByText('仍有其他授权来源。').waitFor()
+    await sources.getByText('1 项所列来源将全部移除').waitFor()
+    await sources.getByLabel(/只看涉及移除/).check()
+    assert.equal(await sources.getByRole('listitem').count(), 2)
+    assert.match(await sources.getByRole('listitem').first().innerText(), /流程审批/)
+    await sources.getByLabel(/只看涉及移除/).uncheck()
+    assert.equal(await sources.getByRole('listitem').count(), 3)
     await page.getByLabel('reviewer', { exact: true }).check()
     await page.getByText(/新增 · reviewer/).waitFor()
 

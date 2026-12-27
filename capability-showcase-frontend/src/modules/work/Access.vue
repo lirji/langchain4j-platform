@@ -491,46 +491,51 @@ async function commit() {
         >
         <fieldset class="stack" v-if="editRow" ref="editor" tabindex="-1" :disabled="writing">
           <legend>{{ target }} · v{{ editRow.version }}</legend>
-          <small>{{ impact }}</small>
-          <div class="line">
-            <strong>已选 {{ picked.length }} / {{ choices.length }} 项</strong
-            ><input type="search" v-model="filter" aria-label="筛选授权选项" :placeholder="'搜索' + label" />
-          </div>
-          <div class="grant-grid">
-            <label
-              class="grant"
-              v-for="name in visibleChoices"
-              :key="name"
-              :class="{ chosen: picked.includes(name) }"
-            >
-              <input type="checkbox" :value="name" v-model="picked" :aria-label="name" />
-              <span
-                >{{ name }}<small v-if="field === 'scopes'">{{ scopeNames[name] }}</small></span
-              >
-            </label>
-          </div>
-          <p v-if="!visibleChoices.length">{{ filter ? '没有匹配项，已选内容保持不变。' : '暂无可选项' }}</p>
-          <div class="divider">
-            <p>当前 · {{ list(baseline) }}</p>
-            <p v-if="dirty">
-              <span class="plus">新增 · {{ list(added) }}</span
-              >　<span class="minus">移除 · {{ list(removed) }}</span>
-            </p>
-            <p v-else class="muted">尚无变更</p>
-          </div>
-          <div class="row">
-            <button class="btn btn--primary" :disabled="!dirty || blocked" @click="commit">确认更新</button
-            ><button class="link" @click="openRow(target, true)">重读详情</button>
-            <button class="link" v-if="dirty" @click="picked = [...baseline]">还原选择</button>
+          <div class="grant-review" :class="{ paired: tab === 'users' }">
+            <div class="grant-selection">
+              <small>{{ impact }}</small>
+              <div class="line">
+                <strong>已选 {{ picked.length }} / {{ choices.length }} 项</strong
+                ><input type="search" v-model="filter" aria-label="筛选授权选项" :placeholder="'搜索' + label" />
+              </div>
+              <div class="grant-grid">
+                <label
+                  class="grant"
+                  v-for="name in visibleChoices"
+                  :key="name"
+                  :class="{ chosen: picked.includes(name) }"
+                >
+                  <input type="checkbox" :value="name" v-model="picked" :aria-label="name" />
+                  <span
+                    >{{ name }}<small v-if="field === 'scopes'">{{ scopeNames[name] }}</small></span
+                  >
+                </label>
+              </div>
+              <p v-if="!visibleChoices.length">{{ filter ? '没有匹配项，已选内容保持不变。' : '暂无可选项' }}</p>
+              <div class="divider">
+                <p>当前 · {{ list(baseline) }}</p>
+                <p v-if="dirty">
+                  <span class="plus">新增 · {{ list(added) }}</span
+                  >　<span class="minus">移除 · {{ list(removed) }}</span>
+                </p>
+                <p v-else class="muted">尚无变更</p>
+              </div>
+            </div>
+            <PermissionSources
+              class="grant-origins"
+              v-if="tab === 'users'"
+              :key="target + ':' + editRow.version"
+              :username="target"
+              :removed="removed"
+              :membership="membership"
+            />
+            <div class="row">
+              <button class="btn btn--primary" :disabled="!dirty || blocked" @click="commit">确认更新</button
+              ><button class="link" @click="openRow(target, true)">重读详情</button>
+              <button class="link" v-if="dirty" @click="picked = [...baseline]">还原选择</button>
+            </div>
           </div>
         </fieldset>
-        <PermissionSources
-          v-if="editRow && tab === 'users'"
-          :key="target + ':' + editRow.version"
-          :username="target"
-          :removed="removed"
-          :membership="membership"
-        />
       </template>
       <p role="status" :class="{ problem: blocked && editRow }">
         {{ writing ? '正在处理，请稍候…' : message }}
@@ -584,7 +589,30 @@ select {
   min-width: 0;
   max-width: 100%;
 }
+.grant-review,
+.grant-selection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  align-content: start;
+  gap: var(--space-3);
+}
+.grant-review {
+  gap: var(--space-5);
+}
+@media (min-width: 1366px) {
+  .grant-review.paired {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows: auto 1fr;
+    row-gap: var(--space-3);
+  }
+  .grant-origins {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
 fieldset {
+  margin: 0;
   scroll-margin-block-start: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius);
