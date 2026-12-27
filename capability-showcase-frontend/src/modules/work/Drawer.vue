@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { cycleTab } from '../../composables/useFocusTrap'
 defineProps<{ title: string; wide?: boolean; closeLabel?: string }>()
 defineEmits<{ close: [] }>()
 const panel = ref<HTMLDialogElement>()
@@ -8,6 +9,7 @@ onBeforeUnmount(() => panel.value?.close?.())
 </script>
 <template>
   <dialog
+    @keydown.tab="panel && cycleTab($event, panel)"
     @keydown.esc.stop
     ref="panel"
     class="work sheet"

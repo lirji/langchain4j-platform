@@ -111,7 +111,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
           type="button"
           role="menuitem"
           class="header__pop-item"
-          @click="ui.openHistory(); closeMore()"
+          @click="dismissMore(); ui.openHistory()"
         >
           <NavModuleIcon name="clock" /> 请求历史
           <span v-if="history.entries.length" class="header__pop-count">{{ history.entries.length }}</span>
@@ -134,7 +134,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
           type="button"
           role="menuitem"
           class="header__pop-item"
-          @click="ui.openShortcuts(); closeMore()"
+          @click="dismissMore(); ui.openShortcuts()"
         >
           ? 快捷键帮助
         </button>

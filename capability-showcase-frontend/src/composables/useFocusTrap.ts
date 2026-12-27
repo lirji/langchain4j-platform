@@ -7,6 +7,8 @@ import { nextTick, onScopeDispose, watch, type Ref } from 'vue'
  */
 const FOCUSABLE = [
   'a[href]',
+  'summary',
+  '[contenteditable=true]',
   'button:not([disabled])',
   'input:not([disabled])',
   'select:not([disabled])',
@@ -14,9 +16,16 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
+/** 页内导航和筛选不能越过原生对话框或工作台模态层。 */
+export function hasOpenDialog(): boolean {
+  return !!document.querySelector('dialog[open], [aria-modal="true"]')
+}
+
 export interface FocusTrapOptions {
   /** 响应式开关（getter）。 */
   active: () => boolean
+  /** 子层接管时保留入口，暂停父层的键盘处理。 */
+  suspended?: () => boolean
   /** 陷阱容器。 */
   container: Ref<HTMLElement | null>
   /** Esc 回调（通常是关闭浮层）。 */
@@ -25,42 +34,37 @@ export interface FocusTrapOptions {
   initialFocus?: () => HTMLElement | null
 }
 
+function focusables(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) =>
+    el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') &&
+    el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible',
+  )
+}
+
+/** 在边界接管 Tab，内部顺序仍由浏览器处理。每次按键重查可见项，兼容筛选和折叠。 */
+export function cycleTab(e: KeyboardEvent, root: HTMLElement): void {
+  if (e.key !== 'Tab' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return
+  const items = focusables(root)
+  const first = items[0]
+  const last = items[items.length - 1]
+  const current = document.activeElement
+  if (!first || !root.contains(current) || current === (e.shiftKey ? first : last)) {
+    e.preventDefault()
+    ;(e.shiftKey ? last : first)?.focus()
+  }
+}
+
 export function useFocusTrap(opts: FocusTrapOptions): void {
   let previouslyFocused: HTMLElement | null = null
 
-  function focusables(): HTMLElement[] {
-    const root = opts.container.value
-    if (!root) return []
-    return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-      (el) => el.offsetParent !== null || el === document.activeElement,
-    )
-  }
-
   function onKeydown(e: KeyboardEvent): void {
+    if (opts.suspended?.() || e.defaultPrevented || e.isComposing || e.keyCode === 229 || document.querySelector('dialog[open]')) return
     if (e.key === 'Escape') {
       e.preventDefault()
       opts.onEscape?.()
       return
     }
-    if (e.key !== 'Tab') return
-    const items = focusables()
-    if (items.length === 0) {
-      e.preventDefault()
-      return
-    }
-    const first = items[0]
-    const last = items[items.length - 1]
-    const activeEl = document.activeElement as HTMLElement | null
-    const inside = !!opts.container.value?.contains(activeEl)
-    if (e.shiftKey) {
-      if (activeEl === first || !inside) {
-        e.preventDefault()
-        last.focus()
-      }
-    } else if (activeEl === last || !inside) {
-      e.preventDefault()
-      first.focus()
-    }
+    if (opts.container.value) cycleTab(e, opts.container.value)
   }
 
   watch(
@@ -69,16 +73,28 @@ export function useFocusTrap(opts: FocusTrapOptions): void {
       if (open) {
         previouslyFocused = document.activeElement as HTMLElement | null
         document.addEventListener('keydown', onKeydown, true)
-        void nextTick(() => {
-          const target = opts.initialFocus?.() ?? focusables()[0] ?? null
-          target?.focus()
-        })
       } else {
         document.removeEventListener('keydown', onKeydown, true)
-        previouslyFocused?.focus?.()
+        if (!opts.suspended?.() && previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true })
         previouslyFocused = null
       }
     },
+    // 互斥浮层先关后开。同步归还焦点，让新层记录原入口，避免依赖组件挂载顺序。
+    { flush: 'sync', immediate: true },
+  )
+
+  // 首次打开时容器可能尚未挂载，等模板引用和按钮均就绪再移动焦点。
+  watch(
+    [() => opts.active() && !opts.suspended?.(), opts.container],
+    ([open, root]) => {
+      if (!open || !root) return
+      void nextTick(() => {
+        if (!opts.active() || opts.suspended?.() || opts.container.value !== root || root.contains(document.activeElement)) return
+        const target = opts.initialFocus?.() ?? focusables(root)[0]
+        target?.focus()
+      })
+    },
+    { flush: 'post', immediate: true },
   )
 
   onScopeDispose(() => {

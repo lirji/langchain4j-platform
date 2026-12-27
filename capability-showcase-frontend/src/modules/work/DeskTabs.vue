@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasOpenDialog } from '../../composables/useFocusTrap'
 import { computed, watch, nextTick, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { groups } from './menus'
@@ -64,6 +65,7 @@ async function close(path: string) {
 function shortcut(e: KeyboardEvent) {
   if (
     e.isComposing ||
+    e.keyCode === 229 ||
     e.defaultPrevented ||
     e.shiftKey ||
     (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]') ||
@@ -71,7 +73,7 @@ function shortcut(e: KeyboardEvent) {
     e.ctrlKey ||
     e.metaKey ||
     !['[', ']'].includes(e.key) ||
-    document.querySelector('dialog[open]')
+    hasOpenDialog()
   )
     return
   const list = visible.value,

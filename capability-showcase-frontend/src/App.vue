@@ -73,23 +73,15 @@ watch(isDesktop, (desktop) => {
   if (desktop) ui.setSidebarOpen(false)
 })
 
-/**
- * 移动抽屉焦点隔离：仅移动端抽屉打开、且无其它全局浮层时激活 —— 与命令面板/历史/快捷键互斥，
- * 避免多层焦点陷阱相互抢占。Esc 关闭并由 useFocusTrap 归还焦点给打开前元素。
- */
+// 全局工具暂时接管键盘时，移动导航仍保留打开前的入口。
 useFocusTrap({
-  active: () =>
-    !isDesktop.value &&
-    ui.sidebarOpen &&
-    !ui.cmdkOpen &&
-    !ui.historyOpen &&
-    !ui.shortcutsOpen &&
-    !ui.authModalOpen,
+  active: () => !isDesktop.value && ui.sidebarOpen,
+  suspended: () => ui.cmdkOpen || ui.historyOpen || ui.shortcutsOpen || ui.authModalOpen,
   container: navContainer,
   onEscape: () => ui.closeSidebar(),
 })
 
-useGlobalShortcuts()
+useGlobalShortcuts(() => !isAuthRoute.value)
 
 const shellEl = ref<HTMLElement | null>(null)
 

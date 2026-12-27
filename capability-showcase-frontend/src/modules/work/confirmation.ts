@@ -1,3 +1,4 @@
+import { cycleTab } from '../../composables/useFocusTrap'
 import { watch, inject, onScopeDispose, provide, type InjectionKey } from 'vue'
 const key: InjectionKey<(message: string, signal: AbortSignal) => Promise<boolean>> = Symbol()
 export function provideConfirmation() {
@@ -8,6 +9,7 @@ export function provideConfirmation() {
         if (signal.aborted) return resolve(false)
         const dialog = document.createElement('dialog')
         if (!dialog.showModal) return resolve(window.confirm(message))
+        dialog.onkeydown = (event) => cycleTab(event, dialog)
         dialog.className = 'work confirm-box'
         dialog.setAttribute('aria-label', '请核对操作')
         const heading = document.createElement('h2'),

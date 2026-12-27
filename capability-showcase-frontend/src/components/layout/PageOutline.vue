@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useKnowledgeScope } from '../../modules/rag/useKnowledgeScope'
 import { useRoute } from 'vue-router'
+import { hasOpenDialog } from '../../composables/useFocusTrap'
 import Drawer from '../../modules/work/Drawer.vue'
 
 const route = useRoute()
@@ -18,7 +19,7 @@ function close() {
 watch([() => route.fullPath, useKnowledgeScope()], close, { flush: 'sync' })
 async function open() {
   const main = document.getElementById('main-content')
-  if (!main || document.querySelector('dialog[open]')) return
+  if (!main || hasOpenDialog()) return
   // 只在用户打开时读取本页可见标题，避免保留其他页面或账号的内容。
   const headings = main.querySelectorAll<HTMLElement>('h2, h3, button .wb-sec__title')
   entries.value = [{ title: '回到页首', el: main }]
@@ -45,6 +46,9 @@ async function jump(el: HTMLElement) {
 }
 function shortcut(e: KeyboardEvent) {
   if (
+    !e.defaultPrevented &&
+    !e.repeat &&
+    e.keyCode !== 229 &&
     e.altKey &&
     !e.ctrlKey &&
     !e.metaKey &&
