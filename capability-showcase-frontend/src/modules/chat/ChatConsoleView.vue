@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { executionShortcut } from '../../utils/executionShortcut'
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, routerKey } from 'vue-router'
 import { moveSelection } from '../../utils/selectionKeys'
@@ -559,10 +560,9 @@ const starters = computed(() => {
   return out.slice(0, 3)
 })
 function onComposerKey(e: KeyboardEvent): void {
-  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-    e.preventDefault()
-    void send()
-  }
+  const action = executionShortcut(e, working.value)
+  if (action === 'run') void send()
+  if (action === 'stop') stop()
 }
 
 // ── 导出对话 ──
@@ -1030,10 +1030,12 @@ onUnmounted(() => run.abort())
 .agent-query {
   font-size: var(--fs-sm);
   color: var(--text-muted);
-  margin-bottom: var(--space-2);
+  margin-bottom: var(--space-1);
 }
-.agent-query summary {
+.agent-query > summary {
   cursor: pointer;
+  min-block-size: var(--control-h-sm);
+  padding-block: var(--space-1);
 }
 .chat {
   display: flex;

@@ -29,12 +29,10 @@ const cancelRequest = useAbortable()
 function canRetry(job: Job) {
   return supportsRetry(job) && can('agent')
 }
-const jobs = useRead(async (ctx) => {
-  const items = await listJobs(ctx)
-  const ids = new Set(items.map(item => item.taskId))
-  if (ids.size !== items.length) throw new Error('任务编号重复，无法核对选择，请刷新重试。')
-  return items
-})
+import { useNoticeUpdates } from './feed'
+const notices = useNoticeUpdates()
+const jobs = useRead(listJobs)
+watch(jobs.data, value => { if (value) notices?.jobs(value) })
 const search = ref(String(route.query.q || ''))
 watch(
   () => route.query.q,

@@ -1,6 +1,7 @@
 import { ref, shallowRef, onMounted } from 'vue'
 import { useSessionStore } from '../../stores/session'
 import { useAbortable } from '../../composables/useAbortable'
+import { taskPath } from './taskActions'
 import { humanizeError } from '../../api/errors'
 import { governanceJson } from '../../api/governanceTransport'
 import type { RunContext } from '../../types/api'
@@ -29,7 +30,19 @@ export async function rows<T>(path: string, ctx: RunContext) {
   return data
 }
 
-export const listJobs = (ctx: RunContext) => rows<Job>('/async/tasks', ctx)
+export async function listJobs(ctx: RunContext) {
+  const jobs = await rows<Job>('/async/tasks', ctx)
+  const ids = new Set<string>()
+  for (const job of jobs) {
+    taskPath(job?.taskId)
+    if (ids.has(job.taskId)) throw new Error('任务编号重复，无法核对选择，请刷新重试。')
+    if (typeof job.status !== 'string' || !job.status.trim() || (job.kind != null && typeof job.kind !== 'string')) {
+      throw new Error('任务数据不完整，请刷新重试。')
+    }
+    ids.add(job.taskId)
+  }
+  return jobs
+}
 
 // 每个面板各自加载，刷新和卸载时使旧响应失效。失败时不展示过期统计。
 export function useRead<T>(read: (ctx: RunContext) => Promise<T>, auto = true) {
@@ -38,10 +51,10 @@ export function useRead<T>(read: (ctx: RunContext) => Promise<T>, auto = true) {
   const data = shallowRef<T>()
   const busy = ref(false)
   const error = ref('')
-  async function readLatest(keepVisible: boolean) {
+  async function load() {
     const { signal } = request.fresh()
     error.value = ''
-    if (!keepVisible || !session.hasCredential) data.value = undefined
+    data.value = undefined
     if (!session.hasCredential) {
       busy.value = false
       error.value = '请先登录'
@@ -52,10 +65,7 @@ export function useRead<T>(read: (ctx: RunContext) => Promise<T>, auto = true) {
       const value = await read(session.runContext(signal))
       if (!signal.aborted) data.value = value
     } catch (e) {
-      if (!signal.aborted) {
-        data.value = undefined
-        error.value = humanizeError(e)
-      }
+      if (!signal.aborted) error.value = humanizeError(e)
     } finally {
       if (!signal.aborted) busy.value = false
     }
@@ -67,11 +77,8 @@ export function useRead<T>(read: (ctx: RunContext) => Promise<T>, auto = true) {
     error.value = ''
     busy.value = false
   }
-  // 默认换查询时清空结果。只有同一身份、同一查询的后台更新保留旧内容至请求结束。
-  const load = () => readLatest(false)
-  const refreshVisible = () => readLatest(true)
   if (auto) onMounted(load)
-  return { data, busy, error, load, refreshVisible, reset }
+  return { data, busy, error, load, reset }
 }
 
 const taskNames: Record<string, string> = {

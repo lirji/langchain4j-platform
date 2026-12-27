@@ -56,6 +56,8 @@ function inferenceLink(e: Event) {
     return
   }
 }
+import { useNoticeUpdates } from './feed'
+const notices = useNoticeUpdates()
 import { checkedQuota, limitLabel, validLimit as isLimit, type Quota } from './requestLimits'
 const mode = ref('调用记录'),
   session = useSessionStore(),
@@ -159,7 +161,9 @@ async function reloadQuota() {
   }
 }
 watch(quota.data, (value) => {
-  if (value) adminQuery.value = value.admin && (session.credentialMode !== 'bearer' || auth.hasScope('role-admin'))
+  if (!value) return
+  adminQuery.value = value.admin && (session.credentialMode !== 'bearer' || auth.hasScope('role-admin'))
+  notices?.quota(value, !selectedUser.value)
 })
 const changedUser = computed(() => selectedUser.value !== user.value.trim())
 const validLimit = computed(() => isLimit(edit.value))
@@ -259,6 +263,7 @@ async function update(isTenant: boolean) {
       throw new Error('返回的上限与提交值不一致。')
     }
     edit.value = ''
+    notices?.quota(saved, isTenant || !selectedUser.value)
     note.value = who + '的配额已保存。'
     await quota.load()
     const latest = quota.data.value

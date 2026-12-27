@@ -9,14 +9,16 @@ import PageHeading from '../_shared/PageHeading.vue'
 import CopyButton from '../../components/common/CopyButton.vue'
 import { useConfirmation, usePendingChanges } from '../work/confirmation'
 import { useWorkspacePermissions } from '../work/permissions'
-import { recordLink } from '../work/flowHistory'
-import { flowReceipt, useRefundStore, type FlowReceipt } from './refund'
+import { executionShortcut } from '../../utils/executionShortcut'
+import { recordLink, validFlowId } from '../work/flowHistory'
+import { flowReceipt, useRefundStore, type RefundReceipt } from './refund'
 
 const props = defineProps<{
   cap: Capability
   gate: GateResult
   run: ReturnType<typeof useCapabilityRun>
-  verified?: FlowReceipt
+  verified?: RefundReceipt | null
+  settledRefundId?: string
   checking: boolean
   receiptNote: string
 }>()
@@ -37,6 +39,8 @@ const message = computed(() => String(values.value.message ?? '').trim())
 const instance = computed(() => String(values.value.instanceId ?? '').trim())
 const result = computed(() => start.value ? props.verified :
   props.run.phase.value === 'success' ? flowReceipt(props.run.result.value?.data, instance.value) : undefined)
+const settled = computed(() => !!result.value && (result.value.status === 'COMPLETED' ||
+  result.value.instanceId === props.settledRefundId))
 const failed = computed(() => {
   if (props.receiptNote && pending.value) return props.receiptNote
   if (props.run.phase.value === 'error') return props.run.errorMessage.value || '暂时无法获取结果，请重试。'
@@ -70,10 +74,13 @@ function input(name: string, event: Event) {
   if (props.run.phase.value !== 'idle') props.run.reset()
   values.value = { ...values.value, [name]: (event.target as HTMLInputElement).value }
 }
+function handleShortcut(event: KeyboardEvent) {
+  if (executionShortcut(event, busy.value) === 'run') field.value?.form?.requestSubmit()
+}
 async function submit() {
   if (busy.value || !props.gate.allowed || pending.value || (start.value && result.value)) return
   const text = start.value ? message.value : instance.value
-  if (!text || (!start.value && !/^[a-zA-Z0-9_-]{1,128}$/.test(text))) {
+  if (!text || (!start.value && !validFlowId(text))) {
     problem.value = start.value ? '请填写退款对象和申请说明。' : '请填写有效的流程编号，可从流程记录复制。'
     field.value?.focus()
     return
@@ -104,7 +111,7 @@ async function reset() {
     </PageHeading>
     <div class="flow-columns">
       <form class="box stack" @submit.prevent="submit"
-        @keydown.ctrl.enter.prevent="field?.form?.requestSubmit()" @keydown.meta.enter.prevent="field?.form?.requestSubmit()">
+        @keydown="handleShortcut">
         <fieldset class="stack" :disabled="busy || pending || (start && !!result)">
           <template v-if="start">
             <label for="refund-message">退款对象与申请说明（必填）</label>
@@ -151,7 +158,7 @@ async function reset() {
           <button class="link" @click="emit('release')">已人工核实，结束核对</button>
         </template>
         <template v-else-if="result">
-          <strong>{{ result.status === 'COMPLETED' ? '流程已办结' : '等待审批' }}</strong>
+          <strong>{{ settled ? '流程已办结' : result.status ? '等待审批' : '已确认原申请，请在流程记录查看进度' }}</strong>
           <p v-if="result.deduplicated">已找到原申请，本次未重复发起。</p>
           <div class="row">
             <span>流程编号 {{ result.instanceId }}</span>
@@ -162,7 +169,7 @@ async function reset() {
           <RouterLink v-if="start" :to="{ path: '/m/workflow/workflow.instances.get', query: { id: result.instanceId } }">
             跟踪此流程 →
           </RouterLink>
-          <RouterLink v-if="result.taskId && can('approve') && result.status === 'WAITING_APPROVAL'"
+          <RouterLink v-if="!settled && result.taskId && can('approve')"
             :to="{ path: '/work/approvals', query: { id: result.taskId } }">有审批权限时查看待办 →</RouterLink>
         </template>
         <p v-else-if="!failed" class="muted">

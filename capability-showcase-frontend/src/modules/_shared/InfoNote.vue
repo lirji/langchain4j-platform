@@ -41,7 +41,9 @@ defineProps<{ tone?: 'info' | 'warning' | 'danger' | 'neutral' | 'success' }>()
   font-size: var(--fs-xs);
   padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
-  background: rgba(127, 127, 127, 0.14);
+  color: var(--text);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
 }
 .note :deep(strong) {
   font-weight: 700;

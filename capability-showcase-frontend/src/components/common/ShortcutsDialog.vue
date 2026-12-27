@@ -15,12 +15,15 @@ interface Shortcut {
 const SHORTCUTS: Shortcut[] = [
   { keys: ['⌘', 'K'], desc: '打开命令面板' },
   { keys: ['/'], desc: '聚焦侧栏筛选' },
+  { keys: ['Alt', 'J'], desc: '本页目录' },
+  { keys: ['Alt', '['], desc: '上一个工作标签' },
+  { keys: ['Alt', ']'], desc: '下一个工作标签' },
   { keys: ['⌘', 'J'], desc: '打开请求历史' },
   { keys: ['⌘', '/'], desc: '快捷键帮助' },
   { keys: ['⌘', '⇧', 'L'], desc: '切换主题' },
   { keys: ['⌘', '⇧', 'D'], desc: '切换密度' },
-  { keys: ['⌘', '↵'], desc: '运行当前能力' },
-  { keys: ['Esc'], desc: '取消运行 / 关闭浮层' },
+  { keys: ['⌘', '↵'], desc: '发送或执行当前输入' },
+  { keys: ['Esc'], desc: '关闭浮层或停止等待' },
 ]
 
 useFocusTrap({
@@ -48,14 +51,17 @@ useFocusTrap({
             ✕
           </button>
         </header>
-        <dl class="sc__list">
-          <div v-for="(s, i) in SHORTCUTS" :key="i" class="sc__item">
-            <dt class="sc__keys">
-              <kbd v-for="(k, j) in s.keys" :key="j">{{ k }}</kbd>
-            </dt>
-            <dd class="sc__desc">{{ s.desc }}</dd>
-          </div>
-        </dl>
+        <div class="sc__body" role="region" aria-label="快捷键列表" tabindex="0">
+          <p class="sc__hint">⌘ 也可用 Ctrl，⇧ 表示 Shift。</p>
+          <dl class="sc__list">
+            <div v-for="(s, i) in SHORTCUTS" :key="i" class="sc__item">
+              <dt class="sc__keys">
+                <kbd v-for="(k, j) in s.keys" :key="j">{{ k }}</kbd>
+              </dt>
+              <dd class="sc__desc">{{ s.desc }}</dd>
+            </div>
+          </dl>
+        </div>
       </div>
     </div>
   </Teleport>
@@ -85,7 +91,10 @@ useFocusTrap({
 .sc__panel {
   position: relative;
   width: 100%;
-  max-width: var(--dialog-max);
+  max-width: var(--shortcuts-w);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
   background: var(--glass-bg-strong);
   -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(1.4);
   backdrop-filter: blur(var(--glass-blur-strong)) saturate(1.4);
@@ -98,7 +107,7 @@ useFocusTrap({
 @keyframes cmdk-in {
   from {
     opacity: 0;
-    transform: translateY(-8px) scale(0.98);
+    transform: translateY(calc(-1 * var(--space-2))) scale(0.98);
   }
   to {
     opacity: 1;
@@ -106,6 +115,7 @@ useFocusTrap({
   }
 }
 .sc__head {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -128,9 +138,22 @@ useFocusTrap({
   color: var(--text);
   background: var(--surface-2);
 }
+.sc__body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+.sc__body:focus-visible {
+  outline-offset: calc(-1 * var(--ring-w));
+}
+.sc__hint {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  margin: 0 0 var(--space-2);
+}
 .sc__list {
   margin: 0;
-  padding: var(--space-2) var(--space-4) var(--space-4);
 }
 .sc__item {
   display: flex;

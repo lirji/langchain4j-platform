@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vOptionList } from '../_shared/optionList'
 import PagedList from '../_shared/PagedList.vue'
 /**
  * Analytics Lab —— Schema 浏览 + NL2SQL 双区工作台（module=analytics）。
@@ -410,8 +411,8 @@ async function runSql(): Promise<void> {
           <div v-if="tables.length || !tablesError" class="al__schema" :aria-busy="tablesBusy">
             <!-- 表清单 -->
             <div class="al__tables">
-              <PagedList v-if="tables.length" :rows="tables ?? []" label="数据表" v-slot="{items:subset}"><ul class="al__tablelist" role="listbox" aria-label="表清单">
-                <li v-for="t in subset" :key="t.name">
+              <PagedList v-if="tables.length" :rows="tables ?? []" label="数据表" v-slot="{items:subset}"><ul v-option-list class="al__tablelist" role="listbox" aria-label="表清单">
+                <li v-for="t in subset" :key="t.name" role="presentation">
                   <button
                     type="button"
                     class="al__table-item"
@@ -496,6 +497,8 @@ async function runSql(): Promise<void> {
   gap: var(--space-4);
 }
 .al__tablelist {
+  padding: 0;
+  margin: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
@@ -526,10 +529,6 @@ async function runSql(): Promise<void> {
   color: var(--primary);
   border-color: var(--primary);
   background: var(--primary-soft);
-}
-.al__table-item:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--primary-border);
 }
 .al__table-icon {
   color: var(--text-subtle);

@@ -2,6 +2,11 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 
+// 仅开放本机端口选择，保留同源静态资源限制。可与已有的开发服务同时运行。
+const port = Number(process.env.WORKSPACE_UI_PORT || 5187)
+assert(Number.isInteger(port) && port >= 1024 && port <= 65535, '工作台预览端口无效')
+export const origin = 'http://127.0.0.1:' + port
+
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_URL || 'playwright')
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' })
 
@@ -20,7 +25,7 @@ export function scenario(name, exercise, options = {}) {
   })
 }
 
-async function mockWorkspace(page, { many, browsingTasks, longAnswer, routeCount = 51, incompleteFeedback } = {}) {
+async function mockWorkspace(page, { many, browsingTasks, longAnswer, routeCount = 51, incompleteFeedback, noReleases } = {}) {
   page.setDefaultTimeout(6000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -74,7 +79,7 @@ async function mockWorkspace(page, { many, browsingTasks, longAnswer, routeCount
       ['document', 'script', 'stylesheet', 'font', 'image'].includes(request.resourceType()) ||
       path === '/catalog.json'
     ) {
-      return url.origin === 'http://127.0.0.1:5187' ? route.continue() : route.abort()
+      return url.origin === origin ? route.continue() : route.abort()
     }
     calls.push(url)
     const reply = (json) =>
@@ -96,13 +101,13 @@ async function mockWorkspace(page, { many, browsingTasks, longAnswer, routeCount
       })
     if (path === '/auth/admin/users')
       return reply([{ username: 'alice', roles: ['reader'], tenant: '示例组织', enabled: true }])
-    if (path === '/auth/admin/users/alice') return reply({ username: 'alice', roles: ['reader'], version: 3 })
+    if (path === '/auth/admin/users/alice') return reply({ username: 'alice', tenant: '示例组织', roles: ['reader'], version: 3 })
     if (path.endsWith('/effective-permissions'))
       return reply({
         effectiveScopes: ['chat', 'approve', 'voice'],
         sources: { chat: ['role:reader', 'group:sales:assistant'], approve: ['role:reader'], voice: ['direct'] },
       })
-    if (path === '/auth/admin/roles') return reply([{ name: 'reader' }, { name: 'reviewer' }])
+    if (path === '/auth/admin/roles') return reply([{ name: 'reader', scopes: ['chat', 'approve'] }, { name: 'reviewer', scopes: ['approve'] }])
     if (path.endsWith('/read') && url.searchParams.get('mark') === 'true')
       return reply(request.postDataJSON())
     if (many && path === '/workflow/history') {
@@ -172,6 +177,7 @@ async function mockWorkspace(page, { many, browsingTasks, longAnswer, routeCount
     if (path.endsWith('/test/a1')) return reply({ reply: '已核对政策', model: 'demo', elapsed: 25 })
     if (path.endsWith('/assets')) {
       const kind = url.searchParams.get('kind')
+      if (noReleases && url.searchParams.get('live') === 'true') return reply([])
       if (kind === 'agent')
         return reply([
           url.searchParams.get('live') === 'true' ? agent : { ...agent, state: 'DRAFT', revision: 4 },
@@ -322,7 +328,7 @@ async function mockWorkspace(page, { many, browsingTasks, longAnswer, routeCount
     return reply([])
   })
   async function open(path, prefix = '/work/') {
-    await page.goto('http://127.0.0.1:5187' + prefix + path)
+    await page.goto(origin + prefix + path)
     await page
       .locator('main h1, main h2')
       .first().waitFor()

@@ -1,3 +1,6 @@
+import type { RunContext } from '../../types/api'
+import { rows } from './read'
+
 export interface FlowRecord {
   id: string
   summary?: string
@@ -7,6 +10,21 @@ export interface FlowRecord {
   reviewer?: string
   comment?: string
 }
+export const validFlowId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)
+
+export async function listFlows(ctx: RunContext, query = '') {
+  const records = await rows<FlowRecord>('/workflow/history' + query, ctx)
+  const ids = new Set<string>()
+  for (const record of records) {
+    if (!validFlowId(record?.id) || ids.has(record.id)) {
+      throw new Error('流程编号无效或重复，请刷新核对。')
+    }
+    ids.add(record.id)
+  }
+  return records
+}
+
 const outcomes: Record<string, string> = {
   auto: '自动受理',
   granted: '已通过',

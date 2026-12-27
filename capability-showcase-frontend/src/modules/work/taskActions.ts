@@ -15,7 +15,7 @@ export function supportsRetry(job: Job) {
 }
 
 function validId(id: unknown): id is string {
-  return typeof id === 'string' && !!id.trim() && id !== '.' && id !== '..' && id.length <= 200
+  return typeof id === 'string' && !!id.trim() && id === id.trim() && id !== '.' && id !== '..' && id.length <= 200
 }
 
 export function taskPath(id: string) {

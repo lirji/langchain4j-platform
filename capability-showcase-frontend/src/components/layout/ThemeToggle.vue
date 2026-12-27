@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useUiStore } from '../../stores/ui'
+import NavModuleIcon from './navigation/NavModuleIcon.vue'
 
 const ui = useUiStore()
-const icon = computed(() => (ui.theme === 'system' ? '🖥' : ui.theme === 'dark' ? '🌙' : '☀'))
 const label = computed(() =>
   ui.theme === 'system' ? '跟随系统' : ui.theme === 'dark' ? '深色' : '浅色',
 )
@@ -17,7 +17,7 @@ const label = computed(() =>
     :aria-label="`当前主题 ${label}，点击切换`"
     @click="ui.cycleTheme()"
   >
-    <span aria-hidden="true">{{ icon }}</span>
+    <NavModuleIcon :name="ui.theme" />
     <span class="theme-toggle__text">{{ label }}</span>
   </button>
 </template>
@@ -27,6 +27,7 @@ const label = computed(() =>
   display: inline-flex;
   align-items: center;
   gap: var(--unit-6);
+  min-height: var(--control-h-sm);
   padding: var(--unit-6) var(--unit-10);
   color: var(--text-muted);
   background: var(--surface-2);
@@ -37,10 +38,5 @@ const label = computed(() =>
 .theme-toggle:hover {
   color: var(--text);
   background: var(--surface-3);
-}
-@media (max-width: 640px) {
-  .theme-toggle__text {
-    display: none;
-  }
 }
 </style>

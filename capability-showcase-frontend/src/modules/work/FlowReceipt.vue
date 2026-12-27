@@ -4,13 +4,13 @@ import { governanceJson } from '../../api/governanceTransport'
 import { ApiError } from '../../api/errors'
 import { useRead } from './read'
 import { knowledgeDate } from '../rag/knowledgePresentation'
-import { type FlowRecord, outcomeText } from './flowHistory'
+import { type FlowRecord, validFlowId, outcomeText } from './flowHistory'
 const panel = ref<HTMLElement>()
 onMounted(() => panel.value?.focus())
 const props = defineProps<{ id: string; handled: boolean; listed?: FlowRecord }>()
 const emit = defineEmits<{ resolved: [record: FlowRecord] }>()
 const { data: detail, error, busy, load } = useRead(async (ctx) => {
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(props.id)) throw new Error('流程编号无效，请从列表重新选择。')
+  if (!validFlowId(props.id)) throw new Error('流程编号无效，请从列表重新选择。')
   try {
     const record = await governanceJson<FlowRecord>(
       '/workflow/history/' + props.id + '?handled=' + props.handled,

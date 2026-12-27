@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 
 export type ThemePref = 'light' | 'dark' | 'system'
@@ -36,14 +36,6 @@ function readStoredNavCollapsed(): boolean {
   }
 }
 
-function prefersDark(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches
-  )
-}
-
 /**
  * 全局 UI 状态：主题 / 密度（均可持久化，非敏感）、移动端侧栏、能力筛选，
  * 以及全局浮层（命令面板 / 历史抽屉 / 快捷键弹窗）开关。API Key 不在此，仅内存于 session store。
@@ -63,13 +55,26 @@ export const useUiStore = defineStore('ui', () => {
   const authModalOpen = ref(false)
   const authReturnTo = ref('/')
 
+  // 只订阅一次。即使当前指定了浅色或深色，切回跟随系统时也能读到最新偏好。
+  const media = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)') : null
+  const systemDark = ref(media?.matches ?? false)
+  const themeChanged = (event: MediaQueryListEvent) => { systemDark.value = event.matches }
+  media?.addEventListener?.('change', themeChanged)
+  onScopeDispose(() => media?.removeEventListener?.('change', themeChanged))
   const effectiveTheme = computed<'light' | 'dark'>(() =>
-    theme.value === 'system' ? (prefersDark() ? 'dark' : 'light') : theme.value,
+    theme.value === 'system' ? (systemDark.value ? 'dark' : 'light') : theme.value,
   )
 
   function applyTheme(): void {
-    if (typeof document === 'undefined') return
-    document.documentElement.setAttribute('data-theme', effectiveTheme.value)
+    if (typeof document === 'undefined' || document.documentElement.dataset.theme === effectiveTheme.value) return
+    document.documentElement.dataset.theme = effectiveTheme.value
+    // 同帧完成换色，避免主题反转时文字和背景在中途变成同一种颜色。
+    // 只结束颜色过渡，保留抽屉位移、加载进度和焦点动画。
+    for (const animation of document.getAnimations?.() ?? []) {
+      if ('transitionProperty' in animation && /(?:color|^fill|^stroke)$/.test(String(animation.transitionProperty))
+        && animation.playState === 'running' && animation.playbackRate !== 0) animation.finish()
+    }
   }
 
   function setTheme(pref: ThemePref): void {
@@ -79,7 +84,6 @@ export const useUiStore = defineStore('ui', () => {
     } catch {
       /* 忽略 */
     }
-    applyTheme()
   }
 
   function cycleTheme(): void {
@@ -185,7 +189,7 @@ export const useUiStore = defineStore('ui', () => {
     shortcutsOpen.value ? closeShortcuts() : openShortcuts()
   }
 
-  watch(effectiveTheme, applyTheme, { immediate: true })
+  watch(effectiveTheme, applyTheme, { immediate: true, flush: 'sync' })
   watch(density, applyDensity, { immediate: true })
 
   return {

@@ -14,6 +14,8 @@ import { knowledgeDate } from '../rag/knowledgePresentation'
 import { root } from './assets'
 import { rows, useRead } from './read'
 import { useWorkspacePermissions } from './permissions'
+import { useNoticeUpdates } from './feed'
+const notices = useNoticeUpdates()
 const { can } = useWorkspacePermissions()
 import {
   checkedBudget, checkedReviews, limitLabel as label, validLimit, validRequest,
@@ -53,11 +55,15 @@ const { items: reviews, page, go } = usePagination(() => visible.value, listSize
 watch(reviewFilter, () => go(1))
 const adminQuery = ref(false)
 watch(budget.data, (value) => {
-  if (value) adminQuery.value = value.admin && can('role-admin')
+  if (value) {
+    adminQuery.value = value.admin && can('role-admin')
+    notices?.department(value, !selected.value)
+  }
   if (value?.admin && can('role-admin')) void pending.load()
   else pending.reset()
 })
 watch(pending.data, value => {
+  if (value) notices?.reviews(value)
   if (value && verify.value) {
     verify.value = false
     note.value = '已重读部门预算与待复核申请，请核对最新状态。'
@@ -119,6 +125,13 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
         REJECT: '已驳回，日上限未调整。',
         CANCEL: '已撤回，日上限未调整。',
       }[action]
+    // 决定已生效，即使后续查询失败也不再显示这笔复核。其他申请仍以原队列为准。
+    if (item && pending.data.value) {
+      notices?.reviews(pending.data.value.filter(row => row.request.id !== item.request.id))
+      if (action === 'APPROVE' && current.department === entry.department) {
+        notices?.department({ ...current, limit: entry.limit }, !selected.value)
+      }
+    }
     if (!item || entry.department === current.department) edit.value = ''
     await budget.load()
   } catch (e) {

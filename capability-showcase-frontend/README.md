@@ -173,7 +173,7 @@ PLAYWRIGHT_MODULE_URL=/path/to/playwright/index.mjs node scripts/verify-knowledg
 
 以上认证覆盖仅用于本机隔离测试，不能用作实际部署配置。截图/日志写入忽略目录 `target/knowledge-ingestion-ui/`；截图需人工查看后才能作为视觉证据。
 
-工作台跨页面回归使用同样的隔离方式，独占本机 5187 端口。先启动预览，在另一个终端执行脚本。
+工作台跨页面回归使用同样的隔离方式，默认使用本机 5187 端口。端口已占用时，为独立预览指定空闲端口，运行回归时传入同一端口，例如 `WORKSPACE_UI_PORT=5188 node scripts/verify-workspace.mjs`。先启动预览，在另一个终端执行脚本。
 
 ```bash
 VITE_AUTH_MODE=apikey VITE_REQUIRE_LOGIN=false VITE_EDGE_BASE_URL='' VITE_LIVE_DISCOVERY=false npm run dev -- --host 127.0.0.1 --port 5187 --strictPort

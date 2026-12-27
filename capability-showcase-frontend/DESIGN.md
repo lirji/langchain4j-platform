@@ -30,6 +30,8 @@ Fluent 2 的全局序列为 0/2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56 px。�
 
 所有样式统一检查间距、圆角、字号、固定组件尺寸、定位偏移、弹性布局和栅格列宽。执行 npm run check:design，不保留历史豁免。断点条件继续使用 CSS 媒体查询。禁用伪造业务数据、越权入口和缺失数据填零。窄屏不得用隐藏页面溢出来截断操作。
 
+迁移旧样式时，运行 `npm run check:design -- --prune` 清理已移除的历史声明，再核对 `scripts/legacy-styles.json` 的差异。清理只减少匹配次数，不会批准新值。日常检查只读，新增未登记值和未清理的旧豁免都会报错。
+
 ## Token map
 
 项目入口 src/main.ts 加载 src/styles/tokens.css。--space-1/2/3/4/5/6/8 为 4/8/12/16/24/32/48。--unit-N 使用 Fluent 同值间距。--fs-xs/base/2xl 为 12/14/28，--type-subtitle 为 20。沿用 --radius-sm/--radius/--radius-lg/--radius-pill 和 --header-h、--sidenav-w。--surface、--border、--text、--primary、--primary-soft 按主题切换。--landscape、--horizon 为插图前景与背景。原项目圆角和辅助字号为兼容保留项，来源为 c8c626e 的 tokens.css、LoginView.vue 和 work.css。
@@ -47,4 +49,8 @@ Fluent 2 的全局序列为 0/2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56 px。�
 
 页面宽度使用 --content-max（100%），--content-max-wide 引用同一令牌，边距使用 --page-px。
 
-tokens.css SHA256 2a432e378e07c27406610978daada7da9f1789c75ecec770a7fa457a5e5ed7bf
+顶栏的 --header-options-w 为项目自定的 240px，可同时容纳中文标签、主题和密度按钮。窄屏按页面边距收窄，最大高度受动态视口与安全区约束。宽度至少 480px 且高度不超过 375px 时，两组操作按列排列，Tab 顺序与列内阅读方向一致。可用空间不足时在顶栏下方独立滚动。面板承载不同类型的原生操作，使用有名称的控件组。主题切换保持前景和背景同步，跟随系统时响应设备偏好，明确选择的深浅主题优先。
+
+快捷键帮助沿用项目的 440px 弹窗宽度上限，登记为 --shortcuts-w。短屏保留标题和关闭按钮，键盘可进入内容区域滚动到最后一条说明。
+
+tokens.css SHA256 5016552fbce3e95c9715a7049f4ed47bff8edd2b21547c25557807fffe1c4ef1

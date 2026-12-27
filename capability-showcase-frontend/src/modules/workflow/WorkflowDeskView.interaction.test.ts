@@ -258,10 +258,11 @@ describe('WorkflowDeskView interaction', () => {
     wrapper.unmount()
   })
 
-  it('认领回执任务不匹配时不提示成功', async () => {
+  it.each([{ taskId: 'other' }, { instanceId: 'other' }, { instanceId: undefined }])(
+    '认领回执与当前任务或流程不匹配时不提示成功 %j', async mismatch => {
     vi.stubGlobal('fetch', vi.fn()
       .mockResolvedValueOnce(jsonResponse([task()]))
-      .mockResolvedValueOnce(jsonResponse({ ...task('alice'), taskId: 'other' }))
+      .mockResolvedValueOnce(jsonResponse({ ...task('alice'), ...mismatch }))
       .mockResolvedValueOnce(jsonResponse([task('bob')])))
     const wrapper = mountInbox()
     await settle()
@@ -270,6 +271,87 @@ describe('WorkflowDeskView interaction', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('无法确认')
     expect(wrapper.text()).not.toContain('已认领任务')
     expect(wrapper.text()).toContain('@bob')
+    wrapper.unmount()
+  })
+
+  it.each(['wf-2', undefined, '..'])('重读时同一任务改属流程 %s，原意见不带入新单，恢复后可继续', async instanceId => {
+    const requests = vi.fn()
+      .mockResolvedValueOnce(jsonResponse([task()]))
+      .mockResolvedValueOnce(jsonResponse({}, 503))
+      .mockResolvedValueOnce(jsonResponse([{ ...task(), summary: '另一笔款项', instanceId }]))
+      .mockResolvedValueOnce(jsonResponse([task('bob')]))
+    vi.stubGlobal('fetch', requests)
+    const wrapper = mountInbox()
+    await settle()
+    await wrapper.get('textarea').setValue('原单凭证无误')
+    for (let step = 0; step < 2; step++) {
+      await buttonByText(wrapper, '刷新待办').trigger('click')
+      await settle()
+      expect(wrapper.find('.wf__detail-actions').exists()).toBe(false)
+      expect(wrapper.get('.saved-opinions').text()).toContain('原单凭证无误')
+      expect(wrapper.text()).not.toContain('另一笔款项')
+    }
+    expect(wrapper.get('[role=alert]').text()).toContain('流程编号')
+    await buttonByText(wrapper, '刷新待办').trigger('click')
+    await settle()
+    expect(wrapper.get('.wf__detail-card').text()).toContain('@bob')
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('原单凭证无误')
+    expect(requests.mock.calls.map(([, init]) => init.method)).toEqual(['GET', 'GET', 'GET', 'GET'])
+    wrapper.unmount()
+  })
+
+  it.each(['回执不符', '响应丢失'])('%s后暂缓办理，自动重读不解除保护，主动核对后仍能编辑原意见', async failure => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(jsonResponse([task()]))
+      .mockResolvedValueOnce(failure === '回执不符'
+        ? jsonResponse({ instanceId: 'wrong', status: 'COMPLETED', approved: true })
+        : jsonResponse({}, 503))
+      .mockResolvedValueOnce(jsonResponse([task('bob')]))
+      .mockResolvedValueOnce(jsonResponse([task('bob')]))
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mountInbox()
+    await settle()
+    await wrapper.get('textarea').setValue('核对后再提交')
+    await detailButton(wrapper, '通过').trigger('click')
+    await settle()
+    expect(wrapper.get('.review-editor [role=alert]').text()).toContain('无法确认')
+    expect(detailButton(wrapper, '通过').attributes('disabled')).toBeDefined()
+    expect(detailButton(wrapper, '驳回').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.wf__detail-card').text()).toContain('@bob')
+    await buttonByText(wrapper, '重新核对待办').trigger('click')
+    await settle()
+    expect(detailButton(wrapper, '驳回').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('核对后再提交')
+    expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(['GET', 'POST', 'GET', 'GET'])
+    wrapper.unmount()
+  })
+
+  it('同一实例重复命中只出现一个操作入口，完成后会话卡片与发起回执同步办结', async () => {
+    const receipt = { instanceId: 'wf-1', taskId: 't-1', status: 'WAITING_APPROVAL' }
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(receipt))
+      .mockResolvedValueOnce(jsonResponse({ ...receipt, deduplicated: true }))
+      .mockResolvedValueOnce(jsonResponse({ instanceId: 'wf-1', approved: true, status: 'COMPLETED' }))
+      .mockResolvedValueOnce(jsonResponse([task()]))
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = mount(WorkflowDeskView, {
+      props: { moduleId: 'workflow' }, global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    for (let i = 0; i < 2; i++) {
+      await wrapper.get('.runner__actions .btn--primary').trigger('click')
+      await settle()
+    }
+    expect(wrapper.findAll('.wf__started li')).toHaveLength(1)
+    expect(wrapper.get('.wf__started').text()).toContain('去重命中')
+    const approve = wrapper.get('.wf__started').findAll('button').find(b => b.text() === '通过')!
+    await approve.trigger('click')
+    await settle()
+    expect(wrapper.get('.wf__started').text()).toContain('已通过')
+    expect(wrapper.get('.refund-receipt').text()).toContain('已办结')
+    expect(wrapper.find('.wf__started button').exists()).toBe(false)
+    expect(wrapper.find('.wf__task').exists()).toBe(false)
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith('/complete'))).toHaveLength(1)
     wrapper.unmount()
   })
 })

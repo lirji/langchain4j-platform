@@ -4,7 +4,8 @@ import { useSessionStore } from '../../stores/session'
 import { useAuthStore } from '../../stores/auth'
 import { listDocumentsPaged } from '../../api/knowledge'
 import { list } from './assets'
-import { listJobs, rows, taskName } from './read'
+import { listApprovals } from './approvalInbox'
+import { listJobs, taskName } from './read'
 import { useKnowledgeScope } from '../rag/useKnowledgeScope'
 interface Match {
   label: string
@@ -79,7 +80,7 @@ export function useWorkspaceSearch(query: Ref<string>) {
         ]
         if (session.credentialMode !== 'bearer' || auth.hasScope('approve'))
           requests.push(
-            rows<{ taskId: string; name: string }>('/workflow/tasks', ctx).then((r) =>
+            listApprovals(ctx).then((r) =>
               r
                 .filter((t) => t.taskId.toLowerCase().includes(term.toLowerCase()))
                 .slice(0, 5)

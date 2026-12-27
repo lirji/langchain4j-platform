@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Ridge from '../../components/common/Ridge.vue'
 import Icon from '../../components/layout/navigation/NavModuleIcon.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
 import { listDocumentsPaged } from '../../api/knowledge'
@@ -17,7 +17,8 @@ import { useWorkspacePermissions } from './permissions'
 const { available: menus, can } = useWorkspacePermissions()
 import { usePreferences, toggle } from './preferences'
 import Personalize from './Personalize.vue'
-import { useFeed } from './feed'
+import { useFeed, useNoticeUpdates } from './feed'
+import { listApprovals } from './approvalInbox'
 import { root } from './assets'
 import { type Summary, valueText } from './report'
 const prefs = usePreferences(),
@@ -54,10 +55,10 @@ const guide = computed(() =>
   ].filter(([, , scope]) => !scope || can(scope)),
 )
 const jobs = useRead(listJobs)
-const inbox = useRead(
-  (ctx) => rows<{ taskId: string; name: string; summary?: string }>('/workflow/tasks', ctx),
-  canApprove,
-)
+const inbox = useRead(listApprovals, canApprove)
+const notices = useNoticeUpdates()
+watch(jobs.data, value => { if (value) notices?.jobs(value) })
+watch(inbox.data, value => { if (value) notices?.approvals(value) })
 const docs = useRead(async (ctx) => {
   const result = await listDocumentsPaged('tenant', 1, 10, ctx)
   if (!Number.isInteger(result?.total)) throw new Error('未获取文档总数')

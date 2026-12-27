@@ -1,8 +1,21 @@
-import { onMounted, onUnmounted, watch } from 'vue'
-import { computed, ref } from 'vue'
-import { type FlowRecord, outcomeText, recordLink } from './flowHistory'
-import { inject, provide, type InjectionKey } from 'vue'
+import { computed, inject, onMounted, onUnmounted, provide, ref, shallowRef, watch, type InjectionKey } from 'vue'
 import { useKnowledgeScope } from '../rag/useKnowledgeScope'
+import { governanceJson } from '../../api/governanceTransport'
+import { humanizeError } from '../../api/errors'
+import { useSessionStore } from '../../stores/session'
+import { useAuthStore } from '../../stores/auth'
+import { useAbortable } from '../../composables/useAbortable'
+import { useRead, listJobs, rows, type Job } from './read'
+import { listApprovals, type Approval } from './approvalInbox'
+import { listFlows, type FlowRecord } from './flowHistory'
+import type { ModelHealth } from './alerts'
+import { root } from './assets'
+import { checkedBudget, checkedQuota, checkedReviews, type Budget, type Quota, type Review } from './requestLimits'
+import {
+  approvalNotices, departmentNotices, flowNotices, jobNotices, modelNotices,
+  ordered, quotaNotices, reviewNotices, type Section, type Sections, type Source,
+} from './noticeSources'
+
 const key: InjectionKey<ReturnType<typeof createFeed>> = Symbol()
 export function provideFeed() {
   provide(key, createFeed())
@@ -11,159 +24,143 @@ export function useFeed() {
   return inject(key, null) ?? createFeed()
 }
 
-import { useRead, listJobs, rows, statuses, taskName } from './read'
-import { inAlarm, type ModelHealth } from './alerts'
-import { root } from './assets'
-import { checkedBudget, checkedQuota, checkedReviews, type Budget, type Quota, type Review } from './requestLimits'
-import { governanceJson } from '../../api/governanceTransport'
-import { humanizeError } from '../../api/errors'
-import { useSessionStore } from '../../stores/session'
-import { useAuthStore } from '../../stores/auth'
-import { useAbortable } from '../../composables/useAbortable'
-import { knowledgeDate } from '../rag/knowledgePresentation'
-const modelLimit = 10
+// 业务页只向当前工作台传递已核对的快照。单独挂载页面时不创建第二组通知请求和轮询。
+export function useNoticeUpdates() {
+  return inject(key, null)?.updates()
+}
+
+function validReceipt(result: unknown, ids: string[]): result is string[] {
+  return Array.isArray(result) && new Set(result).size === result.length && result.every(id => ids.includes(id))
+}
+
+type Update = (parts: Sections) => void
+
 function createFeed() {
-  const session = useSessionStore(),
-    auth = useAuthStore(),
-    request = useAbortable()
-  const saving = ref(false),
-    msg = ref('')
-  interface Notice {
-    id: string
-    title: string
-    summary: string
-    at?: string
-    link: string
-  }
-  interface Approval {
-    taskId: string
-    summary: string
-    name: string
-  }
-  const { busy, error, data, load, refreshVisible: backgroundLoad } = useRead(async (ctx) => {
-    let modelCoverage: { total: number; shown: number } | undefined
-    const items: Notice[] = [],
-      issues: string[] = []
-    let loaded = 0
-    async function part(name: string, get: () => Promise<void>) {
+  const session = useSessionStore()
+  const auth = useAuthStore()
+  const request = useAbortable()
+  const saving = ref(false)
+  const msg = ref('')
+  let version = 0
+  const pending: Update[] = []
+  const can = (permission: string) => session.credentialMode !== 'bearer' || auth.hasScope(permission)
+  const source = useRead(async (ctx) => {
+    const parts: Sections = new Map()
+    async function part(name: Source, get: () => Promise<Section>) {
+      if (ctx.signal?.aborted) return
       try {
-        await get()
-        loaded++
+        parts.set(name, await get())
       } catch (e) {
-        issues.push(name + ' · ' + humanizeError(e))
+        parts.set(name, { items: [], issue: name + ' · ' + humanizeError(e) })
       }
     }
-    await part('配额', async () => {
-      const q = checkedQuota(await governanceJson<Quota>(root + '/quota', ctx))
-      for (const [k, used, limit] of [
-        ['个人', q.userUsed, q.userLimit],
-        ['租户', q.tenantUsed, q.tenantLimit],
-      ] as const) {
-        if (limit > 0 && used >= limit * 0.8)
-          items.push({
-            id:
-              'limit:' +
-              k +
-              ':' +
-              knowledgeDate(Date.now()).split(' ')[0] +
-              ':' +
-              limit +
-              ':' +
-              (used >= limit),
-            title: k + '请求额度' + (used >= limit ? '已用尽' : '即将用尽'),
-            summary: used + ' / ' + limit,
-            link: '/work/operations#quota',
-          })
-      }
-    })
-    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+    await part('配额', async () =>
+      quotaNotices(checkedQuota(await governanceJson<Quota>(root + '/quota', ctx))))
+    let review = false
     await part('部门配额', async () => {
       const dept = checkedBudget(await governanceJson<Budget>(root + '/departments', ctx))
-      if (dept.limit > 0 && dept.used >= dept.limit * 0.8)
-        items.push({
-          id: 'dept:' + dept.department + ':' + today + ':' + dept.limit + ':' + (dept.used >= dept.limit),
-          title: dept.used >= dept.limit ? '部门请求额度已用尽' : '部门请求额度即将用尽',
-          summary: dept.department + ' · ' + dept.used + ' / ' + dept.limit,
-          link: '/work/operations#department',
-        })
-      if (dept.admin && (session.credentialMode !== 'bearer' || auth.hasScope('role-admin'))) {
-        const queue = checkedReviews(await rows<Review>(root + '/departments/pending', ctx))
-        const pending = queue.filter((v) => !v.mine)
-        if (pending.length)
-          items.push({
-            id: 'review:' + pending.at(-1)!.request.id + ':' + pending.length,
-            title: '部门预算待复核',
-            summary: pending.length + ' 笔申请',
-            link: '/work/operations#department',
-          })
-      }
+      review = dept.admin && can('role-admin')
+      return departmentNotices(dept)
     })
-    if (session.credentialMode !== 'bearer' || auth.hasScope('role-admin') || auth.hasScope('usage.read')) {
-      await part('模型告警', async () => {
-        const models = await rows<ModelHealth>(root + '/summary?group=model&days=1', ctx)
-        const alerts = models.filter(inAlarm).sort((a, b) => b.failures - a.failures)
-        modelCoverage = { total: alerts.length, shown: Math.min(modelLimit, alerts.length) }
-        for (const m of alerts.slice(0, modelLimit))
-          items.push({
-            id: 'model:' + today + ':' + m.label.slice(0, 256),
-            title: '模型失败率告警',
-            summary: m.label + ' · 近 24 小时 ' + m.calls + ' 次调用，' + m.failures + ' 次失败',
-            link: '/work/readiness?model=' + encodeURIComponent(m.label) + '#models',
-          })
-      })
-    }
-    if (session.credentialMode !== 'bearer' || auth.hasScope('approve'))
-      await part('待办', async () => {
-        for (const t of (await rows<Approval>('/workflow/tasks', ctx)).slice(0, 50))
-          items.push({
-            id: 'approve:' + t.taskId,
-            title: '审批待办 · ' + t.name,
-            summary: t.summary,
-            link: '/work/approvals?id=' + encodeURIComponent(t.taskId),
-          })
-      })
-    await part('审批结果', async () => {
-      for (const f of await rows<FlowRecord>('/workflow/history', ctx))
-        if (f.finished)
-          items.push({
-            at: f.finished,
-            id: 'flow:' + f.id,
-            title: '申请已办结 · ' + outcomeText(f),
-            summary: f.summary || f.id,
-            link: recordLink(f.id),
-          })
-    })
-    await part('任务', async () => {
-      for (const t of (await listJobs(ctx))
-        .filter((t) => ['FAILED', 'SUCCEEDED', 'CANCELLED'].includes(t.status))
-        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-        .slice(0, 100)) {
-        items.push({
-          id: 'task:' + t.taskId + ':' + t.status,
-          title: taskName(t.kind) + ' · ' + statuses[t.status],
-          at: t.updatedAt,
-          summary: t.taskId,
-          link: '/work/tasks?id=' + encodeURIComponent(t.taskId),
-        })
-      }
-    })
-    // 已读状态是附加信息。查询失败仍允许打开通知，但不能把未知当作未读。
-    const ids = items.map(item => item.id)
-    let read: string[] | null = []
-    if (ids.length) {
-      try {
-        const result = await governanceJson<unknown>(root + '/read', ctx, 'POST', ids)
-        read = validReceipt(result, ids) ? result : null
-      } catch {
-        read = null
-      }
-    }
-    // 只统计当前身份实际请求的来源，来源可能在部分写入后失败。
-    const unavailable = loaded === 0 && items.length === 0
-    return { items, issues, modelCoverage, read: unavailable ? null : read, unavailable }
+    if (review) await part('预算复核', async () =>
+      reviewNotices(checkedReviews(await rows<Review>(root + '/departments/pending', ctx))))
+    if (can('role-admin') || can('usage.read')) await part('模型告警', async () =>
+      modelNotices(await rows<ModelHealth>(root + '/summary?group=model&days=1', ctx)))
+    if (can('approve')) await part('待办', async () => approvalNotices(await listApprovals(ctx)))
+    await part('审批结果', async () => flowNotices(await listFlows(ctx)))
+    await part('任务', async () => jobNotices(await listJobs(ctx)))
+    // 全量刷新开始后完成的操作优先。被中止的上一轮不能取走新身份的变更。
+    if (!ctx.signal?.aborted) pending.splice(0).forEach(update => update(parts))
+    return parts
   })
-  function validReceipt(result: unknown, ids: string[]): result is string[] {
-    return Array.isArray(result) && result.every(id => ids.includes(id))
+  const groups = computed(() => source.data.value && ordered(source.data.value))
+  const items = computed(() => groups.value?.flatMap(group => group.items) ?? [])
+  const marks = useRead(async ctx => {
+    // 已读状态独立于业务来源，查询失败仍可查看通知。每批遵循服务端的 200 条上限。
+    const ids = items.value.map(item => item.id)
+    const found: string[] = []
+    for (let start = 0; start < ids.length; start += 200) {
+      const batch = ids.slice(start, start + 200)
+      const result = await governanceJson<unknown>(root + '/read', ctx, 'POST', batch)
+      if (ctx.signal?.aborted || !validReceipt(result, batch)) return null
+      found.push(...result)
+    }
+    return found
+  }, false)
+  let reading: Promise<void> | undefined
+  watch(source.data, (parts, previous) => {
+    if (!parts || !items.value.length) {
+      reading = undefined
+      marks.reset()
+      if (parts) marks.data.value = []
+      return
+    }
+    // 只有移除事项或更新摘要时，现有已读状态仍有效。新增编号（包括新的汇总数）须核对。
+    const known = new Set(previous && ordered(previous).flatMap(group => group.items.map(item => item.id)))
+    if (!previous || items.value.some(item => !known.has(item.id))) reading = marks.load()
+  }, { flush: 'sync' })
+  const busy = computed(() => source.busy.value || marks.busy.value)
+  const live = computed(() => {
+    if (!groups.value || marks.busy.value) return
+    const issues = groups.value.flatMap(group => group.issue ? [group.issue] : [])
+    const unavailable = issues.length === groups.value.length
+    const modelCoverage = source.data.value?.get('模型告警')?.coverage
+    return { items: items.value, issues, modelCoverage, read: unavailable ? null : marks.data.value ?? null, unavailable }
+  })
+  // 后台更新跨越业务来源和已读标记两次读取。完整保留同一身份的上一帧，避免中间结果清空列表或改变筛选。
+  const snapshot = shallowRef<typeof live.value>()
+  const data = computed(() => snapshot.value ?? live.value)
+
+  function apply(update: Update) {
+    if (source.busy.value || saving.value) {
+      pending.push(update)
+    } else if (source.data.value) {
+      const next = new Map(source.data.value)
+      update(next)
+      source.data.value = next
+    }
+  }
+
+  function updates() {
+    const current = version
+    function sync(update: Update) {
+      if (version === current && session.hasCredential) apply(update)
+    }
+    return {
+      // 管理员查别人或其他部门时，不能把查询对象的用量放进自己的通知。
+      quota(q: Quota, own: boolean) {
+        sync(parts => {
+          const owner = parts.get('配额')?.owner
+          if (owner ? owner === q.user : own) parts.set('配额', quotaNotices(q))
+        })
+      },
+      department(dept: Budget, own: boolean) {
+        sync(parts => {
+          if (own || parts.get('部门配额')?.owner === dept.department) {
+            parts.set('部门配额', departmentNotices(dept))
+          }
+          if (!dept.admin) parts.delete('预算复核')
+        })
+      },
+      reviews(queue: Review[]) {
+        if (can('role-admin')) sync(parts => parts.set('预算复核', reviewNotices(queue)))
+      },
+      approvals(tasks: Approval[]) {
+        if (can('approve')) sync(parts => parts.set('待办', approvalNotices(tasks)))
+      },
+      completed(id: string) {
+        sync(parts => {
+          const group = parts.get('待办')
+          if (group) parts.set('待办', { ...group, items: group.items.filter(item => item.id !== 'approve:' + id) })
+        })
+      },
+      flows(records: FlowRecord[]) {
+        sync(parts => parts.set('审批结果', flowNotices(records)))
+      },
+      jobs(jobs: Job[]) {
+        sync(parts => parts.set('任务', jobNotices(jobs)))
+      },
+    }
   }
   const readKnown = computed(() => data.value?.read != null)
   const isRead = (id: string) => data.value?.read?.includes(id) === true
@@ -188,7 +185,8 @@ function createFeed() {
   }
   async function mark(ids: string[]) {
     const current = data.value
-    if (busy.value || saving.value || !ids.length || !current?.read) return
+    if (busy.value || saving.value || !ids.length || !current?.read ||
+      !validReceipt(ids, current.items.map(item => item.id))) return
     const { signal } = request.fresh()
     saving.value = true
     msg.value = ''
@@ -204,20 +202,38 @@ function createFeed() {
         throw new Error('已读回执与提交的通知不一致。')
       }
       // 下一次刷新以服务端返回的有效期和当前账号标记为准。
-      data.value = { ...current, read: [...new Set([...current.read, ...saved])] }
+      marks.data.value = [...new Set([...current.read, ...saved])]
     } catch (e) {
       if (!signal.aborted && data.value === current) {
         msg.value = '无法确认本次已读标记，请刷新后核对。' + humanizeError(e)
-        data.value = { ...current, read: null }
+        marks.data.value = null
       }
     } finally {
-      if (!signal.aborted) saving.value = false
+      if (!signal.aborted) {
+        saving.value = false
+        if (pending.length) apply(parts => pending.splice(0).forEach(update => update(parts)))
+      }
     }
   }
+  async function refresh(background: boolean) {
+    if (saving.value) return
+    const previous = background ? live.value : undefined
+    snapshot.value = previous
+    try {
+      await source.load()
+      // 恢复位置和焦点前，须等这一轮已读状态确认。
+      await reading
+    } finally {
+      if (snapshot.value === previous) snapshot.value = undefined
+    }
+  }
+  const load = () => refresh(false)
   const scope = useKnowledgeScope()
   watch(
     scope,
     () => {
+      version++
+      pending.length = 0
       request.abort()
       msg.value = ''
       saving.value = false
@@ -227,7 +243,7 @@ function createFeed() {
   )
   let timer: ReturnType<typeof setInterval>
   function refreshVisible() {
-    if (session.hasCredential && !document.hidden && !busy.value && !saving.value) void backgroundLoad()
+    if (session.hasCredential && !document.hidden && !busy.value && !saving.value) void refresh(true)
   }
   onMounted(() => {
     timer = setInterval(refreshVisible, 60000)
@@ -242,5 +258,5 @@ function createFeed() {
     if (loading) msg.value = ''
   }, { flush: 'sync' })
   const remaining = computed(() => readKnown.value ? data.value!.items.filter(i => !isRead(i.id)) : [])
-  return { busy, error, data, load, readKnown, isRead, attention, action, mark, saving, msg, remaining }
+  return { busy, error: source.error, data, load, updates, readKnown, isRead, attention, action, mark, saving, msg, remaining }
 }

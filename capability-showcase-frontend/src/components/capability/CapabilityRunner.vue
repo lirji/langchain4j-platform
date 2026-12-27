@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, toRef, watch } from 'vue'
+import { executionShortcut } from '../../utils/executionShortcut'
+import { computed, nextTick, onMounted, ref, toRef, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import type { Capability, ParamSpec } from '../../types/catalog'
 import type { FormValues } from '../../utils/validation'
 import { requestUuid } from '../../utils/requestUuid'
@@ -21,7 +23,8 @@ import CopyButton from '../common/CopyButton.vue'
 
 import { useModuleDirectory } from '../../modules/_shared/moduleDirectory'
 import WorkflowTask from '../../modules/workflow/WorkflowTask.vue'
-import { flowReceipt, useRefundStore, type FlowReceipt } from '../../modules/workflow/refund'
+import { flowReceipt, refundReceipt, type RefundReceipt, useRefundStore } from '../../modules/workflow/refund'
+import { recordLink } from '../../modules/work/flowHistory'
 import { governanceJson } from '../../api/governanceTransport'
 import { buildJsonBody } from '../../api/client'
 import { useAbortable } from '../../composables/useAbortable'
@@ -30,35 +33,61 @@ import { ApiError } from '../../api/errors'
 import { deleteAction, useDeleteConfirmation } from '../../composables/useDeleteConfirmation'
 import {useConfirmation} from '../../modules/work/confirmation'
 const ask=useConfirmation()
-const props = defineProps<{ cap: Capability; taskId?: string; compact?: boolean; workflowTask?: boolean }>()
+const props = defineProps<{ cap: Capability; taskId?: string; workflowTask?: boolean; compact?: boolean; settledRefundId?: string }>()
 const refund = useRefundStore()
 const lookup = useAbortable()
 const receiptNote = ref('')
-const verified = ref<FlowReceipt>()
+const receipt = ref<RefundReceipt | null>(null)
+const receiptPanel = ref<HTMLElement>()
+const checkButton = ref<HTMLButtonElement>()
+const receiptState = computed(() => {
+  if (refund.pending) return '申请结果待确认'
+  if (receipt.value && (receipt.value.status === 'COMPLETED' || receipt.value.instanceId === props.settledRefundId)) return '申请已办结'
+  if (receipt.value?.taskId) return '申请已受理，等待审批'
+  return '已确认原申请'
+})
+
+// 表单可能高于手机可视区。焦点只跟随原操作，用户已转去编辑其他内容时不抢回。
+async function revealReceipt(trigger: Element | null) {
+  await nextTick()
+  const panel = receiptPanel.value
+  const active = document.activeElement
+  if (!panel || (active && active !== trigger && active !== document.body)) return
+  const target = checkButton.value ?? panel.querySelector('a') ?? panel
+  target.focus({ preventScroll: true })
+  const rect = panel.getBoundingClientRect()
+  const frame = panel.closest('main')?.getBoundingClientRect()
+  if (rect.top < (frame?.top ?? 0) || rect.bottom > (frame?.bottom ?? innerHeight)) {
+    scrollIntoMain(panel, { behavior: 'auto' })
+  }
+}
 const checking = ref(false)
 const isRefund = computed(() => props.cap.id === 'workflow.refund.start')
 async function checkReceipt() {
   const original = refund.pending
   if (!original || checking.value || !session.hasCredential || run.running.value) return
   const { signal } = lookup.fresh()
+  const trigger = document.activeElement
   checking.value = true
+  receiptNote.value = ''
   try {
-    const data = await governanceJson<{ instanceId: string }>('/workflow/refund/receipt',
+    const data = await governanceJson<unknown>('/workflow/refund/receipt',
       session.runContext(signal), 'POST', buildJsonBody(props.cap.params, original))
     if (signal.aborted || original !== refund.pending) return
-    const receipt = flowReceipt(data)
-    if (!receipt) throw new Error()
-    verified.value = receipt
-    receiptNote.value = '已确认原申请，流程实例 ' + data.instanceId
+    const found = refundReceipt(data, true)
+    if (!found) throw new Error()
+    receipt.value = found
     refund.pending = null
     run.reset()
-    emit('result', { cap: props.cap, data, status: 200 })
+    emit('result', { cap: props.cap, data: found, status: 200 })
   } catch (e) {
+    if (signal.aborted || original !== refund.pending) return
     receiptNote.value = e instanceof ApiError && e.status === 409
       ? '原申请参数不符，请联系管理员核对。' : '暂未确认原申请，请稍后再次核对，避免重复发起。'
   } finally {
     checking.value = false
   }
+  await revealReceipt(trigger)
 }
 const emit = defineEmits<{ busy: [running: boolean]; result: [payload: { cap: Capability; data: unknown; status: number | null }] }>()
 
@@ -187,7 +216,7 @@ watch(
       traceId: run.traceId.value,
       at: Date.now(),
       params: recordSnapshot,
-      ok: phase === 'done' || (phase === 'success' && (!isRefund.value || !!flowReceipt(run.result.value?.data))),
+      ok: phase === 'done' || (phase === 'success' && (!isRefund.value || !!refundReceipt(run.result.value?.data))),
     })
   },
 )
@@ -201,6 +230,7 @@ async function execute(): Promise<void> {
   if (verifying.value || run.running.value || !gate.value.allowed || (isRefund.value && refund.pending)) return
   const errs = formRef.value?.validate() ?? {}
   if (Object.keys(errs).length > 0) return
+  const trigger = document.activeElement
   const original = values.value
   const capId = props.cap.id
   let expectedTenant: string | undefined
@@ -215,6 +245,7 @@ async function execute(): Promise<void> {
   if(props.cap.id!==capId||!gate.value.allowed||run.running.value)return
   if (isRefund.value) {
     receiptNote.value = ''
+    receipt.value = null
     if (!String(recordSnapshot.dedupeId ?? '').trim()) {
       recordSnapshot.dedupeId = requestUuid()
       // 同一表单再次提交沿用原标识，避免成功响应后连点产生第二笔申请。
@@ -222,24 +253,25 @@ async function execute(): Promise<void> {
     }
     refund.pending = recordSnapshot
   }
-  verified.value = undefined
   const attempt = refund.pending
   pendingRecord = true
   const result = run.run(recordSnapshot, { confirmed: confirmed.value, expectedTenant })
   confirmed.value = false
   await result
-  if (isRefund.value && attempt === refund.pending) {
+  if (isRefund.value) {
+    if (attempt !== refund.pending) return
+    // HTTP 成功但回执缺失时仍锁定原申请，避免开放第二次写入。
     if (run.phase.value === 'success') {
-      verified.value = flowReceipt(run.result.value?.data)
-      if (!verified.value) {
-        receiptNote.value = '未收到有效流程回执。请先核对原申请，避免重复提交。'
-        return
-      }
-      refund.pending = null
-    } else if ([400, 401, 403, 422, 429].includes(run.httpStatus.value ?? 0)) refund.pending = null
+      receipt.value = refundReceipt(run.result.value?.data)
+      if (!receipt.value) receiptNote.value = '返回的流程编号或状态不完整，请核对原申请回执。'
+    }
+    if (receipt.value || [400, 401, 403, 422, 429].includes(run.httpStatus.value ?? 0)) refund.pending = null
+    if (refund.pending || receipt.value) {
+      await revealReceipt(trigger)
+      if (!receipt.value) return
+    }
   }
-  // 手机档单列堆叠：响应区在表单下方屏外，执行返回（SSE 为流开始）后自动滚过去。
-  if (isPhone.value && !props.workflowTask) scrollResponseIntoView()
+  if (isPhone.value && !props.workflowTask && !receipt.value) scrollResponseIntoView()
   if (run.phase.value === 'success' && run.result.value) {
     emit('result', {
       cap: props.cap,
@@ -259,39 +291,36 @@ onMounted(() => {
 })
 
 async function releaseReceipt() {
-  const pending=refund.pending
-  if (!(await ask('原申请可能已经生效。确认已人工核实并结束本次核对？'))||refund.pending!==pending) return
+  const pending = refund.pending
+  if (!pending || checking.value) return
+  if (!(await ask('原申请可能已经生效。确认已人工核实，结束核对并清空当前表单？')) ||
+      refund.pending !== pending || checking.value) return
   refund.pending = null
   resetWorkflow()
 }
 function resetWorkflow() {
   run.reset()
-  verified.value = undefined
   receiptNote.value = ''
   values.value = {}
+  receipt.value = null
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  if (e.isComposing || e.repeat || e.defaultPrevented) return
-  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-    e.preventDefault()
-    if (!run.running.value && gate.value.allowed) void execute()
-  } else if (e.key === 'Escape' && run.running.value) {
-    e.preventDefault()
-    run.abort()
-  }
+  const action = executionShortcut(e, run.running.value)
+  if (action === 'run') void execute()
+  if (action === 'stop') run.abort()
 }
 </script>
 
 <template>
   <WorkflowTask v-if="workflowTask" v-model="values" :cap="cap" :gate="gate" :run="run"
-    :verified="verified" :checking="checking" :receipt-note="receiptNote"
+    :verified="receipt" :settled-refund-id="settledRefundId" :checking="checking" :receipt-note="receiptNote"
     @submit="execute" @check="checkReceipt" @release="releaseReceipt" @reset="resetWorkflow">
     <template #technical>
       <CapabilityHeader :cap="cap" />
       <CopyButton :text="curlText" compact />
       <pre class="runner__curl-code">{{ curlText }}</pre>
-      <ResponseViewer v-if="run.phase.value !== 'idle' && (run.phase.value !== 'success' || verified ||
+      <ResponseViewer v-if="run.phase.value !== 'idle' && (run.phase.value !== 'success' || receipt ||
         (!isRefund && flowReceipt(run.result.value?.data, String(values.instanceId))))" :phase="run.phase.value"
         :data="run.result.value?.data" :text="run.result.value?.text" :http-status="run.httpStatus.value"
         :trace-id="run.traceId.value" :elapsed-ms="run.elapsedMs.value" :error="run.errorMessage.value" />
@@ -309,15 +338,37 @@ function onKeydown(e: KeyboardEvent): void {
         </p>
         <DynamicForm ref="formRef" v-model="values" :params="cap.params" :id-prefix="cap.id" />
 
-        <div v-if="isRefund" role="status">
-          <p>留空时自动生成幂等 ID。核实上一笔结果后，清空 ID 可发起新申请。</p>
-          <template v-if="refund.pending && !run.running.value">
-            <p>申请结果待确认 · {{ refund.pending.dedupeId }}。核对使用原始内容，修改表单不会改变原申请。</p>
-            <button type="button" class="btn btn--primary" :disabled="checking || !session.hasCredential" @click="checkReceipt">核对原申请回执</button>
-            <button type="button" class="btn btn--ghost" :disabled="checking" @click="releaseReceipt">结束核对</button>
-          </template>
-          <p v-if="receiptNote">{{ receiptNote }}</p>
-        </div>
+        <template v-if="isRefund">
+          <p class="refund-hint">幂等 ID 留空时会自动生成。确认上一笔结果后，清空 ID 可发起新申请。</p>
+          <div
+            v-if="!run.running.value && (refund.pending || receipt)"
+            ref="receiptPanel"
+            class="refund-receipt"
+            :class="{ 'refund-receipt--pending': refund.pending }"
+            tabindex="-1"
+          >
+            <strong role="status">{{ receiptState }}</strong>
+            <template v-if="refund.pending">
+              <p>幂等 ID · <code>{{ refund.pending.dedupeId }}</code></p>
+              <p>核对时使用原申请内容，当前修改不会提交。</p>
+              <p v-if="receiptNote" role="alert">{{ receiptNote }}</p>
+              <div class="refund-receipt__actions">
+                <button
+                  ref="checkButton"
+                  type="button"
+                  class="btn btn--primary"
+                  :disabled="checking || !session.hasCredential"
+                  @click="checkReceipt"
+                >{{ checking ? '正在核对…' : '核对原申请回执' }}</button>
+                <button type="button" class="btn btn--ghost" :disabled="checking" @click="releaseReceipt">结束核对</button>
+              </div>
+            </template>
+            <template v-else-if="receipt">
+              <p>流程 {{ receipt.instanceId }}<template v-if="receipt.deduplicated"> · 已匹配原申请</template></p>
+              <RouterLink :to="recordLink(receipt.instanceId)">查看流程记录 →</RouterLink>
+            </template>
+          </div>
+        </template>
         <div class="runner__actions">
           <template v-if="run.running.value">
             <button type="button" class="btn btn--danger" @click="run.abort()">停止 (Esc)</button>
@@ -486,6 +537,47 @@ function onKeydown(e: KeyboardEvent): void {
   letter-spacing: 0.08em;
   color: var(--text-subtle);
   margin-bottom: var(--space-3);
+}
+.refund-hint {
+  margin-top: var(--space-3);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.refund-receipt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  margin-block: var(--space-3);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+  overflow-wrap: anywhere;
+}
+.refund-receipt--pending {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+}
+.refund-receipt p {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.refund-receipt code {
+  font-family: var(--font-mono);
+  white-space: normal;
+}
+.refund-receipt [role='alert'] {
+  color: var(--danger);
+}
+.refund-receipt a {
+  color: var(--primary);
+  font-weight: 600;
+}
+.refund-receipt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 .runner__actions {
   display: flex;

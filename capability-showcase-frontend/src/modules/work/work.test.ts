@@ -1,7 +1,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buttonByText, cleanup, jsonResponse, setupCatalog } from '../../test/interactionHarness'
+import { buttonByText, cleanup, jsonResponse, RouterLinkStub, setupCatalog } from '../../test/interactionHarness'
 import { useSessionStore } from '../../stores/session'
 import { useRefundStore } from '../workflow/refund'
 import Tasks from './Tasks.vue'
@@ -105,9 +105,12 @@ describe('业务工作台', () => {
   it('退款响应未知只查询原始回执，核对失败不允许重复发起', async () => {
     const send = vi.fn().mockRejectedValueOnce(new Error('网络中断'))
       .mockResolvedValueOnce(jsonResponse({}, 404))
-      .mockResolvedValueOnce(jsonResponse({ instanceId: 'flow-1', status: 'WAITING_APPROVAL' }))
+      .mockResolvedValueOnce(jsonResponse({ instanceId: 'flow-1' }))
     vi.stubGlobal('fetch', send)
-    const wrapper = mount(CapabilityRunner, { props: { cap: capability('workflow.refund.start') } })
+    const wrapper = mount(CapabilityRunner, {
+      props: { cap: capability('workflow.refund.start') },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
     await buttonByText(wrapper, '执行').trigger('click')
     await flushPromises()
     const original = JSON.parse(send.mock.calls[0][1].body)
