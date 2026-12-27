@@ -472,14 +472,76 @@ function segmentsFor(text: string): { text: string; hit: boolean }[] {
   return highlightSegments(text, submittedQuery.value)
 }
 
-import {submitFeedback} from '../../api/knowledgeOperations'
-import {requestUuid} from '../../utils/requestUuid'
-const collectMiss=ref(false),missNote=ref('')
+import { submitFeedback } from '../../api/knowledgeOperations'
+import { requestUuid } from '../../utils/requestUuid'
+
+type MissReceipt = {
+  question: string
+  key: string
+  state: 'sending' | 'unknown' | 'sent'
+  error?: string
+}
+const collectMiss = ref(false)
+const missNote = ref('')
+const feedbackScope = useAbortable()
+const receipts = ref(new Map<string, MissReceipt>())
+const currentFeedback = ref('')
+const retriedFeedback = ref('')
+const visibleReceipts = computed(() =>
+  [...receipts.value.values()].filter((entry) =>
+    entry.state !== 'sent' || entry.question === currentFeedback.value || entry.question === retriedFeedback.value,
+  ),
+)
+
+// 写入与检索独立。仅切换身份或卸载时取消在途反馈，重试复用原编号和问题。
+async function sendMiss(entry: MissReceipt, retry = false) {
+  if (entry.state !== 'unknown') return
+  if (retry) retriedFeedback.value = entry.question
+  entry.state = 'sending'
+  const { signal } = feedbackScope.controller.value ?? feedbackScope.fresh()
+  try {
+    await submitFeedback({
+      question: entry.question,
+      reason: 'NO_ANSWER',
+      comment: '知识检索未命中',
+      documentId: null,
+      idempotencyKey: entry.key,
+    }, session.runContext(signal))
+    if (signal.aborted) return
+    entry.state = 'sent'
+    // 只在当前页面记住最近的成功提交，未确认的记录仍可单独核对。
+    const sent = [...receipts.value.values()].filter((item) => item.state === 'sent')
+    if (sent.length > 20) {
+      const oldest = sent.find((item) =>
+        item !== entry && item.question !== currentFeedback.value && item.question !== retriedFeedback.value,
+      )
+      if (oldest) receipts.value.delete(oldest.question)
+    }
+  } catch (e) {
+    if (signal.aborted) return
+    entry.state = 'unknown'
+    entry.error = humanizeError(e)
+  }
+}
+
+function recordMiss(question: string) {
+  if (question.length > 2000) {
+    missNote.value = '问题超出反馈长度限制，请手动摘录。'
+    return
+  }
+  currentFeedback.value = question
+  if (receipts.value.has(question)) return
+  receipts.value.set(question, { question, key: requestUuid(), state: 'unknown' })
+  void sendMiss(receipts.value.get(question)!)
+}
+
 async function runSearch(): Promise<void> {
   if (!canSearch.value) return
   const trimmed = query.value.trim()
-  const collect=collectMiss.value
-  missNote.value=''
+  const collect = collectMiss.value
+  currentFeedback.value = ''
+  retriedFeedback.value = ''
+  missNote.value = ''
   submittedQuery.value = trimmed
   submittedOptions.value = optionSummary.value
   searched.value = false
@@ -501,13 +563,7 @@ async function runSearch(): Promise<void> {
     return
   }
   searchResult.value = data ?? null
-  if(collect && hits.value?.length===0){
-    if(trimmed.length>2000){missNote.value='问题超出反馈长度限制，请手动摘录。';return}
-    try{
-      await submitFeedback({question:trimmed,reason:'NO_ANSWER',comment:'知识检索未命中',documentId:null,idempotencyKey:requestUuid()},session.runContext(controller.signal))
-      if(!controller.signal.aborted)missNote.value='未命中问题已发送到知识运营收件箱。'
-    }catch(e){if(!controller.signal.aborted)missNote.value='反馈回执未确认，请核对收件箱。'+humanizeError(e)}
-  }
+  if (collect && hits.value?.length === 0) recordMiss(trimmed)
 }
 
 function cancelSearch(): void {
@@ -525,7 +581,12 @@ const ingestScopeHint = computed(() => {
   return scopes.length ? scopes.join(' / ') : 'ingest'
 })
 watch(identity, () => {
-  collectMiss.value=false;missNote.value=''
+  feedbackScope.abort()
+  receipts.value.clear()
+  currentFeedback.value = ''
+  retriedFeedback.value = ''
+  collectMiss.value = false
+  missNote.value = ''
   configAbort.abort(); docsAbort.abort(); detailAbort.abort(); deleteAbort.abort(); searchAbort.abort()
   docsSeq += 1; detailSeq += 1
   ragConfig.value = null; docs.value = []; docsLoaded.value = false; docsBusy.value = false
@@ -837,8 +898,10 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
             <p v-if="topKError" class="rag__field-err" role="alert">{{ topKError }}</p>
             <p v-if="minScoreError" class="rag__field-err" role="alert">{{ minScoreError }}</p>
 
-            <label><input type="checkbox" v-model="collectMiss" :disabled="searchBusy"/>无命中时自动将本次问题发给租户知识运营人员，请勿填写敏感信息</label>
-            <p v-if="missNote" role="status">{{missNote}}</p>
+            <label>
+              <input type="checkbox" v-model="collectMiss" :disabled="searchBusy" />
+              开启后，检索无命中时自动将问题发给租户知识运营人员，请勿填写敏感信息。
+            </label>
             <div class="rag__search-actions">
               <button
                 v-if="searchBusy"
@@ -910,6 +973,22 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
               title="尚未检索"
               description="输入查询并点击「检索」。"
             />
+            <p v-if="missNote" role="status">{{ missNote }}</p>
+            <div v-for="entry in visibleReceipts" :key="entry.key" class="rag__receipt">
+              <strong>{{ currentFeedback === entry.question ? '本次问题反馈' : '此前问题反馈' }} · {{ entry.question }}</strong>
+              <span v-if="entry.state === 'sending'" role="status">正在提交未命中反馈…</span>
+              <span v-else-if="entry.state === 'sent'" role="status">已发送到知识运营收件箱。</span>
+              <template v-else>
+                <span role="alert">反馈回执未确认。{{ entry.error }}</span>
+                <span>重试沿用原提交编号，不会重新检索。</span>
+                <button
+                  type="button"
+                  class="btn btn--ghost"
+                  :aria-label="'仅重试反馈 · ' + entry.question"
+                  @click="sendMiss(entry, true)"
+                >仅重试反馈</button>
+              </template>
+            </div>
           </div>
         </WorkbenchSection>
       </div>
@@ -1227,6 +1306,18 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
   .rag__params {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.rag__receipt {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.rag__receipt [role="alert"] {
+  color: var(--danger);
 }
 .rag__search-actions {
   display: flex;

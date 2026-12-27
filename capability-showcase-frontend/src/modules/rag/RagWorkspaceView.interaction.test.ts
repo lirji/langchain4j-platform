@@ -1,5 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSessionStore } from '../../stores/session'
 import RagWorkspaceView from './RagWorkspaceView.vue'
 import CapabilityRunner from '../../components/capability/CapabilityRunner.vue'
 import {
@@ -106,6 +107,84 @@ describe('RagWorkspaceView interaction', () => {
     expect(wrapper.findAll('.rag__id').map((n) => n.text()).slice(-2)).toEqual(['high', 'low'])
     expect(wrapper.findAll('.rag__vis').some((n) => n.text() === '共享')).toBe(true)
     expect(wrapper.findAll('.rag__mark').map((n) => n.text())).toContain('退款')
+    wrapper.unmount()
+  })
+
+  it('新检索不中断旧反馈，重试按原问题与编号发送，不重跑检索', async () => {
+    const pending = deferred<Response>()
+    const writes: { question: string; idempotencyKey: string }[] = []
+    const searches: string[] = []
+    let signal: AbortSignal | undefined
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url === '/rag/config') return jsonResponse(config())
+      const input = JSON.parse(String(init.body))
+      if (url === '/rag/query') {
+        searches.push(input.query)
+        return jsonResponse({ hits: input.query === '订单' ? [{ text: '订单明细' }] : [] })
+      }
+      writes.push(input)
+      if (writes.length === 1) {
+        signal = init.signal!
+        return pending.promise
+      }
+      return jsonResponse({ id: 'receipt', input })
+    })
+    const wrapper = mount(RagWorkspaceView, { props: { moduleId: 'rag', capId: 'rag.query' }, ...opts })
+    await settle()
+    const search = async (q: string) => {
+      await wrapper.get('[aria-label="检索查询"]').setValue(q)
+      await wrapper.get('.rag__search-actions button').trigger('click')
+      await settle()
+    }
+    await wrapper.get('label:has(input[type="checkbox"]) input[type="checkbox"]').setValue(true)
+    await search('退款')
+    await search(' 退款 ')
+    expect(writes).toHaveLength(1)
+    await search('订单')
+    expect(signal?.aborted).toBe(false)
+    expect(wrapper.get('.rag__snapshot').text()).toContain('订单')
+    pending.resolve(jsonResponse({}, 503))
+    await settle()
+    expect(wrapper.get('.rag__receipt').text()).toContain('此前问题反馈 · 退款')
+    await buttonByText(wrapper, '仅重试反馈').trigger('click')
+    await settle()
+    expect(searches).toEqual(['退款', '退款', '订单'])
+    expect(writes).toHaveLength(2)
+    expect(writes[1]).toEqual(writes[0])
+    expect(writes[1].question).toBe('退款')
+    expect(wrapper.get('.rag__snapshot').text()).not.toContain('退款')
+    await search(' 退款 ')
+    expect(writes).toHaveLength(2)
+    expect(wrapper.text()).toContain('已发送到知识运营收件箱')
+    await search('换货')
+    expect(writes[2].idempotencyKey).not.toBe(writes[0].idempotencyKey)
+    wrapper.unmount()
+  })
+
+  it('切换凭据取消在途反馈，旧回执不会出现在新身份下', async () => {
+    const pending = deferred<Response>()
+    let signal: AbortSignal | undefined
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url === '/rag/config') return jsonResponse(config())
+      if (url === '/rag/query') return jsonResponse({ hits: [] })
+      signal = init.signal!
+      return pending.promise
+    })
+    const wrapper = mount(RagWorkspaceView, { props: { moduleId: 'rag', capId: 'rag.query' }, ...opts })
+    await settle()
+    const checkbox = wrapper.get('input[type="checkbox"]')
+    await checkbox.setValue(true)
+    await wrapper.get('[aria-label="检索查询"]').setValue('上一身份问题')
+    await wrapper.get('.rag__search-actions button').trigger('click')
+    await settle()
+    expect(wrapper.get('.rag__receipt').text()).toContain('正在提交')
+    useSessionStore().setApiKey('another-test-key')
+    expect(signal?.aborted).toBe(true)
+    pending.resolve(jsonResponse({}, 503))
+    await settle()
+    expect(wrapper.find('.rag__receipt').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('上一身份问题')
+    expect((checkbox.element as HTMLInputElement).checked).toBe(false)
     wrapper.unmount()
   })
 
