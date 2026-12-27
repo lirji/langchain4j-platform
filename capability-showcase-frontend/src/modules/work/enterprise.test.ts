@@ -1,3 +1,4 @@
+import { mountRoutePage } from '../../test/routeHarness'
 import { mount, flushPromises } from '@vue/test-utils'
 import { beforeEach, afterEach, vi, it, expect } from 'vitest'
 import {
@@ -528,7 +529,7 @@ it('成员角色冲突后保留增删与他人新授权，仅在重读确认后�
       return jsonResponse([{ name: 'reader' }, { name: 'reviewer' }, { name: 'auditor' }])
     }),
   )
-  const view = mount(Access, { global })
+  const view = await mountRoutePage(Access)
   await flushPromises()
   await buttonByText(view, '成员').trigger('click')
   await flushPromises()
@@ -563,9 +564,9 @@ it('缺少审批权限时不查询待办、已办或管理目录，仍能看本�
   useAuthStore().user = { username: 'member', tenant: 'demo', scopes: ['chat'] }
   const fetch = vi.fn(async (_url: string) => jsonResponse([]))
   vi.stubGlobal('fetch', fetch)
-  const inbox = mount(WorkflowDeskView, { props: { moduleId: 'workflow', inboxOnly: true }, global })
+  const inbox = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow', inboxOnly: true } })
   const history = mount(History, { global })
-  const access = mount(Access, { global })
+  const access = await mountRoutePage(Access)
   await flushPromises()
   expect(inbox.text()).toContain('联系组织管理员')
   expect(access.text()).not.toContain('平台本地账号目录')
@@ -587,9 +588,9 @@ it('审批深链失效时不自动切换到其他待办，刷新失败移除过�
       .mockResolvedValueOnce(jsonResponse(tasks))
       .mockResolvedValueOnce(jsonResponse({}, 503)),
   )
-  const view = mount(WorkflowDeskView, {
-    props: { moduleId: 'workflow', inboxOnly: true, initialId: 'gone' },
-    global,
+  const view = await mountRoutePage(WorkflowDeskView, {
+    path: '/work/approvals?id=gone',
+    props: { moduleId: 'workflow', inboxOnly: true },
   })
   await flushPromises()
   expect(view.text()).toContain('已不在待办列表')
@@ -597,7 +598,7 @@ it('审批深链失效时不自动切换到其他待办，刷新失败移除过�
   await buttonByText(view, '刷新待办').trigger('click')
   await flushPromises()
   expect(view.find('.wf__detail-card').exists()).toBe(false)
-  await view.setProps({ initialId: 'B' })
+  await view.vm.$router.push('/work/approvals?id=B')
   await flushPromises()
   expect(view.get('.wf__detail-card').text()).toContain('申请二')
   await buttonByText(view, '刷新待办').trigger('click')
@@ -701,7 +702,7 @@ it('多笔待办先展示列表，返回后保留筛选和按任务隔离的意�
     { taskId: 'B', summary: '订单乙', assignee: 'alice' },
   ]
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse(tasks)))
-  const view = mount(WorkflowDeskView, { props: { moduleId: 'workflow', inboxOnly: true }, global })
+  const view = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow', inboxOnly: true } })
   await flushPromises()
   expect(view.find('textarea').exists()).toBe(false)
   await view.get('[aria-label="搜索待办"]').setValue('订单')
@@ -918,7 +919,7 @@ it.each([
         return jsonResponse([{ name: 'reader' }])
       }),
     )
-    const view = mount(Access, { global })
+    const view = await mountRoutePage(Access)
     await flushPromises()
     await buttonByText(view, title).trigger('click')
     await flushPromises()
@@ -948,7 +949,7 @@ it('角色矩阵只显示差异，单个角色提示补选，并能恢复全量�
       { name: 'reviewer', scopes: ['chat', 'approve'] },
     ])
   }))
-  const view = mount(Access, { global })
+  const view = await mountRoutePage(Access)
   await flushPromises()
   await buttonByText(view, '角色').trigger('click')
   await flushPromises()

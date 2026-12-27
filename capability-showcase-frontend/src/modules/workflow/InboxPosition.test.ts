@@ -1,6 +1,7 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { mountRoutePage } from '../../test/routeHarness'
+import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { buttonByText, cleanup, jsonResponse, RouterLinkStub, setupCatalog } from '../../test/interactionHarness'
+import { buttonByText, cleanup, jsonResponse, setupCatalog } from '../../test/interactionHarness'
 import WorkflowDeskView from './WorkflowDeskView.vue'
 
 const tasks = Array.from({ length: 24 }, (_, i) => ({ taskId: 'T-' + (i + 1), summary: '订单 ' + (i + 1) }))
@@ -14,10 +15,9 @@ afterEach(() => {
 async function openInbox(initialId?: string) {
   let response: unknown = tasks
   vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(response, response === null ? 503 : 200)))
-  const view = mount(WorkflowDeskView, {
+  const view = await mountRoutePage(WorkflowDeskView, {
     attachTo: document.body,
     props: { moduleId: 'workflow', inboxOnly: true, initialId },
-    global: { stubs: { RouterLink: RouterLinkStub } },
   })
   await flushPromises()
   async function refresh(data: unknown) {
@@ -129,9 +129,8 @@ it('审批回执已确认但重读仍有旧待办时，保留回执并暂停重�
     .mockResolvedValueOnce(jsonResponse([task]))
   vi.stubGlobal('fetch', fetch)
   vi.stubGlobal('confirm', () => true)
-  const view = mount(WorkflowDeskView, {
+  const view = await mountRoutePage(WorkflowDeskView, {
     props: { moduleId: 'workflow', inboxOnly: true, initialId: 'T-1' },
-    global: { stubs: { RouterLink: RouterLinkStub } },
   })
   await flushPromises()
   await buttonByText(view, '✓ 通过').trigger('click')
@@ -142,4 +141,26 @@ it('审批回执已确认但重读仍有旧待办时，保留回执并暂停重�
   expect(view.text()).not.toContain('✓ 通过')
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/workflow/tasks', '/workflow/tasks/T-1/complete', '/workflow/tasks'])
   view.unmount()
+})
+
+it('取消离开仍能继续审批，确认离开后撤销卸载提醒', async () => {
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+  vi.stubGlobal('confirm', confirm)
+  const { view } = await openInbox('T-22')
+  try {
+    const router = view.vm.$router
+    await view.get('.wf__comment-area').setValue('待核对')
+    const blocked = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    expect(blocked()).toBe(true)
+    await router.push('/other')
+    expect(router.currentRoute.value.path).toBe('/subject')
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('1 条审批意见'))
+    expect(view.get<HTMLTextAreaElement>('.wf__comment-area').element.value).toBe('待核对')
+    await router.push('/other')
+    await flushPromises()
+    expect(view.text()).toBe('目标页')
+    expect(blocked()).toBe(false)
+  } finally {
+    view.unmount()
+  }
 })

@@ -1,6 +1,7 @@
+import { mountRoutePage } from '../../test/routeHarness'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, it, expect, vi } from 'vitest'
-import { buttonByText, cleanup, jsonResponse, RouterLinkStub, setupCatalog } from '../../test/interactionHarness'
+import { buttonByText, cleanup, deferred, jsonResponse, RouterLinkStub, setupCatalog } from '../../test/interactionHarness'
 import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
 import Access from './Access.vue'
@@ -41,6 +42,51 @@ it('角色与用户组按权限清单识别间接管理权，不根据名称猜�
   expect(sameGrants([], [])).toBe(true)
 })
 
+it('授权写入中禁止跳离，冲突后取消放弃仍能看到筛选外变更', async () => {
+  const pending = deferred<Response>()
+  let writes = 0
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url === '/auth/me') return jsonResponse(admin)
+    if (url.includes('/users?')) return jsonResponse([member])
+    if (url.endsWith('/users/alice')) return jsonResponse(member)
+    if (url.endsWith('/effective-permissions')) {
+      return jsonResponse({ effectiveScopes: ['chat'], sources: { chat: ['role:reader'] } })
+    }
+    if (init.method === 'PUT') {
+      writes++
+      return pending.promise
+    }
+    return jsonResponse([{ name: 'ops', scopes: ['role-admin'] }, { name: 'reader', scopes: ['chat'] }])
+  })
+  const view = await mountRoutePage(Access)
+  try {
+    await flushPromises()
+    await click(view, '成员')
+    await view.get('[aria-label=选择目录记录]').setValue('alice')
+    await flushPromises()
+    await view.get('input[value=ops]').setValue(true)
+    await view.get('[aria-label=筛选授权选项]').setValue('reader')
+    await click(view, '确认更新')
+    const router = view.vm.$router
+    await router.push('/other')
+    expect(view.vm.$route.path).toBe('/subject')
+    expect(confirm).toHaveBeenCalledTimes(1)
+    pending.resolve(jsonResponse({}, 412))
+    await flushPromises()
+    expect(view.text()).toContain('记录已被修改')
+    confirm.mockReturnValueOnce(false)
+    await router.push('/other')
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('放弃 alice 未保存的修改'))
+    expect(view.vm.$route.path).toBe('/subject')
+    expect(view.text()).toContain('筛选外还有 1 项变更')
+    await router.push('/other')
+    expect(view.vm.$route.path).toBe('/other')
+    expect(writes).toBe(1)
+  } finally {
+    view.unmount()
+  }
+})
+
 it.each([
   ['空回执', null],
   ['其他账号', { username: 'bob' }],
@@ -64,7 +110,7 @@ it.each([
     }
     return jsonResponse([{ name: 'ops', scopes: ['role-admin'] }, { name: 'reader', scopes: ['chat'] }])
   })
-  const view = mount(Access, { global })
+  const view = await mountRoutePage(Access)
   await flushPromises()
   await click(view, '成员')
   await view.get('[aria-label=选择目录记录]').setValue('alice')
@@ -223,7 +269,7 @@ it('身份缺少权限或目录标识重复时不开放编辑，刷新有效身�
     if (url === '/auth/me') return jsonResponse(ok ? admin : { ...admin, scopes: 'role-admin' })
     return jsonResponse([member, { ...member, tenant: 'other' }])
   })
-  const view = mount(Access, { global })
+  const view = await mountRoutePage(Access)
   await flushPromises()
   expect(view.text()).toContain('身份或权限清单不完整')
   expect(view.find('nav').exists()).toBe(false)
@@ -245,7 +291,7 @@ it('重读时成员已转入其他租户，旧草稿不能套用新版本', asyn
     return jsonResponse([{ name: 'reader', scopes: ['chat'] }])
   })
   vi.stubGlobal('fetch', calls)
-  const view = mount(Access, { global })
+  const view = await mountRoutePage(Access)
   await flushPromises()
   await click(view, '成员')
   await view.get('[aria-label=选择目录记录]').setValue('alice')

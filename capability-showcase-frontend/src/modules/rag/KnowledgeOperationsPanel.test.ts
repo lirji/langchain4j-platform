@@ -1,8 +1,9 @@
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import KnowledgeOperationsPanel from './KnowledgeOperationsPanel.vue'
 import { buttonByText, cleanup, jsonResponse, setupCatalog } from '../../test/interactionHarness'
 import { useSessionStore } from '../../stores/session'
+const global = { stubs: { RouterLink: RouterLinkStub } }
 const row = { id: 'candidate-1', tenantId: 'tenant', documentId: 'doc-1', feedbackId: null, rollbackOf: null,
   draft: { title: '退款政策', content: '三天退款', category: null, checks: [{ question: '退款多久', requiredText: '三天' }] },
   status: 'APPROVED', version: 2, evaluation: null, probe: null, release: { documentVersion: 0, reviewer: 'editor', publisher: null, jobId: null }, createdBy: 'editor', updatedBy: 'editor', createdAt: 1, updatedAt: 1 }
@@ -14,7 +15,7 @@ describe('知识运营闭环', () => {
       .mockResolvedValueOnce(jsonResponse({ ...row, status: 'PUBLISHING', version: 4,
         release: { ...row.release, documentVersion: 1, publisher: 'editor', jobId: 'job-1' } }, 202))
     vi.stubGlobal('fetch', fetcher)
-    const view = mount(KnowledgeOperationsPanel)
+    const view = mount(KnowledgeOperationsPanel, { global })
     expect(fetcher).not.toHaveBeenCalled()
     await buttonByText(view, '查看修订候选').trigger('click'); await flushPromises()
     await buttonByText(view, '退款政策 · 已审核').trigger('click')
@@ -30,7 +31,7 @@ describe('知识运营闭环', () => {
       .mockResolvedValueOnce(jsonResponse({ code: 'conflict' }, 409))
       .mockResolvedValueOnce(jsonResponse({ ...row, version: 5 }))
     vi.stubGlobal('fetch', fetcher)
-    const view = mount(KnowledgeOperationsPanel)
+    const view = mount(KnowledgeOperationsPanel, { global })
     await buttonByText(view, '查看修订候选').trigger('click'); await flushPromises()
     await buttonByText(view, '退款政策 · 已审核').trigger('click')
     await buttonByText(view, '编辑草稿').trigger('click')
@@ -48,7 +49,7 @@ describe('知识运营闭环', () => {
     const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse(page))
       .mockResolvedValueOnce(jsonResponse([item(20, 'ai 使用')]))
     vi.stubGlobal('fetch', fetcher)
-    const view = mount(KnowledgeOperationsPanel)
+    const view = mount(KnowledgeOperationsPanel, { global })
     await buttonByText(view,'查看反馈收件箱').trigger('click')
     await flushPromises()
     await buttonByText(view,'下一页反馈').trigger('click')
@@ -65,7 +66,7 @@ describe('知识运营闭环', () => {
     const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ code: 'forbidden' }, 403))
       .mockImplementationOnce(() => new Promise<Response>(r => { resolve = r }))
     vi.stubGlobal('fetch', fetcher)
-    const view = mount(KnowledgeOperationsPanel)
+    const view = mount(KnowledgeOperationsPanel, { global })
     await buttonByText(view, '查看反馈收件箱').trigger('click'); await flushPromises()
     expect(view.text()).toContain('需要 ingest 权限')
     expect(view.text()).not.toContain('暂无记录')
@@ -78,7 +79,7 @@ describe('知识运营闭环', () => {
   it('网络失败重试反馈复用幂等键，变更输入生成新意图', async () => {
     const fetcher = vi.fn().mockRejectedValue(new TypeError('network'))
     vi.stubGlobal('fetch', fetcher)
-    const view = mount(KnowledgeOperationsPanel, { props: { query: '退款多久' } })
+    const view = mount(KnowledgeOperationsPanel, { global, props: { query: '退款多久' } })
     await buttonByText(view, '使用当前检索问题').trigger('click')
     const form = view.get('form[aria-label="检索反馈"]')
     await form.trigger('submit'); await flushPromises()

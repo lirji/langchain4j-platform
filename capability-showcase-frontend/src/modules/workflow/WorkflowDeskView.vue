@@ -3,7 +3,7 @@ import { vOptionList } from '../_shared/optionList'
 import { beijingTime } from '../../utils/beijingTime'
 import PageHeading from "../_shared/PageHeading.vue"
 import Drawer from '../work/Drawer.vue'
-import {onBeforeRouteLeave} from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import {usePendingChanges,useConfirmation} from '../work/confirmation'
 const ask=useConfirmation()
 import { usePageSize } from '../work/preferences'
@@ -191,10 +191,13 @@ function stillListed(item: StartedItem) {
 }
 const processing = computed(() => !!busyKey.value && busyKey.value !== 'list')
 usePendingChanges(() => !!drafts.value.length || processing.value)
-onBeforeRouteLeave(() => {
+function confirmLeaving() {
   if (processing.value) return ask('审批操作正在处理，离开后请求仍可能生效。确认离开？')
   return !drafts.value.length || ask('还有 ' + drafts.value.length + ' 条审批意见未提交，离开后将丢失。确认离开？')
-})
+}
+onBeforeRouteLeave(confirmLeaving)
+// /m/:moduleId 共用同一路由记录。切换业务模块会卸载审批工作台，仅改变查询条件则保留意见。
+onBeforeRouteUpdate((to, from) => to.params.moduleId === from.params.moduleId || confirmLeaving())
 function clearFilters() {
   search.value = ''
   unclaimed.value = false

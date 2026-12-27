@@ -1,13 +1,13 @@
+import { mountRoutePage } from '../../test/routeHarness'
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CapabilityRunner from '../../components/capability/CapabilityRunner.vue'
 import WorkflowDeskView from './WorkflowDeskView.vue'
-import { buttonByText, capability, cleanup, jsonResponse, RouterLinkStub, setupCatalog } from '../../test/interactionHarness'
+import { buttonByText, capability, cleanup, deferred, jsonResponse, setupCatalog } from '../../test/interactionHarness'
 
 /**
  * Workflow 审批工作台交互测试：发起串联、待办主从、认领/取消认领/通过/驳回、boolean false 保留。
  * 一次性调用走 vi.stubGlobal('fetch') 顺序 mock（模块级 mock api/client 存在 importActual 双实例问题）。
- * 疑似 bug（issue-01 错误/成功消息被刷新吞掉）以 skip+期望行为呈现。
  * 注意：任务行按钮文本含「未认领/已认领」，动作按钮必须限定在 .wf__detail-actions 作用域内查找。
  */
 
@@ -50,7 +50,7 @@ describe('WorkflowDeskView interaction', () => {
   })
 
   it('StartResult 只接受对象，展示 dedupe/instance/task/status/reply', async () => {
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
     const runner = wrapper
       .findAllComponents(CapabilityRunner)
       .find((r) => (r.props('cap') as { id: string }).id === 'workflow.refund.start')!
@@ -76,7 +76,7 @@ describe('WorkflowDeskView interaction', () => {
   it('刷新待办 GET /workflow/tasks，解析数组、过滤无 taskId、自动选首项并映射优先级', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse([task(), { name: 'invalid' }, null]))
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
     await buttonByText(wrapper, '刷新待办').trigger('click')
     await settle()
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
@@ -99,7 +99,7 @@ describe('WorkflowDeskView interaction', () => {
       .mockResolvedValueOnce(jsonResponse(null, 204))
       .mockResolvedValueOnce(jsonResponse([task()]))
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
     await buttonByText(wrapper, '刷新待办').trigger('click')
     await settle()
     await detailButton(wrapper, '认领').trigger('click')
@@ -121,7 +121,7 @@ describe('WorkflowDeskView interaction', () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse([task('alice')]))
     vi.stubGlobal('fetch', fetchMock)
     vi.stubGlobal('confirm', vi.fn(() => false))
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow', inboxOnly: true } })
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow', inboxOnly: true } })
     await settle()
     const comment = wrapper.get('[aria-label="任务 t-1 审批意见"]')
     await comment.setValue('待核实')
@@ -139,7 +139,7 @@ describe('WorkflowDeskView interaction', () => {
       .mockResolvedValueOnce(jsonResponse({ instanceId: 'wf-1', status: 'REJECTED', approved: false }))
       .mockResolvedValueOnce(jsonResponse([]))
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
     await buttonByText(wrapper, '刷新待办').trigger('click')
     await settle()
     const comment = wrapper.get('[aria-label="任务 t-1 审批意见"]')
@@ -159,7 +159,7 @@ describe('WorkflowDeskView interaction', () => {
     setupCatalog('')
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
     expect(buttonByText(wrapper, '刷新待办').attributes('disabled')).toBeDefined()
     await buttonByText(wrapper, '刷新待办').trigger('click')
     expect(fetchMock).not.toHaveBeenCalled()
@@ -172,7 +172,7 @@ describe('WorkflowDeskView interaction', () => {
       .mockResolvedValueOnce(jsonResponse({ message: '已被 bob 认领' }, 409))
       .mockResolvedValueOnce(jsonResponse([task('bob')]))
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
     await buttonByText(wrapper, '刷新待办').trigger('click')
     await settle()
     await detailButton(wrapper, '认领').trigger('click')
@@ -188,7 +188,7 @@ describe('WorkflowDeskView interaction', () => {
       .mockResolvedValueOnce(jsonResponse({ instanceId: 'wf-1', status: 'COMPLETED', approved: true }))
       .mockResolvedValueOnce(jsonResponse([]))
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+    const wrapper = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
     await buttonByText(wrapper, '刷新待办').trigger('click')
     await settle()
     await detailButton(wrapper, '通过').trigger('click')
@@ -198,9 +198,8 @@ describe('WorkflowDeskView interaction', () => {
   })
 
   function mountInbox() {
-    return mount(WorkflowDeskView, {
+    return mountRoutePage(WorkflowDeskView, {
       props: { moduleId: 'workflow', inboxOnly: true, initialId: 't-1' },
-      global: { stubs: { RouterLink: RouterLinkStub } },
     })
   }
 
@@ -217,7 +216,7 @@ describe('WorkflowDeskView interaction', () => {
       .mockResolvedValueOnce(jsonResponse([]))
       .mockResolvedValueOnce(jsonResponse([task()]))
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mountInbox()
+    const wrapper = await mountInbox()
     await settle()
     await wrapper.get('textarea').setValue('保留凭证')
     await detailButton(wrapper, '通过').trigger('click')
@@ -240,7 +239,7 @@ describe('WorkflowDeskView interaction', () => {
       .mockResolvedValueOnce(jsonResponse({}, 503))
       .mockResolvedValueOnce(jsonResponse([{ ...task(), taskId: 't-2' }]))
     vi.stubGlobal('fetch', fetchMock)
-    const wrapper = mountInbox()
+    const wrapper = await mountInbox()
     await settle()
     await wrapper.get('textarea').setValue('申请超期')
     await detailButton(wrapper, '驳回').trigger('click')
@@ -253,7 +252,7 @@ describe('WorkflowDeskView interaction', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.find('.wf__detail-card').exists()).toBe(false)
     expect(wrapper.get('[data-review]').attributes('data-review')).toBe('t-2')
-    expect(wrapper.find('[data-to="/work/history?id=wf-1&handled=true"]').exists()).toBe(true)
+    expect(wrapper.find('[href="/work/history?id=wf-1&handled=true"]').exists()).toBe(true)
     expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1)
     wrapper.unmount()
   })
@@ -264,7 +263,7 @@ describe('WorkflowDeskView interaction', () => {
       .mockResolvedValueOnce(jsonResponse([task()]))
       .mockResolvedValueOnce(jsonResponse({ ...task('alice'), ...mismatch }))
       .mockResolvedValueOnce(jsonResponse([task('bob')])))
-    const wrapper = mountInbox()
+    const wrapper = await mountInbox()
     await settle()
     await detailButton(wrapper, '认领').trigger('click')
     await settle()
@@ -281,7 +280,7 @@ describe('WorkflowDeskView interaction', () => {
       .mockResolvedValueOnce(jsonResponse([{ ...task(), summary: '另一笔款项', instanceId }]))
       .mockResolvedValueOnce(jsonResponse([task('bob')]))
     vi.stubGlobal('fetch', requests)
-    const wrapper = mountInbox()
+    const wrapper = await mountInbox()
     await settle()
     await wrapper.get('textarea').setValue('原单凭证无误')
     for (let step = 0; step < 2; step++) {
@@ -309,7 +308,7 @@ describe('WorkflowDeskView interaction', () => {
       .mockResolvedValueOnce(jsonResponse([task('bob')]))
       .mockResolvedValueOnce(jsonResponse([task('bob')]))
     vi.stubGlobal('fetch', fetch)
-    const wrapper = mountInbox()
+    const wrapper = await mountInbox()
     await settle()
     await wrapper.get('textarea').setValue('核对后再提交')
     await detailButton(wrapper, '通过').trigger('click')
@@ -335,8 +334,8 @@ describe('WorkflowDeskView interaction', () => {
       .mockResolvedValueOnce(jsonResponse({ instanceId: 'wf-1', approved: true, status: 'COMPLETED' }))
       .mockResolvedValueOnce(jsonResponse([task()]))
     vi.stubGlobal('fetch', fetch)
-    const wrapper = mount(WorkflowDeskView, {
-      props: { moduleId: 'workflow' }, global: { stubs: { RouterLink: RouterLinkStub } },
+    const wrapper = await mountRoutePage(WorkflowDeskView, {
+      props: { moduleId: 'workflow' },
     })
     for (let i = 0; i < 2; i++) {
       await wrapper.get('.runner__actions .btn--primary').trigger('click')
@@ -353,5 +352,60 @@ describe('WorkflowDeskView interaction', () => {
     expect(wrapper.find('.wf__task').exists()).toBe(false)
     expect(fetch.mock.calls.filter(([url]) => url.endsWith('/complete'))).toHaveLength(1)
     wrapper.unmount()
+  })
+
+  it('认领结果未返回时取消离开，保留请求且只刷新一次', async () => {
+    const pending = deferred<Response>()
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse([task()]))
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(jsonResponse([task('alice')]))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('confirm', vi.fn(() => false))
+    const view = await mountRoutePage(WorkflowDeskView, { props: { moduleId: 'workflow' } })
+    try {
+      await buttonByText(view, '刷新待办').trigger('click')
+      await settle()
+      await detailButton(view, '认领').trigger('click')
+      await flushPromises()
+      await view.vm.$router.push('/other')
+      expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('审批操作正在处理'))
+      expect(view.vm.$route.path).toBe('/subject')
+      pending.resolve(jsonResponse(task('alice')))
+      await settle()
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      expect(detailButton(view, '取消认领').exists()).toBe(true)
+      await view.vm.$router.push('/other')
+      expect(view.vm.$route.path).toBe('/other')
+      expect(window.confirm).toHaveBeenCalledTimes(1)
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('复用同一路由记录切换模块时核对审批草稿，留在原模块的查询变化不误拦截', async () => {
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.stubGlobal('confirm', confirm)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse([task('alice')])))
+    const { default: ModuleHost } = await import('../ModuleHost.vue')
+    const view = await mountRoutePage(ModuleHost, { path: '/m/workflow' })
+    try {
+      const router = view.vm.$router
+      await buttonByText(view, '刷新待办').trigger('click')
+      await settle()
+      const comment = '[aria-label="任务 t-1 审批意见"]'
+      await view.get(comment).setValue('请核实数量')
+      await router.push('/m/workflow?tab=inbox')
+      expect(confirm).not.toHaveBeenCalled()
+      await router.push('/m/other')
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('1 条审批意见'))
+      expect(router.currentRoute.value.path).toBe('/m/workflow')
+      expect(view.get<HTMLTextAreaElement>(comment).element.value).toBe('请核实数量')
+      await router.push('/m/other')
+      expect(router.currentRoute.value.path).toBe('/m/other')
+      expect(view.find(comment).exists()).toBe(false)
+    } finally {
+      view.unmount()
+    }
   })
 })
