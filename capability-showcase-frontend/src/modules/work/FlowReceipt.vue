@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { governanceJson } from '../../api/governanceTransport'
 import { ApiError } from '../../api/errors'
 import { useRead } from './read'
@@ -7,8 +7,9 @@ import { knowledgeDate } from '../rag/knowledgePresentation'
 import { type FlowRecord, outcomeText } from './flowHistory'
 const panel = ref<HTMLElement>()
 onMounted(() => panel.value?.focus())
-const props = defineProps<{ id: string; handled: boolean }>()
-const { data, error, busy, load } = useRead(async (ctx) => {
+const props = defineProps<{ id: string; handled: boolean; listed?: FlowRecord }>()
+const emit = defineEmits<{ resolved: [record: FlowRecord] }>()
+const { data: detail, error, busy, load } = useRead(async (ctx) => {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(props.id)) throw new Error('流程编号无效，请从列表重新选择。')
   try {
     const record = await governanceJson<FlowRecord>(
@@ -22,6 +23,15 @@ const { data, error, busy, load } = useRead(async (ctx) => {
       throw new Error('当前范围未找到此流程，记录可能已清理或不属于当前账号。')
     throw e
   }
+})
+// 两个请求可能乱序返回。详情必须独立校验成功，已办结记录不退回待审批。
+const data = computed(() => {
+  if (detail.value && !detail.value.finished && props.listed?.id === props.id && props.listed.finished)
+    return props.listed
+  return detail.value
+})
+watch(detail, (record) => {
+  if (record?.finished) emit('resolved', record)
 })
 </script>
 <template>
