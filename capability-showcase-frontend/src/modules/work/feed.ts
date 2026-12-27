@@ -21,6 +21,7 @@ import { useSessionStore } from '../../stores/session'
 import { useAuthStore } from '../../stores/auth'
 import { useAbortable } from '../../composables/useAbortable'
 import { knowledgeDate } from '../rag/knowledgePresentation'
+const modelLimit = 10
 function createFeed() {
   const session = useSessionStore(),
     auth = useAuthStore(),
@@ -39,7 +40,8 @@ function createFeed() {
     summary: string
     name: string
   }
-  const { busy, error, data, load } = useRead(async (ctx) => {
+  const { busy, error, data, load, refreshVisible: backgroundLoad } = useRead(async (ctx) => {
+    let modelCoverage: { total: number; shown: number } | undefined
     const items: Notice[] = [],
       issues: string[] = []
     let loaded = 0
@@ -100,7 +102,8 @@ function createFeed() {
       await part('模型告警', async () => {
         const models = await rows<ModelHealth>(root + '/summary?group=model&days=1', ctx)
         const alerts = models.filter(inAlarm).sort((a, b) => b.failures - a.failures)
-        for (const m of alerts.slice(0, 10))
+        modelCoverage = { total: alerts.length, shown: Math.min(modelLimit, alerts.length) }
+        for (const m of alerts.slice(0, modelLimit))
           items.push({
             id: 'model:' + today + ':' + m.label.slice(0, 256),
             title: '模型失败率告警',
@@ -157,7 +160,7 @@ function createFeed() {
     }
     // 只统计当前身份实际请求的来源，来源可能在部分写入后失败。
     const unavailable = loaded === 0 && items.length === 0
-    return { items, issues, read: unavailable ? null : read, unavailable }
+    return { items, issues, modelCoverage, read: unavailable ? null : read, unavailable }
   })
   function validReceipt(result: unknown, ids: string[]): result is string[] {
     return Array.isArray(result) && result.every(id => ids.includes(id))
@@ -185,7 +188,7 @@ function createFeed() {
   }
   async function mark(ids: string[]) {
     const current = data.value
-    if (saving.value || !ids.length || !current?.read) return
+    if (busy.value || saving.value || !ids.length || !current?.read) return
     const { signal } = request.fresh()
     saving.value = true
     msg.value = ''
@@ -224,7 +227,7 @@ function createFeed() {
   )
   let timer: ReturnType<typeof setInterval>
   function refreshVisible() {
-    if (session.hasCredential && !document.hidden && !busy.value && !saving.value) void load()
+    if (session.hasCredential && !document.hidden && !busy.value && !saving.value) void backgroundLoad()
   }
   onMounted(() => {
     timer = setInterval(refreshVisible, 60000)

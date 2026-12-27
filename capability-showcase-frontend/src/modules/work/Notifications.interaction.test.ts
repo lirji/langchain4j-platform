@@ -119,3 +119,40 @@ it('只看未读暂时不可用时仍可浏览，恢复后再定位原通知', a
   expect(document.activeElement?.getAttribute('data-notice')).toBe('task:run-22:FAILED')
   view.unmount()
 })
+
+it('后台更新保留焦点和列表，记录跨页移动后定位同一通知', async () => {
+  const { view } = await thirdPage()
+  const original = fetch
+  let resume!: () => void
+  const wait = new Promise<void>(resolve => { resume = resolve })
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/quota')) await wait
+    return original(url, init)
+  })
+  const item = view.get<HTMLElement>('[data-notice="task:run-22:FAILED"]')
+  item.element.focus()
+  state = 'moved'
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  expect(document.activeElement).toBe(item.element)
+  expect(view.get('article').text()).toContain('run-21')
+  expect(view.text()).toContain('暂时显示上次结果')
+  expect(buttonByText(view, '本页全部已读').attributes('disabled')).toBeDefined()
+  resume()
+  await flushPromises()
+  expect(view.get('article').text()).toContain('run-22')
+  expect(document.activeElement?.getAttribute('data-notice')).toBe('task:run-22:FAILED')
+  view.unmount()
+})
+
+it('告警摘要列出按失败次数截取的真实数量和完整检查入口', async () => {
+  const original = fetch
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => url.includes('/summary?group=model')
+    ? jsonResponse(Array.from({ length: 11 }, (_, i) => ({ label: '模型' + i, calls: 25, failures: 6 + i })))
+    : original(url, init))
+  const view = mount(host, { global: { stubs: { RouterLink: RouterLinkStub } } })
+  await flushPromises()
+  expect(view.text()).toContain('已收录 10 / 11 项')
+  expect(view.get('a[href="/work/readiness#models"]').text()).toContain('全部模型告警')
+  view.unmount()
+})

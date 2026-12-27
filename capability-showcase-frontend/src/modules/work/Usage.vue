@@ -85,7 +85,10 @@ const calls = computed(() =>
                 (data.currency || 'USD')
           }}</strong>
         </div>
-        <RouterLink to="/work/operations#quota">查看请求次数配额 →</RouterLink>
+        <div class="line divider">
+          <span>个人与租户请求次数 · 按请求计数，独立于 Token 预算</span>
+          <RouterLink to="/work/operations#quota">查看请求次数配额 →</RouterLink>
+        </div>
         <p class="muted">
           当日计数与运营账本范围不同，请勿相加。Token 统计范围为{{
             data.tokenStore === 'redis' ? '共用此 Redis 计数器的服务' : '当前服务实例'

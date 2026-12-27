@@ -113,7 +113,10 @@ const details = computed(() =>
       </div>
       <div class="line">
         <h2>{{ metrics[metric] }} · {{ group === 'date' ? '每日趋势' : dimensions[group] + '排行' }}</h2>
-        <small>{{ group === 'date' ? '仅列有调用的日期' : '按已知值降序，最多展示前 10 项' }}</small>
+        <small>
+          {{ group === 'date' ? '仅列有调用的日期' : '按已知值降序，最多展示前 10 项' }}
+          <template v-if="bars.length < sorted.length"> · 已展示 {{ bars.length }} / {{ sorted.length }} 项</template>
+        </small>
       </div>
       <small v-if="metric === 'usd' || metric === 'tokens'"
         >仅汇总已知值。分项覆盖次数见明细，费用不可用于结算。</small

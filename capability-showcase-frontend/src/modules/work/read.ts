@@ -38,10 +38,10 @@ export function useRead<T>(read: (ctx: RunContext) => Promise<T>, auto = true) {
   const data = shallowRef<T>()
   const busy = ref(false)
   const error = ref('')
-  async function load() {
+  async function readLatest(keepVisible: boolean) {
     const { signal } = request.fresh()
     error.value = ''
-    data.value = undefined
+    if (!keepVisible || !session.hasCredential) data.value = undefined
     if (!session.hasCredential) {
       busy.value = false
       error.value = '请先登录'
@@ -52,7 +52,10 @@ export function useRead<T>(read: (ctx: RunContext) => Promise<T>, auto = true) {
       const value = await read(session.runContext(signal))
       if (!signal.aborted) data.value = value
     } catch (e) {
-      if (!signal.aborted) error.value = humanizeError(e)
+      if (!signal.aborted) {
+        data.value = undefined
+        error.value = humanizeError(e)
+      }
     } finally {
       if (!signal.aborted) busy.value = false
     }
@@ -64,8 +67,11 @@ export function useRead<T>(read: (ctx: RunContext) => Promise<T>, auto = true) {
     error.value = ''
     busy.value = false
   }
+  // 默认换查询时清空结果。只有同一身份、同一查询的后台更新保留旧内容至请求结束。
+  const load = () => readLatest(false)
+  const refreshVisible = () => readLatest(true)
   if (auto) onMounted(load)
-  return { data, busy, error, load, reset }
+  return { data, busy, error, load, refreshVisible, reset }
 }
 
 const taskNames: Record<string, string> = {
