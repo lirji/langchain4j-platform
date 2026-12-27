@@ -520,8 +520,10 @@ it('成员角色冲突后保留增删与他人新授权，仅在重读确认后�
           version: new Headers(init.headers).get('If-Match'),
           roles: JSON.parse(String(init.body)).roles,
         })
-        version = 4
-        return jsonResponse({}, writes.length === 1 ? 409 : 200)
+        version++
+        return writes.length === 1
+          ? jsonResponse({}, 409)
+          : jsonResponse({ username: 'alice', version, roles: ['reviewer', 'auditor'] })
       }
       return jsonResponse([{ name: 'reader' }, { name: 'reviewer' }, { name: 'auditor' }])
     }),
@@ -1027,6 +1029,10 @@ it('全部来源失败时不显示零条未读，刷新后区分部分可用与�
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (state === 'failed' || (state === 'partial' && url === '/workflow/tasks'))
       return jsonResponse({}, 503)
+    if (url.endsWith('/quota'))
+      return jsonResponse({ user: 'alice', userUsed: 0, userLimit: 0, tenantUsed: 0, tenantLimit: 0, admin: false })
+    if (url.endsWith('/departments'))
+      return jsonResponse({ department: '', used: 0, limit: 0, admin: false })
     return jsonResponse([])
   }))
   const view = mount(Notifications, { global })

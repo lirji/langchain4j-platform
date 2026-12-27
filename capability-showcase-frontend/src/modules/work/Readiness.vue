@@ -8,6 +8,7 @@ import { governanceJson } from '../../api/governanceTransport'
 import { listDocumentsPaged } from '../../api/knowledge'
 import { listJobs, rows, useRead } from './read'
 import { list, root } from './assets'
+import { personalUsage } from './requestLimits'
 import type { RunContext } from '../../types/api'
 import { humanizeError } from '../../api/errors'
 import { useAuthStore } from '../../stores/auth'
@@ -86,7 +87,7 @@ const report = useRead(async (ctx) => {
       ]
     }),
     inspect(ctx, '个人请求配额', '/work/operations#quota', async () => {
-      const q = await governanceJson<{ userUsed: number; userLimit: number }>(root + '/quota', ctx)
+      const q = personalUsage(await governanceJson<{ userUsed: number; userLimit: number }>(root + '/quota', ctx))
       return [
         q.userLimit && q.userUsed >= q.userLimit
           ? '已用尽'

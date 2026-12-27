@@ -23,6 +23,10 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string) => {
     if (state === 'unknown' && url.endsWith('/read')) return jsonResponse({}, 503)
     if (state === 'failed' || (state === 'partial' && url === '/async/tasks')) return jsonResponse({}, 503)
+    if (url.endsWith('/quota'))
+      return jsonResponse({ user: 'alice', userUsed: 0, userLimit: 0, tenantUsed: 0, tenantLimit: 0, admin: false })
+    if (url.endsWith('/departments'))
+      return jsonResponse({ department: '', used: 0, limit: 0, admin: false })
     if (url !== '/async/tasks') return jsonResponse([])
     const tasks = Array.from({ length: state === 'short' ? 12 : 24 }, (_, i) => ({
       status: 'FAILED', taskId: 'run-' + (i + 1), kind: 'analysis',

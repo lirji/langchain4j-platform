@@ -14,6 +14,7 @@ export function useFeed() {
 import { useRead, listJobs, rows, statuses, taskName } from './read'
 import { inAlarm, type ModelHealth } from './alerts'
 import { root } from './assets'
+import { checkedBudget, checkedQuota, checkedReviews, type Budget, type Quota, type Review } from './requestLimits'
 import { governanceJson } from '../../api/governanceTransport'
 import { humanizeError } from '../../api/errors'
 import { useSessionStore } from '../../stores/session'
@@ -38,12 +39,6 @@ function createFeed() {
     summary: string
     name: string
   }
-  interface Quota {
-    tenantLimit: number
-    tenantUsed: number
-    userLimit: number
-    userUsed: number
-  }
   const { busy, error, data, load } = useRead(async (ctx) => {
     const items: Notice[] = [],
       issues: string[] = []
@@ -57,7 +52,7 @@ function createFeed() {
       }
     }
     await part('配额', async () => {
-      const q = await governanceJson<Quota>(root + '/quota', ctx)
+      const q = checkedQuota(await governanceJson<Quota>(root + '/quota', ctx))
       for (const [k, used, limit] of [
         ['个人', q.userUsed, q.userLimit],
         ['租户', q.tenantUsed, q.tenantLimit],
@@ -81,10 +76,7 @@ function createFeed() {
     })
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
     await part('部门配额', async () => {
-      const dept = await governanceJson<{ department: string; used: number; limit: number; admin: boolean }>(
-        root + '/departments',
-        ctx,
-      )
+      const dept = checkedBudget(await governanceJson<Budget>(root + '/departments', ctx))
       if (dept.limit > 0 && dept.used >= dept.limit * 0.8)
         items.push({
           id: 'dept:' + dept.department + ':' + today + ':' + dept.limit + ':' + (dept.used >= dept.limit),
@@ -92,11 +84,8 @@ function createFeed() {
           summary: dept.department + ' · ' + dept.used + ' / ' + dept.limit,
           link: '/work/operations#department',
         })
-      if (dept.admin) {
-        const queue = await rows<{ mine: boolean; request: { id: string; department: string } }>(
-          root + '/departments/pending',
-          ctx,
-        )
+      if (dept.admin && (session.credentialMode !== 'bearer' || auth.hasScope('role-admin'))) {
+        const queue = checkedReviews(await rows<Review>(root + '/departments/pending', ctx))
         const pending = queue.filter((v) => !v.mine)
         if (pending.length)
           items.push({

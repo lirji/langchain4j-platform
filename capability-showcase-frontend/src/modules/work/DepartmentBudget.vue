@@ -15,23 +15,10 @@ import { root } from './assets'
 import { rows, useRead } from './read'
 import { useWorkspacePermissions } from './permissions'
 const { can } = useWorkspacePermissions()
-interface Budget {
-  department: string
-  used: number
-  limit: number
-  admin: boolean
-}
-interface Review {
-  mine: boolean
-  request: {
-    department: string
-    author: string
-    id: string
-    expected: number
-    limit: number
-    expires: number
-  }
-}
+import {
+  checkedBudget, checkedReviews, limitLabel as label, validLimit, validRequest,
+  type Budget, type BudgetRequest, type Review,
+} from './requestLimits'
 const api = root + '/departments'
 const session = useSessionStore(),
   request = useAbortable()
@@ -40,13 +27,19 @@ const target = ref(''),
   edit = ref<number | string>(''),
   note = ref(''),
   saving = ref(false)
-const budget = useRead((ctx) =>
-  governanceJson<Budget>(
-    api + (selected.value ? '?department=' + encodeURIComponent(selected.value) : ''),
-    ctx,
-  ),
-)
-const pending = useRead((ctx) => rows<Review>(api + '/pending', ctx), false)
+const budget = useRead(async (ctx) => {
+  const name = selected.value
+  const data = await governanceJson<Budget>(api + (name ? '?department=' + encodeURIComponent(name) : ''), ctx)
+  return checkedBudget(data, name)
+})
+const pending = useRead(async (ctx) => checkedReviews(await rows<Review>(api + '/pending', ctx)), false)
+const verify = ref(false)
+const changed = computed(() => selected.value !== target.value.trim())
+const canRequest = computed(() => {
+  const current = budget.data.value
+  return !!current?.department && !!pending.data.value && !alreadyPending.value && !changed.value &&
+    !verify.value && !saving.value && validLimit(edit.value) && edit.value !== current.limit
+})
 const reviewFilter = ref('全部')
 const visible = computed(() =>
   (pending.data.value ?? []).filter(
@@ -62,6 +55,13 @@ const adminQuery = ref(false)
 watch(budget.data, (value) => {
   if (value) adminQuery.value = value.admin && can('role-admin')
   if (value?.admin && can('role-admin')) void pending.load()
+  else pending.reset()
+})
+watch(pending.data, value => {
+  if (value && verify.value) {
+    verify.value = false
+    note.value = '已重读部门预算与待复核申请，请核对最新状态。'
+  }
 })
 function lookup() {
   if (!adminQuery.value || saving.value || budget.busy.value) return
@@ -70,43 +70,46 @@ function lookup() {
   edit.value = ''
   void budget.load()
 }
-const label = (n: number) => (n === 0 ? '不限' : String(n))
-async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?: Review['request']) {
+async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?: Review) {
   const current = budget.data.value
-  if (!can('role-admin') || !current?.admin || saving.value) return
+  if (!can('role-admin') || !current?.admin || saving.value || verify.value) return
+  if (item) {
+    if (!pending.data.value?.includes(item) || action === 'REQUEST' || item.mine !== (action === 'CANCEL')) return
+  } else if (action !== 'REQUEST' || !canRequest.value) return
   const value = edit.value
-  if (
-    !item &&
-    (selected.value !== target.value.trim() ||
-      !current.department ||
-      typeof value !== 'number' ||
-      !Number.isInteger(value) ||
-      value < 0 ||
-      value > 100000000 ||
-      value === current.limit)
-  )
-    return
   const text = { REQUEST: '提交申请', APPROVE: '批准并立即生效', REJECT: '驳回', CANCEL: '撤回' }[action]
   const body = { department: current.department, expected: current.limit, limit: Number(value) }
-  const entry = item ?? body
-  if (
-    !(await ask(
-      text + '？部门 ' + entry.department + ' 的日上限 ' + label(entry.expected) + ' → ' + label(entry.limit),
-    ))
-  )
-    return
-  if (saving.value || budget.data.value !== current || (!item && (selected.value !== target.value.trim() || edit.value !== value))) return
+  const entry = item?.request ?? body
+  const expired = () => {
+    if (!item || item.request.expires > Date.now()) return false
+    verify.value = true
+    note.value = '该申请已到期，请刷新部门预算核对最新状态。'
+    return true
+  }
+  if (expired()) return
+  if (!(await ask([
+    text + '？部门「' + entry.department + '」',
+    '日上限 ' + label(entry.expected) + ' → ' + label(entry.limit),
+    item ? '申请人 ' + item.request.author + ' · 编号 ' + item.request.id : '另一位管理员批准后生效。',
+  ].join('\n')))) return
+  if (saving.value || verify.value || budget.data.value !== current || !can('role-admin') || expired()) return
+  if (item ? !pending.data.value?.includes(item) : !canRequest.value || edit.value !== value) return
   const { signal } = request.fresh()
   saving.value = true
   note.value = ''
   try {
-    await governanceJson(
-      api + (item ? '/' + item.id + '/' + action : ''),
+    const result = await governanceJson<BudgetRequest>(
+      api + (item ? '/' + encodeURIComponent(item.request.id) + '/' + action : ''),
       session.runContext(signal),
       'POST',
       item ? undefined : body,
     )
     if (signal.aborted) return
+    // 申请返回待复核对象；决定接口按契约返回空响应。
+    if (!item && (!validRequest(result) || result.department !== body.department ||
+        result.expected !== body.expected || result.limit !== body.limit || result.expires <= Date.now())) {
+      throw new Error('申请回执与提交内容不一致。')
+    }
     note.value =
       entry.department +
       ' · ' +
@@ -116,10 +119,13 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
         REJECT: '已驳回，日上限未调整。',
         CANCEL: '已撤回，日上限未调整。',
       }[action]
-    edit.value = ''
+    if (!item || entry.department === current.department) edit.value = ''
     await budget.load()
   } catch (e) {
-    if (!signal.aborted) note.value = humanizeError(e) + ' 请刷新核对生效上限和待审申请。'
+    if (!signal.aborted) {
+      verify.value = true
+      note.value = humanizeError(e) + ' 请刷新部门预算核对生效上限和待审申请，避免重复操作。'
+    }
   } finally {
     saving.value = false
   }
@@ -137,11 +143,12 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
       </label>
       <button class="btn btn--ghost" :disabled="saving || budget.busy.value">查询部门</button>
     </form>
-    <p v-if="adminQuery && selected !== target.trim()" role="status">查询条件已更改，请先查询部门再申请调整。</p>
+    <p v-if="adminQuery && changed" role="status">查询条件已更改，请先查询部门再申请调整。</p>
     <p v-if="budget.error.value" class="problem" role="alert">
       {{ selected || '本人部门' }}的预算读取失败。{{ budget.error.value }}
       <button class="link" :disabled="saving" @click="budget.load">重试原查询</button>
     </p>
+    <p v-if="budget.busy.value" role="status">正在读取部门预算…</p>
     <template v-if="budget.data.value">
       <p v-if="budget.data.value.department">
         {{ budget.data.value.department }} · 今日 {{ budget.data.value.used }} /
@@ -151,23 +158,21 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
       <small>按登录凭证中的完整部门 ID 计数，北京时间零点重置。三项预算任一用尽即停止接收计量请求。</small>
       <template v-if="budget.data.value.admin && can('role-admin')">
         <p v-if="alreadyPending">该部门已有待复核申请，请先处理或等待复核。</p>
-        <form v-else-if="budget.data.value.department" class="row" @submit.prevent="change('REQUEST')">
-          <label
-            >新上限（0 为不限）<input type="number" min="0" max="100000000" required v-model.number="edit" :disabled="saving || selected !== target.trim()"
-          /></label>
-          <button
-            class="btn btn--primary"
-            :disabled="
-              saving || edit === '' || edit === budget.data.value.limit || selected !== target.trim()
-            "
-          >
-            申请调整 {{ budget.data.value.department }}
-          </button>
+        <form v-else-if="budget.data.value.department && pending.data.value" class="row" @submit.prevent="change('REQUEST')">
+          <label>新上限（0 为不限）
+            <input type="number" min="0" max="100000000" required v-model.number="edit"
+              :disabled="saving || changed" :aria-invalid="edit !== '' && !validLimit(edit)" />
+          </label>
+          <button class="btn btn--primary" :disabled="!canRequest">申请调整 {{ budget.data.value.department }}</button>
+          <p v-if="edit !== '' && !validLimit(edit)" class="problem" role="alert">请输入 0 至 100000000 的整数。</p>
         </form>
-        <h3>待复核 · {{ pending.data.value?.length ?? '…' }}</h3>
+        <h3>待复核{{ pending.data.value ? ' · ' + pending.data.value.length : '' }}</h3>
         <small>每个部门同时只接受一笔申请，7 天后过期。申请人可以撤回，另一位管理员可批准或驳回。</small>
-        <p v-if="pending.error.value" class="problem">{{ pending.error.value }}</p>
-        <p v-else-if="pending.busy.value">正在读取申请…</p>
+        <div v-if="pending.error.value" class="problem stack" role="alert">
+          <p>无法核对是否已有申请，已暂停新增。{{ pending.error.value }}</p>
+          <button class="link" type="button" :disabled="saving" @click="pending.load">重试待复核申请</button>
+        </div>
+        <p v-else-if="pending.busy.value" role="status">正在读取申请…</p>
         <div v-else-if="pending.data.value" class="row">
           <button
             v-for="f in ['全部', '待我复核', '我申请的']"
@@ -181,15 +186,15 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
           </button>
           <span v-if="!visible.length">没有匹配的待复核申请</span>
         </div>
-        <div class="line divider" v-for="{ request: r, mine } in reviews" :key="r.id">
+        <div class="line divider" v-for="item in reviews" :key="item.request.id">
           <div>
-            <b>{{ r.department }} · {{ label(r.expected) }} → {{ label(r.limit) }}</b>
-            <p>{{ r.author }} 申请 · {{ knowledgeDate(r.expires) }} 到期</p>
+            <b>{{ item.request.department }} · {{ label(item.request.expected) }} → {{ label(item.request.limit) }}</b>
+            <p>{{ item.request.author }} 申请 · {{ knowledgeDate(item.request.expires) }} 到期</p>
           </div>
-          <button class="link" v-if="mine" :disabled="saving" @click="change('CANCEL', r)">撤回</button>
+          <button class="link" v-if="item.mine" :disabled="saving || verify" @click="change('CANCEL', item)">撤回</button>
           <div v-else class="row">
-            <button class="btn btn--ghost" :disabled="saving" @click="change('REJECT', r)">驳回</button
-            ><button class="btn btn--primary" :disabled="saving" @click="change('APPROVE', r)">批准</button>
+            <button class="btn btn--ghost" :disabled="saving || verify" @click="change('REJECT', item)">驳回</button>
+            <button class="btn btn--primary" :disabled="saving || verify" @click="change('APPROVE', item)">批准</button>
           </div>
         </div>
         <PageNav
@@ -201,6 +206,6 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
           @change="go"
         /> </template
     ></template>
-    <p role="status">{{ note }}</p>
+    <p v-if="note" :role="verify ? 'alert' : 'status'" :class="{ problem: verify }">{{ note }}</p>
   </section>
 </template>

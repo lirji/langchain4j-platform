@@ -18,6 +18,7 @@ import { apiErrorCode, ApiError, humanizeError } from '../../api/errors'
 import { OIDC_ENABLED, SCOPE_ALLOWLIST } from '../../config'
 import { useRead, rows } from './read'
 import { governanceJson } from '../../api/governanceTransport'
+import { adminImpact, sameGrants, validGrants } from './directoryGrants'
 import PermissionSources from './PermissionSources.vue'
 import ResultTable from '../_shared/ResultTable.vue'
 
@@ -25,7 +26,14 @@ const auth = useAuthStore()
 const session = useSessionStore()
 const bearer = session.credentialMode === 'bearer'
 const me = useRead(
-  (ctx) => governanceJson<{ username: string; tenant: string; scopes: string[] }>('/auth/me', ctx),
+  async (ctx) => {
+    const result = await governanceJson<{ username: string; tenant: string; scopes: string[] }>('/auth/me', ctx)
+    if (typeof result?.username !== 'string' || !result.username.trim() ||
+        typeof result.tenant !== 'string' || !result.tenant.trim() || !validGrants(result.scopes)) {
+      throw new Error('身份或权限清单不完整，请刷新身份。')
+    }
+    return result
+  },
   !bearer,
 )
 const identity = computed(() => (bearer ? auth.user : me.data.value))
@@ -38,6 +46,7 @@ const offset = ref(0)
 interface Entry {
   version: number
   username?: string
+  userId?: string
   name?: string
   tenant: string
   enabled: boolean
@@ -54,8 +63,8 @@ interface Entry {
   boundTenantCount: number
 }
 const { data, busy, load, error } = useRead(
-  (ctx) =>
-    rows<Entry>(
+  async (ctx) => {
+    const result = await rows<Entry>(
       '/auth/admin/' +
         tab.value +
         (tab.value === 'users'
@@ -67,11 +76,19 @@ const { data, busy, load, error } = useRead(
             encodeURIComponent(term.value)
           : ''),
       ctx,
-    ),
+    )
+    if (ctx.signal?.aborted) return []
+    const ids = result.map(row => row && entryName(row))
+    if (!validGrants(ids) || ids.some(id => id === '.' || id === '..')) {
+      throw new Error('目录记录缺少唯一标识，请刷新重试。')
+    }
+    return result
+  },
   false,
 )
 const compare = ref<string[]>([])
 const differencesOnly = ref(false)
+const matrixAvailable = computed(() => data.value?.every(role => validGrants(role.scopes)))
 const matrix = computed(() => {
   const roles = (data.value || []).filter(
     (v) => v.name && (!compare.value.length || compare.value.includes(v.name)),
@@ -106,14 +123,14 @@ async function select(key: Tab, position = 0, submitted?: string) {
   offset.value = position
   void load()
 }
-const list = (values?: string[]) => values?.join('、') || '—'
+const list = (values?: string[]) => validGrants(values) ? values.join('、') || '—' : '未提供'
 function present(row: Entry): Record<string, unknown> {
   switch (tab.value) {
     case 'users':
       return {
         账号: row.username,
         租户: row.tenant,
-        状态: row.enabled ? '启用' : '停用',
+        状态: typeof row.enabled !== 'boolean' ? '未提供' : row.enabled ? '启用' : '停用',
         角色: list(row.roles),
         用户组: list(row.groups),
         有效权限: list(row.effectiveScopes),
@@ -147,6 +164,8 @@ const writeRequest = useAbortable(),
   editRow = ref<Entry>(),
   picked = ref<string[]>([]),
   choices = ref<string[]>([])
+const grantScopes = ref(new Map<string, string[]>())
+const sourceRevision = ref(0)
 const message = ref(''),
   writing = ref(false)
 const blocked = ref(false)
@@ -211,6 +230,10 @@ const impact = computed(() => {
 })
 const added = computed(() => picked.value.filter((x) => !baseline.value.includes(x)))
 const removed = computed(() => baseline.value.filter((x) => !picked.value.includes(x)))
+const impactWarning = computed(() => adminImpact(added.value, grantScopes.value))
+const hiddenChanges = computed(() =>
+  [...added.value, ...removed.value].filter(name => !visibleChoices.value.includes(name)).length,
+)
 const dirty = computed(() => !!editRow.value && !!(added.value.length || removed.value.length))
 usePendingChanges(() => dirty.value || writing.value)
 function discard() {
@@ -224,6 +247,11 @@ async function switchMembership(next: boolean) {
 }
 const endpoint = () => '/auth/admin/' + tab.value + '/' + encodeURIComponent(target.value)
 const editor = ref<HTMLElement>()
+const rereadButton = ref<HTMLButtonElement>()
+function sameMember(previous: Entry, next: Entry) {
+  return tab.value !== 'users' ||
+    ((!previous.tenant || previous.tenant === next.tenant) && (!previous.userId || previous.userId === next.userId))
+}
 const detailError = ref('')
 const retryDetail = ref<HTMLButtonElement>()
 const grantFilter = ref<HTMLInputElement>()
@@ -274,25 +302,33 @@ async function openRow(name: string, refresh = false) {
     const row = await governanceJson<Entry>(endpoint(), ctx)
     if (!row || entryName(row) !== name)
       throw new Error('返回的目录记录与选择不一致，请重新查询。')
+    if (refresh && editRow.value && !sameMember(editRow.value, row)) {
+      throw new Error('成员所属租户或身份已变化，请放弃原草稿后重新选择成员。')
+    }
     const current = row[field.value]
-    const options =
-      field.value === 'scopes'
-        ? SCOPE_ALLOWLIST
-        : (await rows<Entry>('/auth/admin/' + (field.value === 'groups' ? 'groups' : 'roles'), ctx)).flatMap(
-            (v) => (v.name ? [v.name] : []),
-          )
-    if (signal.aborted) return
-    if (
-      !Number.isSafeInteger(row.version) ||
-      !Array.isArray(current) ||
-      current.some((item) => typeof item !== 'string' || !item.trim())
-    )
+    if (!Number.isSafeInteger(row.version) || row.version < (tab.value === 'tenants' ? -1 : 0) || !validGrants(current))
       throw new Error('详情缺少版本或授权列表，请重新读取。')
+    const options = field.value === 'scopes'
+      ? SCOPE_ALLOWLIST.map(name => ({ name, scopes: [name] }))
+      : await rows<Entry>('/auth/admin/' + (field.value === 'groups' ? 'groups' : 'roles'), ctx)
+    if (signal.aborted) return
+    const names = options.map(item => item?.name)
+    if (!validGrants(names)) throw new Error('授权选项缺失或重复，请重新读取。')
+    const scopes = new Map<string, string[]>()
+    for (const item of options) {
+      const values = field.value === 'groups'
+        ? ('effectiveScopes' in item ? item.effectiveScopes : undefined)
+        : item.scopes
+      if (item.name && validGrants(values)) scopes.set(item.name, values)
+    }
+    grantScopes.value = scopes
     // 只保留手动增删的项目，避免完整旧草稿覆盖他人刚加入的授权。
     picked.value = refresh
       ? [...new Set([...current.filter((x) => !remove.includes(x)), ...add])]
       : [...current]
-    choices.value = [...new Set([...options, ...current, ...picked.value])]
+    choices.value = [...new Set([...names, ...current, ...picked.value])]
+    // 其他角色或用户组的权限变更不一定增加当前成员版本，重读时仍要更新归因。
+    sourceRevision.value++
     editRow.value = row
     blocked.value = false
     if (refresh)
@@ -328,27 +364,17 @@ async function commit() {
   )
     return
   const selected = [...picked.value]
-  if (
-    !(await ask(
-      '确认更新本地' +
-        tabs[tab.value] +
-        '「' +
-        target.value +
-        '」的' +
-        label.value +
-        '？ ' +
-        impact.value +
-        ' 新增 ' +
-        list(added.value) +
-        '，移除 ' +
-        list(removed.value) +
-        '。' +
-        (!selected.length ? '将清空全部' + label.value + '。' : '') +
-        (added.value.includes('role-admin') ? '将授予管理权限。' : ''),
-    ))
-  )
-    return
-  if (row !== editRow.value || writing.value || !identity.value?.scopes.includes('role-admin')) return
+  const question = [
+    '确认更新本地' + tabs[tab.value] + '「' + target.value + '」的' + label.value + '？',
+    impact.value,
+    added.value.length ? '新增 · ' + list(added.value) : '',
+    removed.value.length ? '移除 · ' + list(removed.value) : '',
+    !selected.length ? '将清空全部' + label.value + '。' : '',
+    impactWarning.value,
+  ]
+  if (!(await ask(question.filter(Boolean).join('\n')))) return
+  if (row !== editRow.value || writing.value || blocked.value || !sameGrants(picked.value, selected) ||
+      !identity.value?.scopes.includes('role-admin')) return
   const { signal } = writeRequest.fresh()
   writing.value = true
   message.value = ''
@@ -358,8 +384,16 @@ async function commit() {
       [field.value === 'baseRoles' ? 'roles' : field.value]: selected,
       ...(['roles', 'groups'].includes(tab.value) ? { description: row.description } : {}),
     }
-    await governanceJson(endpoint() + suffix, session.runContext(signal), 'PUT', payload, row.version)
+    const saved = await governanceJson<Entry>(endpoint() + suffix, session.runContext(signal), 'PUT', payload, row.version)
     if (signal.aborted) return
+    if (!saved || entryName(saved) !== target.value ||
+        !sameMember(row, saved) ||
+        !Number.isSafeInteger(saved.version) || saved.version <= row.version ||
+        !sameGrants(saved[field.value], selected)) {
+      blocked.value = true
+      message.value = '无法确认「' + target.value + '」的更新结果。草稿已保留，请重读详情核对最新版本和授权，避免重复提交。'
+      return
+    }
     message.value = target.value + ' 已更新。请相关成员重新登录后核对权限。'
     target.value = ''
     editRow.value = undefined
@@ -382,6 +416,10 @@ async function commit() {
     }
   } finally {
     writing.value = false
+    await nextTick()
+    if (!signal.aborted && blocked.value && document.activeElement === document.body) {
+      rereadButton.value?.focus()
+    }
   }
 }
 </script>
@@ -409,7 +447,7 @@ async function commit() {
         </button>
       </div>
       <p v-if="me.busy.value">正在读取身份…</p>
-      <p v-if="me.error.value" class="problem">{{ me.error.value }}</p>
+      <p v-if="me.error.value" role="alert" class="problem">{{ me.error.value }}</p>
       <template v-if="identity">
         <div class="row">
           <strong>{{ identity.username }}</strong
@@ -473,7 +511,11 @@ async function commit() {
           <label><input type="checkbox" v-model="differencesOnly" /> 仅看权限差异</label>
           <button type="button" v-if="compare.length" class="link" @click="compare = []">比较全部角色</button>
         </div>
-        <p v-if="differencesOnly && (compare.length || data.length) < 2" role="status">
+        <p v-if="!matrixAvailable" role="alert">角色权限清单不完整，暂时无法比较。</p>
+        <p v-else-if="compare.some(name => !data?.some(role => role.name === name))" role="status">
+          部分所选角色已不在目录中，请重新选择对比范围。
+        </p>
+        <p v-else-if="differencesOnly && (compare.length || data.length) < 2" role="status">
           请至少选择两个角色进行对比。
         </p>
         <ResultTable v-else-if="matrix.length" :rows="matrix" caption="角色对比" />
@@ -523,6 +565,7 @@ async function commit() {
                 ><input ref="grantFilter" type="search" v-model="filter" aria-label="筛选授权选项" :placeholder="'搜索' + label" />
                 <button v-if="filter" class="link" type="button" @click="clearFilter">清除授权筛选</button>
               </div>
+              <p v-if="hiddenChanges" role="status">筛选外还有 {{ hiddenChanges }} 项变更，保存时会一并提交。</p>
               <div class="grant-grid">
                 <label
                   class="grant"
@@ -537,27 +580,31 @@ async function commit() {
                 </label>
               </div>
               <p v-if="!visibleChoices.length">{{ filter ? '没有匹配项，已选内容保持不变。' : '暂无可选项' }}</p>
-              <div class="divider">
+              <div class="divider grant-diff" aria-live="polite">
                 <p>当前 · {{ list(baseline) }}</p>
-                <p v-if="dirty">
-                  <span class="plus">新增 · {{ list(added) }}</span
-                  >　<span class="minus">移除 · {{ list(removed) }}</span>
-                </p>
-                <p v-else class="muted">尚无变更</p>
+                <p v-if="added.length" class="plus">新增 · {{ list(added) }}</p>
+                <p v-if="removed.length" class="minus">移除 · {{ list(removed) }}</p>
+                <p v-if="!dirty" class="muted">尚无变更</p>
+                <p v-if="impactWarning" class="grant-warning">{{ impactWarning }}</p>
               </div>
             </div>
             <PermissionSources
               class="grant-origins"
               v-if="tab === 'users'"
-              :key="target + ':' + editRow.version"
+              :key="sourceRevision"
               :username="target"
               :removed="removed"
               :membership="membership"
             />
-            <div class="row">
-              <button class="btn btn--primary" :disabled="!dirty || blocked" @click="commit">确认更新</button
-              ><button v-if="!detailError" class="link" @click="openRow(target, true)">重读详情</button>
-              <button class="link" v-if="dirty" @click="picked = [...baseline]">还原选择</button>
+            <div class="grant-actions">
+              <p v-if="!detailError && (writing || message)" :role="blocked ? 'alert' : 'status'" :class="{ problem: blocked }">
+                {{ writing ? '正在处理，请稍候…' : message }}
+              </p>
+              <div class="row">
+                <button class="btn btn--primary" :disabled="!dirty || blocked" @click="commit">确认更新</button>
+                <button v-if="!detailError" ref="rereadButton" class="link" @click="openRow(target, true)">重读详情</button>
+                <button class="link" v-if="dirty" @click="picked = [...baseline]">还原选择</button>
+              </div>
             </div>
           </div>
         </fieldset>
@@ -571,7 +618,7 @@ async function commit() {
           </button>
         </div>
       </div>
-      <p v-else-if="writing || message" role="status" :class="{ problem: blocked && editRow }">
+      <p v-else-if="!editRow && (writing || message)" role="status">
         {{ writing ? '正在处理，请稍候…' : message }}
       </p>
       <p v-if="busy">正在读取…</p>
@@ -600,13 +647,13 @@ async function commit() {
       <p v-else-if="tab === 'users' && offset" class="empty">本页已没有成员，请返回上一页。</p>
       <p v-else class="empty">本页暂无记录</p>
       <div v-if="tab === 'users' && (data || (offset && error))" class="row">
-        <button class="btn btn--ghost" :disabled="offset === 0" @click="select('users', offset - pageSize)">
+        <button class="btn btn--ghost" :disabled="writing || offset === 0" @click="select('users', offset - pageSize)">
           上一页
         </button>
         第 {{ offset / pageSize + 1 }} 页
         <button
           class="btn btn--ghost"
-          :disabled="(data?.length ?? 0) <= pageSize"
+          :disabled="writing || (data?.length ?? 0) <= pageSize"
           @click="select('users', offset + pageSize)"
         >
           下一页
@@ -691,6 +738,21 @@ button[aria-pressed='true'].btn {
   background: var(--primary-soft);
   border-color: var(--primary);
   color: var(--primary);
+}
+.grant-actions,
+.grant-diff {
+  display: grid;
+  gap: var(--space-2);
+}
+.grant-actions .problem {
+  margin: 0;
+}
+.grant-warning {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-inline-start: var(--unit-2) solid var(--warning);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
 }
 .plus {
   color: var(--success);
