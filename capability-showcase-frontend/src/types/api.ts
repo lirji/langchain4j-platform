@@ -8,6 +8,8 @@ export interface RunContext {
   accessToken?: string
   /** direct mode 网关基址，默认空串（同源）。 */
   edgeBaseUrl: string
+  /** 只核对响应，不作为请求字段发送。 */
+  expectedTenant?: string
   signal?: AbortSignal
 }
 

@@ -71,7 +71,7 @@ export function useCapabilityRun(capSource: MaybeRefOrGetter<Capability>) {
     phase.value = 'idle'
   }
 
-  async function run(values: FormValues, opts: { confirmed?: boolean } = {}): Promise<void> {
+  async function run(values: FormValues, opts: { confirmed?: boolean; expectedTenant?: string } = {}): Promise<void> {
     // 传入凭证模式 + 有效 scopes：Bearer 缺 scope 精确预判，api-key 保持 unknown（反应式）。
     const pc = session.permissionContext()
     const gate = executionGate(cap.value, {
@@ -95,14 +95,14 @@ export function useCapabilityRun(capSource: MaybeRefOrGetter<Capability>) {
     resetOutputs()
     startedAt = Date.now()
     if (isSse.value) runStream(values, gen)
-    else await runOnce(values, gen)
+    else await runOnce(values, gen, opts.expectedTenant)
   }
 
-  async function runOnce(values: FormValues, gen: number): Promise<void> {
+  async function runOnce(values: FormValues, gen: number, expectedTenant?: string): Promise<void> {
     phase.value = 'running'
     controller = new AbortController()
     try {
-      const res = await runCapability(cap.value, values, session.runContext(controller.signal))
+      const res = await runCapability(cap.value, values, { ...session.runContext(controller.signal), expectedTenant })
       if (gen !== generation) return
       result.value = res
       httpStatus.value = res.status

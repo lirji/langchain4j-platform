@@ -1,3 +1,4 @@
+import { clearedCount } from './memoryReceipt'
 import type { RunContext } from '../types/api'
 import { governanceJson } from './governanceTransport'
 export interface MemoryEntry {
@@ -29,4 +30,7 @@ export const searchMemory = (query: string, ctx: RunContext) =>
   governanceJson<MemoryHit[]>('/agent/memory/search', ctx, 'POST', { query })
 export const setExtraction = (enabled: boolean, expectedGeneration: number, ctx: RunContext) =>
   governanceJson<void>('/memory/governance/extraction', ctx, 'PUT', { enabled, expectedGeneration })
-export const clearMemory = (ctx: RunContext) => governanceJson<void>('/memory/profile', ctx, 'DELETE')
+export async function clearMemory(ctx: RunContext, tenant: string) {
+  const count = clearedCount(await governanceJson('/memory/profile', ctx, 'DELETE'), tenant)
+  return '已清除 ' + count + ' 条记忆'
+}

@@ -25,6 +25,7 @@ import { buildJsonBody } from '../../api/client'
 import { useAbortable } from '../../composables/useAbortable'
 import { ApiError } from '../../api/errors'
 
+import { deleteAction, useDeleteConfirmation } from '../../composables/useDeleteConfirmation'
 import {useConfirmation} from '../../modules/work/confirmation'
 const ask=useConfirmation()
 const props = defineProps<{ cap: Capability; taskId?: string }>()
@@ -64,6 +65,9 @@ const run = useCapabilityRun(capRef)
 const values = ref<FormValues>({})
 const formRef = ref<InstanceType<typeof DynamicForm> | null>(null)
 const confirmed = ref(false)
+const { confirmDelete, checking: verifying, issue } = useDeleteConfirmation()
+const deletion = computed(() => props.cap.method === 'DELETE' ? deleteAction(props.cap.id, values.value) : null)
+watch([values, capRef], () => { confirmed.value = false; issue.value = '' })
 const showCurl = ref(false)
 const { isPhone } = useBreakpoint()
 const resEl = ref<HTMLElement | null>(null)
@@ -187,11 +191,17 @@ function scrollResponseIntoView(): void {
 }
 
 async function execute(): Promise<void> {
-  if (run.running.value || !gate.value.allowed || (isRefund.value && refund.pending)) return
+  if (verifying.value || run.running.value || !gate.value.allowed || (isRefund.value && refund.pending)) return
   const errs = formRef.value?.validate() ?? {}
   if (Object.keys(errs).length > 0) return
-  recordSnapshot = { ...values.value }
-  const capId=props.cap.id
+  const original = values.value
+  const capId = props.cap.id
+  let expectedTenant: string | undefined
+  if (deletion.value) {
+    expectedTenant = await confirmDelete(capId, original)
+    if (!expectedTenant || values.value !== original || props.cap.id !== capId) return
+  }
+  recordSnapshot = { ...original }
   if (capId === 'workflow.tasks.complete' && !(await ask(
     '确认' + (recordSnapshot.approved ? '通过' : '驳回') + '任务 ' + recordSnapshot.taskId +
     '？\n审批意见：' + (recordSnapshot.comment || '未填写')))) return
@@ -207,7 +217,9 @@ async function execute(): Promise<void> {
   }
   const attempt = refund.pending
   pendingRecord = true
-  await run.run(recordSnapshot, { confirmed: confirmed.value })
+  const result = run.run(recordSnapshot, { confirmed: confirmed.value, expectedTenant })
+  confirmed.value = false
+  await result
   if (isRefund.value && attempt === refund.pending && (run.phase.value === 'success' ||
       [400, 401, 403, 422, 429].includes(run.httpStatus.value ?? 0))) refund.pending = null
   // 手机档单列堆叠：响应区在表单下方屏外，执行返回（SSE 为流开始）后自动滚过去。
@@ -240,6 +252,7 @@ async function releaseReceipt() {
 }
 
 function onKeydown(e: KeyboardEvent): void {
+  if (e.isComposing || e.repeat || e.defaultPrevented) return
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
     e.preventDefault()
     if (!run.running.value && gate.value.allowed) void execute()
@@ -282,20 +295,20 @@ function onKeydown(e: KeyboardEvent): void {
               v-if="isDanger"
               type="button"
               class="btn btn--danger"
-              :disabled="!gate.allowed"
+              :disabled="!gate.allowed || verifying"
               @click="execute"
             >
-              危险执行
+              {{ deletion?.label || '危险执行' }}
             </button>
             <button
               v-else
               type="button"
               class="btn"
-              :class="run.isSse.value ? 'btn--stream' : 'btn--primary'"
-              :disabled="!gate.allowed || (isRefund && !!refund.pending)"
+              :class="deletion ? 'btn--danger' : run.isSse.value ? 'btn--stream' : 'btn--primary'"
+              :disabled="!gate.allowed || verifying || (isRefund && !!refund.pending)"
               @click="execute"
             >
-              {{ run.isSse.value ? '开始流式 ⌘⏎' : '执行 ⌘⏎' }}
+              {{ deletion ? deletion.label : run.isSse.value ? '开始流式 ⌘⏎' : '执行 ⌘⏎' }}
             </button>
             <button type="button" class="btn btn--ghost" @click="showCurl = !showCurl">
               {{ showCurl ? '隐藏' : '预览' }} curl
@@ -332,6 +345,8 @@ function onKeydown(e: KeyboardEvent): void {
           </button>
         </div>
 
+        <p v-if="issue" class="runner__reason" role="alert">{{ issue }}</p>
+        <p v-if="verifying" role="status">正在核对操作范围…</p>
         <p v-if="!gate.allowed && gate.reason" class="runner__reason" role="status">
           {{ gate.reason }}
         </p>

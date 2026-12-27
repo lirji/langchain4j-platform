@@ -11,6 +11,7 @@ import { beijingTime } from '../../utils/beijingTime'
  * 深链沿用通用 CapabilityRunner，结果回流时间线。执行统一经 executionGate + runCapability / streamCapability。
  */
 import { computed, onUnmounted, ref } from 'vue'
+import { useDeleteConfirmation } from '../../composables/useDeleteConfirmation'
 import { useAbortable } from '../../composables/useAbortable'
 import { useCatalogStore } from '../../stores/catalog'
 import { useSessionStore } from '../../stores/session'
@@ -113,15 +114,24 @@ async function refreshTask(id: string): Promise<void> {
   }
 }
 
+const { confirmDelete, checking, issue } = useDeleteConfirmation()
+const cancelling = ref(false)
 async function cancelTask(id: string): Promise<void> {
   const cancelCap = findCap('async.cancel')
-  if (!cancelCap || !session.hasCredential) return
+  if (!cancelCap || cancelling.value || !executionGate(cancelCap, session.permissionContext()).allowed) return
+  if (!(await confirmDelete(cancelCap.id, { taskId: id }))) return
+  if (!tasks.value.some(t => t.taskId === id && !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(t.status))) return
+  cancelling.value = true
   try {
     const res = await runCapability(cancelCap, { taskId: id }, session.runContext())
-    ingest(res.data)
-    upsert(id, { status: 'CANCELLED' })
+    const data = res.data as { taskId?: string; cancelled?: boolean } | null
+    if (data?.taskId !== id || data.cancelled !== true) throw new Error('取消结果待核对，请刷新任务。')
+    refreshSeqs.set(id, (refreshSeqs.get(id) ?? 0) + 1)
+    upsert(id, { status: 'CANCELLED', error: null })
   } catch (e) {
     upsert(id, { error: humanizeError(e, cancelCap) })
+  } finally {
+    cancelling.value = false
   }
 }
 
@@ -324,9 +334,10 @@ async function loadDeadletter(): Promise<void> {
           创建 / 查询任务后自动追踪；SSE 订阅实时状态（重新订阅会记为重连，最近事件 id 即 Last-Event-ID 续订检查点）。
         </span>
       </div>
+      <InfoNote v-if="issue" tone="danger" role="alert">{{ issue }}</InfoNote>
       <AsyncTaskTimeline
         :tasks="tasks"
-        :disabled="!session.hasCredential"
+        :disabled="!session.hasCredential || checking || cancelling"
         @stream="streamTask"
         @refresh="refreshTask"
         @cancel="cancelTask"

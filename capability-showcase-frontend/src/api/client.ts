@@ -1,3 +1,4 @@
+import { clearedCount } from './memoryReceipt'
 import type { Capability, ParamSpec } from '../types/catalog'
 import type { RequestPlan, RunContext, RunResult } from '../types/api'
 import type { FormValues } from '../utils/validation'
@@ -179,5 +180,8 @@ export async function runCapability(
   if (!res.ok) {
     throw new ApiError(res.status, `HTTP ${res.status} ${res.statusText}`.trim(), data ?? text)
   }
+  if (cap.id === 'memory.profile.clear') clearedCount(data, ctx.expectedTenant)
+  if (cap.id === 'memory.profile.get' && data && typeof data === 'object' && 'error' in data)
+    throw new Error('长期画像服务暂不可用，请核实服务状态。')
   return { status: res.status, data, text, traceId, headers: res.headers }
 }

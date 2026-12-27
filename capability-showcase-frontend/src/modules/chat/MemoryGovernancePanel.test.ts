@@ -1,7 +1,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MemoryGovernancePanel from './MemoryGovernancePanel.vue'
-import { buttonByText, cleanup, jsonResponse, setupCatalog } from '../../test/interactionHarness'
+import { buttonByText, cleanup, deferred, jsonResponse, setupCatalog } from '../../test/interactionHarness'
 import { useSessionStore } from '../../stores/session'
 const row = { recordId: 7, id: 'x', text: '希望使用中文', type: 'preference', createdAtEpochMs: 1,
   sourceChatId: 'chat-1', state: 'PENDING', version: 0, pinned: false, expiresAtEpochMs: null }
@@ -160,6 +160,82 @@ describe('记忆治理', () => {
     expect(fetcher.mock.calls[1][0]).toBe('/memory/governance/7/access')
     expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ expectedVersion: 3, visibility: 'AGENT', audience: 'worker' })
     expect(view.text()).toContain('Agent 私有 worker')
+    view.unmount()
+  })
+})
+
+describe('记忆查询和清除范围', () => {
+  const items = [
+    { ...row, recordId: 1, text: '苹果', state: 'ACTIVE', type: 'work', importance: 0, useCount: 0 },
+    { ...row, recordId: 2, text: '香蕉，包含工作背景', state: 'ACTIVE', type: 'goal' },
+  ]
+  async function start(fetcher: ReturnType<typeof vi.fn>) {
+    setupCatalog()
+    vi.stubGlobal('fetch', fetcher)
+    const view = mount(MemoryGovernancePanel, { props: { standalone: true } })
+    await flushPromises()
+    return view
+  }
+  afterEach(() => { vi.unstubAllGlobals(); cleanup() })
+
+  it.each(['旧成功', '旧失败', '切回原词'])('语义搜索丢弃%s，保留最新条件与结果', async (scenario) => {
+    const slow = deferred<Response>()
+    const view = await start(vi.fn().mockResolvedValueOnce(jsonResponse({ ...state, items }))
+      .mockReturnValueOnce(slow.promise).mockResolvedValueOnce(jsonResponse([{ recordId: 2, version: 0, relation: 'other', score: 1 }])))
+    const search = view.get('input[type=search]')
+    await search.setValue('苹果')
+    await buttonByText(view, '语义搜索').trigger('click')
+    await search.setValue('香蕉')
+    if (scenario === '切回原词') await search.setValue('苹果')
+    await buttonByText(view, '语义搜索').trigger('click')
+    await flushPromises()
+    slow.resolve(scenario === '旧失败' ? jsonResponse({}, 500) : jsonResponse([{ recordId: 1, version: 0, score: 1 }]))
+    await flushPromises()
+    expect(view.get('.memory-text').text()).toBe(items[1]!.text)
+    expect(view.text()).toContain('关联记忆')
+    expect(view.text()).not.toContain('语义检索暂不可用')
+    view.unmount()
+  })
+
+  it('分类精确匹配，缺失值不填零，真实 0 保留', async () => {
+    const view = await start(vi.fn().mockResolvedValueOnce(jsonResponse({ ...state, items })))
+    expect(view.findAll('article')[1]!.text()).not.toContain('重要性')
+    await buttonByText(view, '工作背景 · 1').trigger('click')
+    expect(view.findAll('article')).toHaveLength(1)
+    expect(view.get('article').text()).toContain('重要性 0')
+    expect(view.get('article').text()).toContain('入选 0 次')
+    expect(view.text()).not.toContain(items[1]!.text)
+    view.unmount()
+  })
+
+  it.each([null, { error: 'disabled' }, { removed: 1, tenantId: 'other' }, { tenantId: 'team', removed: -1 }])(
+    '异常清除回执 %j 不提示成功', async receipt => {
+      vi.stubGlobal('confirm', () => true)
+      const view = await start(vi.fn().mockResolvedValueOnce(jsonResponse({ ...state, items }))
+        .mockResolvedValueOnce(jsonResponse({ username: 'alice', tenant: 'team' })).mockResolvedValueOnce(jsonResponse(receipt)))
+      await buttonByText(view, '清空记忆').trigger('click')
+      await flushPromises()
+      expect(view.get('[role=alert]').text()).toContain('清除')
+      expect(view.text()).not.toMatch(/已保存|已清除/)
+      view.unmount()
+    },
+  )
+
+  it('确认说明租户和用户，取消时不执行，0 条清除回执有效', async () => {
+    const ask = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.stubGlobal('confirm', ask)
+    const identity = { username: 'alice', tenant: 'team' }
+    const fetcher = vi.fn().mockResolvedValueOnce(jsonResponse({ ...state, items }))
+      .mockResolvedValueOnce(jsonResponse(identity)).mockResolvedValueOnce(jsonResponse(identity))
+      .mockResolvedValueOnce(jsonResponse({ tenantId: 'team', removed: 0 })).mockResolvedValueOnce(jsonResponse({ ...state, items: [] }))
+    const view = await start(fetcher)
+    await buttonByText(view, '清空记忆').trigger('click')
+    await flushPromises()
+    expect(ask.mock.calls[0]![0]).toMatch(/team.*alice[\s\S]*全部会话/)
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    await buttonByText(view, '清空记忆').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('已清除 0 条记忆')
     view.unmount()
   })
 })

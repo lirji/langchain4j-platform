@@ -117,7 +117,7 @@ function expectedUrl(path: string, cap: Capability, values: Record<string, unkno
 }
 
 function executeButton(wrapper: ReturnType<typeof mount>) {
-  const button = wrapper.findAll('button').find((b) => /执行|开始流式/.test(b.text()))
+  const button = wrapper.findAll('button').find((b) => /执行|开始流式|清除全部画像|清空租户缓存|清理流程数据|删除文档|取消任务/.test(b.text()))
   if (!button) throw new Error('execute button missing')
   return button
 }
@@ -156,7 +156,7 @@ describe('CapabilityRunner 58 项合同', () => {
     await flushPromises()
     const button = executeButton(wrapper)
 
-    if (id === 'workflow.tasks.complete') vi.stubGlobal('confirm', vi.fn(() => true))
+    if (id === 'workflow.tasks.complete' || cap.method === 'DELETE') vi.stubGlobal('confirm', vi.fn(() => true))
     if (id === 'async.lease' || id === 'async.status.update') {
       expect(button.attributes('disabled')).toBeDefined()
       expect(wrapper.text()).toContain('内部工作节点')
@@ -186,10 +186,14 @@ describe('CapabilityRunner 58 项合同', () => {
       expect(button.attributes('disabled')).toBeUndefined()
     }
 
+    if (cap.method === 'DELETE') {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ tenant: 'team', username: 'user' }))
+      if (cap.id === 'memory.profile.clear') fetchMock.mockResolvedValueOnce(jsonResponse({ tenantId: 'team', removed: 2 }))
+    }
     await button.trigger('click')
     await flushPromises()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(fetchMock).toHaveBeenCalledTimes(cap.method === 'DELETE' ? 2 : 1)
+    const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit]
     const values = valuesFor(cap)
     expect(init.method).toBe(contract[0])
     expect(url).toBe(expectedUrl(contract[1], cap, values))
