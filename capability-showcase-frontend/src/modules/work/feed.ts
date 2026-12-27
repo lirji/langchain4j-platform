@@ -24,8 +24,7 @@ function createFeed() {
   const session = useSessionStore(),
     auth = useAuthStore(),
     request = useAbortable()
-  const marked = ref<string[]>([]),
-    saving = ref(false),
+  const saving = ref(false),
     msg = ref('')
   interface Notice {
     id: string
@@ -154,17 +153,24 @@ function createFeed() {
         })
       }
     })
-    let read: string[] = []
-    if (items.length)
-      read = await governanceJson<string[]>(
-        root + '/read',
-        ctx,
-        'POST',
-        items.map((v) => v.id),
-      )
+    // 已读状态是附加信息。查询失败仍允许打开通知，但不能把未知当作未读。
+    const ids = items.map(item => item.id)
+    let read: string[] | null = []
+    if (ids.length) {
+      try {
+        const result = await governanceJson<unknown>(root + '/read', ctx, 'POST', ids)
+        read = validReceipt(result, ids) ? result : null
+      } catch {
+        read = null
+      }
+    }
     return { items, issues, read }
   })
-  const isRead = (id: string) => marked.value.includes(id) || data.value?.read.includes(id)
+  function validReceipt(result: unknown, ids: string[]): result is string[] {
+    return Array.isArray(result) && result.every(id => ids.includes(id))
+  }
+  const readKnown = computed(() => data.value?.read != null)
+  const isRead = (id: string) => data.value?.read?.includes(id) === true
   function attention(id: string) {
     return !id.startsWith('flow:') && (!id.startsWith('task:') || id.endsWith(':FAILED'))
   }
@@ -185,22 +191,31 @@ function createFeed() {
     }
   }
   async function mark(ids: string[]) {
-    if (saving.value || !ids.length) return
+    const current = data.value
+    if (saving.value || !ids.length || !current?.read) return
     const { signal } = request.fresh()
     saving.value = true
     msg.value = ''
     try {
-      const saved = await governanceJson<string[]>(
+      const saved = await governanceJson<unknown>(
         root + '/read?mark=true',
         session.runContext(signal),
         'POST',
         ids,
       )
-      if (!signal.aborted) marked.value.push(...saved)
+      if (signal.aborted || data.value !== current) return
+      if (!validReceipt(saved, ids) || !ids.every(id => saved.includes(id))) {
+        throw new Error('已读回执与提交的通知不一致。')
+      }
+      // 下一次刷新以服务端返回的有效期和当前账号标记为准。
+      data.value = { ...current, read: [...new Set([...current.read, ...saved])] }
     } catch (e) {
-      if (!signal.aborted) msg.value = humanizeError(e)
+      if (!signal.aborted && data.value === current) {
+        msg.value = '无法确认本次已读标记，请刷新后核对。' + humanizeError(e)
+        data.value = { ...current, read: null }
+      }
     } finally {
-      saving.value = false
+      if (!signal.aborted) saving.value = false
     }
   }
   const scope = useKnowledgeScope()
@@ -208,7 +223,6 @@ function createFeed() {
     scope,
     () => {
       request.abort()
-      marked.value = []
       msg.value = ''
       saving.value = false
       void load()
@@ -228,6 +242,9 @@ function createFeed() {
     document.removeEventListener('visibilitychange', refreshVisible)
   })
 
-  const remaining = computed(() => data.value?.items.filter((i) => !isRead(i.id)) ?? [])
-  return { busy, error, data, load, isRead, attention, action, mark, saving, msg, remaining }
+  watch(busy, loading => {
+    if (loading) msg.value = ''
+  }, { flush: 'sync' })
+  const remaining = computed(() => readKnown.value ? data.value!.items.filter(i => !isRead(i.id)) : [])
+  return { busy, error, data, load, readKnown, isRead, attention, action, mark, saving, msg, remaining }
 }

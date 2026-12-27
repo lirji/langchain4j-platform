@@ -2,17 +2,31 @@
 import PageHeading from '../_shared/PageHeading.vue'
 import { usePageSize } from '../work/preferences'
 const listSize = usePageSize()
-import { watch, computed, ref, nextTick, inject } from 'vue'
+import { watch, computed, ref, nextTick, inject, onMounted } from 'vue'
 import { usePagination } from '../_shared/pagination'
 import PageNav from '../_shared/PageNav.vue'
 import { knowledgeDate } from '../rag/knowledgePresentation'
+import { useDesk } from './desk'
 import { useFeed } from './feed'
-const { busy, error, data, load, isRead, attention, action, mark, saving, msg } = useFeed()
-const onlyUnread = ref(false),
-  keyword = ref('')
+const { busy, error, data, load, readKnown, isRead, attention, action, mark, saving, msg } = useFeed()
 const filters = ['全部', '需关注', '审批', '任务', '模型与配额', '已办结']
 import { routeLocationKey } from 'vue-router'
-const category = ref(inject(routeLocationKey, null)?.query.view === 'attention' ? '需关注' : '全部')
+const route = inject(routeLocationKey, null)
+const entry = computed(() => route?.query.view === 'attention' ? '需关注' : '全部')
+// 筛选词和定位信息只在当前身份的工作台内存中保留，不写入链接。
+const memo = useDesk('notification-return', () => ({
+  entry: '', category: '', keyword: '', unread: false, page: 1, id: '',
+}))
+const returning = !!memo.id && memo.entry === entry.value
+const category = ref(returning ? memo.category : entry.value)
+const onlyUnread = ref(returning && memo.unread)
+const keyword = ref(returning ? memo.keyword : '')
+const filterUnread = computed(() => onlyUnread.value && readKnown.value)
+watch(entry, value => {
+  category.value = value
+  keyword.value = ''
+  onlyUnread.value = false
+})
 function priority(id: string) {
   return !attention(id)
     ? 0
@@ -36,7 +50,7 @@ const searched = computed(() => {
 const counts = computed(() =>
   filters.map(
     (filter) =>
-      searched.value.filter(({ id }) => matches(id, filter) && (!onlyUnread.value || !isRead(id))).length,
+      searched.value.filter(({ id }) => matches(id, filter) && (!filterUnread.value || !isRead(id))).length,
   ),
 )
 const selected = computed(() =>
@@ -45,7 +59,7 @@ const selected = computed(() =>
     .sort((a, b) => priority(b.id) - priority(a.id)),
 )
 const unread = computed(() => selected.value.filter((n) => !isRead(n.id)))
-const visible = computed(() => (onlyUnread.value ? unread.value : selected.value))
+const visible = computed(() => (filterUnread.value ? unread.value : selected.value))
 const { items: pageItems, page, go } = usePagination(() => visible.value, listSize)
 function clearFilters() {
   category.value = '全部'
@@ -54,7 +68,7 @@ function clearFilters() {
 }
 const pageUnread = computed(() => pageItems.value.filter((n) => !isRead(n.id)))
 // 自动刷新时 useRead 会暂时清空数据，等新列表到达再恢复有效页码。
-let resumePage = 1
+let resumePage = returning ? memo.page : 1
 watch(
   busy,
   (loading) => {
@@ -69,6 +83,24 @@ watch([onlyUnread, category, keyword], () => {
 })
 const list = ref<HTMLElement>()
 const search = ref<HTMLInputElement>()
+function remember(id: string, event: MouseEvent) {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+  Object.assign(memo, {
+    entry: entry.value, category: category.value, keyword: keyword.value,
+    unread: onlyUnread.value, page: page.value, id,
+  })
+}
+onMounted(async () => {
+  const id = memo.id
+  memo.id = ''
+  if (!returning || !data.value) return
+  const index = visible.value.findIndex(item => item.id === id)
+  go(index < 0 ? resumePage : Math.floor(index / listSize.value) + 1)
+  await nextTick()
+  const link = Array.from(list.value?.querySelectorAll<HTMLElement>('[data-notice]') ?? [])
+    .find(el => el.dataset.notice === id)
+  ;(link ?? search.value)?.focus()
+})
 async function markOne(id: string, index: number, event: Event) {
   const trigger = event.currentTarget
   await mark([id])
@@ -102,10 +134,15 @@ async function markOne(id: string, index: number, event: Event) {
           type="search"
           placeholder="搜索标题或摘要"
           aria-label="搜索通知"
-        /><label><input type="checkbox" v-model="onlyUnread" /> 只看未读（{{ unread.length }}）</label
-        ><button
+        />
+        <label>
+          <input type="checkbox" :checked="filterUnread" :disabled="!readKnown"
+            @change="onlyUnread = ($event.target as HTMLInputElement).checked" />
+          只看未读<template v-if="readKnown">（{{ unread.length }}）</template>
+        </label>
+        <button
           class="link batch"
-          :disabled="saving || !pageUnread.length"
+          :disabled="!readKnown || saving || !pageUnread.length"
           @click="mark(pageUnread.map((v) => v.id))"
         >
           {{
@@ -114,10 +151,10 @@ async function markOne(id: string, index: number, event: Event) {
         </button>
       </div>
       <div class="line">
-        <small role="status" v-if="data"
-          >匹配 {{ visible.length }} 条 · 本页未读 {{ pageUnread.length }} 条 ·
-          标为已读后，待办仍需处理</small
-        >
+        <small role="status" v-if="data">
+          匹配 {{ visible.length }} 条
+          <template v-if="readKnown"> · 本页未读 {{ pageUnread.length }} 条 · 标为已读后，待办仍需处理</template>
+        </small>
         <button v-if="keyword || onlyUnread || category !== '全部'" class="link" @click="clearFilters">
           清除筛选
         </button>
@@ -130,13 +167,19 @@ async function markOne(id: string, index: number, event: Event) {
         <small>汇总最近 100 项已结束任务、50 项待办及最近 30 笔申请的结果。已读标记保存 30 天。</small>
       </details>
       <p class="problem" role="alert" v-if="error || msg">{{ error || msg }}</p>
-      <p class="problem" v-for="issue in data?.issues" :key="issue">{{ issue }}</p>
+      <p v-if="data && !readKnown && !msg" class="problem" role="alert">
+        已读状态暂不可用。仍可查看通知，刷新后再筛选未读或标为已读。
+      </p>
+      <details v-if="data?.issues.length">
+        <summary>部分来源不可用（{{ data.issues.length }}）</summary>
+        <p v-for="issue in data.issues" :key="issue" class="problem">{{ issue }}</p>
+      </details>
       <p v-if="busy" role="status">正在读取通知…</p>
       <p v-else-if="data && !visible.length" class="empty">
         {{
           keyword
             ? '没有匹配的通知，请更换关键词。'
-            : onlyUnread
+            : filterUnread
               ? '当前范围没有未读通知。'
               : data.issues.length
                 ? '已加载的来源中没有通知。'
@@ -144,10 +187,10 @@ async function markOne(id: string, index: number, event: Event) {
         }}
       </p>
       <div ref="list" class="entries">
-        <article v-for="(n, index) in pageItems" :key="n.id" :class="{ fresh: !isRead(n.id) }">
+        <article v-for="(n, index) in pageItems" :key="n.id" :class="{ fresh: readKnown && !isRead(n.id) }">
           <div class="notice">
             <div class="meta">
-              <small>{{ topic(n.id) }} · {{ isRead(n.id) ? '已读' : '未读' }}</small>
+              <small>{{ topic(n.id) }} · {{ !readKnown ? '已读状态未知' : isRead(n.id) ? '已读' : '未读' }}</small>
               <span v-if="attention(n.id)" class="priority" :class="{ urgent: priority(n.id) === 2 }">{{
                 priority(n.id) === 2 ? '优先处理' : '需关注'
               }}</span>
@@ -158,9 +201,9 @@ async function markOne(id: string, index: number, event: Event) {
             <p class="muted">{{ n.summary }}</p>
           </div>
           <div class="actions-row">
-            <RouterLink :to="n.link">{{ action(n.id) }} →</RouterLink>
+            <RouterLink :to="n.link" :data-notice="n.id" @click="remember(n.id, $event)">{{ action(n.id) }} →</RouterLink>
             <button
-              v-if="!isRead(n.id)"
+              v-if="readKnown && !isRead(n.id)"
               class="link"
               :aria-label="'标为已读 · ' + n.title + ' · ' + n.summary"
               :disabled="saving"
@@ -207,6 +250,11 @@ article {
 }
 .batch {
   margin-inline-start: auto;
+}
+.controls label:has(input:disabled),
+.controls .batch:disabled {
+  cursor: not-allowed;
+  color: var(--text-muted);
 }
 details,
 time {

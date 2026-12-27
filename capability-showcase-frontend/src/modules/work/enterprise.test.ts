@@ -879,3 +879,62 @@ it('角色矩阵只显示差异，单个角色提示补选，并能恢复全量�
   expect(panel.text()).toContain('流程审批 · approve')
   view.unmount()
 })
+
+it.each(['服务失败', '返回其他通知'])('已读查询%s时保留通知，刷新后恢复操作', async (failure) => {
+  let recovered = false
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/async/tasks') return jsonResponse([{ taskId: 'j1', status: 'FAILED', kind: 'analysis' }])
+    if (url.endsWith('/read') && !recovered)
+      return failure === '服务失败' ? jsonResponse({}, 503) : jsonResponse(['other'])
+    return jsonResponse([])
+  }))
+  const view = mount(Notifications, { global })
+  await flushPromises()
+  expect(view.get('article').text()).toContain('已读状态未知')
+  expect(view.get('article').text()).toContain('数据分析')
+  expect(view.find('article button').exists()).toBe(false)
+  expect(view.get('input[type=checkbox]').attributes('disabled')).toBeDefined()
+  expect(view.get('.batch').attributes('disabled')).toBeDefined()
+  expect(view.text()).not.toContain('本页未读')
+  recovered = true
+  await buttonByText(view, '刷新').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('本页未读 1 条')
+  expect(view.get('.batch').attributes('disabled')).toBeUndefined()
+  view.unmount()
+})
+
+it('批量已读回执不完整时暂停未读筛选，刷新以服务端为准', async () => {
+  let partial = true
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/async/tasks')
+      return jsonResponse(['j1', 'j2'].map(taskId => ({ taskId, status: 'FAILED', kind: 'analysis' })))
+    if (url.endsWith('mark=true')) {
+      const ids = JSON.parse(String(options.body))
+      return jsonResponse(partial ? ids.slice(0, 1) : ids)
+    }
+    return jsonResponse([])
+  }))
+  const view = mount(Notifications, { global })
+  await flushPromises()
+  const checkbox = view.get<HTMLInputElement>('input[type=checkbox]')
+  await checkbox.setValue(true)
+  async function click(label: string) {
+    await buttonByText(view, label).trigger('click')
+    await flushPromises()
+  }
+  await click('本页全部已读')
+  expect(view.text()).toContain('无法确认本次已读标记')
+  expect(checkbox.element.checked).toBe(false)
+  expect(checkbox.element.disabled).toBe(true)
+  expect(view.findAll('article')).toHaveLength(2)
+  partial = false
+  await click('刷新')
+  expect(checkbox.element.checked).toBe(true)
+  expect(view.text()).not.toContain('无法确认')
+  await click('本页全部已读')
+  expect(view.findAll('article')).toHaveLength(0)
+  await click('刷新')
+  expect(view.findAll('article')).toHaveLength(2)
+  view.unmount()
+})

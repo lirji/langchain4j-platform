@@ -3,7 +3,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useFeed } from './feed'
 import Icon from '../../components/layout/navigation/NavModuleIcon.vue'
-const { remaining, busy, error, data, load, saving, attention, action } = useFeed()
+const { remaining, busy, error, data, readKnown, load, saving, attention, action } = useFeed()
 const route = useRoute()
 const opened = ref(false)
 const el = ref<HTMLElement>()
@@ -12,6 +12,7 @@ const count = computed(() => (remaining.value.length > 99 ? '99+' : String(remai
 const label = computed(() => {
   if (busy.value) return '通知中心，正在读取'
   if (error.value || !data.value) return '通知中心'
+  if (!readKnown.value) return '通知中心，已读状态未知'
   return '通知中心，' + count.value + ' 条未读' + (data.value.issues.length ? '，部分来源不可用' : '')
 })
 const preview = computed(() => remaining.value.slice(0, 5))
@@ -52,7 +53,7 @@ onUnmounted(() => {
     <section v-if="opened" id="notice-preview" class="work pop" aria-label="未读通知">
       <div class="line top">
         <h2>
-          未读通知<template v-if="data"> · {{ remaining.length }}</template>
+          未读通知<template v-if="readKnown"> · {{ remaining.length }}</template>
         </h2>
         <button type="button" class="link" :disabled="busy || saving" @click="load">刷新</button>
         <button type="button" class="link" aria-label="关闭通知预览" @click="close">关闭</button>
@@ -60,6 +61,7 @@ onUnmounted(() => {
       <div class="content">
         <p v-if="busy" role="status">正在读取通知…</p>
         <p v-else-if="error" role="alert">通知读取失败，请刷新重试。</p>
+        <p v-else-if="!readKnown" role="status">暂时无法获取已读状态。可刷新重试，或打开全部通知查看。</p>
         <p v-else-if="data?.issues.length" role="status">部分来源不可用，以下仅展示已读取的通知。</p>
         <p v-else-if="!remaining.length" class="muted">暂无未读通知</p>
         <RouterLink v-for="n in preview" :key="n.id" class="notice-link" :to="n.link" @click="close">
