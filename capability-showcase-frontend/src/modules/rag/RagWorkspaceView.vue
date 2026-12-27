@@ -50,6 +50,7 @@ const session = useSessionStore()
 const identity = useKnowledgeScope()
 const ingestion = useIngestionState()
 const uploadRequested = ref(false)
+const versionWarning = ref('')
 const uploadAnchor = ref<HTMLElement | null>(null)
 const detailAnchor = ref<HTMLElement | null>(null)
 const typedDocumentId = ref('')
@@ -64,6 +65,7 @@ const PAGE_HINTS: Record<string, string> = {
   'rag.documents.get': '通过文档 ID 查看当前已发布版本。',
 }
 const showDocs = computed(() => !props.capId || props.capId === 'rag.documents.list' || props.capId === 'rag.documents.get' || !!detailDocId.value)
+const hitPreview = computed(() => props.capId === 'rag.query')
 const showQuery = computed(() => !props.capId || props.capId === 'rag.query')
 
 const module = computed(() => catalog.moduleById(props.moduleId))
@@ -197,7 +199,14 @@ const detailData = ref<DocumentInfo | null>(null)
 const detailVisibility = ref<Visibility>('tenant')
 const detailBusy = ref(false)
 const detailError = ref<string | null>(null)
-const busyKey = ref<string | null>(null)
+// 查看详情与删除可以并行，读取完成不能解除写入中的保护。
+const deleting = ref<{ id: string; visibility: Visibility } | null>(null)
+function deletingDocument(id: string, scope: Visibility) {
+  return deleting.value?.id === id && deleting.value.visibility === scope
+}
+function loadingDocument(id: string, scope: Visibility) {
+  return detailBusy.value && detailDocId.value === id && detailVisibility.value === scope
+}
 // 乱序保护：快速切换 tab / 连点详情时，慢请求后到不得覆盖新结果（否则会把共享文档误标成租户，或详情张冠李戴）。
 let docsSeq = 0
 let detailSeq = 0
@@ -281,71 +290,92 @@ async function changePageSize(size: number): Promise<void> {
 /** 切换可见性 tab：清空当前列表/详情、页码归 1，并按新 tab 重新拉取。 */
 async function switchTab(v: Visibility): Promise<void> {
   if (v === visibility.value) return
-  detailSeq += 1
-  detailAbort.abort()
-  detailBusy.value = false
+  resetDetail()
   visibility.value = v
   docs.value = []
   page.value = 1
   total.value = 0
   totalPages.value = 1
   docsLoaded.value = false
-  detailDocId.value = null
-  detailData.value = null
   pendingDelete.value = null
   await loadDocs()
 }
 
+let hitTrigger: HTMLElement | null = null
+function resetDetail() {
+  detailSeq++
+  detailAbort.abort()
+  detailBusy.value = false
+  detailError.value = null
+  detailDocId.value = null
+  detailData.value = null
+  hitTrigger = null
+}
+async function returnToHit() {
+  const trigger = hitTrigger
+  resetDetail()
+  await nextTick()
+  if (trigger?.isConnected) trigger.focus()
+  else queryInput.value?.focus()
+}
+
 async function viewDetail(docId: string, vis?: Visibility): Promise<void> {
-  const my = ++detailSeq
   const reqVis = vis ?? visibility.value
+  if (!docId || !session.hasCredential || loadingDocument(docId, reqVis) || deletingDocument(docId, reqVis)) return
+  const my = ++detailSeq
   detailVisibility.value = reqVis
   detailDocId.value = docId
   detailData.value = null
   detailError.value = null
   detailBusy.value = true
-  busyKey.value = `get:${docId}`
+  if (hitPreview.value) {
+    void nextTick(() => {
+      if (my === detailSeq) detailAnchor.value?.focus()
+    })
+  }
   try {
     const data = await getDocument(docId, reqVis, session.runContext(detailAbort.fresh().signal))
     if (my !== detailSeq) return // 已被更新的详情请求取代 → 丢弃，避免张冠李戴
+    if (!data?.docId || data.docId !== docId) {
+      detailError.value = data?.docId ? '返回的文档 ID 不匹配，已停止展示。' : '未收到有效的文档详情。'
+      return
+    }
     detailData.value = data
-    await nextTick()
-    detailAnchor.value?.scrollIntoView?.({ block: 'nearest' })
   } catch (e) {
     if (my !== detailSeq || isAbortError(e)) return
     detailError.value = humanizeError(e)
   } finally {
     if (my === detailSeq) {
       detailBusy.value = false
-      busyKey.value = null
+      await nextTick()
+      if (my === detailSeq) detailAnchor.value?.scrollIntoView?.({ block: 'nearest' })
     }
   }
 }
 
 const canDelete = computed(() => canAccess(visibility.value === 'public' ? 'public-ingest' : 'ingest'))
 async function confirmDelete(docId: string): Promise<void> {
-  if (!canDelete.value || pendingDelete.value !== docId) return
+  if (deleting.value || !canDelete.value || pendingDelete.value !== docId) return
   const controller = deleteAbort.fresh()
   const requestIdentity = identity.value
   const requestedVisibility = visibility.value
-  busyKey.value = `del:${docId}`
+  deleting.value = { id: docId, visibility: requestedVisibility }
   docsError.value = null
   try {
     // 删共享需 public-ingest（后端 403 兜底并翻译为人话）。
     await deleteDocument(docId, requestedVisibility, session.runContext(controller.signal))
     if (controller.signal.aborted || requestIdentity !== identity.value || requestedVisibility !== visibility.value) return
-    if (detailDocId.value === docId) {
-      detailDocId.value = null
-      detailData.value = null
+    if (detailDocId.value === docId && detailVisibility.value === requestedVisibility) {
+      resetDetail()
     }
     docsNote.value = `文档 ${docId} 已删除。`
     await loadDocs()
   } catch (e) {
-    if (isAbortError(e) || controller.signal.aborted || requestIdentity !== identity.value) return
+    if (isAbortError(e) || controller.signal.aborted || requestIdentity !== identity.value || requestedVisibility !== visibility.value) return
     docsError.value = humanizeError(e)
   } finally {
     if (!controller.signal.aborted && requestIdentity === identity.value) {
-      busyKey.value = null
+      deleting.value = null
       pendingDelete.value = null
     }
   }
@@ -364,9 +394,9 @@ function onReady(): void {
 }
 async function newVersion(document: DocumentInfo) {
   if (!canAccess('ingest')) return
-  if (!ingestion.newDocument(document)) {
-    docsError.value = '有尚未确认的上传，请先到文档入库确认原提交结果。'
-  }
+  versionWarning.value = ingestion.newDocument(document)
+    ? ''
+    : '有尚未确认的上传，请先到文档入库确认原提交结果。'
   uploadRequested.value = true
   await nextTick()
   uploadAnchor.value?.scrollIntoView?.({ block: 'start' })
@@ -393,6 +423,7 @@ interface Hit {
   visibility?: Visibility
   raw: unknown
 }
+const queryInput = ref<HTMLTextAreaElement>()
 const query = ref('')
 /** 提交时的查询快照（issue-12）：命中高亮只跟随本批结果对应的查询，请求期间改输入不影响已回结果。 */
 const submittedQuery = ref('')
@@ -537,6 +568,7 @@ function recordMiss(question: string) {
 
 async function runSearch(): Promise<void> {
   if (!canSearch.value) return
+  if (hitPreview.value) resetDetail()
   const trimmed = query.value.trim()
   const collect = collectMiss.value
   currentFeedback.value = ''
@@ -571,8 +603,9 @@ function cancelSearch(): void {
   searchBusy.value = false
 }
 
-function openHit(h: Hit): void {
+function openHit(h: Hit, event: MouseEvent): void {
   if (!h.docId) return
+  if (hitPreview.value) hitTrigger = event.currentTarget as HTMLElement
   void viewDetail(h.docId, h.visibility)
 }
 
@@ -587,20 +620,22 @@ watch(identity, () => {
   retriedFeedback.value = ''
   collectMiss.value = false
   missNote.value = ''
-  configAbort.abort(); docsAbort.abort(); detailAbort.abort(); deleteAbort.abort(); searchAbort.abort()
-  docsSeq += 1; detailSeq += 1
+  configAbort.abort(); docsAbort.abort(); resetDetail(); deleteAbort.abort(); searchAbort.abort()
+  docsSeq += 1
   ragConfig.value = null; docs.value = []; docsLoaded.value = false; docsBusy.value = false
-  docsError.value = null; docsNote.value = null; detailDocId.value = null; detailData.value = null
-  detailBusy.value = false; detailError.value = null; busyKey.value = null; pendingDelete.value = null
+  docsError.value = null; docsNote.value = null
+  deleting.value = null; pendingDelete.value = null
   page.value = 1; total.value = 0; totalPages.value = 1; visibility.value = 'tenant'
   keyword.value = ''; searchText.value = ''; category.value = ''; submittedOptions.value = ''
   query.value = ''; submittedQuery.value = ''; searchResult.value = null; searchError.value = null
   searchBusy.value = false; searched.value = false; typedDocumentId.value = ''; uploadRequested.value = false
+  versionWarning.value = ''
   if (session.hasCredential) void probeRagConfig()
 }, { flush: 'sync' })
 watch(() => props.capId, () => {
-  detailSeq += 1; detailAbort.abort(); detailDocId.value = null; detailData.value = null
-  detailBusy.value = false; uploadRequested.value = false
+  resetDetail()
+  uploadRequested.value = false
+  versionWarning.value = ''
 })
 // 仅进入文档列表时自动加载，身份切换后沿用清空和中止机制。
 watch([() => props.capId, identity], ([cap]) => {
@@ -649,18 +684,23 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
       <RouterLink to="/m/rag">知识库总览</RouterLink>
     </nav>
     <div v-if="!capId || capId === 'rag.upload.file' || capId === 'rag.ingestions.get' || uploadRequested" ref="uploadAnchor" data-rag-section="ingestion">
+      <InfoNote v-if="versionWarning" tone="warning" role="alert">{{ versionWarning }}</InfoNote>
       <KnowledgeIngestionPanel :show-upload="canAccess('ingest') && (capId !== 'rag.ingestions.get' || uploadRequested)" @ready="onReady" @open-document="openIngestedDocument" />
     </div>
     <div class="rag__cols">
       <!-- 文档库 -->
       <div v-if="showDocs" class="rag__col" data-rag-section="docs">
         <WorkbenchSection
-          v-if="listCap"
-          :title="capId === 'rag.documents.list' ? '已发布文档' : '文档库'"
-          subtitle="查看已发布的文档版本。上传的新版本完成处理后才出现在这里。"
+          v-if="listCap || hitPreview"
+          :title="hitPreview ? '命中文档' : capId === 'rag.documents.list' ? '已发布文档' : '文档库'"
+          :subtitle="hitPreview ? undefined : '查看已发布的文档版本。上传的新版本完成处理后才出现在这里。'"
         >
           <template #actions>
+            <button v-if="hitPreview" type="button" class="btn btn--ghost btn--sm" @click="returnToHit">
+              返回检索结果
+            </button>
             <button
+              v-else
               type="button"
               class="btn btn--primary btn--sm"
               :disabled="docsBusy || !session.hasCredential"
@@ -673,10 +713,11 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
             <InfoNote v-if="!session.hasCredential" tone="warning">
               请先登录 才能加载文档库。
             </InfoNote>
-            <InfoNote v-if="docsError" tone="danger" role="alert">{{ docsError }}</InfoNote>
-            <InfoNote v-else-if="docsNote && total > 0" tone="success">{{ docsNote }}</InfoNote>
+            <InfoNote v-if="!hitPreview && docsError" tone="danger" role="alert">{{ docsError }}</InfoNote>
+            <InfoNote v-else-if="!hitPreview && docsNote && total > 0" tone="success">{{ docsNote }}</InfoNote>
           </template>
 
+          <template v-if="!hitPreview">
           <form v-if="capId === 'rag.documents.get'" class="rag__lookup" @submit.prevent="viewDetail(typedDocumentId.trim())">
             <label>文档 ID<input v-model="typedDocumentId" class="form-control" required aria-label="查询文档 ID" /></label>
             <button class="btn btn--primary" :disabled="!session.hasCredential || !typedDocumentId.trim()">查看文档详情</button>
@@ -729,23 +770,23 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
                   v-if="getCap"
                   type="button"
                   class="btn btn--ghost btn--sm"
-                  :disabled="busyKey === `get:${d.docId}`"
+                  :disabled="loadingDocument(d.docId, visibility) || deletingDocument(d.docId, visibility)"
                   @click="viewDetail(d.docId)"
                 >
-                  {{ busyKey === `get:${d.docId}` ? '…' : '详情' }}
+                  {{ loadingDocument(d.docId, visibility) ? '…' : '详情' }}
                 </button>
-                <button v-if="visibility === 'tenant' && canAccess('ingest')" class="btn btn--ghost btn--sm" @click="newVersion(d)">上传新版本</button>
+                <button v-if="visibility === 'tenant' && canAccess('ingest')" class="btn btn--ghost btn--sm" :disabled="deletingDocument(d.docId, visibility)" @click="newVersion(d)">上传新版本</button>
                 <template v-if="deleteCap && canDelete">
                   <template v-if="pendingDelete === d.docId">
                     <button
                       type="button"
                       class="btn btn--danger btn--sm"
-                      :disabled="busyKey === `del:${d.docId}`"
+                      :disabled="deletingDocument(d.docId, visibility)"
                       @click="confirmDelete(d.docId)"
                     >
-                      {{ busyKey === `del:${d.docId}` ? '删除中…' : '确认删除' }}
+                      {{ deletingDocument(d.docId, visibility) ? '删除中…' : '确认删除' }}
                     </button>
-                    <button type="button" class="btn btn--ghost btn--sm" @click="pendingDelete = null">
+                    <button type="button" class="btn btn--ghost btn--sm" :disabled="!!deleting" @click="pendingDelete = null">
                       取消
                     </button>
                   </template>
@@ -753,6 +794,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
                     v-else
                     type="button"
                     class="btn btn--ghost btn--sm rag__del"
+                    :disabled="!!deleting"
                     :title="visibility === 'public' ? '删除共享文档需 public-ingest scope' : '删除文档'"
                     @click="pendingDelete = d.docId"
                   >
@@ -816,16 +858,25 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
             </label>
           </nav>
 
+          </template>
           <!-- 文档详情 -->
-          <div v-if="detailDocId" ref="detailAnchor" class="rag__detail" aria-live="polite">
+          <div v-if="detailDocId" ref="detailAnchor" tabindex="-1" class="rag__detail" aria-live="polite">
             <h3 class="rag__detail-title">
-              文档详情 · <code>{{ detailDocId }}</code>
+              文档详情 · {{ detailVisibility === 'public' ? '共享知识库' : '我的租户库' }} · <code>{{ detailDocId }}</code>
             </h3>
             <p v-if="detailBusy" class="rag__muted">加载中…</p>
-            <InfoNote v-else-if="detailError" tone="danger" role="alert">{{ detailError }}</InfoNote>
+            <template v-else-if="detailError">
+              <InfoNote tone="danger" role="alert">{{ detailError }}</InfoNote>
+              <button
+                type="button"
+                class="btn btn--ghost"
+                :disabled="!session.hasCredential || deletingDocument(detailDocId, detailVisibility)"
+                @click="viewDetail(detailDocId, detailVisibility)"
+              >重试详情</button>
+            </template>
             <div v-else-if="detailData != null">
               <KnowledgeDocumentDetails :document="detailData" />
-              <button v-if="detailVisibility === 'tenant' && canAccess('ingest')" class="btn btn--ghost" @click="newVersion(detailData)">上传新版本</button>
+              <button v-if="detailVisibility === 'tenant' && canAccess('ingest')" class="btn btn--ghost" :disabled="deletingDocument(detailData.docId, detailVisibility)" @click="newVersion(detailData)">上传新版本</button>
             </div>
             <p v-else class="rag__muted">无详情返回。</p>
           </div>
@@ -870,6 +921,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
                 class="form-control"
                 rows="2"
                 placeholder="退款政策是什么？"
+                ref="queryInput"
                 aria-label="检索查询"
               />
             </label>
@@ -949,7 +1001,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
                   v-if="h.docId && getCap"
                   type="button"
                   class="btn btn--ghost btn--sm rag__hit-open"
-                  @click="openHit(h)"
+                  @click="openHit(h, $event)"
                 >
                   查看文档
                 </button>
@@ -1259,7 +1311,11 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
   padding-top: var(--space-3);
   border-top: 1px solid var(--border);
 }
+.rag__detail > .btn {
+  margin-top: var(--space-2);
+}
 .rag__detail-title {
+  overflow-wrap: anywhere;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
   color: var(--text-muted);

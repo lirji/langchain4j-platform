@@ -276,6 +276,73 @@ describe('RagWorkspaceView interaction', () => {
     wrapper.unmount()
   })
 
+  it('共享命中详情拒绝错配响应，重试固定原文档和可见性', async () => {
+    const requests: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === '/rag/config') return jsonResponse(config(true))
+      if (url === '/rag/query') return jsonResponse({ hits: [{ docId: 'a/b', visibility: 'public', text: '命中' }] })
+      requests.push(url)
+      if (requests.length === 1) return jsonResponse(doc('wrong', '错误文档'))
+      if (requests.length === 2) return jsonResponse({}, 503)
+      return jsonResponse(doc('a/b', '共享手册'))
+    })
+    const wrapper = mount(RagWorkspaceView, { props: { moduleId: 'rag', capId: 'rag.query' }, ...opts })
+    await settle()
+    await wrapper.get('[aria-label="检索查询"]').setValue('政策')
+    await wrapper.get('.rag__search-actions button').trigger('click')
+    await settle()
+    await buttonByText(wrapper, '查看文档').trigger('click')
+    await settle()
+    const panel = wrapper.get('.rag__detail')
+    expect(panel.text()).not.toContain('错误文档')
+    expect(panel.text()).toContain('文档 ID 不匹配')
+    await buttonByText(wrapper, '重试详情').trigger('click')
+    await settle()
+    expect(panel.text()).toContain('503')
+    await buttonByText(wrapper, '重试详情').trigger('click')
+    await settle()
+    expect(requests).toEqual(Array(3).fill('/rag/documents/a%2Fb?visibility=public'))
+    expect(panel.text()).toContain('共享手册')
+    expect(panel.text()).not.toContain('上传新版本')
+    expect(wrapper.text()).not.toContain('尚未加载文档')
+    await buttonByText(wrapper, '返回检索结果').trigger('click')
+    await settle()
+    expect(wrapper.find('.rag__detail').exists()).toBe(false)
+    expect(wrapper.get('.rag__snapshot').text()).toContain('政策')
+    wrapper.unmount()
+  })
+
+  it('删除未完成时读取其他详情，不解除删除锁，也不清除另一份文档详情', async () => {
+    const deletion = deferred<Response>()
+    let writes = 0
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url === '/rag/config') return jsonResponse(config())
+      if (init.method === 'DELETE') {
+        writes++
+        return deletion.promise
+      }
+      if (url.includes('?page=')) return jsonResponse({
+        items: writes ? [doc('b')] : [doc('a'), doc('b')], page: 1, size: 10, total: 2, totalPages: 1,
+      })
+      return jsonResponse(doc('b', '乙文档'))
+    })
+    const wrapper = mount(RagWorkspaceView, { props: { moduleId: 'rag', capId: 'rag.documents.list' }, ...opts })
+    await settle()
+    await buttonByText(wrapper, '删除').trigger('click')
+    await buttonByText(wrapper, '确认删除').trigger('click')
+    await wrapper.findAll('button').filter(b => b.text() === '详情').at(-1)!.trigger('click')
+    await settle()
+    expect(buttonByText(wrapper, '删除中').attributes('disabled')).toBeDefined()
+    expect(buttonByText(wrapper, '取消').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.rag__del').attributes('disabled')).toBeDefined()
+    deletion.resolve(jsonResponse({ deleted: true }))
+    await settle()
+    expect(writes).toBe(1)
+    expect(wrapper.get('.rag__detail').text()).toContain('乙文档')
+    expect(wrapper.get('.rag__del').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('两个详情请求乱序时保留最后点击的文档', async () => {
     const first = deferred<Response>()
     const second = deferred<Response>()
