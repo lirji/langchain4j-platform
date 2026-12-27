@@ -987,3 +987,39 @@ it('全部来源失败时不显示零条未读，刷新后区分部分可用与�
   expect(view.get('.empty').text()).toContain('当前分类暂无通知')
   view.unmount()
 })
+
+it('模型失败第二批读取异常时保留时间范围，重试相同批次后可返回', async () => {
+  const queries: string[] = []
+  let failed = false
+  const event = { at: Date.now(), operation: 'MODEL', status: 503, model: 'chat-a' }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (!url.includes('/events?')) return jsonResponse([])
+    queries.push(url)
+    const params = new URL(url, 'http://localhost').searchParams
+    if (params.get('days') !== '7') return jsonResponse([])
+    if (params.get('offset') === '0') return jsonResponse(Array(500).fill(event))
+    if (failed) return jsonResponse([event])
+    failed = true
+    return jsonResponse({}, 503)
+  }))
+  const view = mount(Governance, { global })
+  async function click(label: string) {
+    await buttonByText(view, label).trigger('click')
+    await flushPromises()
+  }
+  await click('调用记录')
+  await click('模型失败')
+  await view.get('.log-range select').setValue('7')
+  await flushPromises()
+  await click('下一批')
+  expect(view.get('.log-error').text()).toContain('第 2 批读取失败')
+  expect(view.find('tbody').exists()).toBe(false)
+  const target = queries.at(-1)
+  expect(target).toContain('offset=500&failures=true&days=7')
+  await click('重试本批')
+  expect(queries.at(-1)).toBe(target)
+  expect(view.findAll('tbody tr')).toHaveLength(1)
+  await click('上一批')
+  expect(queries.at(-1)).toContain('offset=0&failures=true&days=7')
+  view.unmount()
+})

@@ -91,7 +91,7 @@ const visitedQuota = ref(!allowed)
 function openPanel(name: string) {
   if (panel.value === name) return
   panel.value = name
-  if (name === '调用记录' || name === '操作审计') selectMode(name)
+  if (name === '调用记录' || name === '操作审计') selectMode(name, false)
   if ((route?.hash && name !== '配额管理') || route?.query.model)
     void router?.replace({ query: { ...route.query, model: undefined }, hash: '' })
 }
@@ -225,9 +225,9 @@ async function update(isTenant: boolean) {
     saving.value = false
   }
 }
-function selectMode(tab: string) {
+function selectMode(tab: string, clearLink = true) {
   selectedModel.value = ''
-  if (route?.query.model && tab === '模型失败')
+  if (clearLink && route?.query.model)
     void router?.replace({ query: { ...route.query, model: undefined } })
   mode.value = tab
   turn(0)
@@ -263,35 +263,45 @@ function turn(n: number) {
               :key="t"
               class="btn"
               :class="mode === t ? 'btn--primary' : 'btn--ghost'"
-              @click="selectMode(t)"
+              :aria-pressed="mode === t"
+              @click="mode !== t && selectMode(t)"
             >
               {{ t === '调用记录' ? '全部调用' : t }}
             </button>
           </div>
-          <button class="link" @click="turn(0)">刷新</button>
+          <button class="link" :disabled="events.busy.value" @click="turn(offset)">刷新本批</button>
         </div>
-        <small
-          >北京时间 ·
-          {{
-            panel === '操作审计' ? '排除 GET 请求和模型调用' : '已认证网关访问与对话服务模型调用'
-          }}，最多保留最近 30 天的 1 万条记录，每批 500
-          条。筛选和导出仅作用于当前批次。可将请求标识粘贴到下方查询调用链。</small
-        >
-        <label v-if="mode === '模型失败'"
-          >失败范围
-          <select v-model.number="windowDays" @change="turn(0)">
-            <option :value="1">近 24 小时</option>
-            <option :value="7">近 7 天</option>
-            <option :value="30">近 30 天</option>
-          </select>
-          · 仅看状态码 ≥ 400 的模型调用</label
-        >
-        <div v-if="selectedModel" class="row">
-          当前模型 · {{ selectedModel
-          }}<button class="link" @click="selectMode('模型失败')">查看所有模型</button>
+        <div class="log-scope">
+          <template v-if="mode === '模型失败'">
+            <div class="log-range">
+              <label>
+                失败范围
+                <select v-model.number="windowDays" @change="turn(0)">
+                  <option :value="1">近 24 小时</option>
+                  <option :value="7">近 7 天</option>
+                  <option :value="30">近 30 天</option>
+                </select>
+              </label>
+              <small>模型调用 · 状态码 ≥ 400</small>
+            </div>
+            <div v-if="selectedModel" class="model-filter">
+              <small>当前模型</small>
+              <strong>{{ selectedModel }}</strong>
+              <button class="link" @click="selectMode('模型失败')">查看所有模型</button>
+            </div>
+          </template>
+          <small v-else>{{ panel === '操作审计' ? '排除 GET 请求和模型调用' : '已认证网关访问与对话服务模型调用' }}</small>
+          <small>北京时间 · 最多保留近 30 天的 1 万条记录，每批最多 500 条。表内筛选和导出仅作用于本批。</small>
         </div>
-        <p v-if="events.error.value" class="problem">{{ events.error.value }}</p>
-        <p v-else-if="events.busy.value">正在读取…</p>
+        <div v-if="events.error.value" class="problem log-error" role="alert">
+          <strong>第 {{ offset / 500 + 1 }} 批读取失败</strong>
+          <span>{{ events.error.value }}</span>
+          <div class="row">
+            <button class="btn btn--ghost" @click="turn(offset)">重试本批</button>
+            <button v-if="offset" class="link" @click="turn(offset - 500)">上一批</button>
+          </div>
+        </div>
+        <p v-else-if="events.busy.value" role="status">正在读取第 {{ offset / 500 + 1 }} 批…</p>
         <ResultTable v-else-if="records.length" :key="mode + offset + windowDays" :rows="records">
           <template #detail="{ row }"
             ><div class="stack">
@@ -319,9 +329,9 @@ function turn(n: number) {
         >
         <p v-else>本批没有匹配的记录</p>
         <div v-if="events.data.value && (offset || events.data.value.length === 500)" class="row">
-          <button class="link" :disabled="!offset" @click="turn(offset - 500)">上一批</button
-          >{{ offset / 500 + 1
-          }}<button
+          <button class="link" :disabled="!offset" @click="turn(offset - 500)">上一批</button>
+          <span>第 {{ offset / 500 + 1 }} 批</span>
+          <button
             class="link"
             :disabled="events.data.value?.length !== 500 || offset >= 9500"
             @click="turn(offset + 500)"
@@ -335,7 +345,7 @@ function turn(n: number) {
         <form class="row" @submit.prevent="findTrace">
           <input
             v-model="traceInput"
-            placeholder="粘贴调试记录中的调用标识"
+            placeholder="粘贴调用记录中的请求标识"
             required
             maxlength="36"
             pattern="[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
@@ -405,3 +415,42 @@ function turn(n: number) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.log-scope,
+.log-error {
+  display: grid;
+  gap: var(--space-2);
+}
+.log-range,
+.log-range label,
+.model-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+.model-filter {
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.model-filter strong {
+  flex: 1 1 var(--card-min);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--fw-semibold);
+}
+.model-filter button {
+  min-height: var(--unit-36);
+}
+@media (max-width: 640px) {
+  .model-filter strong {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .model-filter button {
+    margin-inline-start: auto;
+  }
+}
+</style>
