@@ -30,6 +30,8 @@ Fluent 2 的全局序列为 0/2/4/6/8/10/12/16/20/24/28/32/36/40/48/52/56 px。�
 
 新增样式禁止任意间距、圆角、字号与固定组件尺寸。使用 npm run check:design。历史样式按文件记录未迁移声明摘要，只允许减少。禁用伪造业务数据、越权入口和缺失数据填零。窄屏不得用隐藏页面溢出来截断操作。
 
+迁移旧样式时，运行 `npm run check:design -- --prune` 清理已移除的历史声明，再核对 `scripts/legacy-styles.json` 的差异。清理只减少匹配次数，不会批准新值。日常检查只读，新增未登记值和未清理的旧豁免都会报错。
+
 ## Token map
 
 项目入口 src/main.ts 加载 src/styles/tokens.css。--space-1/2/3/4/5/6/8 为 4/8/12/16/24/32/48。--unit-N 使用 Fluent 同值间距。--fs-xs/base/2xl 为 12/14/28，--type-subtitle 为 20。沿用 --radius-sm/--radius/--radius-lg/--radius-pill 和 --header-h、--sidenav-w。--surface、--border、--text、--primary、--primary-soft 按主题切换。--landscape、--horizon 为插图前景与背景。原项目圆角和辅助字号为兼容保留项，来源为 c8c626e 的 tokens.css、LoginView.vue 和 work.css。

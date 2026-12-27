@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import postcss from 'postcss'
 import { parse } from 'vue/compiler-sfc'
@@ -11,7 +11,9 @@ if (!read('DESIGN.md').includes('tokens.css SHA256 ' + tokenHash)) {
 }
 const tokens = new Set()
 postcss.parse(read(tokenFile)).walkDecls(/^--/, (d) => tokens.add(d.prop))
-const legacy = JSON.parse(read('scripts/legacy-styles.json'))
+const ledger = 'scripts/legacy-styles.json'
+const original = JSON.parse(read(ledger))
+const legacy = structuredClone(original)
 const errors = []
 const size =
   /^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|(?:margin|padding|inset)(?:-.+)?|(?:row-|column-)?gap|border(?:-.+)?-radius|font-size|flex-basis)$/
@@ -24,12 +26,16 @@ for (const file of files) {
   const input = read(file)
   const styles = file.endsWith('.vue') ? parse(input).descriptor.styles.map((s) => s.content) : [input]
   const found = []
-  for (const css of styles) {
-    postcss.parse(css, { from: file }).walkDecls((d) => {
+  // 从真实声明中收集本文件的变量，不能让示例、注释或书写空格改变判定。
+  const blocks = styles.map(css => postcss.parse(css, { from: file }))
+  const local = new Set()
+  for (const block of blocks) block.walkDecls(/^--/, d => { local.add(d.prop) })
+  for (const block of blocks) {
+    block.walkDecls((d) => {
       if (!size.test(d.prop)) return
       if (literal.test(d.value)) found.push(d.prop + ':' + d.value)
-      for (const [, key] of d.value.matchAll(/var\((--[\w-]+)/g)) {
-        if (!tokens.has(key) && !input.includes(key + ':')) found.push('unknown ' + key)
+      for (const [, key] of d.value.matchAll(/var\(\s*(--[\w-]+)/gi)) {
+        if (!tokens.has(key) && !local.has(key)) found.push('unknown ' + key)
       }
     })
   }
@@ -45,9 +51,28 @@ for (const file of files) {
     const key = createHash('sha256').update(value).digest('hex').slice(0, 12)
     if (allowed[key] > 0) {
       allowed[key]--
-      if (!allowed[key]) delete allowed[key]
+    } else errors.push(file + ' ' + value)
+  }
+}
+// 已迁移的声明仍留在清单时，同文件就能再次引入相同硬编码。普通检查只读，显式清理只保留本轮匹配项。
+// 文件或声明顺序改变不重排清单。遇到新增未获准的值先失败，绝不把当前全部样式重新登记。
+const unused = Object.values(legacy).flatMap(row => Object.values(row)).reduce((sum, count) => sum + count, 0)
+if (unused && !errors.length) {
+  if (process.argv.includes('--prune')) {
+    const rows = []
+    for (const [file, keys] of Object.entries(original)) {
+      const entries = []
+      for (const [key, count] of Object.entries(keys)) {
+        const used = count - legacy[file][key]
+        if (used > 0) entries.push(JSON.stringify(key) + ': ' + used)
+      }
+      if (!entries.length) continue
+      rows.push('  ' + JSON.stringify(file) + ': {' + entries.join(', ') + '}')
     }
-    else errors.push(file + ' ' + value)
+    writeFileSync(ledger, '{\n' + rows.join(',\n') + '\n}\n')
+    console.log('移除已失效的历史样式豁免', unused, '条')
+  } else {
+    errors.push('历史样式清单有 ' + unused + ' 条未使用的豁免，请运行 npm run check:design -- --prune 并核对减少项')
   }
 }
 if (errors.length) {
