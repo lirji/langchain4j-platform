@@ -1,3 +1,4 @@
+import { checkDocumentDeleted, documentDeleteQuery } from './documentDeletion'
 import { clearedCount } from './memoryReceipt'
 import type { Capability, ParamSpec } from '../types/catalog'
 import type { RequestPlan, RunContext, RunResult } from '../types/api'
@@ -110,7 +111,12 @@ export function isStreamingKind(kind: Capability['requestKind']): boolean {
  * header 参数（in:header）作为业务 header 注入，但不得覆盖 X-Api-Key。
  */
 export function assembleRequest(cap: Capability, values: FormValues, ctx: RunContext): RequestPlan {
-  const url = buildTargetUrl(cap.path, cap.params, values, ctx.edgeBaseUrl)
+  let url = buildTargetUrl(cap.path, cap.params, values, ctx.edgeBaseUrl)
+  if (cap.id === 'rag.documents.delete') {
+    if (!ctx.expectedDocument || ctx.expectedDocument.docId !== values.docId)
+      throw new Error('未核对当前文档版本，未发送删除请求。')
+    url += '?' + documentDeleteQuery(ctx.expectedDocument)
+  }
   const headers: Record<string, string> = {}
   // 业务 header 参数先注入；平台凭证头后置注入，确保永远来自 ctx、不被业务 header 覆盖。
   // 凭证注入按 AUTH_MODE（构建期常量）：
@@ -180,6 +186,7 @@ export async function runCapability(
   if (!res.ok) {
     throw new ApiError(res.status, `HTTP ${res.status} ${res.statusText}`.trim(), data ?? text)
   }
+  if (cap.id === 'rag.documents.delete') checkDocumentDeleted(data, String(values.docId))
   if (cap.id === 'memory.profile.clear') clearedCount(data, ctx.expectedTenant)
   if (cap.id === 'memory.profile.get' && data && typeof data === 'object' && 'error' in data)
     throw new Error('长期画像服务暂不可用，请核实服务状态。')

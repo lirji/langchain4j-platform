@@ -186,17 +186,27 @@ describe('CapabilityRunner 58 项合同', () => {
       expect(button.attributes('disabled')).toBeUndefined()
     }
 
+    const docId = 'a/b ?中#'
+    const doc = { tenantId: 'team', docId, version: 7, uploadedAt: '2026-12-27T09:22:00.123456789Z' }
     if (cap.method === 'DELETE') {
       fetchMock.mockResolvedValueOnce(jsonResponse({ tenant: 'team', username: 'user' }))
+      if (cap.id === 'rag.documents.delete') {
+        fetchMock.mockResolvedValueOnce(jsonResponse(doc)).mockResolvedValueOnce(jsonResponse({ docId, deleted: true }))
+      }
       if (cap.id === 'memory.profile.clear') fetchMock.mockResolvedValueOnce(jsonResponse({ tenantId: 'team', removed: 2 }))
     }
     await button.trigger('click')
     await flushPromises()
-    expect(fetchMock).toHaveBeenCalledTimes(cap.method === 'DELETE' ? 2 : 1)
+    expect(fetchMock).toHaveBeenCalledTimes(id === 'rag.documents.delete' ? 3 : cap.method === 'DELETE' ? 2 : 1)
     const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit]
     const values = valuesFor(cap)
     expect(init.method).toBe(contract[0])
-    expect(url).toBe(expectedUrl(contract[1], cap, values))
+    const baseUrl = expectedUrl(contract[1], cap, values)
+    if (id === 'rag.documents.delete') {
+      expect(fetchMock.mock.calls[1][0]).toBe(baseUrl)
+      expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('版本 7'))
+      expect(url).toBe(baseUrl + '?expectedVersion=7&expectedUploadedAt=2026-12-27T09%3A22%3A00.123456789Z')
+    } else expect(url).toBe(baseUrl)
     const headers = new Headers(init.headers)
     expect(headers.get('X-Api-Key')).toBe('test-key')
     expect(headers.has('Authorization')).toBe(false)
@@ -221,6 +231,30 @@ describe('CapabilityRunner 58 项合同', () => {
     } else {
       expect(init.body).toBeUndefined()
     }
+    wrapper.unmount()
+  })
+
+  it.each([
+    { tenantId: 'other', docId: 'a/b ?中#', version: 1, uploadedAt: '2026-12-01T00:00:00Z' },
+    { tenantId: 'team', docId: 'other', version: 1, uploadedAt: '2026-12-01T00:00:00Z' },
+    { tenantId: 'team', docId: 'a/b ?中#', version: 0, uploadedAt: '' },
+  ])('文档快照不匹配时不弹确认也不发送删除 %j', async (document) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ tenant: 'team', username: 'user' }))
+      .mockResolvedValueOnce(jsonResponse(document))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    const wrapper = mount(CapabilityRunner, {
+      props: { cap: useCatalogStore().capabilityById('rag.documents.delete')! },
+      global: { stubs: { DynamicForm: DynamicFormStub } },
+    })
+    await flushPromises()
+    await executeButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(window.confirm).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('未删除')
+    expect(useHistoryStore().entries).toHaveLength(0)
     wrapper.unmount()
   })
 

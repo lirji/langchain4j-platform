@@ -163,15 +163,15 @@ async function clearProfile(): Promise<void> {
     return
   }
   const before = memSeq
-  const expectedTenant = await confirmDelete(cap.id)
-  if (!expectedTenant || memSeq !== before || memBusy.value) return
+  const target = await confirmDelete(cap.id)
+  if (!target || memSeq !== before || memBusy.value) return
   const my = ++memSeq
   const controller = memAbort.fresh()
   memBusy.value = true
   memError.value = null
   memProfile.value = null
   try {
-    const response = await runCapability(cap, {}, { ...session.runContext(controller.signal), expectedTenant })
+    const response = await runCapability(cap, {}, { ...session.runContext(controller.signal), ...target })
     if (my !== memSeq || controller.signal.aborted) return
     memProfile.value = '已清除 ' + (response.data as { removed: number }).removed + ' 条记忆'
   } catch (e) {

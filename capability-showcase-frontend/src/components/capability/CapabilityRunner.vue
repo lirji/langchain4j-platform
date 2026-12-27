@@ -233,11 +233,8 @@ async function execute(): Promise<void> {
   const trigger = document.activeElement
   const original = values.value
   const capId = props.cap.id
-  let expectedTenant: string | undefined
-  if (deletion.value) {
-    expectedTenant = await confirmDelete(capId, original)
-    if (!expectedTenant || values.value !== original || props.cap.id !== capId) return
-  }
+  const target = deletion.value ? await confirmDelete(capId, original) : undefined
+  if ((deletion.value && !target) || values.value !== original || props.cap.id !== capId) return
   recordSnapshot = { ...original }
   if (capId === 'workflow.tasks.complete' && !(await ask(
     '确认' + (recordSnapshot.approved ? '通过' : '驳回') + '任务 ' + recordSnapshot.taskId +
@@ -255,7 +252,7 @@ async function execute(): Promise<void> {
   }
   const attempt = refund.pending
   pendingRecord = true
-  const result = run.run(recordSnapshot, { confirmed: confirmed.value, expectedTenant })
+  const result = run.run(recordSnapshot, { confirmed: confirmed.value, deletion: target })
   confirmed.value = false
   await result
   if (isRefund.value) {

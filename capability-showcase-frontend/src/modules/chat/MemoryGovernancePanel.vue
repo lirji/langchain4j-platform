@@ -37,8 +37,8 @@ const category = ref('')
 const { confirmDelete, checking, issue } = useDeleteConfirmation()
 async function clearAll() {
   const current = snapshot.value
-  const tenant = await confirmDelete('memory.profile.clear')
-  if (tenant && snapshot.value === current) await run(ctx => clearMemory(ctx, tenant))
+  const target = await confirmDelete('memory.profile.clear')
+  if (target && snapshot.value === current) await run(ctx => clearMemory(ctx, target.expectedTenant))
 }
 const focus = ref(props.focusId)
 const counts = computed(() => Array.from(categories, ([code, label]) => ({

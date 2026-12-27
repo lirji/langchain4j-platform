@@ -1,4 +1,7 @@
 import { ref } from 'vue'
+import type { DeleteScope } from '../types/api'
+import { getDocument } from '../api/knowledge'
+import { assertDocumentSnapshot } from '../api/documentDeletion'
 import { governanceJson } from '../api/governanceTransport'
 import { useAuthStore } from '../stores/auth'
 import { useSessionStore } from '../stores/session'
@@ -39,10 +42,11 @@ export function useDeleteConfirmation() {
   const request = useAbortable()
   const checking = ref(false)
   const issue = ref('')
-  async function confirmDelete(id: string, values: FormValues = {}) {
+  async function confirmDelete(id: string, values: FormValues = {}): Promise<DeleteScope | undefined> {
     if (checking.value || !session.hasCredential) return
     const { signal } = request.fresh()
     const started = scope.value
+    let checkingDocument = false
     checking.value = true
     issue.value = ''
     try {
@@ -51,11 +55,28 @@ export function useDeleteConfirmation() {
       if (signal.aborted || started !== scope.value) return
       if (!identity?.tenant?.trim() || !identity.username?.trim()) throw new Error()
       const { tenant, username } = identity
+      const target: DeleteScope = { expectedTenant: tenant }
       const action = deleteAction(id, values)
-      const accepted = await ask('租户「' + tenant + '」 · 用户「' + username + '」\n' + action.impact + '\n确认' + action.label + '？')
-      if (accepted && !signal.aborted && started === scope.value) return tenant
+      let detail = ''
+      if (id === 'rag.documents.delete') {
+        checkingDocument = true
+        const docId = String(values.docId)
+        const document = await getDocument(docId, 'tenant', session.runContext(signal))
+        if (signal.aborted || started !== scope.value) return
+        if (document?.docId !== docId || document.tenantId !== tenant || 'error' in document) throw new Error()
+        const { version, uploadedAt } = document
+        target.expectedDocument = { docId, version, uploadedAt }
+        assertDocumentSnapshot(target.expectedDocument)
+        detail = '\n版本 ' + version + ' · 上传时间 ' + uploadedAt
+      }
+      const accepted = await ask('租户「' + tenant + '」 · 用户「' + username + '」\n' + action.impact + detail + '\n确认' + action.label + '？')
+      if (accepted && !signal.aborted && started === scope.value) return target
     } catch {
-      if (!signal.aborted && started === scope.value) issue.value = '无法核实当前租户与用户，未执行操作。请刷新身份后重试。'
+      if (!signal.aborted && started === scope.value) {
+        issue.value = checkingDocument
+          ? '无法核实该租户的文档编号与版本，未删除。请检查文档或刷新列表后重试。'
+          : '无法核实当前租户与用户，未执行操作。请刷新身份后重试。'
+      }
     } finally {
       checking.value = false
     }

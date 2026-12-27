@@ -5,7 +5,8 @@
  * visibility 归属：list 按 tab 请求（tenant 或 public），以**请求的 visibility 为权威**标注结果，不靠 tenantId 猜
  * （docVisibility 仅作兜底/校验）；query 命中用服务端 KnowledgeHit.visibility。删共享需 public-ingest（后端 403 兜底）。
  */
-import type { RunContext } from '../types/api'
+import type { DocumentSnapshot, RunContext } from '../types/api'
+import { checkDocumentDeleted, documentDeleteQuery } from './documentDeletion'
 import { IngestionDuplicateCode, type IngestionDuplicateNotice } from '../types/knowledge'
 import type {
   DocumentInfo,
@@ -76,26 +77,15 @@ export const getDocument = (docId: string, visibility: Visibility, ctx: RunConte
   edgeJson<DocumentInfo>(`/rag/documents/${encodeURIComponent(docId)}${visQuery(visibility)}`, ctx)
 
 export async function deleteDocument(
-  document: Pick<DocumentInfo, 'docId' | 'version' | 'uploadedAt'>,
+  document: DocumentSnapshot,
   visibility: Visibility,
   ctx: RunContext,
 ): Promise<void> {
-  const { docId, version, uploadedAt } = document
-  if (!docId || !Number.isSafeInteger(version) || version < 1 || typeof uploadedAt !== 'string' || !uploadedAt.trim()) {
-    throw new Error('文档版本信息不完整，未发送删除请求。')
-  }
-  const params = new URLSearchParams(visQuery(visibility))
-  params.set('expectedVersion', String(version))
-  // 直接传回服务端原始时间，避免 Date 往返丢失毫秒以下的精度。
-  params.set('expectedUploadedAt', uploadedAt)
-  const receipt = await edgeJson<{ docId: string; deleted: boolean }>(
-    `/rag/documents/${encodeURIComponent(docId)}?${params}`,
-    ctx,
-    { method: 'DELETE' },
+  const params = documentDeleteQuery(document, visibility === 'public')
+  const receipt = await edgeJson<unknown>(
+    `/rag/documents/${encodeURIComponent(document.docId)}?${params}`, ctx, { method: 'DELETE' },
   )
-  if (receipt?.docId !== docId || receipt.deleted !== true) {
-    throw new Error('未收到与该文档匹配的删除回执。')
-  }
+  checkDocumentDeleted(receipt, document.docId)
 }
 
 /** 按 jobId 查询 durable ingestion 状态；无列表接口，只能点查。 */

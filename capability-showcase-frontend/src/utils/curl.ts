@@ -29,7 +29,9 @@ export function toCurl(
   const edgeBaseUrl = opts.edgeBaseUrl ?? ''
   const keyPlaceholder = opts.keyPlaceholder ?? '$API_KEY'
   const tokenPlaceholder = opts.tokenPlaceholder ?? '$ACCESS_TOKEN'
-  const url = buildTargetUrl(cap.path, cap.params, values, edgeBaseUrl)
+  let url = buildTargetUrl(cap.path, cap.params, values, edgeBaseUrl)
+  // 预览不发起查询，复制的请求也不能意外退化成无条件删除。
+  if (cap.id === 'rag.documents.delete') url += '?expectedVersion=$VERSION&expectedUploadedAt=$UPLOADED_AT'
 
   const lines: string[] = [`curl -X ${cap.method} ${shq(url)}`]
   // 凭证头恒为占位符字面量（可见、供用户自行替换/设环境变量），绝不含真实明文。
