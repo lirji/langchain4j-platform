@@ -713,6 +713,38 @@ scenario('对话模式在小屏可见，历史、键盘和返回不丢草稿', a
   await checkMode()
 })
 
+scenario('键盘选择智能体模式和多模态能力，切换后保留输入和文件', async ({ page, open }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await open('agent', '/m/')
+  const goal = page.getByLabel('目标输入', { exact: true })
+  assert((await goal.boundingBox()).y < 500)
+  await goal.fill('保持这个目标')
+  await page.locator('.ag__chooser summary').press('Enter')
+  await page.keyboard.press('Tab')
+  const modes = page.locator('.ag__mode')
+  for (const [key, index] of [['End', -1], ['Home', 0], ['ArrowRight', 1], ['ArrowLeft', 0]]) {
+    await page.keyboard.press(key)
+    assert(await modes.nth(index).evaluate(el => el === document.activeElement && el.getAttribute('aria-pressed') === 'true'))
+  }
+  assert.equal(await goal.inputValue(), '保持这个目标')
+  await open('multimodal', '/m/')
+  const groups = page.getByRole('group', { name: '输入类型' })
+  const file = page.locator('#media-panel-image input[type=file]')
+  await file.setInputFiles({ name: '本地图片.png', mimeType: 'image/png', buffer: Buffer.from('png') })
+  const tab = page.locator('.mm__opt[aria-selected=true]:visible')
+  await tab.press('ArrowRight')
+  const text = page.locator('#media-panel-image textarea').first()
+  await text.fill('待处理的输入')
+  await groups.getByText('图像').press('End')
+  assert(await page.locator('#media-panel-voice').isVisible())
+  await groups.getByText('语音').press('Home')
+  assert.equal(await text.inputValue(), '待处理的输入')
+  await tab.press('Home')
+  assert.equal(await file.evaluate(el => el.files[0]?.name), '本地图片.png')
+  await tab.press('Tab')
+  assert(await page.locator('#media-panel-image').evaluate(el => el.contains(document.activeElement)))
+})
+
 scenario('业务菜单全入口的八档宽度和主栏边距', async ({ page, open }) => {
   await open('tasks')
   // 从真实菜单读取入口。新页面须满足相同的主栏宽度与移动端边距约定。

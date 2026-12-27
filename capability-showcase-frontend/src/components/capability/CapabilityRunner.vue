@@ -28,7 +28,7 @@ import { ApiError } from '../../api/errors'
 import { deleteAction, useDeleteConfirmation } from '../../composables/useDeleteConfirmation'
 import {useConfirmation} from '../../modules/work/confirmation'
 const ask=useConfirmation()
-const props = defineProps<{ cap: Capability; taskId?: string }>()
+const props = defineProps<{ cap: Capability; taskId?: string; compact?: boolean }>()
 const refund = useRefundStore()
 const lookup = useAbortable()
 const receiptNote = ref('')
@@ -55,12 +55,13 @@ async function checkReceipt() {
     checking.value = false
   }
 }
-const emit = defineEmits<{ result: [payload: { cap: Capability; data: unknown; status: number | null }] }>()
+const emit = defineEmits<{ busy: [running: boolean]; result: [payload: { cap: Capability; data: unknown; status: number | null }] }>()
 
 const session = useSessionStore()
 const history = useHistoryStore()
 const capRef = toRef(props, 'cap')
 const run = useCapabilityRun(capRef)
+watch(run.running, running => emit('busy', running), { flush: 'sync' })
 
 const values = ref<FormValues>({})
 const formRef = ref<InstanceType<typeof DynamicForm> | null>(null)
@@ -264,13 +265,16 @@ function onKeydown(e: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="runner page page--wide" @keydown="onKeydown">
-    <CapabilityHeader :cap="cap" />
+  <div class="runner" :class="{ 'page page--wide': !compact }" @keydown="onKeydown">
+    <CapabilityHeader v-if="!compact" :cap="cap" />
 
     <div class="runner__grid">
       <!-- 请求区 -->
       <section class="runner__pane runner__req" aria-label="请求参数">
-        <h2 class="runner__h">请求</h2>
+        <h2 class="runner__h">{{ compact ? cap.title : '请求' }}</h2>
+        <p v-if="compact && !gate.allowed && gate.reason" class="runner__reason" role="status">
+          {{ gate.reason }}
+        </p>
         <DynamicForm ref="formRef" v-model="values" :params="cap.params" :id-prefix="cap.id" />
 
         <div v-if="isRefund" role="status">
@@ -347,11 +351,15 @@ function onKeydown(e: KeyboardEvent): void {
 
         <p v-if="issue" class="runner__reason" role="alert">{{ issue }}</p>
         <p v-if="verifying" role="status">正在核对操作范围…</p>
-        <p v-if="!gate.allowed && gate.reason" class="runner__reason" role="status">
+        <p v-if="!compact && !gate.allowed && gate.reason" class="runner__reason" role="status">
           {{ gate.reason }}
         </p>
-        <p v-else-if="gate.hint" class="runner__hint" role="status">{{ gate.hint }}</p>
+        <p v-else-if="gate.allowed && gate.hint" class="runner__hint" role="status">{{ gate.hint }}</p>
 
+        <details v-if="compact" class="runner__technical">
+          <summary>接口详情</summary>
+          <CapabilityHeader :cap="cap" />
+        </details>
         <div v-if="showCurl" class="runner__curl">
           <div class="runner__curl-bar">
             <span>curl 预览（凭证以占位符呈现，不含明文）</span>
@@ -410,6 +418,8 @@ function onKeydown(e: KeyboardEvent): void {
 </template>
 
 <style scoped>
+.runner__technical { color: var(--text-muted); }
+.runner__technical summary { cursor: pointer; font-size: var(--fs-sm); }
 .runner {
   display: flex;
   flex-direction: column;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { moveSelection } from '../../utils/selectionKeys'
 /**
  * Agent Lab —— 目标驱动台面（module=agent）。
  *
@@ -99,6 +100,7 @@ watch(
   },
 )
 
+const modeName = computed(() => availableModes.value.find(m => m.id === modeId.value)?.label)
 const activeCap = computed(() => catalog.capabilityById(modeId.value))
 const isAsyncMode = computed(() => modeId.value.endsWith('.async'))
 
@@ -276,45 +278,11 @@ const moreCaps = computed<Capability[]>(() =>
 
   <!-- 工作台着陆：目标 composer + 模式 + 结果 + 更多能力 -->
   <div v-else class="ag">
-    <ModuleHeader :module-id="moduleId" />
+    <ModuleHeader :module-id="moduleId" task-title="智能体调试" />
 
     <div class="ag__lab">
       <!-- 目标 composer + 模式选择器 -->
       <section class="ag__composer" aria-label="目标与执行模式">
-        <div class="ag__modes">
-          <div v-for="g in modeGroups" :key="g.name" class="ag__modegroup">
-            <span class="ag__modegroup-label">{{ g.name }}</span>
-            <div class="ag__modebtns" role="tablist" :aria-label="`${g.name} 执行模式`">
-              <button
-                v-for="m in g.modes"
-                :key="m.id"
-                type="button"
-                role="tab"
-                class="ag__mode"
-                :class="{ active: m.id === modeId, 'is-off': m.cap.state === 'flag-off' }"
-                :aria-selected="m.id === modeId"
-                :disabled="run.running.value"
-                :title="
-                  m.cap.state === 'flag-off'
-                    ? `未启用：需开启 ${m.cap.featureFlag}`
-                    : m.cap.description
-                "
-                @click="modeId = m.id"
-              >
-                {{ m.label }}
-                <span v-if="m.cap.requestKind === 'sse'" class="ag__mode-sse">SSE</span>
-                <span v-else-if="m.id.endsWith('.async')" class="ag__mode-async">async</span>
-                <span v-if="m.cap.state === 'flag-off'" class="ag__mode-flag">未启用</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <p v-if="activeCap" class="ag__endpoint">
-          <code>{{ activeCap.method }} {{ activeCap.path }}</code>
-          <span class="ag__endpoint-desc">{{ activeCap.description }}</span>
-        </p>
-
         <label class="ag__goal-label">
           {{ primaryLabel }}
           <textarea
@@ -326,6 +294,43 @@ const moreCaps = computed<Capability[]>(() =>
             @keydown="onComposerKey"
           />
         </label>
+
+        <details class="ag__chooser">
+          <summary>执行模式 · <strong>{{ modeName }}</strong></summary>
+          <div class="ag__modes" role="group" aria-label="执行模式" @keydown="moveSelection">
+            <div v-for="g in modeGroups" :key="g.name" class="ag__modegroup">
+              <span class="ag__modegroup-label">{{ g.name }}</span>
+              <div class="ag__modebtns" role="group" :aria-label="`${g.name} 执行模式`">
+                <button
+                  v-for="m in g.modes"
+                  :key="m.id"
+                  type="button"
+                  :tabindex="m.id === modeId ? 0 : -1"
+                  class="ag__mode"
+                  :class="{ active: m.id === modeId, 'is-off': m.cap.state === 'flag-off' }"
+                  :aria-pressed="m.id === modeId"
+                  :disabled="run.running.value"
+                  :title="
+                    m.cap.state === 'flag-off'
+                      ? `未启用：需开启 ${m.cap.featureFlag}`
+                      : m.cap.description
+                  "
+                  @click="modeId = m.id"
+                >
+                  {{ m.label }}
+                  <span v-if="m.cap.requestKind === 'sse'" class="ag__mode-sse">SSE</span>
+                  <span v-else-if="m.id.endsWith('.async')" class="ag__mode-async">async</span>
+                  <span v-if="m.cap.state === 'flag-off'" class="ag__mode-flag">未启用</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p v-if="activeCap" class="ag__endpoint">
+            <code>{{ activeCap.method }} {{ activeCap.path }}</code>
+            <span class="ag__endpoint-desc">{{ activeCap.description }}</span>
+          </p>
+        </details>
 
         <!-- 高级参数（仅当所选能力声明时显示，不臆造字段） -->
         <div v-if="showWebhook || showTasks || showVoteN" class="ag__advanced">
@@ -521,7 +526,15 @@ const moreCaps = computed<Capability[]>(() =>
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-glass);
 }
+.ag__chooser summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.ag__chooser strong {
+  color: var(--primary);
+}
 .ag__modes {
+  margin-top: var(--space-3);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import NavModuleIcon from './navigation/NavModuleIcon.vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useCatalogStore } from '../../stores/catalog'
 import type { CapabilityState } from '../../types/catalog'
 
@@ -8,7 +8,9 @@ import type { CapabilityState } from '../../types/catalog'
  * 富信息模块头：标题（实色，不用渐变）+ 描述 + 元信息行 + 五态分布条 + 图例。
  * 右上提供 module 级操作槽（slot）。单层玻璃，不叠 backdrop-filter（性能护栏）。
  */
-const props = defineProps<{ moduleId: string }>()
+const props = defineProps<{ moduleId: string; taskTitle?: string }>()
+const expanded = ref(false)
+const showMeta = computed(() => !props.taskTitle || expanded.value)
 const catalog = useCatalogStore()
 
 const mod = computed(() => catalog.moduleById(props.moduleId))
@@ -48,14 +50,14 @@ const segments = computed(() =>
 
 <template>
   <header v-if="mod" class="mh">
-    <div class="mh__top">
+    <div class="mh__top" :class="{ 'mh__top--task': taskTitle }">
       <div class="mh__intro">
         <h1 class="mh__title">
           <span class="module-symbol" aria-hidden="true"><NavModuleIcon :name="moduleId" /></span>
-          {{ mod.title }}
+          {{ taskTitle || mod.title }}
         </h1>
-        <p class="mh__desc">{{ mod.description }}</p>
-        <div class="mh__meta">
+        <p v-show="showMeta" class="mh__desc">{{ mod.description }}</p>
+        <div v-show="showMeta" class="mh__meta">
           <span class="mh__meta-item">服务 {{ mod.service }}</span>
           <span class="mh__meta-sep" aria-hidden="true">·</span>
           <span class="mh__meta-item">{{ total }} 项能力</span>
@@ -64,11 +66,15 @@ const segments = computed(() =>
         </div>
       </div>
       <div class="mh__actions">
+        <button v-if="taskTitle" class="btn btn--ghost btn--sm" type="button" :aria-expanded="expanded" @click="expanded = !expanded">
+          {{ expanded ? '收起详情' : '服务与权限' }}
+        </button>
         <slot name="actions" />
       </div>
     </div>
 
-    <div v-if="total" class="mh__dist" role="img" :aria-label="`能力状态分布：共 ${total} 项`">
+    <slot v-if="showMeta" name="details" />
+    <div v-if="total" v-show="showMeta" class="mh__dist" role="img" :aria-label="`能力状态分布：共 ${total} 项`">
       <span
         v-for="s in segments"
         :key="s.key"
@@ -79,7 +85,7 @@ const segments = computed(() =>
       />
     </div>
 
-    <ul v-if="total" class="mh__legend">
+    <ul v-if="total" v-show="showMeta" class="mh__legend">
       <li v-for="s in STATES" :key="s.key" class="mh__legend-item" :data-zero="counts[s.key] === 0">
         <span class="mh__swatch" :data-state="s.key" aria-hidden="true" />
         <span class="mh__legend-label">{{ s.label }}</span>
@@ -107,6 +113,8 @@ const segments = computed(() =>
   justify-content: space-between;
   gap: var(--space-4);
 }
+.mh__top.mh__top--task { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.mh__actions .btn { white-space: nowrap; }
 .mh__intro {
   min-width: 0;
 }

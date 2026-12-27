@@ -1,16 +1,7 @@
 <script setup lang="ts">
-/**
- * Multimodal Console —— 图像 + 语音工作台（module=multimodal）。
- *
- * 顶部统一 ModuleHeader + 诚实横幅（多数能力 flag-off）。图像 / 语音各一个「能力选择器 + 单运行器」：
- *  - 选择器 chips 切换分区内能力（AgentLab 同款范式）；
- *  - 运行器复用通用 CapabilityRunner —— 文件字段经增强 FileField 提供拖拽区 + 图像缩略图 / 音频播放器预览；
- *    caption 结果与原图在运行器左右两栏并排；voice.chat.stream 为 multipart-sse，运行器自动切 SseConsole；
- *  - flag-off 经 executionGate 诚实锁定（运行器内展示原因）。首期仅文件上传，不做浏览器录音。
- *
- * 深链（capId 存在）沿用通用 CapabilityRunner。执行统一经运行器内的 executionGate + runCapability/streamCapability。
- */
-import { computed, ref, watch } from 'vue'
+// 每种能力使用独立的运行器，切换后保留输入、附件、响应和执行门禁。
+import { moveSelection } from '../../utils/selectionKeys'
+import { computed, reactive, ref, watch } from 'vue'
 import { useCatalogStore } from '../../stores/catalog'
 import { isStreamingKind } from '../../api/client'
 import type { Capability } from '../../types/catalog'
@@ -40,42 +31,30 @@ const VOICE_IDS = ['voice.transcribe', 'voice.chat', 'voice.chat.stream']
 function pick(ids: string[]): Capability[] {
   return ids.map((id) => catalog.capabilityById(id)).filter((c): c is Capability => !!c)
 }
-const imageCaps = computed(() => pick(IMAGE_IDS))
-const voiceCaps = computed(() => pick(VOICE_IDS))
+const groups = computed(() => [
+  { id: 'image', title: '图像', caps: pick(IMAGE_IDS) },
+  { id: 'voice', title: '语音', caps: pick(VOICE_IDS) },
+].filter(group => group.caps.length))
+const activeGroup = ref('')
+const selected = reactive<Record<string, string>>({})
+const running = ref(false)
+const workspace = ref<HTMLElement>()
+watch(groups, (groups) => {
+  if (!groups.some(group => group.id === activeGroup.value)) activeGroup.value = groups[0]?.id ?? ''
+  for (const group of groups) {
+    if (!group.caps.some(c => c.id === selected[group.id])) selected[group.id] = group.caps[0].id
+  }
+}, { immediate: true })
 
-// 分区内当前选中的能力（默认首个可用）。
-const selectedImageId = ref<string>('')
-const selectedVoiceId = ref<string>('')
-const selectedImageCap = computed(
-  () => imageCaps.value.find((c) => c.id === selectedImageId.value) ?? imageCaps.value[0],
-)
-const selectedVoiceCap = computed(
-  () => voiceCaps.value.find((c) => c.id === selectedVoiceId.value) ?? voiceCaps.value[0],
-)
-// 目录就绪后把选中初始化到首个可用能力；目录变化时若当前选中已不存在则规范化到首项，
-// 避免 stale id 在旧能力重现时无用户操作地夺回选择。
-watch(
-  imageCaps,
-  (caps) => {
-    if (!caps.length) {
-      selectedImageId.value = ''
-      return
-    }
-    if (!caps.some((c) => c.id === selectedImageId.value)) selectedImageId.value = caps[0].id
-  },
-  { immediate: true },
-)
-watch(
-  voiceCaps,
-  (caps) => {
-    if (!caps.length) {
-      selectedVoiceId.value = ''
-      return
-    }
-    if (!caps.some((c) => c.id === selectedVoiceId.value)) selectedVoiceId.value = caps[0].id
-  },
-  { immediate: true },
-)
+function choose(group: string, id?: string) {
+  if (running.value) return
+  if (group !== activeGroup.value || (id && id !== selected[group])) {
+    // 离开播放器时暂停预览。附件仍保留在本页，卸载时由 FileField 释放对象 URL。
+    workspace.value?.querySelectorAll('audio').forEach(audio => { if (!audio.paused) audio.pause() })
+  }
+  activeGroup.value = group
+  if (id) selected[group] = id
+}
 
 // 深链聚焦语音流式能力时，额外提示 multipart-sse 语义。
 const focusedIsStream = computed(
@@ -108,78 +87,59 @@ const focusedIsStream = computed(
     :description="`模块「${module.title}」下未找到能力「${capId}」。`"
   />
 
-  <!-- 工作台着陆：图像 / 语音分区（选择器 + 单运行器） -->
-  <div v-else class="mm">
-    <ModuleHeader :module-id="moduleId" />
+  <div v-else ref="workspace" class="mm">
+    <ModuleHeader :module-id="moduleId" task-title="多模态助手">
+      <template #details>
+        <InfoNote tone="info" class="mm__banner">
+          本地默认使用百炼提供图像与语音能力。语音通过文件上传，不采集麦克风。
+          图片入库需要 <code>ingest</code> 权限。
+        </InfoNote>
+      </template>
+    </ModuleHeader>
+    <div v-if="groups.length" class="mm__groups" role="group" aria-label="输入类型" @keydown="moveSelection">
+      <button v-for="group in groups" :key="group.id" type="button" :disabled="running"
+        class="btn" :class="group.id === activeGroup ? 'btn--primary' : 'btn--ghost'"
+        :aria-pressed="group.id === activeGroup" :tabindex="group.id === activeGroup ? 0 : -1"
+        @click="choose(group.id)">{{ group.title }}</button>
+    </div>
+    <small v-if="groups.length" role="status">
+      {{ running ? '正在处理。完成或停止后可切换。' : '在本页切换可保留各项输入、附件和结果。刷新或离开后需重新选择文件。' }}
+    </small>
 
-    <InfoNote tone="info" class="mm__banner">
-      标准本地栈使用百炼提供视觉、语音 ASR/TTS 与图片跨模态向量能力。语音与图片均通过文件上传，
-      暂不采集浏览器麦克风；图片入库仍需 <code>ingest</code> scope。若部署关闭对应 feature flag，
-      运行器会继续 fail-closed 并显示具体开关。
-    </InfoNote>
-
-    <WorkbenchSection
-      v-if="imageCaps.length"
-      title="图像"
-      subtitle="图像描述（文件 / base64）、图文对话、图片入库与检索。选择能力后上传图片可见缩略图预览，结果与原图左右并排。"
-    >
-      <div class="mm__selector" role="tablist" aria-label="图像能力">
+    <WorkbenchSection v-for="group in groups" :key="group.id" v-show="group.id === activeGroup"
+      :title="group.title + '处理'">
+      <div class="mm__selector" role="tablist" :aria-label="group.title + '能力'" @keydown="moveSelection">
         <button
-          v-for="c in imageCaps"
+          v-for="c in group.caps"
+          :id="'media-' + c.id"
           :key="c.id"
           type="button"
           role="tab"
           class="mm__opt"
           :data-cap="c.id"
-          :data-active="c.id === selectedImageCap?.id"
-          :aria-selected="c.id === selectedImageCap?.id"
-          :title="c.state === 'flag-off' ? `未启用：需开启 ${c.featureFlag}` : c.description"
-          @click="selectedImageId = c.id"
+          :data-active="c.id === selected[group.id]"
+          :aria-selected="c.id === selected[group.id]"
+          :aria-controls="'media-panel-' + group.id"
+          :tabindex="c.id === selected[group.id] ? 0 : -1"
+          :disabled="running"
+          :title="c.state === 'flag-off' ? '未启用，需开启 ' + c.featureFlag : c.description"
+          @click="choose(group.id, c.id)"
         >
           {{ c.title }}
           <span v-if="isStreamingKind(c.requestKind)" class="mm__opt-badge">SSE</span>
           <span v-if="c.state === 'flag-off'" class="mm__opt-flag">未启用</span>
         </button>
       </div>
-      <CapabilityRunner
-        v-if="selectedImageCap"
-        :key="selectedImageCap.id"
-        :cap="selectedImageCap"
-      />
-    </WorkbenchSection>
-
-    <WorkbenchSection
-      v-if="voiceCaps.length"
-      title="语音"
-      subtitle="语音转写（ASR）、语音对话，以及 multipart-sse 半流式分句 TTS。上传音频后可就地播放；流式能力逐句返回。"
-    >
-      <div class="mm__selector" role="tablist" aria-label="语音能力">
-        <button
-          v-for="c in voiceCaps"
-          :key="c.id"
-          type="button"
-          role="tab"
-          class="mm__opt"
-          :data-cap="c.id"
-          :data-active="c.id === selectedVoiceCap?.id"
-          :aria-selected="c.id === selectedVoiceCap?.id"
-          :title="c.state === 'flag-off' ? `未启用：需开启 ${c.featureFlag}` : c.description"
-          @click="selectedVoiceId = c.id"
-        >
-          {{ c.title }}
-          <span v-if="isStreamingKind(c.requestKind)" class="mm__opt-badge">SSE</span>
-          <span v-if="c.state === 'flag-off'" class="mm__opt-flag">未启用</span>
-        </button>
+      <div :id="'media-panel-' + group.id" role="tabpanel" :aria-labelledby="'media-' + selected[group.id]">
+        <KeepAlive :max="group.caps.length">
+          <CapabilityRunner :key="selected[group.id]" :cap="catalog.capabilityById(selected[group.id])!"
+            compact @busy="running = $event" />
+        </KeepAlive>
       </div>
-      <CapabilityRunner
-        v-if="selectedVoiceCap"
-        :key="selectedVoiceCap.id"
-        :cap="selectedVoiceCap"
-      />
     </WorkbenchSection>
 
     <EmptyState
-      v-if="!imageCaps.length && !voiceCaps.length"
+      v-if="!groups.length"
       variant="empty"
       icon="⏳"
       title="能力待补"
@@ -203,6 +163,15 @@ const focusedIsStream = computed(
 }
 .mm__focus-note {
   margin: var(--space-4) var(--space-5) 0;
+}
+.mm__groups {
+  max-width: var(--form-max);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.mm__groups button {
+  flex: 1;
 }
 .mm__banner {
   margin: 0;

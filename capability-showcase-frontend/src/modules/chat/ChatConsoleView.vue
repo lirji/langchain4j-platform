@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, routerKey } from 'vue-router'
+import { moveSelection } from '../../utils/selectionKeys'
 import { chatModes, isChatMode } from './modes'
 import { useCatalogStore } from '../../stores/catalog'
 import { useSessionStore } from '../../stores/session'
@@ -530,20 +531,6 @@ function clearAll(): void {
   sessionEpoch.value += 1
 }
 
-function switchMode(event: KeyboardEvent) {
-  if (working.value || event.altKey || event.ctrlKey || event.metaKey) return
-  const tabs = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role=tab]'))
-  const i = tabs.indexOf(event.target as HTMLButtonElement)
-  if (i < 0) return
-  const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
-    : event.key === 'ArrowRight' ? (i + 1) % tabs.length
-    : event.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length : -1
-  if (next < 0) return
-  event.preventDefault()
-  tabs[next].click()
-  tabs[next].focus()
-}
-
 function applyStarter(text: string): void {
   message.value = text
   void nextTick(() => document.querySelector<HTMLTextAreaElement>('.chat__textarea')?.focus())
@@ -712,7 +699,7 @@ onUnmounted(() => run.abort())
         </div></Drawer
       >
       <!-- 统一模式选择器（分段） -->
-      <div ref="rail" class="chat__rail" role="tablist" aria-label="对话模式" @keydown="switchMode">
+      <div ref="rail" class="chat__rail" role="tablist" aria-label="对话模式" @keydown="moveSelection">
         <button
           v-for="m in availableModes"
           :key="m.id"

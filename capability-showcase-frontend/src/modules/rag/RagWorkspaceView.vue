@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { moveSelection } from '../../utils/selectionKeys'
 import { useWorkspacePermissions } from '../work/permissions'
 const { can: canAccess } = useWorkspacePermissions()
 import PageHeading from "../_shared/PageHeading.vue"
@@ -749,12 +750,15 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
           </form>
           <PendingSearch :draft="searchText" :applied="keyword" />
           <!-- 可见性分区 tabs：租户库 / 共享库（共享仅 sharedTabEnabled 时出现） -->
-          <div class="rag__tabs" role="tablist" aria-label="文档库可见性">
+          <div class="rag__tabs" role="tablist" aria-label="文档库可见性" @keydown="moveSelection">
             <button
               type="button"
               role="tab"
               class="rag__tab"
               :class="{ active: visibility === 'tenant' }"
+              id="visibility-tenant"
+              aria-controls="document-results"
+              :tabindex="visibility === 'tenant' ? 0 : -1"
               :aria-selected="visibility === 'tenant'"
               @click="switchTab('tenant')"
             >
@@ -766,12 +770,16 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
               role="tab"
               class="rag__tab"
               :class="{ active: visibility === 'public' }"
+              id="visibility-public"
+              aria-controls="document-results"
+              :tabindex="visibility === 'public' ? 0 : -1"
               :aria-selected="visibility === 'public'"
               @click="switchTab('public')"
             >
               共享知识库
             </button>
           </div>
+          <div role="tabpanel" id="document-results" tabindex="0" :aria-labelledby="'visibility-' + visibility">
           <InfoNote v-if="sharedDisabledNote" tone="neutral" class="rag__tabs-note">
             共享知识库当前未开放（服务端 <code>publicEnabled=false</code>），仅显示当前租户文档。
           </InfoNote>
@@ -888,7 +896,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
               条
             </label>
           </nav>
-
+          </div>
           </template>
           <!-- 文档详情 -->
           <div v-if="detailDocId" ref="detailAnchor" tabindex="-1" class="rag__detail" aria-live="polite">

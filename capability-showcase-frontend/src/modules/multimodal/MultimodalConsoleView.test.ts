@@ -22,8 +22,9 @@ function runnerIds(wrapper: ReturnType<typeof mount>): string[] {
 describe('MultimodalConsoleView', () => {
   beforeEach(setupCatalog)
 
-  it('着陆页渲染图像、语音分区与百炼启用提示', () => {
+  it('着陆页渲染图像、语音分区与百炼启用提示', async () => {
     const wrapper = mount(MultimodalConsoleView, { props: { moduleId: 'multimodal' }, ...mountOpts })
+    await wrapper.get('.mh__actions button').trigger('click')
     const text = wrapper.text()
     expect(text).toContain('图像')
     expect(text).toContain('语音')
