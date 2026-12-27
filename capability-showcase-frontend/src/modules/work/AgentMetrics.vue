@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useWorkspacePermissions } from '../work/permissions'
+const { can: canAccess } = useWorkspacePermissions()
 import { computed, ref, watch } from 'vue'
 import { root } from './assets'
 import { rows, useRead } from './read'
@@ -128,8 +130,8 @@ const records = computed(() =>
     /></template>
     <div class="row">
       <RouterLink to="/work/studio">智能体配置 →</RouterLink
-      ><RouterLink to="/work/review">查看未解答反馈 →</RouterLink
-      ><RouterLink to="/work/quality">检索质量评测 →</RouterLink>
+      ><RouterLink v-if="canAccess('ingest')" to="/work/review">查看未解答反馈 →</RouterLink
+      ><RouterLink v-if="canAccess('ingest')" to="/work/quality">检索质量评测 →</RouterLink>
     </div>
   </section>
 </template>

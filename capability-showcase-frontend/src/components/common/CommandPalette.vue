@@ -23,7 +23,8 @@ const router = useRouter()
 
 const query = ref('')
 import {useWorkspaceSearch} from '../../modules/work/search'
-import {menus} from '../../modules/work/menus'
+import { useWorkspacePermissions } from '../../modules/work/permissions'
+const { available } = useWorkspacePermissions()
 import {usePreferences} from '../../modules/work/preferences'
 const prefs=usePreferences()
 const {hits,message}=useWorkspaceSearch(query)
@@ -170,6 +171,7 @@ const matchedActions = computed<CmdAction[]>(() =>
 
 const groups = computed<CmdGroup[]>(() => {
   const g: CmdGroup[] = []
+  const menus = available.value
   const choices=q.value?menus.filter(m=>fuzzy(q.value,m.label)):prefs.recent.flatMap(p=>menus.filter(m=>m.path===p))
   if(choices.length)g.push({id:'menus',label:q.value?'业务菜单':'最近访问',items:choices.map((m,i)=>destination(m.label,m.path,'菜单',i))})
   if(hits.value.length)g.push({id:'workspace',label:'业务数据 · 每类最多 5 项',items:hits.value.map((h,i)=>destination(h.label,h.path,h.hint,i))})

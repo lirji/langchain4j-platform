@@ -13,6 +13,8 @@ import { humanizeError } from '../../api/errors'
 import { knowledgeDate } from '../rag/knowledgePresentation'
 import { root } from './assets'
 import { rows, useRead } from './read'
+import { useWorkspacePermissions } from './permissions'
+const { can } = useWorkspacePermissions()
 interface Budget {
   department: string
   used: number
@@ -57,7 +59,7 @@ const alreadyPending = computed(() =>
 const { items: reviews, page, go } = usePagination(() => visible.value, listSize)
 watch(reviewFilter, () => go(1))
 watch(budget.data, (value) => {
-  if (value?.admin) void pending.load()
+  if (value?.admin && can('role-admin')) void pending.load()
 })
 function lookup() {
   selected.value = target.value.trim()
@@ -68,7 +70,7 @@ function lookup() {
 const label = (n: number) => (n === 0 ? '不限' : String(n))
 async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?: Review['request']) {
   const current = budget.data.value
-  if (!current?.admin || saving.value) return
+  if (!can('role-admin') || !current?.admin || saving.value) return
   const value = edit.value
   if (
     !item &&
@@ -132,7 +134,7 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
       </p>
       <p v-else class="muted">登录身份未提供唯一部门，仍执行租户和个人配额。</p>
       <small>按登录凭证中的完整部门 ID 计数，北京时间零点重置。三项预算任一用尽即停止接收计量请求。</small>
-      <template v-if="budget.data.value.admin">
+      <template v-if="budget.data.value.admin && can('role-admin')">
         <form class="row" @submit.prevent="lookup">
           <label>部门 ID <input v-model="target" maxlength="256" placeholder="留空查本人部门" /></label
           ><button class="btn btn--ghost" :disabled="saving">查询部门</button>

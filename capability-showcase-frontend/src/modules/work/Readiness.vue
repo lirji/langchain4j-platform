@@ -14,6 +14,8 @@ import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
 const auth = useAuthStore(),
   session = useSessionStore()
+import { useWorkspacePermissions } from './permissions'
+const { deniedScope } = useWorkspacePermissions()
 const canReadUsage =
   session.credentialMode !== 'bearer' || auth.hasScope('role-admin') || auth.hasScope('usage.read')
 type Check = { name: string; to: string; state: string; info: string; ms: number }
@@ -167,13 +169,13 @@ onUnmounted(() => clearInterval(timer))
           class="line divider"
           v-for="c in attention ? checks.filter(needsAttention) : checks"
           :key="c.name"
-          :to="c.to"
+          :to="deniedScope(c.to) ? '/work/access' : c.to"
         >
           <div>
             <b :class="{ problem: needsAttention(c) }">{{ c.name }} · {{ c.state }}</b>
             <p class="muted">{{ c.info }}</p>
           </div>
-          <span>{{ c.ms }} ms →</span>
+          <span>{{ c.ms }} ms {{ deniedScope(c.to) ? '· 查看权限' : '' }} →</span>
         </RouterLink>
       </section>
       <section id="models" tabindex="-1" ref="modelPanel" class="box stack" v-if="canReadUsage">

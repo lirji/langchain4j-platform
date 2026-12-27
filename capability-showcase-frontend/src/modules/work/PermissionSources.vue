@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { governanceJson } from '../../api/governanceTransport'
+import { scopeNames } from './permissions'
 import { useRead } from './read'
 
 const props = defineProps<{ username: string }>()
@@ -34,7 +35,8 @@ function source(label: string) {
     <p v-else-if="error" class="problem">{{ error }}</p>
     <template v-else-if="data">
       <div class="row" v-for="scope in data.effectiveScopes" :key="scope">
-        <b>{{ scope }}</b>
+        <b>{{ scopeNames[scope] || scope }}</b
+        ><code v-if="scopeNames[scope]">{{ scope }}</code>
         <span class="state" v-for="item in data.sources?.[scope]" :key="item">{{ source(item) }}</span>
         <span v-if="!data.sources?.[scope]?.length">来源未提供</span>
       </div>
@@ -44,6 +46,7 @@ function source(label: string) {
 </template>
 
 <style scoped>
+code,
 .state {
   white-space: normal;
   overflow-wrap: anywhere;

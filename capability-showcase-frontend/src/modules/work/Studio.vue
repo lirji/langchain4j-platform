@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import PageHeading from '../_shared/PageHeading.vue'
-import { useConfirmation } from '../work/confirmation'
+import { usePendingChanges, useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
 import PagedList from '../_shared/PagedList.vue'
 import { usePageSize, usePreferences, toggle } from './preferences'
@@ -116,8 +116,8 @@ const backups = memo.drafts
 function discard(id: string) {
   backups.value = backups.value.filter((a) => a.id !== id)
 }
-function resume(v: Asset) {
-  if (choose(v)) dirty.value = true
+async function resume(v: Asset) {
+  if (await choose(v)) dirty.value = true
 }
 watch(
   [draft, dirty],
@@ -165,7 +165,11 @@ function retryFailedReads() {
   if (items.error.value) void items.load()
   if (plugins.error.value) void plugins.load()
 }
-const permitted = computed(() => props.kind !== 'route' || catalog.data.value?.admin)
+import { useWorkspacePermissions } from './permissions'
+const { can } = useWorkspacePermissions()
+const permitted = computed(() =>
+  props.kind === 'route' ? can('role-admin') && catalog.data.value?.admin === true : can('agent'),
+)
 const valid = computed(
   () =>
     !!draft.value?.title.trim() &&
@@ -229,12 +233,16 @@ function switchStep(step: string) {
   if (step !== steps[0]) void refreshLive()
   focusEditor()
 }
+usePendingChanges(() => dirty.value || busy.value)
+async function configure(v: Asset) {
+  if (await choose(v)) switchStep(steps[1])
+}
 function leave() {
-  return !(busy.value || dirty.value) || confirm('有未保存内容或请求正在处理，仍要离开？')
+  return !(busy.value || dirty.value) || ask('有未保存内容或请求正在处理，仍要离开？')
 }
 onBeforeRouteLeave(leave)
-function choose(v?: Asset) {
-  if (busy.value || !leave()) return
+async function choose(v?: Asset) {
+  if (busy.value || !(await leave())) return
   choosing.value = false
   tab.value = steps[0]
   focusEditor()
@@ -278,14 +286,14 @@ const templates = [
     prompt: '整理输入的会议记录，分别总结决定、待办、责任人和期限。未明确的字段写待确认。',
   },
 ]
-function fromTemplate(t: (typeof templates)[number]) {
-  if (!choose()) return
+async function fromTemplate(t: (typeof templates)[number]) {
+  if (!(await choose())) return
   draft.value!.title = t.name
   draft.value!.config.prompt = t.prompt
   dirty.value = true
 }
-function duplicate(v: Asset) {
-  if (!choose()) return
+async function duplicate(v: Asset) {
+  if (!(await choose())) return
   draft.value!.title = (v.title + ' 副本').slice(0, 120)
   const { pins, ...config } = v.config
   draft.value!.config = JSON.parse(JSON.stringify(config))
@@ -303,8 +311,8 @@ watch(
     }
   },
 )
-function restore(v: Asset) {
-  if (!draft.value || !leave()) return
+async function restore(v: Asset) {
+  if (!draft.value || !(await leave())) return
   draft.value.config = JSON.parse(JSON.stringify(v.config))
   draft.value.title = v.title
   dirty.value = true
@@ -350,9 +358,9 @@ function remember(label: string, reply: Reply) {
     ...runs.value,
   ].slice(0, 6)
 }
-function usePrompt(item: Asset) {
+async function usePrompt(item: Asset) {
   if (draft.value) {
-    if (draft.value.config.prompt?.trim() && !confirm('用所选模板替换当前提示词？')) return
+    if (draft.value.config.prompt?.trim() && !(await ask('用所选模板替换当前提示词？'))) return
     draft.value.config.prompt = item.config.prompt
     dirty.value = true
   }
@@ -394,7 +402,7 @@ async function manageKey(revoke: boolean, bound = false) {
 }
 async function act(action: string) {
   const v = draft.value
-  if (!v || busy.value) return
+  if (!v || busy.value || (!permitted.value && action !== 'history')) return
   if (guided && action === 'run' && (dirty.value || !live.value)) return
   if (
     ['TEAM', 'PERSONAL', 'OFF'].includes(action) &&
@@ -495,7 +503,10 @@ function clearRuns() {
 </script>
 <template>
   <div class="work">
-    <PageHeading :icon="kind === 'route' ? 'pulse' : kind === 'prompt' ? 'chat' : kind === 'app' ? 'channel' : 'agent'" :title="title">
+    <PageHeading
+      :icon="kind === 'route' ? 'pulse' : kind === 'prompt' ? 'chat' : kind === 'app' ? 'channel' : 'agent'"
+      :title="title"
+    >
       <template #hint>
         <p class="muted" v-if="kind === 'route'">
           通过已部署的 LiteLLM
@@ -507,18 +518,33 @@ function clearRuns() {
         <p v-else-if="kind === 'prompt'" class="muted">
           使用同一个问题比较两个已保存的提示词版本。每次比较会请求模型两次。
         </p>
-        <p v-else class="muted">配置模型、知识集合和工具。草稿只对自己可见；共享前请检查提示词，不要填写凭据。</p>
+        <p v-else class="muted">
+          配置模型、知识集合和工具。草稿只对自己可见；共享前请检查提示词，不要填写凭据。
+        </p>
       </template>
-      <RouterLink v-if="kind === 'app'" to="/work/studio">配置智能体 →</RouterLink>
-      <RouterLink v-if="kind === 'agent'" to="/work/models">管理模型路由 →</RouterLink>
+      <RouterLink v-if="kind === 'app'" to="/work/studio">{{ permitted ? '配置智能体' : '查看智能体' }} →</RouterLink>
+      <RouterLink v-if="kind === 'agent' && can('role-admin')" to="/work/models">管理模型路由 →</RouterLink>
     </PageHeading>
-    <div v-if="catalog.error.value || items.error.value || plugins.error.value" class="line problem" role="alert">
+    <div
+      v-if="catalog.error.value || items.error.value || plugins.error.value"
+      class="line problem"
+      role="alert"
+    >
       {{ catalog.error.value || items.error.value || plugins.error.value }}
-      <RouterLink v-if="!session.hasCredential" :to="{ path: '/login', query: { redirect: route.fullPath } }">前往登录</RouterLink>
+      <RouterLink v-if="!session.hasCredential" :to="{ path: '/login', query: { redirect: route.fullPath } }"
+        >前往登录</RouterLink
+      >
       <button v-else class="link" :disabled="busy" @click="retryFailedReads">重新加载失败项</button>
     </div>
-    <ModelDuel v-if="kind === 'route' || kind === 'prompt'" />
-    <details v-if="backups.length" class="box">
+    <p v-if="draft && !permitted && !catalog.busy.value" class="box muted">
+      当前为只读模式。维护配置需要
+      {{ kind === 'route' ? '目录管理（role-admin）' : '智能体（agent）' }} 权限。<RouterLink
+        to="/work/access"
+        >核对本人权限</RouterLink
+      >
+    </p>
+    <ModelDuel v-if="permitted && (kind === 'route' || kind === 'prompt')" />
+    <details v-if="permitted && backups.length" class="box">
       <summary>本次会话自动暂存 · {{ backups.length }} 份</summary>
       <small>仅保留最近 12 份，刷新后清空。恢复时保留原版本号，保存时校验冲突。</small>
       <div class="line" v-for="a in backups" :key="a.id">
@@ -537,9 +563,9 @@ function clearRuns() {
       <section v-show="choosing" class="box stack sidebar">
         <div class="line">
           <h2>配置列表</h2>
-          <span v-if="!permitted">管理员可维护</span><button class="link" @click="items.load">刷新</button>
+          <span v-if="!permitted">只读</span><button class="link" @click="items.load">刷新</button>
         </div>
-        <details v-if="kind === 'agent'">
+        <details v-if="permitted && kind === 'agent'">
           <summary>从模板快速创建</summary>
           <div class="row">
             <button class="btn btn--ghost" v-for="t in templates" :key="t.name" @click="fromTemplate(t)">
@@ -596,7 +622,7 @@ function clearRuns() {
                 {{ prefs.stars.includes(v.id) ? '★ 已收藏' : '☆ 收藏' }}
               </button>
               <button v-if="permitted" :disabled="busy" class="link" @click="duplicate(v)">复制创建</button>
-              <button v-if="guided" class="link" :disabled="busy" @click="choose(v) && switchStep(steps[1])">
+              <button v-if="guided" class="link" :disabled="busy" @click="configure(v)">
                 {{ steps[1] }}
               </button>
             </div>
@@ -618,7 +644,16 @@ function clearRuns() {
       </section>
 
       <section v-show="!choosing || !draft" class="box stack editor" ref="editor" tabindex="-1">
-        <div v-if="!draft && guided" class="guide">
+        <div v-if="!draft && !permitted" class="stack">
+          <h2>只读浏览</h2>
+          <p>
+            可以从配置列表查看已有内容。新建和修改需要{{
+              kind === 'route' ? '目录管理（role-admin）' : '智能体（agent）'
+            }}权限。
+          </p>
+          <RouterLink to="/work/access">查看本人权限 →</RouterLink>
+        </div>
+        <div v-else-if="!draft && guided" class="guide">
           <Icon :name="kind === 'agent' ? 'agent' : 'upload'" />
           <h2>{{ kind === 'agent' ? '创建一个能完成具体任务的智能体' : '把智能体发布为可调用的应用' }}</h2>
           <p class="muted">从列表选择已有{{ noun }}，或从第一步开始。</p>
@@ -766,7 +801,7 @@ function clearRuns() {
                 >
               </details>
             </template>
-            <div v-if="guided && draft.mine" class="stack savebar">
+            <div v-if="guided && draft.mine && permitted" class="stack savebar">
               <small>{{
                 missing.length
                   ? '还需填写或选择' + missing.join('、')
@@ -806,7 +841,7 @@ function clearRuns() {
                 :asset="draft"
                 v-slot="{ personal, checking }"
               >
-                <template v-if="draft.mine">
+                <template v-if="draft.mine && permitted">
                   <p class="muted">
                     个人发布仅自己可用。共享给租户后，成员可以查看配置，引用的资源也需要对租户共享。
                   </p>
@@ -831,7 +866,7 @@ function clearRuns() {
                 </template>
               </ReleasePreview>
             </template>
-            <div v-if="draft.mine" class="row">
+            <div v-if="draft.mine && permitted" class="row">
               <button
                 v-if="live || (draft.revision && ['TEAM', 'PERSONAL'].includes(draft.state))"
                 class="link"
@@ -884,7 +919,9 @@ function clearRuns() {
                   <summary>完整配置</summary>
                   <pre>{{ JSON.stringify(v.config, null, 2) }}</pre>
                 </details>
-                <button class="link" :disabled="busy" @click="restore(v)">恢复到编辑区</button>
+                <button v-if="permitted" class="link" :disabled="busy" @click="restore(v)">
+                  恢复到编辑区
+                </button>
               </details></PagedList
             >
           </details>
@@ -914,14 +951,14 @@ Content-Type: application/json
               </p>
               <a href="/workspace-client.mjs" download>下载 JavaScript 调用客户端</a>
             </template>
-            <div class="row" v-if="draft.mine && draft.revision">
+            <div class="row" v-if="permitted && draft.mine && draft.revision">
               <button class="link" :disabled="busy" @click="checkKey">查询密钥有效期</button>
               <span role="status">{{ keyState }}</span>
               <button v-if="live" class="btn btn--ghost" :disabled="busy" @click="manageKey(false)">
                 生成或轮换密钥</button
               ><button class="btn btn--ghost" :disabled="busy" @click="manageKey(true)">撤销密钥</button>
             </div>
-            <template v-if="draft.mine && live">
+            <template v-if="permitted && draft.mine && live">
               <small
                 >每个应用仅一把密钥。绑定后仅指定用户可调用，仍需平台登录、应用访问权限及 agent 权限。</small
               >
@@ -959,7 +996,11 @@ Content-Type: application/json
                 }}
               </p>
               <template
-                v-if="((kind === 'agent' && tab === '调试效果') || kind === 'prompt') && draft.revision"
+                v-if="
+                  permitted &&
+                  ((kind === 'agent' && tab === '调试效果') || kind === 'prompt') &&
+                  draft.revision
+                "
               >
                 <div class="row" v-if="kind === 'prompt' && draft.mine">
                   <select v-model.number="sample">

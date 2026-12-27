@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import PageHeading from '../_shared/PageHeading.vue'
-import { useConfirmation } from '../work/confirmation'
+import { usePendingChanges, useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
 import PagedList from '../_shared/PagedList.vue'
 import { usePageSize } from './preferences'
 import AssetFilters from './AssetFilters.vue'
-import { useRoute } from 'vue-router'
+import { onBeforeRouteLeave, useRoute } from 'vue-router'
+import { useWorkspacePermissions } from './permissions'
+const { can } = useWorkspacePermissions()
 const route = useRoute()
 
 const pageSize = usePageSize(),
@@ -35,11 +37,11 @@ const page = ref(1),
 const listing = ref(true)
 const section = ref('集合设置')
 const savedTitle = ref('')
-function openCollection(item?: Asset) {
+async function openCollection(item?: Asset) {
   if (
-    current.value &&
-    (current.value.title !== savedTitle.value || checked.value.length) &&
-    !confirm('切换集合将清除未保存的名称和勾选，确认继续？')
+    busy.value ||
+    (!item && !can('ingest')) ||
+    (hasChanges() && !(await ask('切换集合将清除未保存的名称和勾选，确认继续？')))
   )
     return
   select(item)
@@ -146,6 +148,11 @@ const health = computed(() => {
   })
 })
 const checked = ref<string[]>([])
+function hasChanges() {
+  return !!current.value && (current.value.title !== savedTitle.value || checked.value.length > 0)
+}
+usePendingChanges(hasChanges)
+onBeforeRouteLeave(() => !hasChanges() || ask('离开将清除未保存的名称和文档勾选，确认继续？'))
 const changes = computed(() => ({
   add: checked.value.filter((id) => !ids.value.includes(id)).length,
   remove: checked.value.filter((id) => ids.value.includes(id)).length,
@@ -209,7 +216,7 @@ async function move(keys: string[], folder: string, tags: string) {
 }
 async function update(state: string, action = '', moved?: Asset['config']['locations']) {
   const v = current.value
-  if (!v || busy.value || !v.mine) return
+  if (!v || busy.value || !v.mine || !can('ingest')) return
   const values =
     action === 'add'
       ? [...new Set([...ids.value, ...checked.value])]
@@ -355,13 +362,20 @@ function loadVersions() {
       <div class="row">
         <RouterLink to="/work/review">文档版本对比与回滚</RouterLink
         ><RouterLink to="/m/rag/rag.documents.list">文档管理</RouterLink
-        ><RouterLink to="/m/rag/rag.upload.file">上传文档</RouterLink>
+        ><RouterLink v-if="can('ingest')" to="/m/rag/rag.upload.file">上传文档</RouterLink>
         <button class="link" v-if="current" :disabled="busy" @click="listing = !listing">
           {{ listing ? '返回当前集合' : '返回集合列表' }}
         </button>
-        <button class="btn btn--primary" :disabled="busy" @click="openCollection()">新建集合</button>
+        <button v-if="can('ingest')" class="btn btn--primary" :disabled="busy" @click="openCollection()">
+          新建集合
+        </button>
       </div>
     </PageHeading>
+    <p v-if="!can('ingest')" class="box muted">
+      当前可浏览和检索集合。新建集合、维护文档需要知识入库权限（ingest）。<RouterLink to="/work/access"
+        >查看本人权限</RouterLink
+      >
+    </p>
     <section v-show="listing" class="box stack">
       <div class="line">
         <h2>文档集合</h2>
@@ -392,7 +406,9 @@ function loadVersions() {
             ? '没有匹配的集合，请调整筛选词。'
             : offset
               ? '已到末页，请返回上一页。'
-              : '还没有集合。点击「新建集合」，命名后从下方选择文档。'
+              : !can('ingest')
+                ? '暂无可查看的集合，请联系维护者共享。'
+                : '还没有集合。点击「新建集合」，命名后从下方选择文档。'
         }}
       </p>
       <div v-else class="scroll" tabindex="0" aria-label="集合列表">
@@ -413,7 +429,7 @@ function loadVersions() {
               <td data-label="发布范围">{{ states[l.state] }}</td>
               <td data-label="版本">v{{ l.revision }}</td>
               <td data-label="文档数">{{ l.config.documents?.length || 0 }}</td>
-              <td data-label="权限">{{ l.mine ? '可维护' : '只读' }}</td>
+              <td data-label="权限">{{ l.mine && can('ingest') ? '可维护' : '只读' }}</td>
               <td data-label="操作">
                 <button
                   class="link"
@@ -485,7 +501,7 @@ function loadVersions() {
       <section v-show="section === '集合设置'" class="box stack">
         <div class="line">
           <h2>{{ current.revision ? '集合设置' : '新建集合' }}</h2>
-          <span class="muted">{{ current.mine ? '可维护' : '只读' }}</span>
+          <span class="muted">{{ current.mine && can('ingest') ? '可维护' : '只读' }}</span>
         </div>
         <div class="row">
           <input
@@ -493,10 +509,10 @@ function loadVersions() {
             placeholder="集合名称"
             maxlength="120"
             v-model="current.title"
-            :disabled="busy || !current.mine"
+            :disabled="busy || !current.mine || !can('ingest')"
           />
           <span>{{ ids.length }} / 500 份 · v{{ current.revision }}</span>
-          <template v-if="current.mine"
+          <template v-if="can('ingest') && current.mine"
             ><button
               v-for="state in ['PERSONAL', 'TEAM', 'OFF']"
               :key="state"
@@ -509,7 +525,7 @@ function loadVersions() {
           >
         </div>
         <ReleaseImpact
-          v-if="current?.mine && current.revision"
+          v-if="can('ingest') && current?.mine && current.revision"
           :key="current.id + current.revision"
           :id="current.id"
         />
@@ -557,7 +573,7 @@ function loadVersions() {
             type="search"
             placeholder="名称、分类或 ID"
           /><button class="btn btn--ghost">检索文档</button>
-          <template v-if="current.mine"
+          <template v-if="can('ingest') && current.mine"
             ><button
               type="button"
               class="link"
@@ -586,7 +602,7 @@ function loadVersions() {
         <div v-else-if="!docs.data.value?.items.length" class="row">
           <span>{{ term ? '没有匹配的文档' : '暂无可选文档' }}</span>
           <button v-if="term" class="link" @click="resetSearch">重置搜索</button>
-          <RouterLink v-else to="/m/rag/rag.upload.file">上传第一份文档 →</RouterLink>
+          <RouterLink v-else-if="can('ingest')" to="/m/rag/rag.upload.file">上传第一份文档 →</RouterLink>
         </div>
         <div v-else class="scroll" tabindex="0" role="region" aria-label="可选文档">
           <table>
@@ -604,7 +620,7 @@ function loadVersions() {
                 <td>
                   <label
                     ><input
-                      v-if="current.mine"
+                      v-if="can('ingest') && current.mine"
                       type="checkbox"
                       :disabled="busy"
                       v-model="checked"

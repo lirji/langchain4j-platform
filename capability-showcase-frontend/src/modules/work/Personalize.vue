@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { menus } from './menus'
+import { useWorkspacePermissions } from './permissions'
+const { available: menus } = useWorkspacePermissions()
 import { usePreferences, toggle } from './preferences'
 import SizeSelect from './SizeSelect.vue'
 import Drawer from './Drawer.vue'
 defineEmits<{ close: [] }>()
 const prefs = usePreferences()
 const ordered = computed(() =>
-  [...menus].sort(
+  [...menus.value].sort(
     (a, b) =>
       (prefs.pins.includes(a.path) ? prefs.pins.indexOf(a.path) : 999) -
       (prefs.pins.includes(b.path) ? prefs.pins.indexOf(b.path) : 999),

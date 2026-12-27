@@ -1,4 +1,4 @@
-import { inject, onScopeDispose, provide, type InjectionKey } from 'vue'
+import { watch, inject, onScopeDispose, provide, type InjectionKey } from 'vue'
 const key: InjectionKey<(message: string, signal: AbortSignal) => Promise<boolean>> = Symbol()
 export function provideConfirmation() {
   provide(
@@ -50,4 +50,20 @@ export function useConfirmation() {
   const life = new AbortController()
   onScopeDispose(() => life.abort())
   return (message: string) => (ask ? ask(message, life.signal) : window.confirm(message))
+}
+
+export function usePendingChanges(pending: () => boolean) {
+  watch(
+    pending,
+    (active, _, cleanup) => {
+      if (!active) return
+      function warn(event: BeforeUnloadEvent) {
+        event.preventDefault()
+        event.returnValue = ''
+      }
+      window.addEventListener('beforeunload', warn)
+      cleanup(() => window.removeEventListener('beforeunload', warn))
+    },
+    { immediate: true },
+  )
 }

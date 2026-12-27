@@ -20,6 +20,9 @@ import { useGlobalShortcuts } from './composables/useGlobalShortcuts'
 import { useIsDesktop } from './composables/useIsDesktop'
 import { useFocusTrap } from './composables/useFocusTrap'
 
+import PermissionNotice from './modules/work/PermissionNotice.vue'
+import { useWorkspacePermissions } from './modules/work/permissions'
+import { menus } from './modules/work/menus'
 import { useHistoryStore } from './stores/history'
 import { useKnowledgeScope } from './modules/rag/useKnowledgeScope'
 
@@ -38,6 +41,9 @@ watch(useKnowledgeScope(), () => {
 }, { flush: 'sync' })
 const ui = useUiStore()
 const route = useRoute()
+const { deniedScope } = useWorkspacePermissions()
+const denied = computed(() => deniedScope(route.path))
+const deniedTitle = computed(() => menus.find((m) => m.path === route.path)?.label ?? String(route.meta.title || '访问受限'))
 const { status, error } = storeToRefs(catalog)
 const { isDesktop } = useIsDesktop()
 watch(() => route.path, () => {
@@ -157,6 +163,7 @@ onUnmounted(() => {
             action-label="重试"
             @action="catalog.load()"
           />
+          <PermissionNotice v-else-if="denied" :scope="denied" :title="deniedTitle" />
           <RouterView v-else :key="identityVersion" v-slot="{ Component }">
             <Transition name="route">
               <component :is="Component" :key="route.path.startsWith('/work/') ? route.path : undefined" />

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import PageHeading from '../_shared/PageHeading.vue'
-import { useConfirmation } from '../work/confirmation'
+import { scopeNames } from './permissions'
+import { usePendingChanges, useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
 import { usePageSize } from './preferences'
 import SizeSelect from './SizeSelect.vue'
@@ -12,7 +13,7 @@ import { computed, ref } from 'vue'
 import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
 import { useAbortable } from '../../composables/useAbortable'
-import { humanizeError } from '../../api/errors'
+import { apiErrorCode, ApiError, humanizeError } from '../../api/errors'
 import { OIDC_ENABLED, SCOPE_ALLOWLIST } from '../../config'
 import { useRead, rows } from './read'
 import { governanceJson } from '../../api/governanceTransport'
@@ -79,9 +80,10 @@ const matrix = computed(() => {
   }))
 })
 const entries = computed(() => (tab.value === 'users' ? data.value?.slice(0, pageSize.value) : data.value))
-function select(key: Tab, position = 0) {
-  if (writing.value || !discard()) return
+async function select(key: Tab, position = 0) {
+  if (writing.value || !(await discard())) return
   if (key === 'users' && !position) term.value = keyword.value.trim()
+  membership.value = false
   personal.value = false
   target.value = ''
   editRow.value = undefined
@@ -134,32 +136,82 @@ const writeRequest = useAbortable(),
 const message = ref(''),
   writing = ref(false)
 const blocked = ref(false)
-const baseline = computed(() => (tab.value === 'users' ? editRow.value?.roles : editRow.value?.scopes) ?? [])
+const membership = ref(false)
+const search = ref(''),
+  filter = ref('')
+const field = computed(() =>
+  tab.value === 'roles'
+    ? 'scopes'
+    : tab.value === 'tenants'
+      ? 'baseRoles'
+      : tab.value === 'users' && membership.value
+        ? 'groups'
+        : 'roles',
+)
+const label = computed(
+  () => ({ scopes: '权限', roles: '角色', groups: '用户组', baseRoles: '基础角色' })[field.value],
+)
+const baseline = computed(() => editRow.value?.[field.value] ?? [])
+const displayRows = computed(() => entries.value?.map(present) ?? [])
+function entryName(row: Entry) {
+  return tab.value === 'users' ? row.username : tab.value === 'tenants' ? row.tenant : row.name
+}
+function matches(value: string, query: string, scope: boolean) {
+  return (value + ' ' + (scope ? (scopeNames[value] ?? '') : ''))
+    .toLowerCase()
+    .includes(query.trim().toLowerCase())
+}
+const visibleScopes = computed(
+  () => identity.value?.scopes.filter((s) => matches(s, search.value, true)) ?? [],
+)
+const visibleChoices = computed(() =>
+  choices.value.filter((s) => matches(s, filter.value, field.value === 'scopes')),
+)
+const impact = computed(() => {
+  const r = editRow.value
+  if (!r) return ''
+  if (tab.value === 'roles')
+    return (
+      '直接分配 ' +
+      (r.assignedUserCount ?? '未知') +
+      ' 人 · 绑定 ' +
+      (r.boundGroupCount ?? '未知') +
+      ' 个用户组、' +
+      (r.boundTenantCount ?? '未知') +
+      ' 个租户'
+    )
+  if (tab.value === 'users')
+    return (
+      (r.tenant ? '租户 ' + r.tenant + ' · ' : '') +
+      '仅更新此成员的' +
+      label.value +
+      '，其他来源的授权仍会生效。'
+    )
+  return (
+    '影响' +
+    (tab.value === 'groups' ? '本组' : '整个租户') +
+    '的全部成员（' +
+    (r.memberCount == null ? '人数未知' : r.memberCount + ' 人') +
+    '）。'
+  )
+})
 const added = computed(() => picked.value.filter((x) => !baseline.value.includes(x)))
 const removed = computed(() => baseline.value.filter((x) => !picked.value.includes(x)))
 const dirty = computed(() => !!editRow.value && !!(added.value.length || removed.value.length))
+usePendingChanges(() => dirty.value || writing.value)
 function discard() {
-  return !dirty.value || confirm('离开将放弃 ' + target.value + ' 未保存的修改，确定继续？')
+  return !dirty.value || ask('离开将放弃 ' + target.value + ' 未保存的修改，确定继续？')
 }
 onBeforeRouteLeave(() => !writing.value && discard())
-const scopeNames: Record<string, string> = {
-  approve: '流程审批',
-  'role-admin': '目录与配额管理',
-  'usage.read': '用量与报表',
-  chat: '对话',
-  ingest: '知识入库',
-  agent: '智能体',
-  channel: '渠道',
-  eval: '评测',
-  vision: '视觉',
-  voice: '语音',
-  analytics: '分析',
-  'public-ingest': '公共知识入库',
+async function switchMembership(next: boolean) {
+  if (writing.value || membership.value === next || !(await discard())) return
+  membership.value = next
+  await openRow(target.value)
 }
 const endpoint = () => '/auth/admin/' + tab.value + '/' + encodeURIComponent(target.value)
-function choose(event: Event) {
+async function choose(event: Event) {
   const input = event.target as HTMLSelectElement
-  if (!discard()) {
+  if (!(await discard())) {
     input.value = target.value
     return
   }
@@ -169,6 +221,7 @@ async function openRow(name: string, refresh = false) {
   const add = added.value,
     remove = removed.value
   const previous = baseline.value
+  filter.value = ''
   message.value = ''
   if (!name) {
     target.value = ''
@@ -183,12 +236,16 @@ async function openRow(name: string, refresh = false) {
   if (!refresh) editRow.value = undefined
   try {
     const row = await governanceJson<Entry>(endpoint(), ctx)
+    const current = row[field.value]
+    if (entryName(row) != null && entryName(row) !== name)
+      throw new Error('返回的目录记录与选择不一致，请重新查询。')
     const options =
-      tab.value === 'users'
-        ? (await rows<Entry>('/auth/admin/roles', ctx)).map((v) => v.name!)
-        : SCOPE_ALLOWLIST
+      field.value === 'scopes'
+        ? SCOPE_ALLOWLIST
+        : (await rows<Entry>('/auth/admin/' + (field.value === 'groups' ? 'groups' : 'roles'), ctx)).flatMap(
+            (v) => (v.name ? [v.name] : []),
+          )
     if (signal.aborted) return
-    const current = tab.value === 'users' ? row.roles : row.scopes
     if (!Number.isSafeInteger(row.version) || !Array.isArray(current))
       throw new Error('详情缺少版本或授权列表，请重新读取。')
     // 只保留手动增删的项目，避免完整旧草稿覆盖他人刚加入的授权。
@@ -218,33 +275,41 @@ async function commit() {
     !dirty.value ||
     blocked.value ||
     writing.value ||
+    !identity.value?.scopes.includes('role-admin')
+  )
+    return
+  const selected = [...picked.value]
+  if (
     !(await ask(
       '确认更新本地' +
         tabs[tab.value] +
-        ' ' +
+        '「' +
         target.value +
-        ' 原有 ' +
-        list(baseline.value) +
-        '，更新全部' +
-        (tab.value === 'users' ? '角色' : '权限') +
-        '为 ' +
-        (picked.value.join('、') || '空') +
-        '？',
+        '」的' +
+        label.value +
+        '？ ' +
+        impact.value +
+        ' 新增 ' +
+        list(added.value) +
+        '，移除 ' +
+        list(removed.value) +
+        '。' +
+        (!selected.length ? '将清空全部' + label.value + '。' : '') +
+        (added.value.includes('role-admin') ? '将授予管理权限。' : ''),
     ))
   )
     return
+  if (row !== editRow.value || writing.value || !identity.value?.scopes.includes('role-admin')) return
   const { signal } = writeRequest.fresh()
   writing.value = true
   message.value = ''
   try {
-    const user = tab.value === 'users'
-    await governanceJson(
-      endpoint() + (user ? '/roles' : ''),
-      session.runContext(signal),
-      'PUT',
-      user ? { roles: picked.value } : { scopes: picked.value, description: row.description },
-      row.version,
-    )
+    const suffix = tab.value === 'users' ? '/' + field.value : tab.value === 'tenants' ? '/roles' : ''
+    const payload = {
+      [field.value === 'baseRoles' ? 'roles' : field.value]: selected,
+      ...(['roles', 'groups'].includes(tab.value) ? { description: row.description } : {}),
+    }
+    await governanceJson(endpoint() + suffix, session.runContext(signal), 'PUT', payload, row.version)
     if (signal.aborted) return
     message.value = target.value + ' 已更新。请相关成员重新登录后核对权限。'
     target.value = ''
@@ -253,7 +318,18 @@ async function commit() {
   } catch (e) {
     if (!signal.aborted) {
       blocked.value = true
-      message.value = humanizeError(e) + ' 草稿已保留，请重读详情并核对后再提交。'
+      const status = e instanceof ApiError ? e.status : 0
+      const reason =
+        apiErrorCode(e) === 'last_admin'
+          ? '必须保留至少一名启用的管理员。请先核对其他管理员的有效权限。'
+          : status === 403
+            ? '当前身份无权修改此记录。'
+            : status === 409 || status === 412
+              ? '记录已被修改。'
+              : status === 503
+                ? '管理写入暂不可用，请核对服务配置。'
+                : humanizeError(e)
+      message.value = reason + ' 草稿已保留，请重读详情并核对后再提交。'
     }
   } finally {
     writing.value = false
@@ -291,12 +367,30 @@ async function commit() {
           ><span>租户 · {{ identity.tenant }}</span
           ><span class="state">{{ bearer ? (OIDC_ENABLED ? 'Casdoor' : '账号登录') : 'API Key' }}</span>
         </div>
-        <div class="row">
-          <span>当前权限 · {{ identity.scopes.length }} 项</span
-          ><span class="state" v-for="s in identity.scopes" :key="s"
-            >{{ scopeNames[s] ? scopeNames[s] + ' · ' : '' }}{{ s }}</span
-          >
+        <div class="line">
+          <h2>当前权限 · {{ identity.scopes.length }} 项</h2>
+          <div v-if="identity.scopes.length" class="row">
+            <input
+              type="search"
+              v-model="search"
+              aria-label="筛选本人权限"
+              placeholder="输入权限名称或代码"
+            /><button v-if="search" class="link" @click="search = ''">清空筛选</button>
+          </div>
         </div>
+        <div class="grant-grid">
+          <div class="grant" v-for="s in visibleScopes" :key="s">
+            <strong>{{ scopeNames[s] || '自定义权限' }}</strong
+            ><code>{{ s }}</code>
+          </div>
+        </div>
+        <p v-if="!visibleScopes.length" role="status">
+          {{
+            identity.scopes.length
+              ? '没有匹配的权限，请更换关键词。'
+              : '此身份未返回权限项，请联系管理员核对。'
+          }}
+        </p>
       </template>
       <div class="row" v-if="identity">
         <RouterLink v-if="identity.scopes.includes('approve')" to="/work/approvals">处理审批 →</RouterLink>
@@ -339,32 +433,55 @@ async function commit() {
         <button class="btn btn--ghost" :disabled="writing">查询成员</button>
         <SizeSelect v-if="!dirty && !writing" v-model="pageSize" @change="select('users')" />
       </form>
-      <template v-if="data?.length && (tab === 'users' || tab === 'roles')">
+      <template v-if="data?.length">
+        <div class="row" v-if="tab === 'users'">
+          <button
+            v-for="(title, index) in ['成员角色', '所属用户组']"
+            :key="title"
+            :disabled="writing"
+            class="btn btn--ghost"
+            :aria-pressed="membership === !!index"
+            @click="switchMembership(!!index)"
+          >
+            {{ title }}
+          </button>
+        </div>
         <label
-          >编辑{{ tab === 'users' ? '成员角色' : '角色权限' }}
+          >编辑{{ tabs[tab] }}的{{ label }}
           <select aria-label="选择目录记录" :disabled="writing" :value="target" @change="choose">
             <option value="">选择本页记录</option>
-            <option v-for="entry in entries" :key="entry.username || entry.name">
-              {{ entry.username || entry.name }}
+            <option v-for="entry in entries" :key="entryName(entry)" :value="entryName(entry)">
+              {{ entryName(entry) }}
             </option>
           </select></label
         >
         <fieldset class="stack" v-if="editRow" :disabled="writing">
           <legend>{{ target }} · v{{ editRow.version }}</legend>
-          <small v-if="tab === 'roles'"
-            >直接分配 {{ editRow.assignedUserCount }} 人 · 绑定 {{ editRow.boundGroupCount }} 个用户组、{{
-              editRow.boundTenantCount
-            }}
-            个租户</small
-          >
-          <div class="row">
-            <label v-for="name in choices" :key="name"
-              ><input type="checkbox" :value="name" v-model="picked" /> {{ name }}</label
-            >
+          <small>{{ impact }}</small>
+          <div class="line">
+            <strong>已选 {{ picked.length }} / {{ choices.length }} 项</strong
+            ><input type="search" v-model="filter" aria-label="筛选授权选项" :placeholder="'搜索' + label" />
           </div>
+          <div class="grant-grid">
+            <label
+              class="grant"
+              v-for="name in visibleChoices"
+              :key="name"
+              :class="{ chosen: picked.includes(name) }"
+            >
+              <input type="checkbox" :value="name" v-model="picked" :aria-label="name" />
+              <span
+                >{{ name }}<small v-if="field === 'scopes'">{{ scopeNames[name] }}</small></span
+              >
+            </label>
+          </div>
+          <p v-if="!visibleChoices.length">{{ filter ? '没有匹配项，已选内容保持不变。' : '暂无可选项' }}</p>
           <div class="divider">
             <p>当前 · {{ list(baseline) }}</p>
-            <p v-if="dirty">新增 · {{ list(added) }}　移除 · {{ list(removed) }}</p>
+            <p v-if="dirty">
+              <span class="plus">新增 · {{ list(added) }}</span
+              >　<span class="minus">移除 · {{ list(removed) }}</span>
+            </p>
             <p v-else class="muted">尚无变更</p>
           </div>
           <div class="row">
@@ -383,9 +500,9 @@ async function commit() {
         {{ writing ? '正在处理，请稍候…' : message }}
       </p>
       <p v-if="busy">正在读取…</p>
-      <p v-else-if="error" class="problem">{{ error }}</p>
+      <p v-else-if="error" class="problem">{{ error }} <button class="link" @click="load">重试</button></p>
       <p v-else-if="!data">选择上方类别加载目录</p>
-      <ResultTable v-else-if="entries?.length" :rows="entries.map(present)" :server-page="tab === 'users'" />
+      <ResultTable v-else-if="entries?.length" :rows="displayRows" :server-page="tab === 'users'" />
       <p v-else class="empty">本页暂无记录</p>
       <div v-if="tab === 'users' && data" class="row">
         <button class="btn btn--ghost" :disabled="offset === 0" @click="select('users', offset - pageSize)">
@@ -416,7 +533,50 @@ select {
 }
 fieldset {
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px;
+  border-radius: var(--radius);
+  padding: var(--space-4);
+}
+.grant-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min)), 1fr));
+  gap: var(--space-2);
+}
+.grant {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+div.grant {
+  align-items: flex-start;
+  flex-direction: column;
+}
+label.grant {
+  cursor: pointer;
+  flex-direction: row;
+}
+.grant code,
+.grant small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.grant.chosen,
+.grant:focus-within,
+button[aria-pressed='true'].btn {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.plus {
+  color: var(--success);
+}
+.minus {
+  color: var(--danger);
 }
 </style>

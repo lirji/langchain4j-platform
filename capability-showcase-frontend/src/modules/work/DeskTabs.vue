@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, watch, nextTick, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { groups, menus } from './menus'
+import { groups } from './menus'
+import { useWorkspacePermissions } from './permissions'
+const { available: menus } = useWorkspacePermissions()
 import { usePreferences, toggle } from './preferences'
 const route = useRoute(),
   router = useRouter(),
@@ -30,7 +32,7 @@ watch(
   () => dismiss(),
 )
 const group = computed(() => groups.find((g) => g.items.some(([, path]) => path === route.path)))
-const current = computed(() => menus.find((m) => m.path === route.path))
+const current = computed(() => menus.value.find((m) => m.path === route.path))
 watch(
   () => route.fullPath,
   async (url) => {
@@ -45,7 +47,7 @@ watch(
 )
 const visible = computed(() => [
   ...prefs.fixed.flatMap((path) =>
-    menus
+    menus.value
       .filter((m) => m.path === path)
       .map((m) => ({ ...m, url: tabs.value.find((t) => t.path === path)?.url ?? path })),
   ),

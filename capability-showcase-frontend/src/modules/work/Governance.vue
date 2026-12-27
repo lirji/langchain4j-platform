@@ -39,8 +39,14 @@ interface Event {
 }
 // 只允许构建配置指定的控制台。链接中只传项目与请求编号，Nexus 独立复核权限。
 function inferenceLink(e: Event) {
-  if (!e.inferenceRequest || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(e.inferenceRequest)
-      || !Number.isSafeInteger(e.nexusProject) || !e.nexusProject || e.nexusProject < 1) return
+  if (
+    !e.inferenceRequest ||
+    !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(e.inferenceRequest) ||
+    !Number.isSafeInteger(e.nexusProject) ||
+    !e.nexusProject ||
+    e.nexusProject < 1
+  )
+    return
   const origin = import.meta.env.VITE_NEXUS_CONSOLE_URL || 'http://127.0.0.1:19104'
   try {
     const url = new URL(origin)
@@ -180,7 +186,16 @@ const records = computed(() =>
 )
 async function update(isTenant: boolean) {
   const q = quota.data.value
-  if (!q || saving.value || !Number.isInteger(edit.value) || edit.value < 0 || edit.value > 100000000) return
+  if (
+    !q ||
+    !q.admin ||
+    (session.credentialMode === 'bearer' && !auth.hasScope('role-admin')) ||
+    saving.value ||
+    !Number.isInteger(edit.value) ||
+    edit.value < 0 ||
+    edit.value > 100000000
+  )
+    return
   if (
     !(await ask(
       '确认修改' +
@@ -226,7 +241,9 @@ function turn(n: number) {
 <template>
   <div class="work">
     <PageHeading icon="analytics" title="运营与审计" hint="按业务视图查看运行情况，追查用量与操作记录。">
-      <RouterLink to="/work/usage">当日预算</RouterLink>
+      <RouterLink v-if="session.credentialMode !== 'bearer' || auth.hasScope('usage.read')" to="/work/usage"
+        >当日预算</RouterLink
+      >
     </PageHeading>
     <nav class="work-tabs" v-if="allowed" aria-label="运营视图">
       <button v-for="name in panels" :key="name" :aria-pressed="panel === name" @click="openPanel(name)">
@@ -278,8 +295,15 @@ function turn(n: number) {
         <ResultTable v-else-if="records.length" :key="mode + offset + windowDays" :rows="records">
           <template #detail="{ row }"
             ><div class="stack">
-              <AuditHistory v-if="typeof row.模块==='string' && /^workspace\/assets\/[a-f0-9-]{36}$/i.test(row.模块)" :id="row.模块.split('/')[2]" />
-              <RouterLink v-if="row.模型" to="/work/models">检查模型路由 →</RouterLink>
+              <AuditHistory
+                v-if="typeof row.模块 === 'string' && /^workspace\/assets\/[a-f0-9-]{36}$/i.test(row.模块)"
+                :id="row.模块.split('/')[2]"
+              />
+              <RouterLink
+                v-if="row.模型 && (session.credentialMode !== 'bearer' || auth.hasScope('role-admin'))"
+                to="/work/models"
+                >检查模型路由 →</RouterLink
+              >
               <button
                 v-if="
                   typeof row.请求标识 === 'string' &&
@@ -353,7 +377,10 @@ function turn(n: number) {
             >北京时间零点重置。计入对话、智能体、分析、提取、视觉与语音模块的 POST
             请求，工作台只计生成与探测。与 Token 预算分别生效。</small
           >
-          <template v-if="quota.data.value.admin"
+          <template
+            v-if="
+              quota.data.value.admin && (session.credentialMode !== 'bearer' || auth.hasScope('role-admin'))
+            "
             ><form class="row" @submit.prevent="quota.load">
               <input placeholder="用户 ID，留空查本人" v-model="user" maxlength="128" /><button
                 class="btn btn--ghost"

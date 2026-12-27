@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { usePendingChanges, useConfirmation } from './confirmation'
+const ask = useConfirmation()
 import PageHeading from '../_shared/PageHeading.vue'
 import PagedList from '../_shared/PagedList.vue'
-import {pageSize} from '../_shared/pagination'
+import { pageSize } from '../_shared/pagination'
 import { computed, ref } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { requestUuid } from '../../utils/requestUuid'
@@ -49,15 +51,13 @@ const task = ref('')
 const request = useAbortable()
 const path = computed(() => base + '/' + draft.value?.id)
 const valid = computed(() => !!draft.value?.name.trim() && !!draft.value?.prompt.trim())
+usePendingChanges(() => dirty.value || busy.value)
 function canLeave() {
-  return (
-    !(dirty.value || busy.value) ||
-    window.confirm('离开后未保存的内容将丢失，已发起的操作可能仍会完成。确认离开？')
-  )
+  return !(dirty.value || busy.value) || ask('离开后未保存的内容将丢失，已发起的操作可能仍会完成。确认离开？')
 }
 onBeforeRouteLeave(canLeave)
-function select(v?: Version) {
-  if (!canLeave()) return
+async function select(v?: Version) {
+  if (!(await canLeave())) return
   draft.value = v
     ? { ...v }
     : {
@@ -73,8 +73,8 @@ function select(v?: Version) {
   dirty.value = false
   error.value = note.value = output.value = task.value = question.value = ''
 }
-function restore(v: Version) {
-  if (!draft.value || !canLeave()) return
+async function restore(v: Version) {
+  if (!draft.value || !(await canLeave())) return
   Object.assign(draft.value, { name: v.name, prompt: v.prompt, capability: v.capability })
   dirty.value = true
   note.value = '已载入 v' + v.revision + '，保存或发布后将生成新版本。'
@@ -82,7 +82,7 @@ function restore(v: Version) {
 async function act(action: 'history' | 'save' | 'publish' | 'test' | 'run') {
   const v = draft.value
   if (!v || busy.value) return
-  if (action === 'publish' && !window.confirm('将「' + v.name + '」发布为本人使用的版本？')) return
+  if (action === 'publish' && !(await ask('将「' + v.name + '」发布为本人使用的版本？'))) return
   busy.value = true
   error.value = note.value = output.value = task.value = ''
   const { signal } = request.fresh()
@@ -147,7 +147,11 @@ function turnPage(delta: number) {
 </script>
 <template>
   <div class="work">
-    <PageHeading icon="agent" title="我的智能体" hint="个人目标模板 · 提示词作为用户目标前缀，沿用平台模型和当前账号工具权限。">
+    <PageHeading
+      icon="agent"
+      title="我的智能体"
+      hint="个人目标模板 · 提示词作为用户目标前缀，沿用平台模型和当前账号工具权限。"
+    >
       <RouterLink to="/m/agent">高级编排与调试 →</RouterLink>
     </PageHeading>
     <p v-if="!allowed" class="problem">当前账号缺少 agent 权限</p>
@@ -156,7 +160,11 @@ function turnPage(delta: number) {
         <div class="line">
           <h2>个人模板</h2>
           <button class="link" :disabled="busy" @click="list.load">刷新</button>
-          <button class="btn btn--primary" :disabled="busy || list.busy.value || !!list.error.value" @click="select()">
+          <button
+            class="btn btn--primary"
+            :disabled="busy || list.busy.value || !!list.error.value"
+            @click="select()"
+          >
             新建
           </button>
         </div>
@@ -168,7 +176,7 @@ function turnPage(delta: number) {
         </p>
         <div class="stack">
           <button
-            v-for="item in list.data.value?.slice(0,pageSize)"
+            v-for="item in list.data.value?.slice(0, pageSize)"
             :key="item.id"
             :disabled="busy"
             class="item"
@@ -181,7 +189,7 @@ function turnPage(delta: number) {
               {{ item.published ? '已发布' : '草稿' }}</small
             >
           </button>
-          <div class="line" v-if="offset || (list.data.value?.length??0)>pageSize">
+          <div class="line" v-if="offset || (list.data.value?.length ?? 0) > pageSize">
             <button
               class="btn btn--ghost"
               :disabled="!offset || list.busy.value"
@@ -189,10 +197,10 @@ function turnPage(delta: number) {
             >
               上一页
             </button>
-            第 {{offset/pageSize+1}} 页
+            第 {{ offset / pageSize + 1 }} 页
             <button
               class="btn btn--ghost"
-              :disabled="(list.data.value?.length??0)<=pageSize"
+              :disabled="(list.data.value?.length ?? 0) <= pageSize"
               @click="turnPage(pageSize)"
             >
               下一页
@@ -239,19 +247,21 @@ function turnPage(delta: number) {
                 {{ versions.length ? '更早版本' : '版本历史' }}
               </button>
             </div>
-            <PagedList  :rows="versions ?? []" label="模板版本" v-slot="{items:subset}"><div v-for="v in subset" :key="v.revision" class="divider">
-              <div class="line">
-                <span
-                  >v{{ v.revision }} {{ v.published ? '已发布' : '草稿' }} ·
-                  {{ knowledgeDate(v.createdAt) }} 北京时间</span
-                >
-                <button class="link" @click="restore(v)">恢复到编辑区</button>
-              </div>
-              <details>
-                <summary>{{ v.name }} · {{ modes[v.capability] }}</summary>
-                <pre>{{ v.prompt }}</pre>
-              </details>
-            </div></PagedList>
+            <PagedList :rows="versions ?? []" label="模板版本" v-slot="{ items: subset }"
+              ><div v-for="v in subset" :key="v.revision" class="divider">
+                <div class="line">
+                  <span
+                    >v{{ v.revision }} {{ v.published ? '已发布' : '草稿' }} ·
+                    {{ knowledgeDate(v.createdAt) }} 北京时间</span
+                  >
+                  <button class="link" @click="restore(v)">恢复到编辑区</button>
+                </div>
+                <details>
+                  <summary>{{ v.name }} · {{ modes[v.capability] }}</summary>
+                  <pre>{{ v.prompt }}</pre>
+                </details>
+              </div></PagedList
+            >
             <label class="divider"
               >本次输入（不保存）<textarea
                 class="form-control"

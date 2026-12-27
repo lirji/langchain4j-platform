@@ -339,7 +339,13 @@ describe('ChatConsoleView interaction', () => {
     await settle()
     // 发起一个 pending 的画像请求，随后清空（换 chatId）——旧请求晚到不得写入新会话抽屉。
     await buttonByText(wrapper, '查看画像').trigger('click')
+    const confirmClear = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.stubGlobal('confirm', confirmClear)
     await buttonByText(wrapper, '清空').trigger('click')
+    await settle()
+    expect(wrapper.get('.chat__memory-pre').text()).toContain('old')
+    await buttonByText(wrapper, '清空').trigger('click')
+    await settle()
     expect(wrapper.find('.chat__memory-pre').exists()).toBe(false)
     resolveProfile(jsonResponse({ profile: 'stale-late' }))
     await settle()

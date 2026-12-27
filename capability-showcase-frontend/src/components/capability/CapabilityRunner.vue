@@ -25,6 +25,8 @@ import { buildJsonBody } from '../../api/client'
 import { useAbortable } from '../../composables/useAbortable'
 import { ApiError } from '../../api/errors'
 
+import {useConfirmation} from '../../modules/work/confirmation'
+const ask=useConfirmation()
 const props = defineProps<{ cap: Capability; taskId?: string }>()
 const refund = useRefundStore()
 const lookup = useAbortable()
@@ -189,9 +191,11 @@ async function execute(): Promise<void> {
   const errs = formRef.value?.validate() ?? {}
   if (Object.keys(errs).length > 0) return
   recordSnapshot = { ...values.value }
-  if (props.cap.id === 'workflow.tasks.complete' && !window.confirm(
+  const capId=props.cap.id
+  if (capId === 'workflow.tasks.complete' && !(await ask(
     '确认' + (recordSnapshot.approved ? '通过' : '驳回') + '任务 ' + recordSnapshot.taskId +
-    '？\n审批意见：' + (recordSnapshot.comment || '未填写'))) return
+    '？\n审批意见：' + (recordSnapshot.comment || '未填写')))) return
+  if(props.cap.id!==capId||!gate.value.allowed||run.running.value)return
   if (isRefund.value) {
     receiptNote.value = ''
     if (!String(recordSnapshot.dedupeId ?? '').trim()) {
@@ -226,8 +230,9 @@ onMounted(() => {
   if (isRefund.value && refund.pending) values.value = { ...refund.pending }
 })
 
-function releaseReceipt() {
-  if (!window.confirm('原申请可能已经生效。确认已人工核实并结束本次核对？')) return
+async function releaseReceipt() {
+  const pending=refund.pending
+  if (!(await ask('原申请可能已经生效。确认已人工核实并结束本次核对？'))||refund.pending!==pending) return
   refund.pending = null
   receiptNote.value = ''
   values.value = {}

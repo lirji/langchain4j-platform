@@ -2,7 +2,7 @@ import { inject, provide, reactive, ref, watch, type InjectionKey } from 'vue'
 import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
 import { useKnowledgeScope } from '../rag/useKnowledgeScope'
-import { menus } from './menus'
+import { useWorkspacePermissions } from './permissions'
 import { useRoute, useRouter } from 'vue-router'
 
 export const sizes = [10, 20, 50, 100]
@@ -49,7 +49,8 @@ export function providePreferences() {
   provide(key, prefs)
   let storage = '',
     first = true
-  const valid = (p: string) => menus.some((m) => m.path === p)
+  const { available } = useWorkspacePermissions()
+  const valid = (p: string) => available.value.some((m) => m.path === p)
   watch(
     useKnowledgeScope(),
     () => {
@@ -76,6 +77,7 @@ export function providePreferences() {
           /* 存储不可用时保持默认 */
         }
       }
+      fresh.pins = fresh.pins.filter(valid)
       Object.assign(prefs, fresh)
       first = true
     },

@@ -27,6 +27,9 @@ const submitting = ref(false),
   req = useAbortable()
 const term = useDesk('plugins.term', () => ref(''))
 const availability = useDesk('plugins.availability', () => ref(''))
+import { useWorkspacePermissions } from './permissions'
+const { can } = useWorkspacePermissions()
+const admin = computed(() => can('role-admin') && catalog.data.value?.admin)
 function state(plugin: Plugin) {
   return !plugin.available ? '服务未配置' : plugin.enabled ? '已启用' : '已停用'
 }
@@ -49,6 +52,7 @@ function refresh() {
 }
 async function toggle(p: Plugin) {
   if (
+    !admin.value ||
     submitting.value ||
     !(await ask(
       '确认在当前租户的智能体配置中' + (p.enabled ? '停用' : '启用') + p.name + '？变更影响后续调用。',
@@ -93,13 +97,7 @@ async function toggle(p: Plugin) {
           <option>已停用</option>
           <option>服务未配置</option>
         </select>
-        <button
-          class="link"
-          :disabled="!term && !availability"
-          @click="clearFilters"
-        >
-          重置
-        </button>
+        <button class="link" :disabled="!term && !availability" @click="clearFilters">重置</button>
       </div>
       <span class="muted" role="status">匹配 {{ results.length }} / {{ data.length }} 个插件</span>
       <p v-if="!results.length">
@@ -127,7 +125,7 @@ async function toggle(p: Plugin) {
         <div class="row">
           <RouterLink v-if="p.enabled && p.available" to="/work/studio">绑定智能体 →</RouterLink>
           <button
-            v-if="catalog.data.value?.admin"
+            v-if="admin"
             class="btn btn--ghost"
             :disabled="!p.available || submitting"
             @click="toggle(p)"
@@ -135,7 +133,7 @@ async function toggle(p: Plugin) {
             {{ p.enabled ? '停用' : '启用' }}
           </button>
           <button
-            v-if="p.id === 'mcp' && p.available && catalog.data.value?.admin"
+            v-if="p.id === 'mcp' && p.available && admin"
             class="btn btn--ghost"
             :disabled="tools.busy.value"
             @click="tools.load"

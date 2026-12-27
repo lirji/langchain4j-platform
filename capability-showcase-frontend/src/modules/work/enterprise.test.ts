@@ -665,10 +665,19 @@ it('批量入库回执不全时保留提交身份，重试跳过已受理文件'
 })
 it('模型追踪只为带合法回执的推理提供跨工作台链接', async () => {
   const id = '00000000-0000-4000-8000-000000000001'
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => jsonResponse(url.includes('/traces/')
-    ? [{ at: Date.now(), inferenceRequest: id, nexusProject: 7, deployment: 'mock-chat', revision: 2 },
-       { at: Date.now(), inferenceRequest: 'bad&token=x', nexusProject: 7 }]
-    : [])))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      jsonResponse(
+        url.includes('/traces/')
+          ? [
+              { at: Date.now(), inferenceRequest: id, nexusProject: 7, deployment: 'mock-chat', revision: 2 },
+              { at: Date.now(), inferenceRequest: 'bad&token=x', nexusProject: 7 },
+            ]
+          : [],
+      ),
+    ),
+  )
   const view = mount(Governance, { global })
   await buttonByText(view, '调用记录').trigger('click')
   await flushPromises()
@@ -681,3 +690,63 @@ it('模型追踪只为带合法回执的推理提供跨工作台链接', async (
   expect(links[0].attributes('rel')).toBe('noopener noreferrer')
   view.unmount()
 })
+
+it.each([
+  [
+    '用户组',
+    'groups',
+    'groups/sales',
+    { name: 'sales', roles: [], description: '运营' },
+    { roles: ['reader'], description: '运营' },
+  ],
+  ['租户', 'tenants', 'tenants/sales/roles', { tenant: 'sales', baseRoles: [] }, { roles: ['reader'] }],
+  ['成员', 'users', 'users/sales/groups', { username: 'sales', groups: [] }, { groups: ['reader'] }],
+  [
+    '角色',
+    'roles',
+    'roles/sales',
+    { name: 'sales', scopes: [], description: '运营' },
+    { scopes: ['chat'], description: '运营' },
+  ],
+] as const)(
+  '%s 只提交所选字段和记录版本，取消与拒绝均不清空草稿',
+  async (title, type, path, record, body) => {
+    const writes: unknown[] = []
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true))
+    const root = '/auth/admin/'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (url === '/auth/me')
+          return jsonResponse({ username: 'admin', tenant: 'demo', scopes: ['role-admin'] })
+        if (init.method === 'PUT') {
+          writes.push([url, new Headers(init.headers).get('If-Match'), JSON.parse(String(init.body))])
+          return jsonResponse({ error: 'last_admin' }, 409)
+        }
+        if (url.split('?')[0] === root + type) return jsonResponse([record])
+        if (url === root + type + '/sales') return jsonResponse({ ...record, version: 8 })
+        if (url.endsWith('/effective-permissions')) return jsonResponse({ effectiveScopes: [], sources: {} })
+        return jsonResponse([{ name: 'reader' }])
+      }),
+    )
+    const view = mount(Access, { global })
+    await flushPromises()
+    await buttonByText(view, title).trigger('click')
+    await flushPromises()
+    if (type === 'users') await buttonByText(view, '所属用户组').trigger('click')
+    await view.get('[aria-label=选择目录记录]').setValue('sales')
+    await flushPromises()
+    await view
+      .get(type === 'roles' ? 'fieldset input[value=chat]' : 'fieldset input[value=reader]')
+      .setValue(true)
+    await buttonByText(view, '确认更新').trigger('click')
+    await flushPromises()
+    expect(writes).toHaveLength(0)
+    await buttonByText(view, '确认更新').trigger('click')
+    await flushPromises()
+    expect(writes).toEqual([[root + path, '"8"', body]])
+    expect(view.text()).toContain('至少一名启用的管理员')
+    expect(buttonByText(view, '确认更新').attributes('disabled')).toBeDefined()
+    view.unmount()
+  },
+)

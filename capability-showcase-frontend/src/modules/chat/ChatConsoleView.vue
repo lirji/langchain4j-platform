@@ -465,10 +465,13 @@ async function rate(m: ChatMsg, good: boolean) {
   }
 }
 onUnmounted(stash)
-function editQuestion(text: string) {
-  if (message.value.trim() && !confirm('替换编辑框里的草稿？')) return
+async function editQuestion(text: string) {
+  if (message.value.trim() && !(await ask('替换编辑框里的草稿？'))) return
   message.value = text
   void nextTick(() => document.querySelector<HTMLTextAreaElement>('.chat__textarea')?.focus())
+}
+async function confirmClear(){
+ if(await ask('清空当前对话中的全部消息？此操作无法撤销。'))clearAll()
 }
 function clearAll(): void {
   agentRequest.abort()
@@ -621,7 +624,7 @@ onUnmounted(() => run.abort())
               type="button"
               class="btn btn--ghost btn--sm"
               :disabled="!messages.length"
-              @click="clearAll"
+              @click="confirmClear"
             >
               清空
             </button>

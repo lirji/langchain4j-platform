@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useWorkspacePermissions } from '../work/permissions'
+const { can: canAccess } = useWorkspacePermissions()
 import PageHeading from "../_shared/PageHeading.vue"
 import PagedList from '../_shared/PagedList.vue'
 /**
@@ -58,7 +60,7 @@ const PAGE_HINTS: Record<string, string> = {
   'rag.upload.file': '让企业资料成为可检索的知识。上传、查看处理结果，再核对文档内容。',
   'rag.ingestions.get': '跟踪入库进度，查看失败原因，在处理问题后恢复原任务。',
   'rag.query': '检索已发布的知识，核对命中原文、来源位置和解析提示。',
-  'rag.documents.list': '管理已发布的文档，查看详情并上传新的内容版本。',
+  'rag.documents.list': '浏览已发布的文档，查看详情和版本信息。',
   'rag.documents.get': '通过文档 ID 查看当前已发布版本。',
 }
 const showDocs = computed(() => !props.capId || props.capId === 'rag.documents.list' || props.capId === 'rag.documents.get' || !!detailDocId.value)
@@ -320,7 +322,9 @@ async function viewDetail(docId: string, vis?: Visibility): Promise<void> {
   }
 }
 
+const canDelete = computed(() => canAccess(visibility.value === 'public' ? 'public-ingest' : 'ingest'))
 async function confirmDelete(docId: string): Promise<void> {
+  if (!canDelete.value || pendingDelete.value !== docId) return
   const controller = deleteAbort.fresh()
   const requestIdentity = identity.value
   const requestedVisibility = visibility.value
@@ -359,6 +363,7 @@ function onReady(): void {
   if (visibility.value === 'tenant') onUploaded()
 }
 async function newVersion(document: DocumentInfo) {
+  if (!canAccess('ingest')) return
   if (!ingestion.newDocument(document)) {
     docsError.value = '有尚未确认的上传，请先到文档入库确认原提交结果。'
   }
@@ -573,17 +578,17 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 
     <nav class="rag__nav" aria-label="知识库功能">
       <RouterLink to="/work/libraries">文档集合</RouterLink>
-      <RouterLink to="/m/rag/rag.upload.file">上传文档</RouterLink>
+      <RouterLink v-if="canAccess('ingest')" to="/m/rag/rag.upload.file">上传文档</RouterLink>
       <RouterLink to="/m/rag/rag.ingestions.get">入库任务</RouterLink>
       <RouterLink to="/m/rag/rag.documents.list">文档库</RouterLink>
       <RouterLink to="/m/rag/rag.query">知识检索</RouterLink>
-      <RouterLink to="/work/sources">数据源同步</RouterLink>
-      <RouterLink to="/work/review">审核与发布</RouterLink>
-      <RouterLink to="/work/quality">质量评测</RouterLink>
+      <RouterLink v-if="canAccess('ingest')" to="/work/sources">数据源同步</RouterLink>
+      <RouterLink v-if="canAccess('ingest')" to="/work/review">审核与发布</RouterLink>
+      <RouterLink v-if="canAccess('ingest')" to="/work/quality">质量评测</RouterLink>
       <RouterLink to="/m/rag">知识库总览</RouterLink>
     </nav>
     <div v-if="!capId || capId === 'rag.upload.file' || capId === 'rag.ingestions.get' || uploadRequested" ref="uploadAnchor" data-rag-section="ingestion">
-      <KnowledgeIngestionPanel :show-upload="capId !== 'rag.ingestions.get' || uploadRequested" @ready="onReady" @open-document="openIngestedDocument" />
+      <KnowledgeIngestionPanel :show-upload="canAccess('ingest') && (capId !== 'rag.ingestions.get' || uploadRequested)" @ready="onReady" @open-document="openIngestedDocument" />
     </div>
     <div class="rag__cols">
       <!-- 文档库 -->
@@ -668,8 +673,8 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
                 >
                   {{ busyKey === `get:${d.docId}` ? '…' : '详情' }}
                 </button>
-                <button v-if="visibility === 'tenant'" class="btn btn--ghost btn--sm" @click="newVersion(d)">上传新版本</button>
-                <template v-if="deleteCap">
+                <button v-if="visibility === 'tenant' && canAccess('ingest')" class="btn btn--ghost btn--sm" @click="newVersion(d)">上传新版本</button>
+                <template v-if="deleteCap && canDelete">
                   <template v-if="pendingDelete === d.docId">
                     <button
                       type="button"
@@ -713,7 +718,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
             description="点击右上「刷新文档」拉取当前租户文档。"
           />
 
-          <RouterLink v-if="docsLoaded && !docsError && !docsBusy && !total && !keyword && visibility==='tenant'" class="rag__first" to="/m/rag/rag.upload.file">上传第一份文档 →</RouterLink>
+          <RouterLink v-if="docsLoaded && !docsError && !docsBusy && !total && !keyword && visibility==='tenant' && canAccess('ingest')" class="rag__first" to="/m/rag/rag.upload.file">上传第一份文档 →</RouterLink>
           <!-- 分页控件（仅当前 tab 有文档时出现；页码 / 总数服务端权威） -->
           <nav v-if="docsLoaded && !docsError && !docsBusy && total > 0" class="rag__pager" aria-label="文档分页">
             <button
@@ -759,7 +764,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
             <InfoNote v-else-if="detailError" tone="danger" role="alert">{{ detailError }}</InfoNote>
             <div v-else-if="detailData != null">
               <KnowledgeDocumentDetails :document="detailData" />
-              <button v-if="detailVisibility === 'tenant'" class="btn btn--ghost" @click="newVersion(detailData)">上传新版本</button>
+              <button v-if="detailVisibility === 'tenant' && canAccess('ingest')" class="btn btn--ghost" @click="newVersion(detailData)">上传新版本</button>
             </div>
             <p v-else class="rag__muted">无详情返回。</p>
           </div>
@@ -910,9 +915,9 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
       </div>
     </div>
 
-    <KnowledgeSyncPanel v-if="!capId" />
+    <KnowledgeSyncPanel v-if="!capId && canAccess('ingest')" />
     <KnowledgeOperationsPanel v-if="!capId" :query="query" />
-    <RetrievalQualityPanel v-if="!capId || capId === 'rag.query'" />
+    <RetrievalQualityPanel v-if="canAccess('ingest') && (!capId || capId === 'rag.query')" />
 
     <!-- 文档入库（租户库 file/json/obsidian 需 ingest；共享库另有专用入口需 public-ingest） -->
     <WorkbenchSection

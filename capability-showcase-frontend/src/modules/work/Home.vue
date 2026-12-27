@@ -13,7 +13,8 @@ const auth = useAuthStore()
 const session = useSessionStore()
 const bearer = session.credentialMode === 'bearer'
 const canApprove = !bearer || auth.hasScope('approve')
-import { menus } from './menus'
+import { useWorkspacePermissions } from './permissions'
+const { available: menus, can } = useWorkspacePermissions()
 import { usePreferences, toggle } from './preferences'
 import Personalize from './Personalize.vue'
 import { useFeed } from './feed'
@@ -43,13 +44,15 @@ const comparison = computed(() => {
   return '昨日调用较前日 ' + (change > 0 ? '+' : '') + change.toFixed(1) + '%'
 })
 const peak = computed(() => Math.max(1, ...(trend.data.value ?? []).map((r) => r.calls)))
-const guide = [
-  ['检查模型可用性', '/work/readiness'],
-  ['上传知识文档', '/m/rag/rag.upload.file'],
-  ['创建智能体', '/work/studio'],
-  ['完成首次调试', '/work/studio'],
-  ['发布应用', '/work/applications'],
-]
+const guide = computed(() =>
+  [
+    ['检查模型可用性', '/work/readiness'],
+    ['上传知识文档', '/m/rag/rag.upload.file', 'ingest'],
+    ['创建智能体', '/work/studio', 'agent'],
+    ['完成首次调试', '/work/studio', 'agent'],
+    ['发布应用', '/work/applications', 'agent'],
+  ].filter(([, , scope]) => !scope || can(scope)),
+)
 const jobs = useRead(listJobs)
 const inbox = useRead(
   (ctx) => rows<{ taskId: string; name: string; summary?: string }>('/workflow/tasks', ctx),
@@ -123,7 +126,7 @@ const cards = computed(() => {
       label: '今日估算 · USD',
       value: valueText(r, 'usd'),
       source: trend,
-      to: '/work/usage',
+      to: can('usage.read') ? '/work/usage' : '/work/operations',
       icon: 'analytics',
       tone: 'green',
       denied: false,
@@ -148,16 +151,22 @@ const breakdown = computed(() => {
   ].filter((v) => v.value)
 })
 function links(paths: string[]) {
-  return paths.flatMap((path) => menus.filter((m) => m.path === path).map((m) => [m.icon, m.label, m.path]))
+  return paths.flatMap((path) =>
+    menus.value.filter((m) => m.path === path).map((m) => [m.icon, m.label, m.path]),
+  )
 }
 const starters = [
-  ['agent', '配置智能体', '选择模型，连接知识库和工具，在发布前调试。', '/work/studio'],
+  ['agent', '配置智能体', '选择模型，连接知识库和工具，在发布前调试。', '/work/studio', 'agent'],
   ['rag', '管理知识库', '整理团队文档，查看入库进度与检索效果。', '/work/libraries'],
   ['interop-eval', '开发者中心', '按模块查找接口，核对调用条件与权限。', '/developer'],
 ]
 const shortcutIcons: Record<string, string> = {
-  '/m/chat': 'chat', '/m/analytics': 'analytics', '/work/notifications': 'bell',
-  '/work/readiness': 'pulse', '/work/tasks': 'tasks', '/m/workflow/workflow.refund.start': 'workflow',
+  '/m/chat': 'chat',
+  '/m/analytics': 'analytics',
+  '/work/notifications': 'bell',
+  '/work/readiness': 'pulse',
+  '/work/tasks': 'tasks',
+  '/m/workflow/workflow.refund.start': 'workflow',
 }
 const shortcuts = computed(() => links(prefs.pins))
 function refresh() {
@@ -181,17 +190,30 @@ function refresh() {
         <div class="row">
           <RouterLink v-if="!session.hasCredential" class="btn launch" to="/login">登录工作台 →</RouterLink>
           <RouterLink v-else class="btn launch" to="/m/chat"><Icon name="chat" />智能对话</RouterLink>
-          <RouterLink class="btn upload" to="/m/rag/rag.upload.file"><Icon name="upload" />上传文档</RouterLink>
+          <RouterLink v-if="can('ingest')" class="btn upload" to="/m/rag/rag.upload.file"
+            ><Icon name="upload" />上传文档</RouterLink
+          >
         </div>
       </div>
-      <button v-if="session.hasCredential" class="btn sync" :disabled="cards.some((c) => c.source.busy.value)" @click="refresh">
+      <button
+        v-if="session.hasCredential"
+        class="btn sync"
+        :disabled="cards.some((c) => c.source.busy.value)"
+        @click="refresh"
+      >
         <Icon name="refresh" />刷新
       </button>
     </header>
     <Personalize v-if="settings" @close="settings = false" />
     <template v-if="session.hasCredential">
       <section class="tiles" aria-label="工作概览">
-        <div v-for="c in cards" :key="c.label" class="box tile" :class="{ actionable: c.value != null }" :data-tone="c.tone">
+        <div
+          v-for="c in cards"
+          :key="c.label"
+          class="box tile"
+          :class="{ actionable: c.value != null }"
+          :data-tone="c.tone"
+        >
           <div>
             <span>{{ c.label }}</span>
             <RouterLink
@@ -227,7 +249,9 @@ function refresh() {
     </section>
     <section class="workspace-start" v-if="!session.hasCredential" aria-label="探索工作台">
       <RouterLink v-for="[icon, title, summary, to] in starters" :key="to" class="box" :to="to">
-        <Icon :name="icon" /><h2>{{ title }} <span aria-hidden="true">↗</span></h2><p class="muted">{{ summary }}</p>
+        <Icon :name="icon" />
+        <h2>{{ title }} <span aria-hidden="true">↗</span></h2>
+        <p class="muted">{{ summary }}</p>
       </RouterLink>
     </section>
     <div class="panes" v-if="session.hasCredential">
@@ -381,7 +405,10 @@ function refresh() {
       class="box"
       :open="docs.data.value === 0 && !jobs.data.value?.length"
     >
-      <summary>快速上手 · 手动记录 {{ prefs.steps.length }} / {{ guide.length }}</summary>
+      <summary>
+        快速上手 · 手动记录 {{ guide.filter(([name]) => prefs.steps.includes(name)).length }} /
+        {{ guide.length }}
+      </summary>
       <div class="stack">
         <div v-for="[label, path] in guide" :key="label" class="line divider">
           <label

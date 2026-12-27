@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useWorkspacePermissions } from '../work/permissions'
+const { can: canAccess } = useWorkspacePermissions()
 import { beijingTime } from '../../utils/beijingTime'
 import PagedList from '../_shared/PagedList.vue'
 import { computed, onUnmounted, ref, watch } from 'vue'
@@ -171,7 +173,7 @@ const reasonNames: Record<api.FeedbackReason, string> = { NO_ANSWER: '未找到�
           <button class="btn btn--primary" :disabled="busy">提交反馈</button>
         </div>
       </form>
-      <aside class="ops-manage" aria-label="知识运营入口">
+      <aside v-if="canAccess('ingest')" class="ops-manage" aria-label="知识运营入口">
         <div class="ops-manage-item">
           <span class="governance-eyebrow">01 / 收集问题</span>
           <h3>反馈收件箱</h3>
@@ -186,13 +188,18 @@ const reasonNames: Record<api.FeedbackReason, string> = { NO_ANSWER: '未找到�
         </div>
         <p class="ops-hint">管理操作需要 ingest 权限。内容检查通过后，仍需人工审核事实准确性。</p>
       </aside>
+      <aside v-else class="ops-manage">
+        <h3>反馈提交后</h3>
+        <p>知识维护人员会在租户收件箱中查看反馈。请勿提交密钥或其他敏感内容。</p>
+        <RouterLink to="/work/access">查看本人权限 →</RouterLink>
+      </aside>
     </div>
     <div class="governance-feedback" aria-live="polite">
       <InfoNote v-if="busy" tone="neutral" role="status">正在处理…</InfoNote>
       <InfoNote v-if="error" tone="danger" role="alert">{{ error }}</InfoNote>
       <InfoNote v-if="notice" tone="success" role="status">{{ notice }}</InfoNote>
     </div>
-    <div v-if="opened" class="governance-block">
+    <div v-if="opened && canAccess('ingest')" class="governance-block">
       <button class="btn btn--primary" :disabled="busy" @click="newDraft()">新建知识草稿</button>
       <section v-if="feedbacks.length" class="governance-block">
         <h3>反馈收件箱 · 已加载 {{feedbacks.length}} 条</h3>
