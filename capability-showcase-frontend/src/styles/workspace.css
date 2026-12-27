@@ -606,6 +606,11 @@
 #app .header__brand .lan-brand {
   min-width: 0;
 }
+@media (min-width: 1024px) {
+  #app .app-header .header__brand {
+    flex-shrink: 0;
+  }
+}
 #app .header__brand .lan-brand span {
   overflow: hidden;
   text-overflow: ellipsis;
