@@ -52,6 +52,11 @@ button {
   font-family: inherit;
 }
 
+/* WebKit 对原生单行下拉框可能忽略最小高度，显式跟随普通和触屏控件尺寸。 */
+:where(select:not([multiple], [size])) {
+  height: var(--control-h);
+}
+
 code,
 pre,
 kbd {

@@ -1044,6 +1044,7 @@ scenario('手机与触屏平板的相邻操作可独立点击', async ({ page, o
     await open('tasks')
     assert(await page.evaluate(() => matchMedia('(pointer: coarse)').matches))
     await hitArea(page.locator('label.task-select'))
+    await hitArea(page.locator('main .toolbar select'))
     if (width === 641) {
       const list = page.getByLabel('任务列表', { exact: true })
       assert(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '更新日期被固定操作列遮挡')
