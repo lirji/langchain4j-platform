@@ -9,6 +9,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.message))
   let many = false
   let browsingTasks = false
+  let longAnswer = false
   const taskRows = Array.from({length: 11}, (_, i) => ({
     taskId: 'report-' + (i + 1),
     kind: 'analysis',
@@ -147,7 +148,7 @@ try {
       return reply(liveAssets[path.split('/').at(-1)])
     if (path.endsWith('/run/a1'))
       return reply({
-        reply: '请核对订单号',
+        reply: longAnswer ? '请核对订单号及提交时间，确认退款凭据。'.repeat(160) : '请核对订单号',
         trace: 'test',
         elapsed: 32,
         sources: [
@@ -318,6 +319,41 @@ try {
       const { useSessionStore } = await import('/src/stores/session.ts')
       useSessionStore().setApiKey('test-fixture')
     })
+  }
+  // 真实展开通知预览，单测按钮本身无法发现父容器对浮层宽度的限制。
+  for (const width of [1366, 641, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await open('models')
+    const cards = page.locator('.asset .card')
+    await cards.first().waitFor()
+    const bell = page.locator('.bell > button')
+    await bell.click()
+    const preview = page.getByRole('region', {name: '未读通知'})
+    await preview.locator('.notice-link').first().waitFor()
+    const bounds = await preview.boundingBox()
+    assert(bounds.x >= 0 && bounds.width >= 300 && bounds.x + bounds.width <= width + 1)
+    assert(bounds.y >= 0 && bounds.y + bounds.height <= 845)
+    assert((await bell.getAttribute('aria-label')).includes(await bell.locator('b').innerText()))
+    if (process.env.REPORT_SHOTS)
+      await page.screenshot({ path: process.env.REPORT_SHOTS + '/preview' + width + '.png' })
+    await page.keyboard.press('Escape')
+    assert(await bell.evaluate(el => document.activeElement === el))
+    await bell.click()
+    await page.keyboard.press('Tab')
+    assert(await preview.isVisible())
+    await page.locator('.header__menu').focus()
+    await preview.waitFor({ state: 'hidden' })
+    for (const label of ['列表视图', '卡片视图']) {
+      assert(await cards.evaluateAll(rows => rows.length > 1 && rows.every(el =>
+        el.offsetHeight >= 44 && el.parentElement.scrollHeight <= el.parentElement.clientHeight + 1
+      )), '配置卡片被裁切 ' + width)
+      await page.getByText(label, {exact: true}).click()
+    }
+    await page.getByRole('navigation', {name:'配置分页'}).getByText('下一页').click()
+    await page.waitForFunction(() => document.activeElement?.classList.contains('sidebar'))
+    await cards.first().click()
+    await page.getByText('切换配置', {exact:true}).click()
+    await page.waitForFunction(() => document.activeElement?.matches('.card[aria-pressed=true]'))
   }
   browsingTasks = true
   for (const width of [1366, 390]) {
@@ -806,12 +842,54 @@ try {
   await page.getByText('会话记录', { exact: true }).click()
   await page.getByText('没有匹配的会话').waitFor()
   assert.deepEqual(errors, [])
-  // 以实际主栏宽度为准，兼容不同侧栏、系统滚动条和页面缩放。
-  for (const path of ['/', '/memories', '/work/access', '/work/approvals', '/m/rag/rag.query', '/m/chat', '/developer']) {
+  // 长回答只在隔离的模拟接口中生成，验证回看、回到最新和菜单退出。
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('http://127.0.0.1:5187/m/chat')
+  await page.locator('.chat__textarea').waitFor()
+  await page.evaluate(async () =>
+    (await import('/src/stores/session.ts')).useSessionStore().setApiKey('test-fixture'),
+  )
+  const more = page.getByLabel('导出与清空会话')
+  await more.click()
+  await page.keyboard.press('Escape')
+  assert(await more.evaluate(el => !el.parentElement.open && document.activeElement === el))
+  await more.click()
+  await page.locator('.chat__textarea').focus()
+  assert(await more.evaluate(el => !el.parentElement.open))
+  longAnswer = true
+  await page.locator('.agent-query summary').click()
+  await page.locator('.agent-query select').selectOption('a1')
+  await page.locator('.chat__textarea').fill('如何申请退款')
+  await page.getByText('将输入框问题发给智能体').click()
+  await page.locator('.confirm-box button').last().click()
+  await page.getByText(/检索参考 · 退款说明/).waitFor()
+  const log = page.getByRole('log', {name:'对话消息'})
+  await log.evaluate(el => { el.scrollTop = 0 })
+  const latest = page.getByRole('button', {name:'回到最新消息 ↓'})
+  await latest.waitFor()
+  if (process.env.REPORT_SHOTS)
+    await page.screenshot({path:process.env.REPORT_SHOTS+'/chat-latest.png'})
+  await latest.click()
+  await latest.waitFor({state:'hidden'})
+  assert(await log.evaluate(el => document.activeElement === el && el.scrollHeight - el.clientHeight - el.scrollTop < 2))
+  longAnswer = false
+
+  // 从真实菜单读取入口。新页面须满足相同的主栏宽度与移动端边距约定。
+  const routes = await page.evaluate(async () => {
+    const { menus } = await import('/src/modules/work/menus.ts')
+    return [...new Set(['/', '/developer', ...menus.map(menu => menu.path)])]
+  })
+  console.log('Checking', routes.length, 'workspace entries')
+  for (const path of routes) {
     await page.goto('http://127.0.0.1:5187' + path)
-    const view = page.locator('#main-content > :is(.page,.work,.wf,.rag,.chat)')
+    const view = page.locator('#main-content > :is(.page,.work,.wf,.rag,.chat,.ag,.al,.mm,.ch)')
     await view.waitFor()
-    for (const width of [1920, 1440, 1024, 1023, 641, 640, 390]) {
+    await page.evaluate(async () => {
+      const { useSessionStore } = await import('/src/stores/session.ts')
+      useSessionStore().setApiKey('test-fixture')
+    })
+    await view.locator('h1,h2').first().waitFor()
+    for (const width of [1920, 1440, 1024, 1023, 641, 640, 390, 320]) {
       await page.setViewportSize({ width, height: 920 })
       await page.waitForFunction(() => !document.querySelector('.app-main')?.getAnimations().length)
       const widths = await view.evaluate((el) => {

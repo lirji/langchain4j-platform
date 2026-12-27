@@ -179,7 +179,11 @@ describe('ChatConsoleView interaction', () => {
     await settle()
     expect(el.scrollTop).toBe(100) // 上滑中：新 token 不得拽回底部
 
-    el.scrollTop = 950 // 回到底部附近（离底 -350 ≤ 80）
+    await buttonByText(wrapper, '回到最新消息 ↓').trigger('click')
+    await settle()
+    expect(el.scrollTop).toBe(1000)
+    expect(wrapper.find('.chat__jump').exists()).toBe(false)
+    el.scrollTop = 550 // 离底 50，恢复自动跟随
     controller.enqueue(encoder.encode('data: tail\n\nevent: done\ndata: {}\n\n'))
     await settle()
     expect(el.scrollTop).toBe(1000) // 恢复跟随：滚到 scrollHeight

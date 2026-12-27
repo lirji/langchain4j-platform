@@ -173,4 +173,15 @@ PLAYWRIGHT_MODULE_URL=/path/to/playwright/index.mjs node scripts/verify-knowledg
 
 以上认证覆盖仅用于本机隔离测试，不能用作实际部署配置。截图/日志写入忽略目录 `target/knowledge-ingestion-ui/`；截图需人工查看后才能作为视觉证据。
 
+工作台跨页面回归使用同样的隔离方式，独占本机 5187 端口。先启动预览，在另一个终端执行脚本。
+
+```bash
+VITE_AUTH_MODE=apikey VITE_REQUIRE_LOGIN=false VITE_EDGE_BASE_URL='' VITE_LIVE_DISCOVERY=false npm run dev -- --host 127.0.0.1 --port 5187 --strictPort
+# 另一个终端
+node scripts/verify-workspace.mjs
+```
+
+脚本从菜单读取入口，在 320 到 1920 像素的八种宽度检查页面边距和横向溢出，并模拟通知预览、配置切换、长对话回看等操作。可用 `PLAYWRIGHT_MODULE_URL` 指向已有 Playwright 的入口文件 URL，用 `REPORT_SHOTS` 指向已创建的截图目录。业务接口由浏览器拦截，真实账户的权限仍需在登录环境中验证。
+
+
 能力→前端模块拆分说明见[能力前端模块拆分建议](../docs/平台工程/能力前端模块拆分建议.md)。

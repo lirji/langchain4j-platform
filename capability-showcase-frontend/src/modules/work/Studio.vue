@@ -33,6 +33,7 @@ const steps =
 const tab = ref(steps[0])
 const choosing = ref(true)
 const editor = ref<HTMLElement>()
+const results = ref<HTMLElement>()
 const session = useSessionStore(),
   request = useAbortable(),
   offset = ref(0)
@@ -219,7 +220,13 @@ watch(draft, refreshLive, { flush: 'sync' })
 function toggleList() {
   choosing.value = !choosing.value
   secret.value = ''
-  if (!choosing.value) focusEditor()
+  if (!choosing.value) return focusEditor()
+  void nextTick(() => {
+    const current = results.value?.querySelector<HTMLButtonElement>('.card[aria-pressed="true"]')
+    const target = current ?? results.value
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'nearest' })
+  })
 }
 function focusEditor() {
   void nextTick(() => {
@@ -331,6 +338,15 @@ function resetFilters() {
 function turn(n: number) {
   offset.value = n
   void items.load()
+}
+async function changePage(n: number) {
+  if (items.busy.value) return
+  offset.value = n
+  await items.load()
+  await nextTick()
+  if (!choosing.value || offset.value !== n) return
+  results.value?.focus({ preventScroll: true })
+  results.value?.scrollIntoView?.({ block: 'start' })
 }
 interface Reply {
   reply: string
@@ -560,7 +576,7 @@ function clearRuns() {
       <button v-if="permitted" class="btn btn--primary" :disabled="busy" @click="choose()">新建</button>
     </div>
     <div>
-      <section v-show="choosing" class="box stack sidebar">
+      <section v-show="choosing" ref="results" tabindex="-1" aria-label="配置列表" class="box stack sidebar">
         <div class="line">
           <h2>配置列表</h2>
           <span v-if="!permitted">只读</span><button class="link" @click="items.load">刷新</button>
@@ -580,7 +596,7 @@ function clearRuns() {
             v-model="search"
             maxlength="120"
             placeholder="按名称跨页搜索"
-            @keydown.enter.prevent="searchAll"
+            @keydown.enter="!$event.isComposing && searchAll()"
           /><button class="link" @click="searchAll">搜索</button>
         </div>
         <div class="line">
@@ -609,7 +625,7 @@ function clearRuns() {
             class="asset"
           >
             <button class="card" :aria-pressed="v.id === draft?.id" :disabled="busy" @click="choose(v)">
-              <b>{{ v.title }}</b
+              <b>{{ v.title || '未命名配置' }}</b
               ><small>v{{ v.revision }} · {{ states[v.state] }} · {{ v.mine ? '本人' : '来自组织' }}</small>
               <small>{{ v.createdAt ? knowledgeDate(v.createdAt) + ' 北京时间' : '暂无更新时间' }}</small>
             </button>
@@ -631,16 +647,19 @@ function clearRuns() {
         <p v-if="!filtered?.length && !items.error.value" class="muted">
           {{ items.busy.value ? '正在加载…' : '本页暂无匹配配置' }}
         </p>
-        <div class="row" v-if="offset || (filtered?.length ?? 0) > pageSize">
-          <button class="link" :disabled="offset === 0" @click="turn(offset - pageSize)">上一页</button>第
-          {{ offset / pageSize + 1 }} 页<button
+        <nav class="row asset-pages" aria-label="配置分页" v-if="offset || (filtered?.length ?? 0) > pageSize">
+          <button class="link" :disabled="items.busy.value || offset === 0" @click="changePage(offset - pageSize)">
+            上一页
+          </button>
+          <span role="status">第 {{ offset / pageSize + 1 }} 页</span>
+          <button
             class="link"
             :disabled="(filtered?.length ?? 0) <= pageSize"
-            @click="turn(offset + pageSize)"
+            @click="changePage(offset + pageSize)"
           >
             下一页
           </button>
-        </div>
+        </nav>
       </section>
 
       <section v-show="!choosing || !draft" class="box stack editor" ref="editor" tabindex="-1">
@@ -1100,24 +1119,51 @@ Content-Type: application/json
   </div>
 </template>
 <style scoped>
+.asset-pages {
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  padding-block-start: var(--space-2);
+}
+.asset-pages button {
+  min-height: var(--nav-touch-min);
+}
 .asset {
+  display: grid;
+  grid-template-rows: 1fr auto;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius);
   min-width: 0;
-  overflow: hidden;
+  background: var(--surface);
+}
+.asset:focus-within,
+.asset:has(.card[aria-pressed='true']) {
+  border-color: var(--primary);
+}
+.asset .card:focus-visible {
+  outline-offset: calc(-1 * var(--ring-w));
 }
 .asset .card {
   width: 100%;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  min-width: 0;
+  align-content: start;
 }
 .asset .card:hover {
   background: var(--primary-soft);
 }
 .asset .row {
-  padding: 10px 14px;
-  font-size: 13px;
-  gap: 16px;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--fs-sm);
+  gap: var(--space-1) var(--space-4);
+}
+.asset .row button {
+  min-height: var(--unit-36);
+}
+@media (max-width: 640px) {
+  .asset .row button {
+    min-height: var(--nav-touch-min);
+  }
 }
 .cards.compact {
   grid-template-columns: minmax(0, 1fr);
@@ -1129,7 +1175,8 @@ Content-Type: application/json
   }
   .compact .card {
     flex: 1;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-radius: var(--radius) 0 0 var(--radius);
   }
 }
 
@@ -1156,8 +1203,8 @@ label,
   gap: 6px;
 }
 .card {
-  padding: 14px;
-  border-radius: 10px;
+  padding: var(--space-4);
+  border-radius: var(--radius);
   text-align: left;
   color: var(--text);
   background: var(--surface-2);
@@ -1175,8 +1222,8 @@ label,
 }
 .cards {
   display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min)), 1fr));
 }
 .finder {
   display: grid;
@@ -1264,9 +1311,6 @@ summary {
   font-size: 13px;
 }
 @media (max-width: 800px) {
-  .cards {
-    max-height: 180px;
-  }
   .steps button {
     font-size: 13px;
   }

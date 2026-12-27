@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useCatalogStore } from '../../stores/catalog'
 import { useSessionStore } from '../../stores/session'
 import { executionGate } from '../../utils/gate'
@@ -147,16 +147,46 @@ const showParams = ref(false)
 
 const tools = ref<InstanceType<typeof ChatToolsPanel>>()
 const transcriptEl = ref<HTMLElement | null>(null)
+const readingEarlier = ref(false)
+const moreMenu = ref<HTMLDetailsElement>()
+function closeMore(restore = false) {
+  const menu = moreMenu.value
+  if (!menu?.open) return
+  menu.open = false
+  if (restore) menu.querySelector('summary')?.focus()
+}
+function outsideMore(event: Event) {
+  if (!moreMenu.value?.contains(event.target as Node)) closeMore()
+}
+onMounted(() => {
+  document.addEventListener('focusin', outsideMore)
+  document.addEventListener('click', outsideMore)
+})
+onUnmounted(() => {
+  document.removeEventListener('focusin', outsideMore)
+  document.removeEventListener('click', outsideMore)
+})
 
 /** 自动滚动守卫：用户上滑离底超过此阈值即暂停跟随（防流式/软键盘弹出时强拽回底部）。 */
 const AUTO_SCROLL_SLACK = 80
 function isNearBottom(el: HTMLElement): boolean {
   return el.scrollHeight - el.scrollTop - el.clientHeight <= AUTO_SCROLL_SLACK
 }
+function updateReadingPosition() {
+  readingEarlier.value = !!transcriptEl.value && !isNearBottom(transcriptEl.value)
+}
+function jumpToLatest() {
+  transcriptEl.value?.focus({ preventScroll: true })
+  scrollToBottom(true)
+}
 function scrollToBottom(force = false): void {
   // 判定须在 nextTick 前取当前滚动位（新内容渲染后 scrollHeight 已变大、判定必假）
   const el = transcriptEl.value
-  if (el && !force && !isNearBottom(el)) return
+  if (el && !force && !isNearBottom(el)) {
+    readingEarlier.value = true
+    return
+  }
+  readingEarlier.value = false
   void nextTick(() => {
     const target = transcriptEl.value
     if (target) target.scrollTop = target.scrollHeight
@@ -479,6 +509,7 @@ function clearAll(): void {
   threadKey = Symbol()
   run.abort()
   messages.value = []
+  readingEarlier.value = false
   activeAsstId.value = null
   extractSeed.value = ''
   // 清空即开新会话：换 chatId，服务端对话记忆随之隔离（旧会话不再被带入）。
@@ -594,7 +625,7 @@ onUnmounted(() => run.abort())
         <button class="btn btn--ghost" :disabled="working" @click="showThreads">会话记录</button>
         <button class="btn btn--ghost" :disabled="working" @click="resume()">新会话</button>
         <button class="btn btn--ghost" @click="duel = true">模型对比</button>
-        <details class="chat-more">
+        <details ref="moreMenu" class="chat-more" @keydown.esc.stop.prevent="closeMore(true)">
           <summary aria-label="导出与清空会话">···</summary>
           <div>
             <p class="chat__session" aria-label="当前会话">
@@ -607,24 +638,24 @@ onUnmounted(() => run.abort())
               class="btn btn--ghost btn--sm"
               :disabled="!messages.length"
               title="导出为 Markdown"
-              @click="exportMarkdown"
+              @click="closeMore(true); exportMarkdown()"
             >
-              导出 md
+              导出 Markdown
             </button>
             <button
               type="button"
               class="btn btn--ghost btn--sm"
               :disabled="!messages.length"
               title="导出为 JSON"
-              @click="exportJson"
+              @click="closeMore(true); exportJson()"
             >
-              导出 json
+              导出 JSON
             </button>
             <button
               type="button"
               class="btn btn--ghost btn--sm"
               :disabled="!messages.length"
-              @click="confirmClear"
+              @click="closeMore(true); confirmClear()"
             >
               清空
             </button>
@@ -704,7 +735,15 @@ onUnmounted(() => run.abort())
       </p>
     </div>
 
-    <div class="chat__transcript" ref="transcriptEl" aria-live="polite">
+    <div
+      class="chat__transcript"
+      ref="transcriptEl"
+      role="log"
+      aria-label="对话消息"
+      :aria-busy="working"
+      tabindex="0"
+      @scroll.passive="updateReadingPosition"
+    >
       <EmptyState
         v-if="!messages.length"
         variant="empty"
@@ -816,6 +855,10 @@ onUnmounted(() => run.abort())
           </button>
         </div>
       </div>
+    </div>
+
+    <div v-if="readingEarlier && messages.length" class="chat__jump">
+      <button class="btn btn--ghost" @click="jumpToLatest">回到最新消息 ↓</button>
     </div>
 
     <ChatToolsPanel
@@ -935,16 +978,36 @@ onUnmounted(() => run.abort())
 .chat-more div {
   position: absolute;
   right: 0;
-  top: 100%;
+  top: calc(100% + var(--space-1));
   display: grid;
-  gap: 8px;
-  z-index: 10;
-  padding: 14px;
-  max-width: 100%;
+  gap: var(--space-2);
+  z-index: var(--z-popover);
+  padding: var(--space-3);
+  width: min(var(--card-min), 100%);
   background: var(--surface);
-  box-shadow: var(--shadow-glass);
+  box-shadow: var(--shadow);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius);
+}
+.chat-more[open] summary {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-radius: var(--radius-sm);
+}
+.chat-more button {
+  min-height: var(--unit-36);
+}
+.chat-more button:last-child:enabled {
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
+.chat__jump {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--space-1);
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+
 }
 .chat-more code {
   overflow-wrap: anywhere;

@@ -295,7 +295,7 @@ function refresh() {
                 <td data-label="操作">
                   <RouterLink
                     :to="{ path: '/work/tasks', query: { id: job.taskId } }"
-                    :aria-label="'查看任务 ' + job.taskId"
+                    :aria-label="(job.status === 'FAILED' ? '查原因' : '详情') + ' · 任务 ' + job.taskId"
                     >{{ job.status === 'FAILED' ? '查原因' : '详情' }}</RouterLink
                   >
                 </td>

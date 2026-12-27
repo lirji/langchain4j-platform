@@ -456,7 +456,7 @@ const approveScopeHint = computed(() => {
                 <span v-if="t.priority" class="wf__prio" :data-tone="prioTone(t.priority)">{{ prioLabel(t.priority) }}</span>
                 <span v-else>—</span>
               </td>
-              <td data-label="申请摘要"><button class="link wf__summary" :aria-label="'查看摘要 '+t.taskId" @click="previewId=t.taskId">{{t.summary || '查看摘要'}}</button></td>
+              <td data-label="申请摘要"><button class="link wf__summary" :aria-label="'查看摘要 ' + t.taskId + (t.summary ? ' · ' + t.summary : '')" @click="previewId=t.taskId">{{t.summary || '查看摘要'}}</button></td>
               <td data-label="任务 ID">{{t.taskId}}</td><td data-label="流程 ID">{{t.instanceId || '—'}}</td>
               <td data-label="操作"><button class="link" :data-review="t.taskId" :disabled="!!busyKey" :aria-label="'核对任务 '+t.taskId" @click="selectTask(t.taskId)">核对</button></td>
             </tr></tbody>
