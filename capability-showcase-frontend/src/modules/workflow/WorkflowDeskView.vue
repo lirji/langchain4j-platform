@@ -78,11 +78,13 @@ const detachedDrafts = computed(() => {
   const current = new Set(inboxTasks.value.map(t => t.taskId))
   return drafts.value.filter(id => !current.has(id))
 })
-const returned = ref(false)
+const keepList = ref(false)
+const resumePage = ref<number | null>(null)
+const refreshButton = ref<HTMLButtonElement>()
 const listPanel = ref<HTMLElement>()
 async function backToInbox() {
   const previous = selectedTaskId.value
-  returned.value = true
+  keepList.value = true
   selectedTaskId.value = null
   // 已清空的草稿不再符合筛选，退出该筛选后重新定位到原任务。
   if (draftOnly.value && previous && !comments[previous]?.trim()) {
@@ -105,7 +107,9 @@ watch(() => props.initialId, id => {
   search.value = ''
   unclaimed.value = false
   draftOnly.value = false
-  returned.value=false
+  keepList.value = false
+  resumePage.value = null
+  previewId.value = ''
   selectedTaskId.value = id || null
   receiptId.value = ''
   actionNote.value = null
@@ -116,7 +120,10 @@ const visibleTasks = computed(() => inboxTasks.value.filter(t =>
   (!draftOnly.value || comments[t.taskId]?.trim() || t.taskId === selectedTaskId.value) &&
   [t.taskId,t.name,t.summary,t.assignee,t.instanceId].some(v => v?.toLowerCase().includes(search.value.trim().toLowerCase()))))
 const {items:taskPage,page,go,locate}=usePagination(()=>visibleTasks.value,listSize)
-watch([search,unclaimed,draftOnly],()=>go(1))
+watch([search, unclaimed, draftOnly, listSize], () => {
+  resumePage.value = null
+  go(1)
+})
 function turnPage(n:number){
   go(n)
   selectedTaskId.value=null
@@ -258,6 +265,9 @@ onScopeDispose(() => { disposed = true })
 async function loadInbox(clearMessages: boolean): Promise<void> {
   const data = await exec(tasksListCap.value, {}, 'list', { clearMessages })
   if (!Array.isArray(data) && props.inboxOnly) {
+    // 失败时撤下旧操作，分页器会随空数组回到首页。连续失败保留首次中断的位置。
+    if (inboxLoaded.value) resumePage.value = page.value
+    previewId.value = ''
     inboxTasks.value = []
     inboxLoaded.value = false
     if (!actionError.value) actionError.value = '待办格式异常，请刷新重试。'
@@ -267,15 +277,19 @@ async function loadInbox(clearMessages: boolean): Promise<void> {
     inboxTasks.value = parseInbox(data)
     inboxLoaded.value = true
     // 深链过期后即使再次刷新，也不替用户选中另一笔审批。
-    if (props.inboxOnly && !returned.value && !selectedTaskId.value && props.initialId && !receiptId.value) selectedTaskId.value = props.initialId
+    if (props.inboxOnly && !keepList.value && !selectedTaskId.value && props.initialId && !receiptId.value) selectedTaskId.value = props.initialId
     if (!inboxTasks.value.some((t) => t.taskId === selectedTaskId.value)) {
       if (props.inboxOnly && selectedTaskId.value) {
         selectedTaskId.value = null
         if (clearMessages && !receiptId.value) actionNote.value = missingTaskNote
-      } else selectedTaskId.value = props.inboxOnly && (returned.value || inboxTasks.value.length !== 1) ? null : taskPage.value[0]?.taskId ?? null
+      } else selectedTaskId.value = props.inboxOnly && (keepList.value || inboxTasks.value.length !== 1) ? null : taskPage.value[0]?.taskId ?? null
     }
     const index=visibleTasks.value.findIndex(t=>t.taskId===selectedTaskId.value)
-    if(index>=0) locate(index)
+    if (index >= 0) locate(index)
+    else if (resumePage.value !== null) go(resumePage.value)
+    resumePage.value = null
+    // 单条自动进入只适用于首次打开。看过列表后由用户选择下一笔。
+    if (props.inboxOnly && !selectedTaskId.value && !props.initialId) keepList.value = true
     if (props.inboxOnly && props.initialId && selectedTaskId.value === props.initialId && clearMessages) {
       await nextTick()
       detailPanel.value?.focus()
@@ -285,6 +299,15 @@ async function loadInbox(clearMessages: boolean): Promise<void> {
 
 function refreshInbox(): Promise<void> {
   return loadInbox(true)
+}
+
+async function refreshFromButton() {
+  const hadFocus = document.activeElement === refreshButton.value
+  await refreshInbox()
+  await nextTick()
+  if (hadFocus && document.activeElement === document.body) {
+    refreshButton.value?.focus({ preventScroll: true })
+  }
 }
 
 async function selectTask(taskId: string) {
@@ -330,7 +353,7 @@ async function complete(taskId: string, approved: boolean): Promise<void> {
   if (item?.instanceId && receipt?.instanceId === item.instanceId && terminal && receipt.approved === approved) {
     actionNote.value = `任务 ${taskId} 已${approved ? '通过' : '驳回'}。`
     receiptId.value = item.instanceId
-    returned.value = true
+    keepList.value = true
     comments[taskId] = ''
   } else if (!actionError.value && !disposed) {
     actionError.value = '无法确认任务 ' + taskId + ' 的审批结果，请先核对流程记录，避免重复提交。'
@@ -440,7 +463,7 @@ const approveScopeHint = computed(() => {
       subtitle="认领用于分工，其他有审批权限的成员仍可处理。"
     >
       <template #actions>
-        <button type="button" class="btn btn--primary" :disabled="!canAct" @click="refreshInbox">
+        <button type="button" class="btn btn--primary" ref="refreshButton" :disabled="!canAct" @click="refreshFromButton">
           {{ busyKey === 'list' ? '刷新中…' : '刷新待办' }}
         </button>
       </template>
@@ -452,7 +475,10 @@ const approveScopeHint = computed(() => {
         <InfoNote v-if="actionNote" :tone="actionNote === missingTaskNote ? 'info' : 'success'" role="status">{{ actionNote }}
           <RouterLink v-if="inboxOnly && receiptId" :to="recordLink(receiptId,true)">查看办理记录 →</RouterLink>
         </InfoNote>
-        <InfoNote v-if="actionError" tone="danger" role="alert">{{ actionError }}</InfoNote>
+        <InfoNote v-if="actionError" tone="danger" role="alert">
+          {{ actionError }}
+          <span v-if="!denied && session.hasCredential && resumePage && resumePage > 1">已保留第 {{ resumePage }} 页的位置，重试后会按最新待办重新定位。</span>
+        </InfoNote>
       </template>
 
       <p v-if="!session.hasCredential" class="wf__nokey">请先登录后查看待办。</p>
