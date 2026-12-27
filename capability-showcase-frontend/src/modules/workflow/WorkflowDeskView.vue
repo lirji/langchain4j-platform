@@ -2,7 +2,8 @@
 import { beijingTime } from '../../utils/beijingTime'
 import PageHeading from "../_shared/PageHeading.vue"
 import Drawer from '../work/Drawer.vue'
-import {useConfirmation} from '../work/confirmation'
+import {onBeforeRouteLeave} from 'vue-router'
+import {usePendingChanges,useConfirmation} from '../work/confirmation'
 const ask=useConfirmation()
 import { usePageSize } from '../work/preferences'
 const listSize=usePageSize()
@@ -101,7 +102,21 @@ const receiptId=ref('')
 const actionError = ref<string | null>(null)
 const actionNote = ref<string | null>(null)
 const busyKey = ref<string | null>(null)
-const comments = reactive<Record<string, string>>({})
+const comments = reactive<Record<string, string>>(Object.create(null))
+const drafts = computed(() => Object.keys(comments).filter(id => comments[id]?.trim()))
+const processing = computed(() => !!busyKey.value && busyKey.value !== 'list')
+usePendingChanges(() => !!drafts.value.length || processing.value)
+onBeforeRouteLeave(() => {
+  if (processing.value) return ask('审批操作正在处理，离开后请求仍可能生效。确认离开？')
+  return !drafts.value.length || ask('还有 ' + drafts.value.length + ' 条审批意见未提交，离开后将丢失。确认离开？')
+})
+function clearFilters() {
+  search.value = ''
+  unclaimed.value = false
+}
+async function clearDraft(id: string) {
+  if (await ask('清除任务 ' + id + ' 的未提交意见？')) delete comments[id]
+}
 
 const selectedTask = computed<InboxTask | null>(
   () => taskPage.value.find((t) => t.taskId === selectedTaskId.value) ?? null,
@@ -257,7 +272,7 @@ async function claim(taskId: string): Promise<void> {
   await loadInbox(false)
 }
 async function unclaim(taskId: string): Promise<void> {
-  if (props.inboxOnly && !await ask('确认取消任务 ' + taskId + ' 的认领？当前认领人 ' + selectedTask.value?.assignee)) return
+  if (!await ask('确认取消任务 ' + taskId + ' 的认领？当前认领人 ' + selectedTask.value?.assignee)) return
   await exec(unclaimCap.value, { taskId }, `unclaim:${taskId}`)
   if (props.inboxOnly && !actionError.value) actionNote.value = '已取消认领任务 ' + taskId + '。'
   await loadInbox(false)
@@ -406,6 +421,7 @@ const approveScopeHint = computed(() => {
             <input class="form-control" v-model="search" type="search" placeholder="搜索任务、摘要或认领人" aria-label="搜索待办" />
             <label><input type="checkbox" v-model="unclaimed" /> 仅待认领</label>
             <span v-if="search || unclaimed">匹配 {{ visibleTasks.length }} 项</span>
+            <button v-if="search || unclaimed" class="link" @click="clearFilters">清除筛选</button>
           </div>
           <Drawer v-if="inboxOnly && preview" title="申请摘要" @close="previewId=''">
             <h3>{{ preview.name || '审批任务' }} · {{ preview.taskId }}</h3>
@@ -417,7 +433,7 @@ const approveScopeHint = computed(() => {
           <table class="actions">
             <thead><tr><th>事项</th><th>认领状态</th><th>认领人</th><th>优先级</th><th>申请摘要</th><th>任务 ID</th><th>流程 ID</th><th>操作</th></tr></thead>
             <tbody><tr v-for="t in taskPage" :key="t.taskId">
-              <td data-label="事项">{{t.name || '审批任务'}}</td>
+              <td data-label="事项">{{t.name || '审批任务'}} <span class="state" v-if="comments[t.taskId]?.trim()">意见待提交</span></td>
               <td data-label="认领状态">{{t.assignee?'已认领':'待认领'}}</td>
               <td data-label="认领人">{{t.assignee || '—'}}</td>
               <td data-label="优先级">{{t.priority ? prioLabel(t.priority) : '—'}}</td>
@@ -512,6 +528,10 @@ const approveScopeHint = computed(() => {
               />
             </label>
 
+            <div v-if="comments[selectedTask.taskId]?.trim()" class="wf__row-actions">
+              <small>意见仅暂存在当前页面，提交后才会生效。</small>
+              <button class="link" :disabled="!!busyKey" @click="clearDraft(selectedTask.taskId)">清除意见</button>
+            </div>
             <div class="wf__detail-actions">
               <button
                 v-if="claimCap && (!inboxOnly || !selectedTask.assignee)"

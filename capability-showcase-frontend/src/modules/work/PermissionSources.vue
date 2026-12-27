@@ -3,7 +3,17 @@ import { governanceJson } from '../../api/governanceTransport'
 import { scopeNames } from './permissions'
 import { useRead } from './read'
 
-const props = defineProps<{ username: string }>()
+const props = defineProps<{ username: string; removed: string[]; membership: boolean }>()
+// 只标注当前返回的授权来源。新增角色可能引入其他来源，最终结果由服务端计算。
+function removing(item: string) {
+  return props.removed.some((name) =>
+    props.membership ? item.startsWith('group:' + name + ':') : item === 'role:' + name,
+  )
+}
+function impact(items: string[] = []) {
+  if (!items.some(removing)) return ''
+  return items.every(removing) ? '所列来源将全部移除，请核对新增授权。' : '仍有其他授权来源。'
+}
 interface Permissions {
   effectiveScopes: string[]
   sources: Record<string, string[]>
@@ -37,8 +47,15 @@ function source(label: string) {
       <div class="row" v-for="scope in data.effectiveScopes" :key="scope">
         <b>{{ scopeNames[scope] || scope }}</b
         ><code v-if="scopeNames[scope]">{{ scope }}</code>
-        <span class="state" v-for="item in data.sources?.[scope]" :key="item">{{ source(item) }}</span>
+        <span
+          class="state"
+          :class="{ removing: removing(item) }"
+          v-for="item in data.sources?.[scope]"
+          :key="item"
+          >{{ removing(item) ? '拟移除 · ' : '' }}{{ source(item) }}</span
+        >
         <span v-if="!data.sources?.[scope]?.length">来源未提供</span>
+        <small v-else-if="impact(data.sources[scope])">{{ impact(data.sources[scope]) }}</small>
       </div>
       <p v-if="!data.effectiveScopes?.length">没有返回有效权限</p>
     </template>
@@ -46,6 +63,10 @@ function source(label: string) {
 </template>
 
 <style scoped>
+.state.removing {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
 code,
 .state {
   white-space: normal;

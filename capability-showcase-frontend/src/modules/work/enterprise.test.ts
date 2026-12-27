@@ -375,6 +375,8 @@ it('成员角色冲突后保留增删与他人新授权，仅在重读确认后�
   expect(view.text()).toContain('用户组 sales · 角色 helper')
   expect(buttonByText(view, '确认更新').attributes('disabled')).toBeDefined()
   await view.get('input[value=reader]').setValue(false)
+  expect(view.text()).toContain('仍有其他授权来源')
+  expect(view.text()).toContain('拟移除 · 个人角色 · reader')
   await view.get('input[value=reviewer]').setValue(true)
   await buttonByText(view, '确认更新').trigger('click')
   await flushPromises()
@@ -750,3 +752,28 @@ it.each([
     view.unmount()
   },
 )
+
+it('角色矩阵只显示差异，单个角色提示补选，并能恢复全量对比', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/auth/me') return jsonResponse({ username: 'admin', tenant: 'demo', scopes: ['role-admin'] })
+    return jsonResponse([
+      { name: 'reader', scopes: ['chat'] },
+      { name: 'reviewer', scopes: ['chat', 'approve'] },
+    ])
+  }))
+  const view = mount(Access, { global })
+  await flushPromises()
+  await buttonByText(view, '角色').trigger('click')
+  await flushPromises()
+  const panel = view.get('details')
+  const boxes = panel.findAll('input[type=checkbox]')
+  expect(panel.text()).toContain('对话 · chat')
+  await boxes[2].setValue(true)
+  expect(panel.text()).not.toContain('对话 · chat')
+  expect(panel.text()).toContain('流程审批 · approve')
+  await boxes[0].setValue(true)
+  expect(panel.text()).toContain('至少选择两个角色')
+  await buttonByText(view, '比较全部角色').trigger('click')
+  expect(panel.text()).toContain('流程审批 · approve')
+  view.unmount()
+})

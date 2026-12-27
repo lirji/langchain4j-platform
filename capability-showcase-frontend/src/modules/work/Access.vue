@@ -9,7 +9,7 @@ const pageSize = usePageSize(),
   keyword = ref(''),
   term = ref('')
 import { onBeforeRouteLeave } from 'vue-router'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useAuthStore } from '../../stores/auth'
 import { useSessionStore } from '../../stores/session'
 import { useAbortable } from '../../composables/useAbortable'
@@ -70,19 +70,31 @@ const { data, busy, load, error } = useRead(
   false,
 )
 const compare = ref<string[]>([])
+const differencesOnly = ref(false)
 const matrix = computed(() => {
   const roles = (data.value || []).filter(
     (v) => v.name && (!compare.value.length || compare.value.includes(v.name)),
   )
-  return [...new Set(roles.flatMap((r) => r.scopes || []))].sort().map((scope) => ({
-    权限项: scope,
-    ...Object.fromEntries(roles.map((r) => ['角色 · ' + r.name, r.scopes?.includes(scope) ? '有' : '—'])),
-  }))
+  return [...new Set(roles.flatMap((r) => r.scopes || []))]
+    .sort()
+    .filter((scope) => !differencesOnly.value || roles.some((r) => !r.scopes?.includes(scope)))
+    .map((scope) => ({
+      权限项: scopeNames[scope] ? scopeNames[scope] + ' · ' + scope : scope,
+      ...Object.fromEntries(roles.map((r) => ['角色 · ' + r.name, r.scopes?.includes(scope) ? '有' : '—'])),
+    }))
 })
 const entries = computed(() => (tab.value === 'users' ? data.value?.slice(0, pageSize.value) : data.value))
+function resetSearch() {
+  keyword.value = ''
+  void select('users')
+}
 async function select(key: Tab, position = 0) {
   if (writing.value || !(await discard())) return
   if (key === 'users' && !position) term.value = keyword.value.trim()
+  if (tab.value !== key) {
+    compare.value = []
+    differencesOnly.value = false
+  }
   membership.value = false
   personal.value = false
   target.value = ''
@@ -209,6 +221,20 @@ async function switchMembership(next: boolean) {
   await openRow(target.value)
 }
 const endpoint = () => '/auth/admin/' + tab.value + '/' + encodeURIComponent(target.value)
+const editor = ref<HTMLElement>()
+const recordColumn = computed(
+  () => ({ users: '账号', groups: '用户组', roles: '角色', tenants: '租户' })[tab.value],
+)
+async function inspectRecord(name: string) {
+  if (writing.value || !name) return
+  if (target.value !== name || !editRow.value) {
+    if (!(await discard())) return
+    await openRow(name)
+  }
+  await nextTick()
+  editor.value?.focus({ preventScroll: true })
+  editor.value?.scrollIntoView?.({ block: 'start' })
+}
 async function choose(event: Event) {
   const input = event.target as HTMLSelectElement
   if (!(await discard())) {
@@ -420,7 +446,15 @@ async function commit() {
             ><input type="checkbox" :value="r.name" v-model="compare" />{{ r.name }}</label
           >
         </div>
-        <ResultTable :rows="matrix" caption="角色对比" />
+        <div class="row">
+          <label><input type="checkbox" v-model="differencesOnly" /> 仅看权限差异</label>
+          <button type="button" v-if="compare.length" class="link" @click="compare = []">比较全部角色</button>
+        </div>
+        <p v-if="differencesOnly && (compare.length || data.length) < 2" role="status">
+          请至少选择两个角色进行对比。
+        </p>
+        <ResultTable v-else-if="matrix.length" :rows="matrix" caption="角色对比" />
+        <p v-else role="status">{{ differencesOnly ? '所选角色的权限一致。' : '所选角色未列出权限。' }}</p>
       </details>
       <form class="row toolbar" v-if="tab === 'users'" @submit.prevent="select('users')">
         <input
@@ -455,7 +489,7 @@ async function commit() {
             </option>
           </select></label
         >
-        <fieldset class="stack" v-if="editRow" :disabled="writing">
+        <fieldset class="stack" v-if="editRow" ref="editor" tabindex="-1" :disabled="writing">
           <legend>{{ target }} · v{{ editRow.version }}</legend>
           <small>{{ impact }}</small>
           <div class="line">
@@ -494,6 +528,8 @@ async function commit() {
           v-if="editRow && tab === 'users'"
           :key="target + ':' + editRow.version"
           :username="target"
+          :removed="removed"
+          :membership="membership"
         />
       </template>
       <p role="status" :class="{ problem: blocked && editRow }">
@@ -502,7 +538,24 @@ async function commit() {
       <p v-if="busy">正在读取…</p>
       <p v-else-if="error" class="problem">{{ error }} <button class="link" @click="load">重试</button></p>
       <p v-else-if="!data">选择上方类别加载目录</p>
-      <ResultTable v-else-if="entries?.length" :rows="displayRows" :server-page="tab === 'users'" />
+      <ResultTable v-else-if="entries?.length" :rows="displayRows" :server-page="tab === 'users'">
+        <template #first="{ row }">
+          <button
+            type="button"
+            class="link"
+            :disabled="writing"
+            :aria-label="'核对' + tabs[tab] + ' ' + row[recordColumn]"
+            :aria-pressed="target === row[recordColumn]"
+            @click="inspectRecord(String(row[recordColumn]))"
+          >
+            {{ row[recordColumn] }} ↗
+          </button>
+        </template>
+      </ResultTable>
+      <p v-else-if="tab === 'users' && term && !offset" class="empty">
+        没有找到与「{{ term }}」匹配的成员。
+        <button class="link" @click="resetSearch">清除搜索</button>
+      </p>
       <p v-else class="empty">本页暂无记录</p>
       <div v-if="tab === 'users' && data" class="row">
         <button class="btn btn--ghost" :disabled="offset === 0" @click="select('users', offset - pageSize)">
@@ -532,6 +585,7 @@ select {
   max-width: 100%;
 }
 fieldset {
+  scroll-margin-block-start: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: var(--space-4);
