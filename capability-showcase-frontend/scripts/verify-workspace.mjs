@@ -1,6 +1,7 @@
 // 仅运行于本机独立 Vite。业务请求均拦截，测试凭据绝不提交给实际服务。
 import assert from 'node:assert/strict'
 import { origin, scenario } from './workspace-fixture.mjs'
+import './workspace-guardrails.mjs'
 
 scenario('通知预览边界、配置列表键盘与焦点', async ({ page, open }) => {
   // 真实展开通知预览，单测按钮本身无法发现父容器对浮层宽度的限制。
