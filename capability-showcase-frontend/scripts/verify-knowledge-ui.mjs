@@ -68,7 +68,7 @@ try {
   await page.locator('.document-facts').waitFor()
   assert.match(await page.locator('.document-facts').innerText(), /2026\/10\/19 09:02:03/)
   checks.push('人工恢复→READY→文档详情，跨时区展示北京时间')
-  await page.locator('.rag__nav').getByText('知识检索', { exact: true }).click()
+  await page.getByRole('navigation', { name: '知识库功能' }).getByText('知识检索', { exact: true }).click()
   await page.getByRole('textbox', { name: '检索查询' }).fill('退款')
   await page.getByRole('button', { name: '检索', exact: true }).focus()
   await page.keyboard.press('Enter')
@@ -80,7 +80,7 @@ try {
     await capture('warnings', width, '.source-warnings')
   }
   checks.push('检索深链显示页码、OCR 评分与文档告警；宽中窄屏无页面溢出')
-  await page.locator('.rag__nav').getByText('文档库', { exact: true }).click()
+  await page.getByRole('navigation', { name: '知识库功能' }).getByText('文档管理', { exact: true }).click()
   await page.getByRole('button', { name: '刷新文档', exact: true }).click()
   await page.locator('.rag__doc').waitFor()
   for (const width of [1440, 1024, 414]) await capture('documents', width, '.rag__doctable')

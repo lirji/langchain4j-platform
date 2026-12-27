@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { moveSelection } from '../../utils/selectionKeys'
 import { useWorkspacePermissions } from '../work/permissions'
 const { can: canAccess } = useWorkspacePermissions()
 import PageHeading from "../_shared/PageHeading.vue"
@@ -35,6 +36,7 @@ import EmptyState from '../../components/common/EmptyState.vue'
 import ModuleHeader from '../../components/layout/ModuleHeader.vue'
 import WorkbenchSection from '../_shared/WorkbenchSection.vue'
 import InfoNote from '../_shared/InfoNote.vue'
+import KnowledgeNavigation from './KnowledgeNavigation.vue'
 import KnowledgeOperationsPanel from './KnowledgeOperationsPanel.vue'
 import KnowledgeSyncPanel from './KnowledgeSyncPanel.vue'
 import RetrievalQualityPanel from './RetrievalQualityPanel.vue'
@@ -57,7 +59,7 @@ const detailAnchor = ref<HTMLElement | null>(null)
 const typedDocumentId = ref('')
 const SPECIALIZED_CAPS = new Set(['rag.upload.file', 'rag.ingestions.get', 'rag.query', 'rag.documents.list', 'rag.documents.get'])
 const specialized = computed(() => !!props.capId && SPECIALIZED_CAPS.has(props.capId))
-const PAGE_TITLES: Record<string, string> = { 'rag.upload.file': '上传文档', 'rag.ingestions.get': '入库任务', 'rag.query': '知识检索', 'rag.documents.list': '文档库', 'rag.documents.get': '文档详情' }
+const PAGE_TITLES: Record<string, string> = { 'rag.upload.file': '上传文档', 'rag.ingestions.get': '入库任务', 'rag.query': '知识检索', 'rag.documents.list': '文档管理', 'rag.documents.get': '文档详情' }
 const PAGE_HINTS: Record<string, string> = {
   'rag.upload.file': '让企业资料成为可检索的知识。上传、查看处理结果，再核对文档内容。',
   'rag.ingestions.get': '跟踪入库进度，查看失败原因，在处理问题后恢复原任务。',
@@ -692,17 +694,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
     <ModuleHeader v-if="!capId" :module-id="moduleId" />
     <PageHeading v-else class="rag__page-heading" :icon="capId.includes('upload') ? 'upload' : 'rag'" :title="PAGE_TITLES[capId]" :hint="PAGE_HINTS[capId]" />
 
-    <nav class="rag__nav" aria-label="知识库功能">
-      <RouterLink to="/work/libraries">文档集合</RouterLink>
-      <RouterLink v-if="canAccess('ingest')" to="/m/rag/rag.upload.file">上传文档</RouterLink>
-      <RouterLink to="/m/rag/rag.ingestions.get">入库任务</RouterLink>
-      <RouterLink to="/m/rag/rag.documents.list">文档库</RouterLink>
-      <RouterLink to="/m/rag/rag.query">知识检索</RouterLink>
-      <RouterLink v-if="canAccess('ingest')" to="/work/sources">数据源同步</RouterLink>
-      <RouterLink v-if="canAccess('ingest')" to="/work/review">审核与发布</RouterLink>
-      <RouterLink v-if="canAccess('ingest')" to="/work/quality">质量评测</RouterLink>
-      <RouterLink to="/m/rag">知识库总览</RouterLink>
-    </nav>
+    <KnowledgeNavigation />
     <div v-if="!capId || capId === 'rag.upload.file' || capId === 'rag.ingestions.get' || uploadRequested" ref="uploadAnchor" data-rag-section="ingestion">
       <InfoNote v-if="versionWarning" tone="warning" role="alert">{{ versionWarning }}</InfoNote>
       <KnowledgeIngestionPanel :show-upload="canAccess('ingest') && (capId !== 'rag.ingestions.get' || uploadRequested)" @ready="onReady" @open-document="openIngestedDocument" />
@@ -758,12 +750,15 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
           </form>
           <PendingSearch :draft="searchText" :applied="keyword" />
           <!-- 可见性分区 tabs：租户库 / 共享库（共享仅 sharedTabEnabled 时出现） -->
-          <div class="rag__tabs" role="tablist" aria-label="文档库可见性">
+          <div class="rag__tabs" role="tablist" aria-label="文档库可见性" @keydown="moveSelection">
             <button
               type="button"
               role="tab"
               class="rag__tab"
               :class="{ active: visibility === 'tenant' }"
+              id="visibility-tenant"
+              aria-controls="document-results"
+              :tabindex="visibility === 'tenant' ? 0 : -1"
               :aria-selected="visibility === 'tenant'"
               @click="switchTab('tenant')"
             >
@@ -775,12 +770,16 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
               role="tab"
               class="rag__tab"
               :class="{ active: visibility === 'public' }"
+              id="visibility-public"
+              aria-controls="document-results"
+              :tabindex="visibility === 'public' ? 0 : -1"
               :aria-selected="visibility === 'public'"
               @click="switchTab('public')"
             >
               共享知识库
             </button>
           </div>
+          <div role="tabpanel" id="document-results" tabindex="0" :aria-labelledby="'visibility-' + visibility">
           <InfoNote v-if="sharedDisabledNote" tone="neutral" class="rag__tabs-note">
             共享知识库当前未开放（服务端 <code>publicEnabled=false</code>），仅显示当前租户文档。
           </InfoNote>
@@ -897,7 +896,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
               条
             </label>
           </nav>
-
+          </div>
           </template>
           <!-- 文档详情 -->
           <div v-if="detailDocId" ref="detailAnchor" tabindex="-1" class="rag__detail" aria-live="polite">
@@ -1174,15 +1173,15 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 /* 可见性 tabs（分段控件） */
 .rag__tabs {
   display: inline-flex;
-  gap: 2px;
-  padding: 3px;
+  gap: var(--unit-2);
+  padding: var(--space-1);
   margin-bottom: var(--space-3);
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 .rag__tab {
-  padding: 5px 12px;
+  padding: var(--unit-6) var(--space-3);
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: transparent;
@@ -1205,7 +1204,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 /* visibility 徽章：租户=primary、共享=stream（图标+文字双标，AA） */
 .rag__vis {
   font-size: var(--fs-xs);
-  padding: 0 6px;
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-sm);
 }
 .rag__vis[data-vis='tenant'] {
@@ -1236,14 +1235,14 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 .rag__pager-size {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   white-space: nowrap;
 }
 .rag__pager-size .form-control {
   width: auto;
-  padding: 2px 6px;
+  padding: var(--unit-2) var(--unit-6);
   font-size: var(--fs-xs);
 }
 
@@ -1262,7 +1261,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 .rag__radio {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--unit-6);
   cursor: pointer;
 }
 .rag__hit-open {
@@ -1290,7 +1289,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 }
 .rag__job-st {
   font-size: var(--fs-xs);
-  padding: 0 6px;
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
@@ -1303,12 +1302,12 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 .rag__confirm {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   cursor: pointer;
 }
 .rag__shared-imgoff {
   display: inline-block;
-  margin-left: 4px;
+  margin-left: var(--space-1);
 }
 .rag__doc-title {
   display: block;
@@ -1320,7 +1319,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   flex-shrink: 0;
 }
 .rag__page-error {
@@ -1342,14 +1341,14 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
   background: var(--primary-soft);
   border: 1px solid var(--primary-border);
   border-radius: var(--radius-sm);
-  padding: 0 6px;
+  padding: 0 var(--unit-6);
 }
 .rag__id {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface-2);
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1381,7 +1380,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   overflow: auto;
-  max-height: 320px;
+  max-height: var(--scroll-medium);
 }
 
 /* 检索台 */
@@ -1398,7 +1397,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 .rag__field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
@@ -1456,7 +1455,7 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
   background: var(--success-soft);
   border: 1px solid var(--success-border);
   border-radius: var(--radius-sm);
-  padding: 1px 8px;
+  padding: var(--unit-2) var(--space-2);
 }
 .rag__hit-text {
   white-space: pre-wrap;
@@ -1467,14 +1466,14 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
   word-break: break-word;
 }
 .rag__mark {
-  border-radius: 3px;
-  padding: 0 1px;
+  border-radius: var(--radius-xs);
+  padding: 0 var(--unit-2);
   color: var(--text);
   background: var(--warning-soft);
   box-shadow: 0 0 0 1px var(--warning-border);
 }
 .rag__fallback {
-  min-height: 200px;
+  min-height: var(--empty-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   background: var(--code-bg);
@@ -1505,31 +1504,25 @@ watch([()=>currentRoute?.query.doc,()=>props.capId,identity],([id,cap])=>{
 /* 任务卡片纵排；字段分列，窄屏仅表格自身横向滚动。 */
 .rag__page-heading h1 { font-size:var(--fs-xl); margin:0 0 var(--space-2); }
 .rag__page-heading p { color:var(--text-muted); font-size:var(--fs-sm); line-height:1.6; }
-.rag__nav,.rag__lookup { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; }
-.rag__nav a { font-size:var(--fs-sm); padding:var(--space-2) var(--space-3); border:1px solid var(--border); border-radius:var(--radius); }
+.rag__lookup { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; }
 .rag__lookup { margin-bottom:var(--space-4); align-items:flex-end; }.rag__lookup label { display:grid; gap:var(--space-2); }
 .rag__table-scroll { overflow:auto; width:100%; margin-top:var(--space-4); }
 .rag__doctable { width:100%; border-collapse:collapse; font-size:var(--fs-sm); }
 .rag__doctable .rag__doc { display:table-row; border:0; padding:0; }
 .rag__doctable .rag__id { max-width:none; white-space:normal; overflow:visible; }
-.rag__doctable th,.rag__doctable td { padding:var(--space-3); border-bottom:1px solid var(--border); text-align:left; vertical-align:top; min-width:90px; max-width:240px; overflow-wrap:anywhere; }
+.rag__doctable th,.rag__doctable td { padding:var(--space-3); border-bottom:1px solid var(--border); text-align:left; vertical-align:top; min-width:var(--column-min); max-width:var(--column-text); overflow-wrap:anywhere; }
 .rag__doctable th { white-space:nowrap; color:var(--text-muted); background:var(--surface-2); }
-.rag__doctable th:last-child,.rag__doctable td:last-child { position:sticky; right:0; background:var(--surface); min-width:150px; }
+.rag__doctable th:last-child,.rag__doctable td:last-child { position:sticky; right:0; background:var(--surface); min-width:var(--column-actions); }
 .rag__hit-facts { display:grid; grid-template-columns:auto 1fr; gap:var(--space-2) var(--space-3); font-size:var(--fs-sm); }
 .rag__hit-facts dt { color:var(--text-muted); }.rag__hit-facts dd { margin:0; overflow-wrap:anywhere; }
 
-.dedicated :deep(.wb-sec) {background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:clamp(14px,2vw,24px);min-width:0;margin:0}
+.dedicated :deep(.wb-sec) {background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:clamp(var(--space-4),2vw,var(--space-5));min-width:0;margin:0}
 .dedicated :deep(.wb-sec::before){display:none}
-.dedicated [data-rag-section="ingestion"]{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
-.rag__nav{gap:4px;padding:5px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
-.rag__nav a{border:0;text-decoration:none;color:var(--text-muted);font-weight:550}
-.rag__nav a:hover,.rag__nav .router-link-exact-active{background:var(--primary-soft);color:var(--primary)}
+.dedicated [data-rag-section="ingestion"]{display:grid;gap:var(--space-4);grid-template-columns:minmax(0,1fr)}
 .rag__first{display:block;text-align:center;color:var(--primary);font-size:var(--fs-sm)}
-.rag__snapshot{display:grid;gap:4px;background:var(--primary-soft);padding:14px;border-radius:10px;overflow-wrap:anywhere;font-size:var(--fs-sm)}
-.rag__lookup label{flex:1;min-width:min(200px,100%);max-width:500px}
+.rag__snapshot{display:grid;gap:var(--space-1);background:var(--primary-soft);padding:var(--space-4);border-radius:var(--radius);overflow-wrap:anywhere;font-size:var(--fs-sm)}
+.rag__lookup label{flex:1;min-width:min(var(--field-long),100%);max-width:var(--form-max)}
 @media(max-width:600px){
- .rag__nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center}
- .rag__nav a{padding:9px 2px;font-size:13px}
  .dedicated :deep(.wb-sec__head){flex-wrap:wrap}
 }
 </style>

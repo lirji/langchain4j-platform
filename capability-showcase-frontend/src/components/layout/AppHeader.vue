@@ -66,7 +66,7 @@ const navToggleLabel = computed(() => (navExpanded.value ? '收起导航菜单' 
       @click="ui.openCmdk()"
     >
       <span class="header__search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></span>
-      <span class="header__search-text">搜索工作台…</span>
+      <span class="header__search-text">搜索<span>工作台…</span></span>
       <kbd class="header__search-kbd">⌘K</kbd>
     </button>
 
@@ -332,6 +332,14 @@ a.header__pop-item:hover {
     border-bottom: none;
     margin-bottom: 0;
     padding-bottom: 0;
+  }
+}
+
+/* 窄桌面优先留出账户与当前页面的空间。 */
+@media (max-width: 1365px) {
+  .header__brand :deep(.lan-brand span),
+  .header__search-text > span {
+    display: none;
   }
 }
 

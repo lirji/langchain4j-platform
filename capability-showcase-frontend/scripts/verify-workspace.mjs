@@ -1,438 +1,10 @@
 // 仅运行于本机独立 Vite。业务请求均拦截，测试凭据绝不提交给实际服务。
 import assert from 'node:assert/strict'
+import { origin, scenario } from './workspace-fixture.mjs'
+import './workspace-guardrails.mjs'
 import { verifyTaskActions } from './workspace-checks/tasks.mjs'
-import { mkdir } from 'node:fs/promises'
-// 仅开放本机端口选择，保留同源静态资源限制。可与已有的开发服务同时运行。
-const port = Number(process.env.WORKSPACE_UI_PORT || 5187)
-assert(Number.isInteger(port) && port >= 1024 && port <= 65535, '工作台预览端口无效')
-const origin = 'http://127.0.0.1:' + port
-const { chromium, firefox, webkit } = await import(process.env.PLAYWRIGHT_MODULE_URL || 'playwright')
-const engines = { chromium, firefox, webkit }
-const confirmationsOnly = process.argv[2] === '--confirmations'
-const tasksOnly = process.argv[2] === '--tasks'
-const selected = (confirmationsOnly || tasksOnly) && process.argv.length > 3 ? process.argv.slice(3) : ['chromium']
-if (process.env.REPORT_SHOTS) await mkdir(process.env.REPORT_SHOTS, { recursive: true })
-for (const name of selected) {
-  assert(Object.hasOwn(engines, name), '未知浏览器')
-  const launchOptions = name === 'chromium' ? { channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' } : {}
-  const browser = await engines[name].launch(launchOptions)
-  try {
-    await verifyWorkspace(browser, name)
-  } finally {
-    await browser.close()
-  }
-}
 
-async function verifyWorkspace(browser, engine) {
-  const page = await browser.newPage({ serviceWorkers: 'block', reducedMotion: 'reduce' })
-  page.setDefaultTimeout(6000)
-  const errors = []
-  page.on('pageerror', (e) => errors.push(e.message))
-  let many = false
-  let browsingTasks = false
-  let longAnswer = false
-  let noReleases = false
-  const taskRows = Array.from({length: 11}, (_, i) => ({
-    taskId: 'report-' + (i + 1),
-    kind: 'analysis',
-    status: 'FAILED',
-    createdAt: '2026-12-16T09:25:00Z',
-    updatedAt: '2026-12-16T09:25:10Z',
-    error: '第 ' + (i + 1) + ' 次分析超时',
-  }))
-  const receipt = (i) => ({
-    id: 'W-' + i,
-    started: '2026-12-14T00:00:00Z',
-    finished: '2026-12-14T00:30:00Z',
-    summary: '退款申请 ' + i,
-    reviewer: 'alice',
-    outcome: 'granted',
-    comment: '已核对凭证 ' + i,
-  })
-  const calls = []
-  const writes = []
-  const agent = {
-    id: 'a1',
-    kind: 'agent',
-    title: '售后助手',
-    revision: 3,
-    mine: true,
-    state: 'TEAM',
-    config: { prompt: '核对政策', model: 'r1', library: 'library-1', tool: 'none' },
-  }
-  const application = {
-    id: 'app1',
-    kind: 'app',
-    title: '客服工作台',
-    revision: 2,
-    mine: true,
-    state: 'OFF',
-    config: { model: 'a1' },
-  }
-  const liveAssets = {
-    a1: agent,
-    r1: { id: 'r1', kind: 'route', title: '演示路由1', revision: 2, state: 'TEAM' },
-    'library-1': { id: 'library-1', kind: 'library', title: '验收集合', revision: 1, state: 'PERSONAL' },
-  }
-  await page.route('**/*', (route) => {
-    const request = route.request()
-    const url = new URL(request.url())
-    const path = url.pathname
-    if (
-      ['document', 'script', 'stylesheet', 'font', 'image'].includes(request.resourceType()) ||
-      path === '/catalog.json'
-    ) {
-      return url.origin === origin ? route.continue() : route.abort()
-    }
-    calls.push(url)
-    const reply = (json) =>
-      route.fulfill({
-        json,
-        headers: {
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Headers': '*',
-          'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
-        },
-      })
-    if (request.method() === 'OPTIONS') return reply({})
-    if (path === '/memory/governance') return reply({enabled:true,generation:0,items:[]})
-    if (path === '/auth/me')
-      return reply({
-        username: '管理员',
-        tenant: '示例组织',
-        scopes: ['role-admin', 'approve', 'usage.read'],
-      })
-    if (path === '/auth/admin/users')
-      return reply([{ username: 'alice', roles: ['reader'], tenant: '示例组织', enabled: true }])
-    if (path === '/auth/admin/users/alice') return reply({ username: 'alice', tenant: '示例组织', roles: ['reader'], version: 3 })
-    if (path.endsWith('/effective-permissions'))
-      return reply({
-        effectiveScopes: ['chat', 'approve', 'voice'],
-        sources: { chat: ['role:reader', 'group:sales:assistant'], approve: ['role:reader'], voice: ['direct'] },
-      })
-    if (path === '/auth/admin/roles') return reply([{ name: 'reader', scopes: ['chat', 'approve'] }, { name: 'reviewer', scopes: ['approve'] }])
-    if (path.endsWith('/read') && url.searchParams.get('mark') === 'true')
-      return reply(request.postDataJSON())
-    if (many && path === '/workflow/history') {
-      if (!url.searchParams.has('limit')) return reply([receipt(12)])
-      const offset = Number(url.searchParams.get('offset'))
-      return reply(
-        Array.from({ length: 12 }, (_, i) => receipt(i + 1)).slice(
-          offset,
-          offset + Number(url.searchParams.get('limit')),
-        ),
-      )
-    }
-    if (many && path === '/workflow/history/W-12') return reply(receipt(12))
-    if (many && path === '/workflow/tasks')
-      return reply(
-        Array.from({ length: 13 }, (_, i) => ({
-          taskId: 'T-' + (i + 1),
-          name: '申请审批 ' + (i + 1),
-          summary: '核对申请 ' + (i + 1),
-          instanceId: 'W-' + (i + 1),
-        })),
-      )
-    if (path === '/workflow/tasks')
-      return reply([
-        { taskId: 'T-1', name: '退款审批', summary: '核对订单退款', priority: 'P0', instanceId: 'W-1' },
-        {
-          taskId: 'T-2',
-          name: '退款审批',
-          summary: '已退货，请检查入库记录',
-          assignee: 'alice',
-          priority: 'P1',
-        },
-      ])
-    if (path.startsWith('/auth/')) return route.fulfill({ status: 401, json: {} })
-    if (path.endsWith('/audience'))
-      return reply({ active: 18, previous: 16, returning: 12, firstSeen: 4, calls: 647 })
-    if (path.includes('/compare/route/'))
-      return reply({
-        answer: { model: path.split('/').at(-1), elapsed: 320, input: 14, output: 70, reply: '模拟回答' },
-        usd: null,
-      })
-    if (path.endsWith('/workspace/plugins') && request.method() === 'GET')
-      return reply([
-        { id: 'search', name: '知识检索', enabled: true, available: true, description: '查找团队文档' },
-        { id: 'mcp', name: '工具连接', enabled: false, available: false, description: '外部工具' },
-      ])
-    if (path.endsWith('/catalog')) return reply({ admin: true, models: ['demo'], rag: true, mcp: false })
-    if (request.method() === 'PUT' && path.includes('/workspace/assets/')) {
-      const data = request.postDataJSON()
-      writes.push(data)
-      const saved = { ...data, id: path.split('/').at(-1), revision: data.expected + 1, mine: true }
-      if (data.state === 'PERSONAL') liveAssets[saved.id] = saved
-      return reply(saved)
-    }
-    if (path.endsWith('/assets/app1')) return route.fulfill({ status: 404, json: {} })
-    if (path.includes('/workspace/assets/') && liveAssets[path.split('/').at(-1)])
-      return reply(liveAssets[path.split('/').at(-1)])
-    if (path.endsWith('/run/a1'))
-      return reply({
-        reply: longAnswer ? '请核对订单号及提交时间，确认退款凭据。'.repeat(160) : '请核对订单号',
-        trace: 'test',
-        elapsed: 32,
-        sources: [
-          { document: 'doc-1', title: '退款说明', segment: '3', version: '2', excerpt: '核对订单号后再申请' },
-        ],
-      })
-    if (path.endsWith('/test/a1')) return reply({ reply: '已核对政策', model: 'demo', elapsed: 25 })
-    if (path.endsWith('/assets')) {
-      const kind = url.searchParams.get('kind')
-      if (noReleases && url.searchParams.get('live') === 'true') return reply([])
-      if (kind === 'agent')
-        return reply([
-          url.searchParams.get('live') === 'true' ? agent : { ...agent, state: 'DRAFT', revision: 4 },
-        ])
-      if (kind === 'app') return reply([application])
-      if (kind === 'library')
-        return reply([
-          {
-            id: 'library-1',
-            title: '验收集合',
-            state: 'TEAM',
-            mine: true,
-            revision: 1,
-            kind,
-            config: { documents: ['doc-1'] },
-          },
-        ])
-      const offset = Number(url.searchParams.get('offset'))
-      // 选择器多读一项判断是否还有下一页，普通清单仍受实际 limit 约束。
-      const limit = Number(url.searchParams.get('limit') || 50)
-      return reply(
-        kind === 'route'
-          ? Array.from({ length: Math.max(0, Math.min(51 - offset, limit)) }, (_, i) => ({
-              id: 'r' + (offset + i),
-              revision: 2,
-              title: '演示路由' + (offset + i),
-              state: 'TEAM',
-              kind,
-              config: {},
-            }))
-          : [],
-      )
-    }
-    if (path === '/rag/query') return reply({ hits: [] })
-    if (path.endsWith('/feedback')) {
-      if (request.method() !== 'POST') return reply([])
-      return reply({
-        id: 'fixture', input: request.postDataJSON(), userId: 'tester', tenantId: 'sandbox', createdAt: Date.now(),
-      })
-    }
-    if (path.endsWith('/departments'))
-      return reply({
-        admin: true,
-        department: url.searchParams.get('department') || 'sales',
-        used: 9,
-        limit: 10,
-      })
-    if (path.endsWith('/departments/pending'))
-      return reply([
-        {
-          mine: true,
-          request: {
-            author: 'alice',
-            department: 'ops',
-            expected: 0,
-            limit: 15,
-            id: 'qa',
-            expires: Date.now() + 60000,
-          },
-        },
-      ])
-    if (path.includes('/traces/'))
-      return reply([{ at: Date.now(), model: 'route-alpha', tokens: 3, status: 200, elapsed: 57 }])
-    if (path.endsWith('/quota')) return reply({
-      user: '管理员', userUsed: 9, userLimit: 10, tenantUsed: 37, tenantLimit: 100, admin: true,
-    })
-    if (path.endsWith('/documents')) {
-      const items =
-        ['10', '20'].includes(url.searchParams.get('size')) &&
-        new URL(page.url()).pathname === '/work/libraries'
-          ? [
-              { docId: 'doc-1', displayName: '员工手册', version: 2, category: '制度' },
-              { docId: 'doc-2', displayName: '报销须知', version: 1, category: '财务' },
-            ]
-          : []
-      return reply({ items, page: 1, total: items.length, totalPages: items.length ? 1 : 0 })
-    }
-    if (path.endsWith('/agent-metrics'))
-      return reply([{ agent: 'agent-qa', runs: 20, succeeded: 18, retrievals: 12, matched: 9, tools: 7 }])
-    if (browsingTasks && path === '/async/tasks') return reply(taskRows)
-    if (browsingTasks && path.startsWith('/async/tasks/report-'))
-      return reply(taskRows.find(t => path.endsWith('/' + t.taskId)))
-    if (path.endsWith('/async/tasks/qa-1'))
-      return reply({
-        taskId: 'qa-1',
-        kind: 'agent.readonly',
-        status: 'FAILED',
-        error: '模拟超时',
-        updatedAt: new Date().toISOString(),
-      })
-    if (path.endsWith('/async/tasks'))
-      return reply([
-        { taskId: 'qa-1', kind: 'agent.readonly', status: 'FAILED', updatedAt: new Date().toISOString() },
-      ])
-    if (path.endsWith('/chat/usage'))
-      return reply({
-        tenant: 'demo',
-        day: '2026-12-15',
-        timezone: 'Asia/Shanghai',
-        used: 7400,
-        budget: 10000,
-        enforced: true,
-        tokenStore: 'redis',
-        usd: 0.51,
-        costStore: 'redis',
-        currency: 'USD',
-      })
-    if (many && path.endsWith('/events'))
-      return reply(
-        Array.from({ length: 63 }, (_, i) => ({
-          operation: 'MODEL',
-          status: 200,
-          at: Date.now(),
-          model: 'check-' + (i + 1),
-          elapsed: 100 + i,
-        })),
-      )
-    if (path.endsWith('/events'))
-      return reply([
-        { at: Date.now(), operation: 'MODEL', model: 'failed-model', status: 503, elapsed: 10 },
-        { at: Date.now(), operation: 'GET', status: 500, resource: 'gateway-error' },
-        { at: Date.now() - 90000000, operation: 'MODEL', model: 'older-model', status: 500 },
-      ])
-    if (path.endsWith('/summary') && url.searchParams.get('group') === 'date')
-      return reply(
-        ['2026-12-13', '2026-12-14', '2026-12-15'].map((label, i) => ({
-          label,
-          calls: [120, 322, 205][i],
-          elapsed: 23000,
-          failures: i,
-          tokens: 78000,
-          measured: 100,
-          priced: 80,
-          usd: 3.62,
-        })),
-      )
-    if (path.endsWith('/summary'))
-      return reply([
-        {
-          label: 'demo',
-          measured: 3,
-          priced: 2,
-          tokens: 4300,
-          usd: 0.31,
-          calls: 4,
-          failures: 1,
-          elapsed: 100,
-        },
-        { label: 'beta', measured: 0, priced: 0, tokens: 0, usd: 0, calls: 4, failures: 3, elapsed: 100 },
-      ])
-    return reply([])
-  })
-  async function open(path, prefix = '/work/') {
-    await page.goto(origin + prefix + path)
-    await page
-      .locator('.work h1, .rag h1')
-      .waitFor()
-      .catch(async (e) => {
-        console.log(
-          page.url(),
-          errors,
-          (await page.locator('body').innerText()).slice(-280),
-          calls.map((u) => u.pathname).slice(-8),
-        )
-        throw e
-      })
-    await page.evaluate(async () => {
-      const { useSessionStore } = await import('/src/stores/session.ts')
-      useSessionStore().setApiKey('test-fixture')
-    })
-  }
-  async function verifyConfirmations() {
-    // 从业务模块进入审批，跨页时经过实际共用的 /m/:moduleId 记录。
-    await page.goto(origin + '/m/workflow')
-    await page.locator('.wf').first().waitFor()
-    await page.evaluate(async () =>
-      (await import('/src/stores/session.ts')).useSessionStore().setApiKey('test-fixture'),
-    )
-    await page.getByText('刷新待办', { exact: true }).first().click()
-    const comment = page.locator('.wf__comment-area').first()
-    const draft = '核对订单和附件编号，原申请金额仍需补充。'.repeat(45) + '末笔核对说明'
-    const confirmation = page.getByRole('dialog', { name: '请核对操作' })
-    await comment.fill(draft)
-    for (const [width, height] of [[320, 568], [568, 320], [812, 375], [1366, 768]]) {
-      await page.setViewportSize({ width, height })
-      for (const action of ['通过', '驳回']) {
-        const trigger = page.locator('.wf__detail-actions').getByRole('button', { name: new RegExp(action) })
-        if (action === '通过') await trigger.press('Enter')
-        else await trigger.click()
-        await confirmation.getByRole('button', { name: '确认' + action, exact: true }).waitFor()
-        assert(await confirmation.getByRole('button', { name: '取消', exact: true })
-          .evaluate(el => document.activeElement === el))
-        if (process.env.REPORT_SHOTS && action === '驳回')
-          await page.screenshot({ path: process.env.REPORT_SHOTS + '/' + engine + '-decision-start' + width + '.png' })
-        assert(await confirmation.evaluate(el => {
-          const body = document.getElementById(el.getAttribute('aria-describedby'))
-          const within = child => {
-            const rect = child.getBoundingClientRect()
-            return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth
-          }
-          return body?.tabIndex === 0 && body.scrollHeight > body.clientHeight && body.scrollTop === 0 &&
-            el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1 &&
-            [...el.querySelectorAll('h2, button')].every(within)
-        }), engine + ' ' + width + ' ' + action + ' 标题、说明起点和操作应同时可见')
-        await page.keyboard.press(engine === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab')
-        assert(await confirmation.locator('p').evaluate(el => el === document.activeElement))
-        await page.keyboard.press('End')
-        await page.waitForFunction(() => {
-          const el = document.querySelector('.confirm-box p')
-          return el?.textContent.endsWith('末笔核对说明') && el.scrollHeight - el.clientHeight - el.scrollTop <= 2
-        })
-        if (process.env.REPORT_SHOTS && action === '驳回')
-          await page.screenshot({ path: process.env.REPORT_SHOTS + '/' + engine + '-decision-end' + width + '.png' })
-        await page.keyboard.press('Escape')
-        await confirmation.waitFor({ state: 'hidden' })
-        assert(await trigger.evaluate(el => el === document.activeElement))
-        assert.equal(await comment.inputValue(), draft)
-      }
-    }
-    assert(!calls.some(u => u.pathname.endsWith('/complete')), '取消审批不能触发提交')
-    async function switchToChat() {
-      await page.keyboard.press('Control+k')
-      await page.locator('.cmdk__input').fill('智能对话')
-      await page.locator('.cmdk__title').filter({ hasText: '智能对话' }).first().click()
-      await confirmation.getByRole('button', { name: '放弃意见并离开' }).waitFor()
-    }
-    await comment.focus()
-    await switchToChat()
-    assert.equal(await confirmation.locator('p[tabindex]').count(), 0)
-    await page.keyboard.press('Escape')
-    await confirmation.waitFor({ state: 'hidden' })
-    assert.equal(new URL(page.url()).pathname, '/m/workflow')
-    assert.equal(await comment.inputValue(), draft)
-    await page.waitForFunction(() => document.activeElement?.classList.contains('wf__comment-area'))
-    await switchToChat()
-    await confirmation.getByRole('button', { name: '放弃意见并离开' }).click()
-    await page.waitForURL('**/m/chat')
-    await page.locator('.chat__textarea').waitFor()
-    assert.equal(await comment.count(), 0)
-  }
-  if (tasksOnly) {
-    await verifyTaskActions(page, open, engine)
-    assert.deepEqual(errors, [])
-    console.log('PASS', engine, '5 个视口的列表返回、单笔和批量取消、延迟回执和工作标签')
-    return
-  }
-  if (confirmationsOnly) {
-    await verifyConfirmations()
-    assert.deepEqual(errors, [])
-    console.log('PASS', engine, '4 个视口的审批正文首尾、取消、重开和切换模块')
-    return
-  }
+scenario('通知预览边界、配置列表键盘与焦点', async ({ page, open }) => {
   // 真实展开通知预览，单测按钮本身无法发现父容器对浮层宽度的限制。
   for (const width of [1366, 641, 390, 320]) {
     await page.setViewportSize({ width, height: 844 })
@@ -468,7 +40,13 @@ async function verifyWorkspace(browser, engine) {
     await page.getByText('切换配置', {exact:true}).click()
     await page.waitForFunction(() => document.activeElement?.matches('.card[aria-pressed=true]'))
   }
-  browsingTasks = true
+})
+
+scenario('任务卡片、延迟回执、部分失败和工作标签', async ({ page, open, engine }) => {
+  await verifyTaskActions(page, open, engine)
+}, { suite: '--tasks' })
+
+scenario('任务详情跨页前后项和返回焦点', async ({ page, open }) => {
   for (const width of [1366, 390]) {
     await page.setViewportSize({width, height: 844})
     await open('tasks?status=FAILED&q=report')
@@ -491,8 +69,9 @@ async function verifyWorkspace(browser, engine) {
     assert.equal(await page.getByLabel('搜索任务 ID 或类型').inputValue(), 'report')
     assert.equal(await page.getByLabel('任务状态', {exact:true}).inputValue(), 'FAILED')
   }
-  browsingTasks = false
-  await verifyTaskActions(page, open, engine)
+}, { browsingTasks: true })
+
+scenario('插件搜索、状态和页内目录', async ({ page, open }) => {
   await page.setViewportSize({width: 1280, height: 720})
   await open('plugins')
   await page.getByLabel('搜索插件').fill('团队')
@@ -506,6 +85,9 @@ async function verifyWorkspace(browser, engine) {
   await page.getByLabel('搜索本页标题').fill('工具连接')
   await page.keyboard.press('Enter')
   await page.waitForFunction(() => document.activeElement?.textContent === '工具连接')
+})
+
+scenario('首页偏好、通知跳转、模型排查和任务搜索', async ({ page, open, calls }) => {
   await open('notifications')
   await page.locator('#sidenav-filter').fill('审批')
   await page.locator('a[href="/work/approvals"]').first().waitFor()
@@ -545,13 +127,13 @@ async function verifyWorkspace(browser, engine) {
   }
   await page.setViewportSize({ width: 568, height: 320 })
   await menu.click()
-  const shortcuts = options.getByRole('button', { name: '快捷键帮助' })
-  assert(await shortcuts.evaluate(el => {
+  const shortcutHelp = options.getByRole('button', { name: '快捷键帮助' })
+  assert(await shortcutHelp.evaluate(el => {
     const rect = el.getBoundingClientRect()
     return rect.bottom <= innerHeight && el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
   }), '横屏展开后末项应可直接点击')
   if (process.env.REPORT_SHOTS) await page.screenshot({ path: process.env.REPORT_SHOTS + '/options568.png' })
-  await shortcuts.click()
+  await shortcutHelp.click()
   const area = page.getByRole('region', { name: '快捷键列表' })
   await area.waitFor()
   await page.keyboard.press('Tab')
@@ -579,7 +161,12 @@ async function verifyWorkspace(browser, engine) {
   await page.locator('.bell>button').click()
   await page.locator('.pop').getByText('查看全部通知 →').waitFor()
   await page.keyboard.press('Escape')
-  await page.locator('.launchpad a[href="/work/notifications"]').click()
+  const shortcuts = page.getByRole('navigation', { name: '常用操作' })
+  assert.equal(await shortcuts.getByRole('link').count(), 4)
+  assert(await shortcuts.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await page.getByRole('button', { name: /全部操作/ }).click()
+  assert.equal(await shortcuts.getByRole('link').count(), 7)
+  await shortcuts.getByRole('link', { name: '通知中心' }).click()
   await page.getByRole('button', { name: '需关注' }).click()
   await page.locator('a[href="/work/operations#department"]').first().click()
   await page.waitForFunction(() => document.activeElement?.id === 'department')
@@ -590,9 +177,8 @@ async function verifyWorkspace(browser, engine) {
   await page.getByText('检查模型 →').click()
   await page.waitForFunction(() => document.activeElement?.id === 'models')
   await page.locator('#models').getByRole('link', { name: '排查失败 · beta', exact: true }).click()
-  const modelFilter = page.locator('.model-filter')
-  await modelFilter.getByText('当前模型', { exact: true }).waitFor()
-  assert.equal(await modelFilter.locator('strong').innerText(), 'beta')
+  await page.locator('.model-filter small').getByText('当前模型', { exact: true }).waitFor()
+  await page.locator('.model-filter strong').getByText('beta', { exact: true }).waitFor()
   await page.waitForFunction(() => document.querySelector('main')?.textContent.includes('本批没有匹配'))
   assert(
     calls.some((u) => u.searchParams.get('model') === 'beta' && u.searchParams.get('failures') === 'true'),
@@ -612,6 +198,18 @@ async function verifyWorkspace(browser, engine) {
     .waitFor()
   await page.keyboard.press('Escape')
   assert.equal(await page.getByLabel('每页条数').inputValue(), '20')
+})
+
+scenario('模型路由恰好满页时没有空白下一页', async ({ page, open }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await open('studio')
+  await page.getByRole('button', { name: '新建', exact: true }).click()
+  const picker = page.getByRole('group', { name: '模型路由', exact: true })
+  await picker.locator('option[value="r49"]').waitFor({ state: 'attached' })
+  assert.equal(await picker.getByText('下一页').count(), 0)
+}, { routeCount: 50 })
+
+scenario('第 51 个模型路由可翻页，特殊字符可搜索', async ({ page, open, calls }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   await open('studio')
   await page.getByRole('button', { name: '新建', exact: true }).click()
@@ -631,6 +229,10 @@ async function verifyWorkspace(browser, engine) {
     await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
     'studio overflow',
   )
+})
+
+scenario('智能体配置切换、调试和取消', async ({ page, open, calls }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
   await open('studio')
   await page.locator('.card').filter({ hasText: '售后助手' }).click()
   await page.getByText('切换配置', { exact: true }).click()
@@ -651,6 +253,10 @@ async function verifyWorkspace(browser, engine) {
   await page.getByText('本次调试记录').waitFor()
   await page.getByLabel('本次测试问题').fill('新问题')
   await page.getByText(/本次提问 · 能否退款/).waitFor()
+})
+
+scenario('应用发布和密钥操作边界', async ({ page, open, calls, writes }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
   await open('applications')
   await page.locator('.card').filter({ hasText: '客服工作台' }).click()
   await page.locator('.steps').getByText('发布设置').click()
@@ -675,6 +281,10 @@ async function verifyWorkspace(browser, engine) {
   assert.equal(writes[1].expected, 1)
   assert.equal(writes[1].state, 'PERSONAL')
   assert(!calls.some((u) => u.pathname.includes('/keys/')))
+})
+
+scenario('集合跨页操作和有效反馈回执', async ({ page, open, calls }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
   await open('libraries')
   await page.getByRole('button', { name: '新建集合' }).click()
   await page.getByRole('button', { name: '文档维护', exact: true }).click()
@@ -707,6 +317,23 @@ async function verifyWorkspace(browser, engine) {
   await page.getByRole('button', { name: '检索对比', exact: true }).click()
   await page.getByText('请先将文档加入集合', { exact: false }).waitFor()
   assert.equal(await page.getByRole('button', { name: '运行对比' }).count(), 0)
+})
+
+scenario('缺少原始输入的检索反馈回执不能报成功', async ({ page, open, calls }) => {
+  await open('libraries')
+  await page.getByRole('button', { name: /验收集合/ }).click()
+  await page.getByRole('button', { name: '检索对比', exact: true }).click()
+  await page.getByPlaceholder('测试问题').fill('未命中测试')
+  await page.getByRole('button', { name: '运行对比' }).click()
+  await page.getByText(/检索问题 · 未命中测试/).waitFor()
+  assert(!calls.some((u) => u.pathname.endsWith('/feedback')))
+  await page.getByRole('button', { name: '提交检索反馈' }).click()
+  await page.getByRole('alert').filter({ hasText: '未收到匹配的反馈回执' }).waitFor()
+  assert.equal(await page.getByText(/反馈已记录/).count(), 0)
+}, { incompleteFeedback: true })
+
+scenario('上传与检索间导航、检索结果上下文', async ({ page, open }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
   await open('rag.documents.list', '/m/rag/')
   await page.getByText('上传第一份文档 →').click()
   const drop = page.locator('.ki-field .dropzone')
@@ -719,12 +346,15 @@ async function verifyWorkspace(browser, engine) {
     ),
     'upload overflow',
   )
-  await page.locator('.rag__nav').getByText('知识检索').click()
+  await page.getByRole('navigation', { name: '知识库功能' }).getByText('知识检索').click()
   await page.getByLabel('检索查询').fill('退款政策')
   await page.getByRole('button', { name: '检索', exact: true }).click()
   await page.getByText('检索结果 · 退款政策').waitFor()
   await page.getByLabel('检索查询').fill('新问题')
   await page.getByText(/输入已更改/).waitFor()
+})
+
+scenario('用量、模型费用排行、失败追查', async ({ page, open }) => {
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 844 })
     await open('usage')
@@ -746,10 +376,27 @@ async function verifyWorkspace(browser, engine) {
     assert.equal(await page.getByText(/gateway-error|older-model/).count(), 0)
     assert(await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2))
   }
+})
+
+scenario('操作审计刷新必须读取同一批', async ({ page, open, calls }) => {
   await open('operations')
   await page.getByRole('button', { name: '操作审计', exact: true }).click()
-  await page.getByRole('button', { name: '刷新本批', exact: true }).click()
-  await page.getByRole('button', { name: '调用概览', exact: true }).click()
+  const audit = page.locator('section').filter({ has: page.getByRole('heading', { name: '操作审计' }) })
+  const refresh = audit.getByRole('button', { name: '刷新本批', exact: true })
+  await refresh.waitFor()
+  const batches = () => calls.filter(u => u.pathname.endsWith('/events'))
+  const before = batches().at(-1)
+  assert.equal(before?.searchParams.get('offset'), '0')
+  const count = batches().length
+  const reloaded = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/events'))
+  await refresh.click()
+  await reloaded
+  assert.equal(batches().length, count + 1)
+  assert.equal(batches().at(-1).search, before.search)
+})
+
+scenario('配额、本人申请和调用链', async ({ page, open }) => {
+  await open('operations')
   await page.getByRole('button', { name: '按模型' }).click()
   await page.getByRole('button', { name: '配额管理', exact: true }).click()
   await page.getByRole('button', { name: '刷新部门预算' }).click()
@@ -768,7 +415,23 @@ async function verifyWorkspace(browser, engine) {
   )
   await page.getByRole('button', { name: '调用概览', exact: true }).click()
   await page.getByText('demo', { exact: true }).first().waitFor()
-  noReleases = true
+})
+
+scenario('接入检查只读权限', async ({ page, open, calls }) => {
+  await open('readiness')
+  await page.getByRole('button', { name: '重新检查' }).click()
+  const quota = page.locator('.check-row').filter({ hasText: '个人请求配额' })
+  await quota.locator('.check-state').getByText('接近上限', { exact: true }).waitFor()
+  const model = page.locator('#models tbody tr').filter({ has: page.getByText('demo', { exact: true }) })
+  await model.locator('td[data-label="成功率"]').getByText('75.0%', { exact: true }).waitFor()
+  assert(
+    await page.locator('.work').evaluate((el) => el.scrollWidth <= el.clientWidth + 2),
+    'readiness overflow',
+  )
+  assert(!calls.some((u) => u.pathname.includes('/probe')))
+})
+
+scenario('未发布资产按需关注项过滤，检查行在各断点完整显示', async ({ page, open, calls }) => {
   await open('readiness')
   await page.getByRole('button', { name: '重新检查' }).click()
   const checks = page.locator('.checks .check-row')
@@ -818,7 +481,9 @@ async function verifyWorkspace(browser, engine) {
     if (process.env.REPORT_SHOTS)
       await page.locator('.checks').screenshot({ path: process.env.REPORT_SHOTS + '/checks' + width + '.png' })
   }
-  noReleases = false
+}, { noReleases: true })
+
+scenario('成员授权、审批草稿与身份隔离', async ({ page, open, calls }) => {
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 844 })
     await open('access')
@@ -852,7 +517,7 @@ async function verifyWorkspace(browser, engine) {
     await page.locator('.confirm-box').getByRole('button', { name: '放弃修改', exact: true }).click()
     await page.getByText('租户待办 2 · 待认领 1').waitFor()
     await page.getByLabel('仅待认领').check()
-    assert.equal(await page.locator('.inbox tbody button[aria-label^="核对任务"]').count(), 1)
+    assert.equal(await page.locator('.inbox button[data-review][aria-label^="核对任务"]').count(), 1)
     await page.getByRole('button', { name: '查看摘要 T-1' }).click()
     await page.getByRole('dialog', { name: '申请摘要' }).getByText('进入核对').click()
     await page.getByLabel('任务 T-1 审批意见').fill('核对退货凭据')
@@ -865,7 +530,7 @@ async function verifyWorkspace(browser, engine) {
     assert.equal(await page.evaluate(() => document.activeElement.dataset.review), 'T-1')
     await page.getByLabel('仅待认领').uncheck()
     await page.getByLabel(/仅看有草稿/).check()
-    assert.equal(await page.locator('.inbox tbody tr').count(), 1)
+    assert.equal(await page.locator('.inbox [data-review]').count(), 1)
     await page.getByLabel('仅待认领').check()
     assert(await page.getByLabel('仅待认领').isChecked())
     await page.getByRole('button', { name: '核对任务 T-1' }).click()
@@ -886,8 +551,79 @@ async function verifyWorkspace(browser, engine) {
     await page.getByLabel('任务 T-1 审批意见').waitFor()
     assert.equal(await page.getByLabel('任务 T-1 审批意见').inputValue(), '')
   }
-  await verifyConfirmations()
-  many = true
+})
+
+scenario('审批长意见确认和跨业务模块离开保护', async ({ page, calls, engine }) => {
+  // 从业务模块进入审批，跨页时经过实际共用的 /m/:moduleId 记录。
+  await page.goto(origin + '/m/workflow')
+  await page.locator('.wf').first().waitFor()
+  await page.evaluate(async () =>
+    (await import('/src/stores/session.ts')).useSessionStore().setApiKey('test-fixture'),
+  )
+  await page.getByText('刷新待办', { exact: true }).first().click()
+  const comment = page.locator('.wf__comment-area').first()
+  const draft = '核对订单和附件编号，原申请金额仍需补充。'.repeat(45) + '末笔核对说明'
+  const confirmation = page.getByRole('dialog', { name: '请核对操作' })
+  await comment.fill(draft)
+  for (const [width, height] of [[320, 568], [568, 320], [812, 375], [1366, 768]]) {
+    await page.setViewportSize({ width, height })
+    for (const action of ['通过', '驳回']) {
+      const trigger = page.locator('.wf__detail-actions').getByRole('button', { name: new RegExp(action) })
+      if (action === '通过') await trigger.press('Enter')
+      else await trigger.click()
+      await confirmation.getByRole('button', { name: '确认' + action, exact: true }).waitFor()
+      assert(await confirmation.getByRole('button', { name: '取消', exact: true })
+        .evaluate(el => document.activeElement === el))
+      if (process.env.REPORT_SHOTS && action === '驳回')
+        await page.screenshot({ path: process.env.REPORT_SHOTS + '/' + engine + '-decision-start' + width + '.png' })
+      assert(await confirmation.evaluate(el => {
+        const body = document.getElementById(el.getAttribute('aria-describedby'))
+        const within = child => {
+          const rect = child.getBoundingClientRect()
+          return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth
+        }
+        return body?.tabIndex === 0 && body.scrollHeight > body.clientHeight && body.scrollTop === 0 &&
+          el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1 &&
+          [...el.querySelectorAll('h2, button')].every(within)
+      }), '标题、说明起点和操作应同时可见')
+      await page.keyboard.press(engine === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab')
+      assert(await confirmation.locator('p').evaluate(el => el === document.activeElement))
+      await page.keyboard.press('End')
+      await page.waitForFunction(() => {
+        const el = document.querySelector('.confirm-box p')
+        return el?.textContent.endsWith('末笔核对说明') && el.scrollHeight - el.clientHeight - el.scrollTop <= 2
+      })
+      if (process.env.REPORT_SHOTS && action === '驳回')
+        await page.screenshot({ path: process.env.REPORT_SHOTS + '/' + engine + '-decision-end' + width + '.png' })
+      await page.keyboard.press('Escape')
+      await confirmation.waitFor({ state: 'hidden' })
+      assert(await trigger.evaluate(el => el === document.activeElement))
+      assert.equal(await comment.inputValue(), draft)
+    }
+  }
+  assert(!calls.some(u => u.pathname.endsWith('/complete')))
+  async function switchToChat() {
+    await page.keyboard.press('Control+k')
+    await page.locator('.cmdk__input').fill('智能对话')
+    await page.locator('.cmdk__title').filter({ hasText: '智能对话' }).first().click()
+    await confirmation.getByRole('button', { name: '放弃意见并离开' }).waitFor()
+  }
+  await comment.focus()
+  await switchToChat()
+  assert.equal(await confirmation.locator('p[tabindex]').count(), 0)
+  await page.keyboard.press('Escape')
+  await confirmation.waitFor({ state: 'hidden' })
+  assert.equal(new URL(page.url()).pathname, '/m/workflow')
+  assert.equal(await comment.inputValue(), draft)
+  assert(await comment.evaluate(el => el === document.activeElement))
+  await switchToChat()
+  await confirmation.getByRole('button', { name: '放弃意见并离开' }).click()
+  await page.waitForURL('**/m/chat')
+  await page.locator('.chat__textarea').waitFor()
+  assert.equal(await comment.count(), 0)
+}, { suite: '--confirmations' })
+
+scenario('多页调用、通知、审批和流程记录', async ({ page, open }) => {
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 844 })
     await open('operations')
@@ -959,7 +695,7 @@ async function verifyWorkspace(browser, engine) {
     await page.locator('a[href="/work/approvals?id=T-12"]').click()
     await page.getByLabel('任务 T-12 审批意见').waitFor()
     await page.getByRole('button', { name: '← 返回待办列表', exact: true }).click()
-    assert.equal(await page.locator('.inbox tbody button[aria-label^="核对任务"]').count(), 3)
+    assert.equal(await page.locator('.inbox button[data-review][aria-label^="核对任务"]').count(), 3)
     await page.getByLabel('搜索待办').fill('核对申请 3')
     await page.getByRole('button', { name: '核对任务 T-3' }).waitFor()
     assert.equal(await page.locator('.wf__detail-card').count(), 0)
@@ -988,6 +724,9 @@ async function verifyWorkspace(browser, engine) {
     await page.waitForFunction(() => document.activeElement.dataset.flow === 'W-12')
     assert.equal(await page.locator('.work tbody tr').count(), 2)
   }
+}, { many: true })
+
+scenario('固定标签、对比模型和键盘切换', async ({ page, open, calls }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await open('studio')
   await page.locator('.desk-tabs summary').click()
@@ -1006,6 +745,9 @@ async function verifyWorkspace(browser, engine) {
   await page.locator('.work h1').getByText('智能体配置').waitFor()
   await page.keyboard.press('Alt+]')
   await page.locator('.duel summary').waitFor()
+})
+
+scenario('智能体会话、恢复和身份隔离', async ({ page }) => {
   await page.goto(origin + '/m/chat')
   await page.locator('.chat__textarea').waitFor()
   await page.evaluate(async () =>
@@ -1044,7 +786,9 @@ async function verifyWorkspace(browser, engine) {
   )
   await page.getByText('会话记录', { exact: true }).click()
   await page.getByText('没有匹配的会话').waitFor()
-  assert.deepEqual(errors, [])
+})
+
+scenario('长回答回看和导出菜单', async ({ page, open }) => {
   // 长回答只在隔离的模拟接口中生成，验证回看、回到最新和菜单退出。
   await page.setViewportSize({width:390,height:844})
   await page.goto(origin + '/m/chat')
@@ -1059,7 +803,6 @@ async function verifyWorkspace(browser, engine) {
   await more.click()
   await page.locator('.chat__textarea').focus()
   assert(await more.evaluate(el => !el.parentElement.open))
-  longAnswer = true
   await page.locator('.agent-query summary').click()
   await page.locator('.agent-query select').selectOption('a1')
   await page.locator('.chat__textarea').fill('如何申请退款')
@@ -1075,8 +818,194 @@ async function verifyWorkspace(browser, engine) {
   await latest.click()
   await latest.waitFor({state:'hidden'})
   assert(await log.evaluate(el => document.activeElement === el && el.scrollHeight - el.clientHeight - el.scrollTop < 2))
-  longAnswer = false
+}, { longAnswer: true })
 
+scenario('模型排查链接刷新和返回保留对应报表范围', async ({ page, open, calls }) => {
+  const button = name => page.getByRole('button', { name, exact: true })
+  for (const days of ['7', '30']) {
+    await open('operations')
+    await page.getByLabel('统计范围').selectOption(days)
+    await button('按模型').click()
+    await button('排查模型 beta').click()
+    await page.locator('.model-filter strong').getByText('beta').waitFor()
+    const url = new URL(page.url())
+    for (const [key, value] of Object.entries({ panel: 'logs', failures: 'true', model: 'beta', days })) {
+      assert.equal(url.searchParams.get(key), value)
+    }
+    calls.length = 0
+    await open('operations' + url.search)
+    await page.locator('.model-filter strong').getByText('beta').waitFor()
+    await page.getByText(/本批没有匹配/).waitFor()
+    const request = calls.filter(u => u.pathname.endsWith('/events')).at(-1)
+    assert.equal(request.searchParams.get('model'), 'beta')
+    assert.equal(request.searchParams.get('days'), days)
+    await page.getByLabel('失败范围').selectOption('1')
+    await button('查看所有模型').click()
+    await page.waitForFunction(() => !new URLSearchParams(location.search).has('model'))
+    await button('全部调用').click()
+    await page.waitForFunction(() => !new URLSearchParams(location.search).has('failures'))
+    assert(!new URL(page.url()).searchParams.has('days'))
+    await button('调用概览').click()
+    await button('排查模型 beta').waitFor()
+    assert.equal(await page.getByLabel('统计范围').inputValue(), days)
+  }
+})
+
+scenario('对话模式在小屏可见，历史、键盘和返回不丢草稿', async ({ page, open }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await open('chat.memory?source=check', '/m/chat/')
+  const input = page.getByLabel('输入消息', { exact: true })
+  const rail = page.locator('.chat__rail')
+  const selected = rail.locator('[aria-selected=true]')
+  const checkMode = async () => {
+    await page.waitForURL('**/m/chat/chat.memory?source=check')
+    await page.waitForFunction(() => {
+      const rail = document.querySelector('.chat__rail')
+      if (!rail) return false
+      const box = rail.getBoundingClientRect()
+      const tab = rail.querySelector('[aria-selected=true]')
+      const bounds = tab.getBoundingClientRect()
+      return tab.textContent.includes('长期记忆') && bounds.left >= box.left - 1 && bounds.right <= box.right + 1
+    })
+  }
+  for (const width of [320, 390, 640, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await checkMode()
+  }
+  // 连续跨过可全部显示的宽度，中间不等一帧，覆盖 scrollLeft 被浏览器归零的情况。
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.setViewportSize({ width: 640, height: 800 })
+    await page.setViewportSize({ width: 320, height: 800 })
+    await checkMode()
+  }
+  if (process.env.REPORT_SHOTS)
+    await page.screenshot({ path: process.env.REPORT_SHOTS + '/chat-rail-320.png' })
+  await input.fill('待发送的消息')
+  await rail.getByText('同步', { exact: true }).click()
+  await page.waitForURL('**/m/chat/chat.sync?source=check')
+  await page.goBack()
+  await checkMode()
+  assert.equal(await input.inputValue(), '待发送的消息')
+  await page.getByRole('button', { name: '新会话' }).click()
+  await selected.press('Home')
+  await page.waitForURL('**/m/chat/chat.sync?source=check')
+  await page.getByRole('button', { name: '会话记录' }).click()
+  await page.getByRole('button', { name: /继续会话/ }).click()
+  await checkMode()
+  assert.equal(await input.inputValue(), '待发送的消息')
+  assert(!(await page.title()).includes('待发送的消息'))
+  await page.reload()
+  await checkMode()
+})
+
+scenario('键盘选择智能体模式和多模态能力，切换后保留输入和文件', async ({ page, open }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await open('agent', '/m/')
+  const goal = page.getByLabel('目标输入', { exact: true })
+  assert((await goal.boundingBox()).y < 500)
+  await goal.fill('保持这个目标')
+  await page.locator('.ag__chooser summary').press('Enter')
+  await page.keyboard.press('Tab')
+  const modes = page.locator('.ag__mode')
+  for (const [key, index] of [['End', -1], ['Home', 0], ['ArrowRight', 1], ['ArrowLeft', 0]]) {
+    await page.keyboard.press(key)
+    assert(await modes.nth(index).evaluate(el => el === document.activeElement && el.getAttribute('aria-pressed') === 'true'))
+  }
+  assert.equal(await goal.inputValue(), '保持这个目标')
+  await open('multimodal', '/m/')
+  const groups = page.getByRole('group', { name: '输入类型' })
+  const file = page.locator('#media-panel-image input[type=file]')
+  await file.setInputFiles({ name: '本地图片.png', mimeType: 'image/png', buffer: Buffer.from('png') })
+  const tab = page.locator('.mm__opt[aria-selected=true]:visible')
+  await tab.press('ArrowRight')
+  const text = page.locator('#media-panel-image textarea').first()
+  await text.fill('待处理的输入')
+  await groups.getByText('图像').press('End')
+  assert(await page.locator('#media-panel-voice').isVisible())
+  await groups.getByText('语音').press('Home')
+  assert.equal(await text.inputValue(), '待处理的输入')
+  await tab.press('Home')
+  assert.equal(await file.evaluate(el => el.files[0]?.name), '本地图片.png')
+  await tab.press('Tab')
+  assert(await page.locator('#media-panel-image').evaluate(el => el.contains(document.activeElement)))
+})
+
+scenario('退款提交取消、异常回执、原单核对与流程编号校验', async ({ page, open }) => {
+  const button = name => page.getByRole('button', { name, exact: true })
+  const starts = []
+  const checks = []
+  await page.route('**/workflow/refund/start', r => {
+    starts.push(r.request().postDataJSON())
+    return r.fulfill({ json: { error: '未取得完整回执' } })
+  })
+  await page.route('**/workflow/refund/receipt', r => {
+    checks.push(r.request().postDataJSON())
+    return r.fulfill({ json: { instanceId: 'F-1', status: 'WAITING_APPROVAL', taskId: 'T-1' } })
+  })
+  await open('workflow.refund.start', '/m/workflow/')
+  const message = '订单100，商品破损，申请退款'
+  const field = page.locator('#refund-message')
+  await field.fill(message)
+  await button('核对并提交申请').click()
+  await page.getByRole('dialog').getByText(new RegExp(message)).waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(starts.length, 0)
+  assert.equal(await field.inputValue(), message)
+  await field.press('Control+Enter')
+  await button('提交退款申请').click()
+  await button('核对原申请回执').waitFor()
+  assert(await field.isDisabled())
+  assert.equal(starts[0].message, message)
+  assert(starts[0].dedupeId)
+  await button('核对原申请回执').click()
+  await page.getByText('等待审批', { exact: true }).waitFor()
+  assert.equal(starts.length, 1)
+  assert.deepEqual(checks, starts)
+  await page.getByText('跟踪此流程 →').click()
+  await page.locator('#flow-id').waitFor()
+  assert.equal(await page.locator('#flow-id').inputValue(), 'F-1')
+  let instanceId = 'F-2'
+  await page.route('**/workflow/instances/F-1', r => r.fulfill({ json: { instanceId, status: 'COMPLETED', reply: '已处理' } }))
+  await button('查询流程').click()
+  await page.getByText(/返回的流程编号或状态不匹配/).waitFor()
+  assert.equal(await page.getByText('已处理', { exact: true }).count(), 0)
+  instanceId = 'F-1'
+  await button('查询流程').click()
+  await page.getByText('已处理', { exact: true }).waitFor()
+  await page.locator('#flow-id').fill('F-3')
+  assert.equal(await page.getByText('已处理', { exact: true }).count(), 0)
+})
+
+scenario('开发者模块目录跳转、展开和返回不重置表单', async ({ page, open }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  const nav = page.getByRole('navigation', { name: '模块目录' })
+  for (const [path, last] of [
+    ['workflow', '④ 危险区'], ['channel', '入站事件'], ['interop-eval', '评测 Eval'], ['tasks', '会话任务时间线'],
+  ]) {
+    await open(path, '/m/')
+    await nav.getByRole('button', { name: last, exact: true }).press('Enter')
+    await page.waitForFunction(() => document.activeElement.matches('.wb-sec, .mon__timeline'))
+    const section = page.locator('.wb-sec:focus, .mon__timeline:focus')
+    assert((await section.boundingBox()).y < 760)
+    await section.getByText('返回目录').press('Enter')
+    await page.waitForFunction(() => document.activeElement.classList.contains('module-directory'))
+    if (path === 'workflow') {
+      const first = page.locator('.wb-sec').first()
+      const field = first.locator('textarea').first()
+      await field.fill('待核对的退款')
+      await first.locator('.wb-sec__toggle').click()
+      assert(!await field.isVisible())
+      await nav.getByRole('button').first().click()
+      assert.equal(await field.inputValue(), '待核对的退款')
+      await page.getByRole('button', { name: '刷新待办', exact: true }).click()
+      await nav.getByText('最近结果').click()
+      await page.waitForFunction(() => document.activeElement.classList.contains('wb-sec__body'))
+    }
+  }
+})
+
+scenario('业务菜单全入口的八档宽度和主栏边距', async ({ page, open }) => {
+  await open('tasks')
   // 从真实菜单读取入口。新页面须满足相同的主栏宽度与移动端边距约定。
   const routes = await page.evaluate(async () => {
     const { menus } = await import('/src/modules/work/menus.ts')
@@ -1107,6 +1036,54 @@ async function verifyWorkspace(browser, engine) {
       assert(Math.abs(left - gutter) <= 1 && Math.abs(right - gutter) <= 1 && overflow <= 1, path + ' ' + width + ' ' + widths)
     }
   }
-  assert.deepEqual(errors, [])
-  console.log('PASS workspace picker, scope search, mobile layout, model and quota status')
-}
+})
+
+scenario('手机与触屏平板的相邻操作可独立点击', async ({ page, open }) => {
+  // 检查浏览器实际分配的热区，并采样靠近边缘的落点，防止图标层或相邻链接截获点击。
+  const hitArea = async (locator) => {
+    await locator.first().waitFor()
+    for (const target of await locator.all()) {
+      await target.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }))
+      const result = await target.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect()
+        const center = x + width / 2
+        const row = y + height / 2
+        const points = [[center, row], [x + 4, row], [x + width - 4, row], [center, y + 4], [center, y + height - 4]]
+        const hits = points.every(([left, top]) => el.contains(document.elementFromPoint(left, top)))
+        return { width, height, hits, label: el.ariaLabel || el.textContent.trim() }
+      })
+      assert(result.width >= 44 && result.height >= 44 && result.hits, JSON.stringify(result))
+    }
+  }
+  for (const width of [320, 390, 641]) {
+    await page.setViewportSize({ width, height: 850 })
+    await open('tasks')
+    assert(await page.evaluate(() => matchMedia('(pointer: coarse)').matches))
+    await hitArea(page.locator('label.task-select'))
+    await hitArea(page.locator('main .toolbar select'))
+    if (width === 641) {
+      const list = page.getByLabel('任务列表', { exact: true })
+      assert(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '更新日期被固定操作列遮挡')
+    }
+    await hitArea(page.locator('.header__menu, .header__search, .bell > button, .authctl__btn, .header__more-btn'))
+    await open('notifications')
+    await hitArea(page.locator('button.batch'))
+    await hitArea(page.locator('main .work-tabs button'))
+    await open('approvals')
+    await hitArea(page.locator('.wf__summary'))
+    await open('libraries')
+    await hitArea(page.locator('main .link:visible'))
+    await open('chat.extract', '/m/chat/')
+    const presets = page.locator('main .btn--chip')
+    await hitArea(presets)
+    await presets.nth(1).tap()
+    assert.match(await page.getByLabel(/待抽取文本/).inputValue(), /支付失败/)
+    await hitArea(page.locator('main .btn--chip'))
+  }
+  await page.setViewportSize({ width: 1024, height: 850 })
+  await open('rag.upload.file.shared', '/m/rag/')
+  await hitArea(page.locator('.crumbs a'))
+  assert(await page.locator('.crumbs__li').evaluateAll(items =>
+    items.length === 3 && items.every(el => el.scrollWidth <= el.clientWidth + 1)
+  ), '面包屑链接和分隔符互相挤压')
+}, { hasTouch: true })

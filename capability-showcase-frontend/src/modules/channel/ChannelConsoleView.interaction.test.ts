@@ -237,7 +237,7 @@ describe('ChannelConsoleView interaction', () => {
       .findAllComponents(CapabilityCard)
       .find((card) => (card.props('cap') as { id: string }).id === 'channel.inbound')!
     expect(inbound.exists()).toBe(true)
-    expect(inbound.element.getAttribute('data-to')).toBe('/m/channel/channel.inbound')
+    expect(inbound.get('a.card__link').attributes('data-to')).toBe('/m/channel/channel.inbound')
     landing.unmount()
     const focused = mount(ChannelConsoleView, {
       props: { moduleId: 'channel', capId: 'channel.inbound' },

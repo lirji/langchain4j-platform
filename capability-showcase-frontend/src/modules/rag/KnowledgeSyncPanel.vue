@@ -136,9 +136,9 @@ function reason(code: string | null) {
 </template>
 
 <style scoped>
-:deep(.wb-sec__heading) { flex: 1 1 240px; min-width: 0; max-width: 100%; }
+:deep(.wb-sec__heading) { flex: 1 1 var(--column-text); min-width: 0; max-width: 100%; }
 :deep(.wb-sec__sub) { white-space: normal; overflow-wrap: anywhere; }
-.sync-layout { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 2.5fr); gap: var(--space-5); margin-top: var(--space-5); }
+.sync-layout { display: grid; grid-template-columns: minmax(var(--field-medium), 1fr) minmax(0, 2.5fr); gap: var(--space-5); margin-top: var(--space-5); }
 .sync-sources, .sync-detail, .sync-run-detail { display: grid; gap: var(--space-4); align-content: start; min-width: 0; }
 .sync-source { display: grid; gap: var(--space-2); width: 100%; text-align: left; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); color: var(--text); cursor: pointer; overflow-wrap: anywhere; }
 .sync-source[aria-pressed='true'] { border-color: var(--primary); background: var(--primary-soft); }

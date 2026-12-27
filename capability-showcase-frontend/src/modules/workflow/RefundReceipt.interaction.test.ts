@@ -4,7 +4,7 @@ import CapabilityRunner from '../../components/capability/CapabilityRunner.vue'
 import { useHistoryStore } from '../../stores/history'
 import { useSessionStore } from '../../stores/session'
 import { buttonByText, capability, cleanup, deferred, jsonResponse, RouterLinkStub, setupCatalog } from '../../test/interactionHarness'
-import { refundReceipt, useRefundStore } from './refund'
+import { flowReceipt, refundReceipt, useRefundStore } from './refund'
 
 const waiting = { instanceId: 'F-1', taskId: 'T-1', status: 'WAITING_APPROVAL' }
 const finished = { instanceId: 'F-2', status: 'COMPLETED', taskId: null, deduplicated: true }
@@ -31,7 +31,8 @@ async function click(name: string) {
 
 it('拒绝缺失、空白、错误编号和互相冲突的状态，旧版仅编号只适用于原单查询', () => {
   for (const value of [
-    null, true, { instanceId: ' ' }, { instanceId: '../F-1' },
+    null, true, { ...waiting, error: '失败' }, { instanceId: 'F-1', status: 'WAITING_APPROVAL' },
+    { instanceId: ' ' }, { instanceId: '../F-1' },
     { ...waiting, instanceId: 1 }, { ...waiting, status: 'INVALID' },
     { ...waiting, taskId: '' }, { ...waiting, taskId: null }, { ...waiting, status: 'COMPLETED' },
     { ...finished, deduplicated: 'false' }, { ...finished, reply: {} },
@@ -40,6 +41,14 @@ it('拒绝缺失、空白、错误编号和互相冲突的状态，旧版仅编�
   expect(refundReceipt({ instanceId: 'F-1' }, true)).toEqual({ instanceId: 'F-1' })
   expect(refundReceipt(finished)).toEqual(finished)
   expect(refundReceipt(waiting)).toEqual(waiting)
+})
+
+it('流程查询核对实例号和状态，允许等待审批时不带待办编号', () => {
+  const view = { instanceId: 'F-1', status: 'WAITING_APPROVAL', reply: null }
+  expect(flowReceipt(view, 'F-1')).toEqual(view)
+  expect(flowReceipt(view, 'F-2')).toBeUndefined()
+  expect(flowReceipt({ ...view, error: '查询失败' }, 'F-1')).toBeUndefined()
+  expect(flowReceipt({ ...view, status: '待处理' }, 'F-1')).toBeUndefined()
 })
 
 it('HTTP 200 没有可核对回执时冻结写入，改过草稿也只查原单，恢复后提供正确流程链接', async () => {

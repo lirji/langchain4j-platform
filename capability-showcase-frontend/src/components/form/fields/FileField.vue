@@ -121,7 +121,7 @@ function clear(): void {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--space-1);
   padding: var(--space-5);
   text-align: center;
   border: 1.5px dashed var(--border-strong);
@@ -161,7 +161,7 @@ function clear(): void {
   color: var(--text-subtle);
 }
 .dropzone__clear {
-  margin-top: 6px;
+  margin-top: var(--unit-6);
   font-size: var(--fs-xs);
   color: var(--danger);
   background: transparent;
@@ -182,8 +182,8 @@ function clear(): void {
 /* 触屏：移除按钮触控目标抬升 */
 @media (pointer: coarse) {
   .dropzone__clear {
-    min-height: 32px;
-    padding: 4px 8px;
+    min-height: var(--control-h-sm);
+    padding: var(--space-1) var(--space-2);
   }
 }
 .filepreview {
@@ -192,7 +192,7 @@ function clear(): void {
 .filepreview__thumb {
   display: block;
   max-width: 100%;
-  max-height: 200px;
+  max-height: var(--preview-max);
   border-radius: var(--radius);
   border: 1px solid var(--border);
   object-fit: contain;

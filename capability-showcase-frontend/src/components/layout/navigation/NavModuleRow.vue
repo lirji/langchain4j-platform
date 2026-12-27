@@ -56,23 +56,23 @@ function onModuleClick(): void {
 
 <style scoped>
 .mod {
-  margin-bottom: 2px;
+  margin-bottom: var(--unit-2);
   list-style: none;
 }
 .mod__head {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--unit-2);
   border-radius: var(--radius);
 }
 .mod__link {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--unit-10);
   flex: 1;
   min-width: 0;
   width: 100%;
-  padding: 6px 8px;
+  padding: var(--unit-6) var(--space-2);
   color: var(--text);
   border-radius: var(--radius);
   transition: background var(--dur) var(--ease);
@@ -95,7 +95,7 @@ function onModuleClick(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--g-soft);
   color: var(--g);
 }
@@ -116,7 +116,7 @@ function onModuleClick(): void {
 .mod__en {
   font-size: var(--nav-fs);
   color: var(--text-subtle);
-  margin-top: 1px;
+  margin-top: var(--unit-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -128,12 +128,12 @@ function onModuleClick(): void {
   font-weight: var(--fw-medium);
   color: var(--text-subtle);
   font-variant-numeric: tabular-nums;
-  padding-left: 6px;
+  padding-left: var(--unit-6);
 }
 /* chevron 现为整行按钮内的装饰性指示（不单独可点）；展开态旋转 90°。 */
 .mod__caret {
-  width: 18px;
-  height: 18px;
+  width: var(--unit-20);
+  height: var(--unit-20);
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -160,12 +160,12 @@ function onModuleClick(): void {
 /* 能力列表：分组强调色左连接轨 + 缩进。 */
 .mod__caps {
   list-style: none;
-  margin: 2px 0 6px var(--nav-indent);
-  padding-left: 12px;
+  margin: var(--unit-2) 0 var(--unit-6) var(--nav-indent);
+  padding-left: var(--space-3);
   border-left: 1.5px solid var(--g-line);
 }
 .mod__hint {
-  margin: 2px 0 6px calc(var(--nav-indent) + 12px);
+  margin: var(--unit-2) 0 var(--unit-6) calc(var(--nav-indent) + var(--space-3));
   font-size: var(--nav-fs);
   color: var(--text-subtle);
 }

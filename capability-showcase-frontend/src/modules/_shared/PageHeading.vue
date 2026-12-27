@@ -9,7 +9,11 @@ defineProps<{ icon: string; title: string; hint?: string }>()
     <div class="heading-copy">
       <span class="heading-icon" aria-hidden="true"><NavModuleIcon :name="icon" /></span>
       <div>
-        <h1>{{ title }}</h1>
+        <div v-if="$slots.primary" class="heading-line">
+          <h1>{{ title }}</h1>
+          <slot name="primary" />
+        </div>
+        <h1 v-else>{{ title }}</h1>
         <div v-if="hint || $slots.hint" class="heading-help">
           <slot name="hint">{{ hint }}</slot>
         </div>
@@ -35,6 +39,14 @@ header.page-heading {
   gap: var(--space-3);
   align-items: flex-start;
   min-width: 0;
+}
+.heading-copy > div { min-width: 0; flex: 1; }
+.heading-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
 }
 .heading-icon {
   display: grid;

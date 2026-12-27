@@ -5,5 +5,12 @@ export function sanitizeInternalPath(raw: unknown): string | null {
     const code = character.codePointAt(0) ?? 0
     return code <= 0x1f || code === 0x7f
   })) return null
+  // 登录和注册自身不能再作为登录完成后的落点。
+  if (/^\/(login|register)\/*(?:[?#]|$)/i.test(raw)) return null
   return raw
+}
+
+export function authLink(name: 'login' | 'register', raw: unknown) {
+  const redirect = sanitizeInternalPath(raw)
+  return redirect ? { name, query: { redirect } } : { name }
 }

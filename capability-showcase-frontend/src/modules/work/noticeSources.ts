@@ -20,6 +20,7 @@ export interface Section {
   items: Notice[]
   owner?: string
   issue?: string
+  coverage?: { shown: number; total: number }
 }
 export type Sections = Map<Source, Section>
 
@@ -68,12 +69,13 @@ export function reviewNotices(queue: Review[]): Section {
 export function modelNotices(models: ModelHealth[]): Section {
   const today = day()
   const alerts = models.filter(inAlarm).sort((a, b) => b.failures - a.failures)
-  return { items: alerts.slice(0, 10).map(m => ({
+  const items = alerts.slice(0, 10).map(m => ({
     id: 'model:' + today + ':' + m.label.slice(0, 256),
     title: '模型失败率告警',
     summary: m.label + ' · 近 24 小时 ' + m.calls + ' 次调用，' + m.failures + ' 次失败',
     link: '/work/readiness?model=' + encodeURIComponent(m.label) + '#models',
-  })) }
+  }))
+  return { items, coverage: { shown: items.length, total: alerts.length } }
 }
 
 export function approvalNotices(tasks: Approval[]): Section {

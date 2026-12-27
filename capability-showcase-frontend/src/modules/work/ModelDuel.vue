@@ -170,13 +170,13 @@ async function run() {
 </template>
 <style scoped>
 .duel {
-  padding: 12px;
-  margin: 8px 0;
+  padding: var(--work-group-gap);
+  margin: var(--work-gap) 0;
 }
 .pair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--card-min), 100%), 1fr));
+  gap: var(--work-group-gap);
 }
 .pair > *,
 fieldset {

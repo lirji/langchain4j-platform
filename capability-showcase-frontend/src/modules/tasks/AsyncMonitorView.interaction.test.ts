@@ -99,14 +99,16 @@ describe('AsyncMonitorView interaction', () => {
   })
 
   it('cancel 200 响应无 status 时按后端契约投影 CANCELLED；失败不强写', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ taskId: 't-1', cancelled: true }))
+    vi.stubGlobal('confirm', () => true)
+    const identity = { username: 'alice', tenant: 'team' }
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(identity)).mockResolvedValueOnce(jsonResponse({ taskId: 't-1', cancelled: true }))
     vi.stubGlobal('fetch', fetchMock)
     const wrapper = mount(AsyncMonitorView, { props: { moduleId: 'tasks', capId: 'async.cancel' }, ...opts })
     seed(wrapper)
     await settle()
     await timelineButton(wrapper, '取消').trigger('click')
     await settle()
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit]
     expect(url).toBe('/async/tasks/t-1')
     expect(init.method).toBe('DELETE')
     expect(wrapper.get('.tl__item').text()).toContain('CANCELLED')
@@ -114,7 +116,7 @@ describe('AsyncMonitorView interaction', () => {
 
     // 失败路径：404（任务已终态）→ 保留原状态并展示错误，不得乐观强写 CANCELLED。
     setupCatalog()
-    const failFetch = vi.fn().mockResolvedValueOnce(jsonResponse({ message: 'already terminal' }, 404))
+    const failFetch = vi.fn().mockResolvedValueOnce(jsonResponse(identity)).mockResolvedValueOnce(jsonResponse({ message: 'already terminal' }, 404))
     vi.stubGlobal('fetch', failFetch)
     const failed = mount(AsyncMonitorView, { props: { moduleId: 'tasks', capId: 'async.cancel' }, ...opts })
     seed(failed)

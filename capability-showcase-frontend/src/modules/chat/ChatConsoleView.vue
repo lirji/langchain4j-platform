@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import { useActiveRail } from '../../composables/useActiveRail'
 import { executionShortcut } from '../../utils/executionShortcut'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { RouterLink, routerKey } from 'vue-router'
+import { moveSelection } from '../../utils/selectionKeys'
+import { chatModes, isChatMode } from './modes'
 import { useCatalogStore } from '../../stores/catalog'
 import { useSessionStore } from '../../stores/session'
 import { executionGate } from '../../utils/gate'
@@ -20,50 +24,43 @@ const catalog = useCatalogStore()
 const session = useSessionStore()
 
 // ── 统一模式：chat 模块的对话类能力（经 capabilityById 取，缺失自动跳过）──
-interface ModeMeta {
-  id: string
-  label: string
-  icon: string
-}
-const MODES: ModeMeta[] = [
-  { id: 'chat.sync', label: '同步', icon: '⚡' },
-  { id: 'chat.stream', label: '流式', icon: '🌊' },
-  { id: 'chat.auto', label: '意图路由', icon: '🧭' },
-  { id: 'chat.cascade', label: '级联降级', icon: '🪜' },
-  { id: 'chat.mcp', label: 'MCP 工具', icon: '🧰' },
-  { id: 'chat.memory', label: '长期记忆', icon: '🧠' },
-]
-const CHAT_MODE_IDS = MODES.map((m) => m.id)
+const router = inject(routerKey, null)
+const memoryHref = router?.resolve('/memories').href ?? import.meta.env.BASE_URL + 'memories'
 
 const availableModes = computed(() =>
-  MODES.map((m) => ({ ...m, cap: catalog.capabilityById(m.id) })).filter(
-    (m): m is ModeMeta & { cap: Capability } => !!m.cap,
+  chatModes.map((m) => ({ ...m, cap: catalog.capabilityById(m.id) })).filter(
+    (m): m is (typeof chatModes)[number] & { cap: Capability } => !!m.cap,
   ),
 )
 function modeLabelFor(id: string): string {
-  return MODES.find((m) => m.id === id)?.label ?? id
+  return chatModes.find((m) => m.id === id)?.label ?? id
 }
 
 const selectedCap = computed(() => (props.capId ? catalog.capabilityById(props.capId) : undefined))
 /** 非对话模式（抽取/画像/缓存等）走通用运行器，侧栏才能整页跳到指定能力。 */
-const delegateToRunner = computed(() => !!selectedCap.value && !CHAT_MODE_IDS.includes(selectedCap.value.id))
+const delegateToRunner = computed(() => !!selectedCap.value && !isChatMode(selectedCap.value.id))
 
 function pickInitialMode(): string {
-  if (props.capId && CHAT_MODE_IDS.includes(props.capId)) return props.capId
+  if (props.capId && isChatMode(props.capId)) return props.capId
   if (catalog.capabilityById('chat.stream')) return 'chat.stream'
   if (catalog.capabilityById('chat.sync')) return 'chat.sync'
   return availableModes.value[0]?.id ?? 'chat.stream'
 }
 const modeId = ref<string>(pickInitialMode())
-// 深链到某对话模式时同步选中（不导航，复用同一对话流）。
-watch(
-  () => props.capId,
-  (id) => {
-    if (id && CHAT_MODE_IDS.includes(id)) modeId.value = id
-  },
-)
+const rail = ref<HTMLElement>()
+// 同一对话的模式切换只产生导航记录，不重建会话或把输入写入地址。
+function chooseMode(id: string) {
+  if (working.value || !isChatMode(id)) return
+  if (!router) {
+    modeId.value = id
+    return
+  }
+  const { query, hash } = router.currentRoute.value
+  void router.push({ path: '/m/chat/' + id, query, hash })
+}
+watch(() => props.capId, () => { modeId.value = pickInitialMode() })
+useActiveRail(rail, '[aria-selected=true]', [modeId, availableModes])
 
-import { RouterLink } from 'vue-router'
 const activeCap = computed(() => catalog.capabilityById(modeId.value))
 // activeCap 恒为对话模式能力；无对话能力时下方 EmptyState 兜底，run.* 不会被访问。
 const run = useCapabilityRun(() => activeCap.value as Capability)
@@ -450,7 +447,7 @@ function resume(t?: Thread) {
     category.value = t.category
     message.value = t.draft
     seq = Math.max(seq, ...t.items.map((m) => m.id))
-    if (availableModes.value.some((m) => m.id === t.mode)) modeId.value = t.mode
+    if (availableModes.value.some((m) => m.id === t.mode)) chooseMode(t.mode)
     sessionEpoch.value++
     extractSeed.value = ''
     scrollToBottom(true)
@@ -516,20 +513,6 @@ function clearAll(): void {
   // sessionEpoch 保证即使 chatId 碰巧相同（测试 stub UUID）也会重置工具面板。
   chatId.value = newChatId()
   sessionEpoch.value += 1
-}
-
-function switchMode(event: KeyboardEvent) {
-  if (working.value || event.altKey || event.ctrlKey || event.metaKey) return
-  const tabs = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role=tab]'))
-  const i = tabs.indexOf(event.target as HTMLButtonElement)
-  if (i < 0) return
-  const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
-    : event.key === 'ArrowRight' ? (i + 1) % tabs.length
-    : event.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length : -1
-  if (next < 0) return
-  event.preventDefault()
-  tabs[next].click()
-  tabs[next].focus()
 }
 
 function applyStarter(text: string): void {
@@ -699,7 +682,7 @@ onUnmounted(() => run.abort())
         </div></Drawer
       >
       <!-- 统一模式选择器（分段） -->
-      <div class="chat__rail" role="tablist" aria-label="对话模式" @keydown="switchMode">
+      <div ref="rail" class="chat__rail" role="tablist" aria-label="对话模式" @keydown="moveSelection">
         <button
           v-for="m in availableModes"
           :key="m.id"
@@ -711,7 +694,9 @@ onUnmounted(() => run.abort())
           :tabindex="m.id === modeId ? 0 : -1"
           :disabled="working"
           :title="m.cap.state === 'flag-off' ? `未启用：需开启 ${m.cap.featureFlag}` : m.cap.description"
-          @click="modeId = m.id"
+          @click="chooseMode(m.id)"
+          :id="'mode-' + m.id"
+          aria-controls="chat-mode-info"
         >
           <span class="chat__mode-icon" aria-hidden="true" />
           <span class="chat__mode-label">{{ m.label }}</span>
@@ -719,7 +704,7 @@ onUnmounted(() => run.abort())
         </button>
       </div>
 
-      <p v-if="activeCap" class="chat__hint">
+      <p v-if="activeCap" id="chat-mode-info" class="chat__hint" role="tabpanel" :aria-labelledby="'mode-' + modeId">
         <code>{{ activeCap.method }} {{ activeCap.path }}</code>
         <button
           v-if="modeId === 'chat.memory' && memGetCap"
@@ -729,7 +714,7 @@ onUnmounted(() => run.abort())
         >
           管理记忆
         </button>
-        <a v-if="modeId === 'chat.memory'" href="/memories" target="_blank" rel="noopener">记忆中心</a>
+        <a v-if="modeId === 'chat.memory'" :href="memoryHref" target="_blank" rel="noopener">记忆中心</a>
         <span class="chat__hint-desc">{{ activeCap.description }}</span>
       </p>
     </div>
@@ -960,13 +945,13 @@ onUnmounted(() => run.abort())
 .chat-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   position: relative;
 }
 .chat-bar button,
 .chat-more summary {
-  padding: 7px 12px;
-  font-size: 13px;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--fs-sm);
 }
 .chat-more {
   margin-left: auto;
@@ -974,7 +959,7 @@ onUnmounted(() => run.abort())
 .chat-more summary {
   cursor: pointer;
   list-style: none;
-  font-size: 16px;
+  font-size: var(--type-touch);
 }
 .chat-more div {
   position: absolute;
@@ -1014,9 +999,9 @@ onUnmounted(() => run.abort())
   overflow-wrap: anywhere;
 }
 .chat-agent {
-  padding: 8px;
+  padding: var(--space-2);
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
   max-height: 35dvh;
   overflow: auto;
 }
@@ -1038,7 +1023,8 @@ onUnmounted(() => run.abort())
 .chat {
   display: flex;
   flex-direction: column;
-  height: calc(100% - 52px);
+  flex: 1 1 auto;
+  min-height: 0;
   max-width: var(--content-max);
   margin: 0 auto;
   width: 100%;
@@ -1060,7 +1046,7 @@ onUnmounted(() => run.abort())
 }
 .chat__session code {
   font-family: var(--font-mono);
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   background: var(--surface-2);
   border-radius: var(--radius-sm);
 }
@@ -1072,7 +1058,7 @@ onUnmounted(() => run.abort())
   margin-top: var(--space-3);
 }
 .chat__starter {
-  padding: 6px 12px;
+  padding: var(--unit-6) var(--space-3);
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: var(--glass-bg);
@@ -1094,8 +1080,8 @@ onUnmounted(() => run.abort())
 .chat__mode {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: var(--unit-6);
+  padding: var(--unit-6) var(--space-3);
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--text-muted);
@@ -1128,9 +1114,9 @@ onUnmounted(() => run.abort())
   box-shadow: 0 0 0 3px var(--primary-border);
 }
 .chat__mode-flag {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
-  padding: 0 5px;
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-sm);
   color: var(--neutral);
   background: var(--neutral-soft);
@@ -1153,7 +1139,7 @@ onUnmounted(() => run.abort())
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface-2);
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
 }
 .chat__hint-desc {
@@ -1163,7 +1149,7 @@ onUnmounted(() => run.abort())
 /* 转录区（唯一滚动区） */
 .chat__transcript {
   flex: 1;
-  min-height: 220px;
+  min-height: var(--empty-min);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1173,7 +1159,7 @@ onUnmounted(() => run.abort())
 .msg {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   max-width: 82%;
 }
 .msg--user {
@@ -1191,7 +1177,7 @@ onUnmounted(() => run.abort())
 .msg__role {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--unit-6);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
 }
@@ -1199,8 +1185,8 @@ onUnmounted(() => run.abort())
   font-size: var(--fs-sm);
 }
 .msg__mode {
-  font-size: 11px;
-  padding: 0 6px;
+  font-size: var(--fs-xs);
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-pill);
   color: var(--stream);
   background: var(--stream-soft);
@@ -1273,15 +1259,15 @@ onUnmounted(() => run.abort())
 .msg__md :deep(ul),
 .msg__md :deep(ol) {
   margin: var(--space-2) 0;
-  padding-left: 1.4em;
+  padding-left: var(--unit-20);
 }
 .msg__md :deep(li) {
-  margin: 2px 0;
+  margin: var(--unit-2) 0;
 }
 .msg__md :deep(code) {
   font-family: var(--font-mono);
-  font-size: 0.9em;
-  padding: 1px 5px;
+  font-size: var(--type-inline-code);
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
   background: rgba(127, 127, 127, 0.16);
 }
@@ -1309,7 +1295,7 @@ onUnmounted(() => run.abort())
 .msg__md :deep(th),
 .msg__md :deep(td) {
   border: 1px solid var(--border);
-  padding: 4px 10px;
+  padding: var(--space-1) var(--unit-10);
   text-align: left;
 }
 .msg__md :deep(th) {
@@ -1352,7 +1338,7 @@ onUnmounted(() => run.abort())
   }
 }
 .msg__act {
-  padding: 2px 8px;
+  padding: var(--unit-2) var(--space-2);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   color: var(--text-muted);
@@ -1379,8 +1365,8 @@ onUnmounted(() => run.abort())
 .chat__params-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 0;
+  gap: var(--unit-6);
+  padding: var(--space-1) 0;
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: none;
@@ -1415,7 +1401,7 @@ onUnmounted(() => run.abort())
   background: var(--code-bg);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
-  max-height: 220px;
+  max-height: var(--scroll-short);
   overflow: auto;
 }
 
@@ -1454,11 +1440,11 @@ onUnmounted(() => run.abort())
 .chat__params label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .chat__param-input {
-  width: 140px;
-  padding: 4px 8px;
+  width: var(--field-medium);
+  padding: var(--space-1) var(--space-2);
   font-size: var(--fs-xs);
   color: var(--text);
   background: var(--surface-2);
@@ -1477,7 +1463,7 @@ onUnmounted(() => run.abort())
 .chat__btns {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .chat__send {
   white-space: nowrap;
@@ -1494,27 +1480,27 @@ onUnmounted(() => run.abort())
 /* 手机档：模式 chips 单行横滚、气泡放宽、参数输入弹性化 */
 @media (max-width: 640px) {
   .chat {
-    padding: 10px 10px 0;
+    padding: var(--unit-10) var(--unit-10) 0;
   }
   .chat-bar {
-    gap: 4px;
+    gap: var(--space-1);
   }
   .chat-bar button,
   .chat-more summary {
-    padding: 7px 8px;
+    padding: var(--space-2) var(--space-2);
   }
   .chat__top .chat__hint-desc {
     display: none;
   }
   .chat__composer {
     position: relative;
-    padding: 10px;
+    padding: var(--unit-10);
   }
   .chat__rail {
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px;
+    padding: var(--space-1);
   }
   .chat__mode {
     flex-shrink: 0;
@@ -1524,7 +1510,7 @@ onUnmounted(() => run.abort())
   }
   .chat__param-input {
     width: auto;
-    flex: 1 1 120px;
+    flex: 1 1 var(--field-short);
   }
   .chat__params label {
     flex: 1 1 auto;
@@ -1533,11 +1519,11 @@ onUnmounted(() => run.abort())
 /* 触屏：消息操作按钮触控目标抬升；参数输入 16px 防 iOS 聚焦缩放 */
 @media (pointer: coarse) {
   .msg__act {
-    min-height: 32px;
-    padding: 4px 10px;
+    min-height: var(--control-h-sm);
+    padding: var(--space-1) var(--unit-10);
   }
   .chat__param-input {
-    font-size: 16px;
+    font-size: var(--type-touch);
   }
 }
 

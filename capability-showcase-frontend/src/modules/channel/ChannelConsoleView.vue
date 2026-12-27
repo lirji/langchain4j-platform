@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { provideModuleDirectory } from '../_shared/moduleDirectory'
 import PagedList from '../_shared/PagedList.vue'
 /**
  * Channel Console —— 出站投递 + 回调桥工作台（module=channel）。
@@ -162,6 +163,7 @@ watch(
     discoveryBusy.value = false
   },
 )
+provideModuleDirectory()
 </script>
 
 <template>
@@ -192,11 +194,12 @@ watch(
 
   <!-- 工作台着陆：发现 / 出站 / 回调 / 入站 -->
   <div v-else class="ch">
-    <ModuleHeader :module-id="moduleId" />
+    <ModuleHeader :module-id="moduleId" task-title="渠道管理" />
 
     <WorkbenchSection
       v-if="discoveryCap"
       title="能力发现"
+      :outcome="!discoveryBusy && (discoveryError || discoveryRaw || discovered)"
       subtitle="拉取并展示已配置的出站渠道（只读，无副作用）。"
     >
       <template #actions>
@@ -354,8 +357,8 @@ watch(
   background: var(--surface);
 }
 .ch__channel-dot {
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--success);
@@ -363,7 +366,7 @@ watch(
 .ch__channel-main {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--unit-2);
   min-width: 0;
 }
 .ch__channel-name {
@@ -376,7 +379,7 @@ watch(
   font-family: var(--font-mono);
 }
 .ch__fallback {
-  min-height: 180px;
+  min-height: var(--empty-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   background: var(--code-bg);

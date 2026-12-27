@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { vOptionList } from '../_shared/optionList'
+import { provideModuleDirectory } from '../_shared/moduleDirectory'
+import { useBreakpoint } from '../../composables/useBreakpoint'
+import TaskCard from '../_shared/TaskCard.vue'
+import { useTaskFocus } from '../_shared/taskFocus'
+const { isPhone } = useBreakpoint()
 import { beijingTime } from '../../utils/beijingTime'
 import PageHeading from "../_shared/PageHeading.vue"
 import Drawer from '../work/Drawer.vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, routeLocationKey } from 'vue-router'
 import {usePendingChanges,useConfirmation} from '../work/confirmation'
 const ask=useConfirmation()
 import { usePageSize } from '../work/preferences'
@@ -16,7 +21,7 @@ import { useRead } from '../work/read'
 import { refundReceipt } from './refund'
 import { validInbox, type Approval as InboxTask } from '../work/approvalInbox'
 import { useNoticeUpdates } from '../work/feed'
-import { computed, watch, nextTick, onMounted, onScopeDispose, reactive, ref } from 'vue'
+import { computed, inject, watch, nextTick, onMounted, onScopeDispose, reactive, ref } from 'vue'
 import { useAbortable } from '../../composables/useAbortable'
 import { useCatalogStore } from '../../stores/catalog'
 import { useSessionStore } from '../../stores/session'
@@ -53,6 +58,10 @@ const focusedCap = computed(() =>
 )
 
 // 各分区能力（catalog 为事实源；缺失则优雅跳过对应区块）。
+const route = inject(routeLocationKey, null)
+const workflowTask = computed(() => route?.query.view !== 'developer' &&
+  (props.capId === 'workflow.refund.start' || props.capId === 'workflow.instances.get'))
+const initialFlowId = computed(() => typeof route?.query.id === 'string' ? route.query.id : '')
 const startCap = computed(() => catalog.capabilityById('workflow.refund.start'))
 const tasksListCap = computed(() => catalog.capabilityById('workflow.tasks.list'))
 const claimCap = computed(() => catalog.capabilityById('workflow.tasks.claim'))
@@ -95,6 +104,15 @@ const keepList = ref(false)
 const resumePage = ref<number | null>(null)
 const refreshButton = ref<HTMLButtonElement>()
 const listPanel = ref<HTMLElement>()
+const focusTask = useTaskFocus(listPanel, isPhone)
+
+async function closePreview() {
+  const id = previewId.value
+  previewId.value = ''
+  await nextTick()
+  if (id && !previewId.value && !selectedTaskId.value) focusTask(id, 'summary')
+}
+
 async function backToInbox() {
   const previous = selectedTaskId.value
   keepList.value = true
@@ -107,9 +125,7 @@ async function backToInbox() {
     if (index >= 0) locate(index)
   }
   await nextTick()
-  const target = Array.from(listPanel.value?.querySelectorAll<HTMLButtonElement>('[data-review]') ?? [])
-    .find(button => button.dataset.review === previous)
-  ;(target ?? listPanel.value)?.focus()
+  if (!previous || !focusTask(previous)) listPanel.value?.focus()
 }
 const detailPanel = ref<HTMLElement>()
 const available = computed(() => inboxTasks.value.filter(t => !t.assignee).length)
@@ -528,6 +544,7 @@ const approveScopeHint = computed(() => {
   const scopes = tasksListCap.value?.requiredScopes ?? []
   return scopes.length ? scopes.join(' / ') : 'approve'
 })
+if (!props.inboxOnly) provideModuleDirectory()
 </script>
 
 <template>
@@ -539,7 +556,7 @@ const approveScopeHint = computed(() => {
   />
 
   <!-- 深链：单能力聚焦（沿用通用运行器，含 gate/curl/危险确认） -->
-  <CapabilityRunner v-else-if="capId && focusedCap" :key="focusedCap.id" :cap="focusedCap" @result="onRunnerResult" />
+  <CapabilityRunner v-else-if="capId && focusedCap" :key="focusedCap.id" :cap="focusedCap" :workflow-task="workflowTask" :initial-flow-id="initialFlowId" :settled-refund-id="settledRefundId" @result="onRunnerResult" />
 
   <EmptyState
     v-else-if="capId && !focusedCap"
@@ -550,7 +567,7 @@ const approveScopeHint = computed(() => {
 
   <!-- 工作台着陆：发起 → 待办工作台(主从) → 实例 → 危险区 -->
   <div v-else class="wf" :class="{ 'wf--inbox': inboxOnly }">
-    <ModuleHeader v-if="!inboxOnly" :module-id="moduleId" />
+    <ModuleHeader v-if="!inboxOnly" :module-id="moduleId" task-title="工作流" />
     <PageHeading v-else icon="review" title="审批待办" hint="核对申请内容和认领人，再决定如何处理。">
       <RouterLink to="/work/history">流程记录</RouterLink>
       <RouterLink to="/work/access">查看我的权限</RouterLink>
@@ -622,6 +639,7 @@ const approveScopeHint = computed(() => {
     <!-- ② 待办清单（主从工作台：左列表 / 右详情+审批动作） -->
     <WorkbenchSection
       v-if="tasksListCap"
+      :outcome="!busyKey && (actionError || actionNote || (inboxLoaded && inboxTasks))"
       :title="inboxOnly ? '待处理申请' : '② 待办清单'"
       subtitle="认领用于分工，其他有审批权限的成员仍可处理。"
     >
@@ -663,14 +681,30 @@ const approveScopeHint = computed(() => {
             <span role="status" v-if="search || unclaimed || draftOnly">匹配 {{ visibleTasks.length }} 项</span>
             <button v-if="search || unclaimed || draftOnly" class="link" @click="clearFilters">清除筛选</button>
           </div>
-          <Drawer v-if="inboxOnly && preview" title="申请摘要" @close="previewId=''">
+          <Drawer v-if="inboxOnly && preview" title="申请摘要" @close="closePreview">
             <h3>{{ preview.name || '审批任务' }} · {{ preview.taskId }}</h3>
             <p>{{ preview.assignee || '待认领' }} · {{ preview.priority ? prioLabel(preview.priority) : '未标注优先级' }}</p>
             <p style="white-space: pre-wrap">{{ preview.summary || '暂无摘要' }}</p>
             <button class="btn" :disabled="!!busyKey" @click="selectTask(preview.taskId)">进入核对</button>
           </Drawer>
           <div v-if="inboxOnly && visibleTasks.length" class="scroll" tabindex="0" aria-label="租户审批列表">
-          <table class="actions">
+          <ul v-if="isPhone" class="task-cards" aria-label="审批事项">
+            <TaskCard v-for="t in taskPage" :key="t.taskId" :id="t.taskId"
+              :title="t.name || '审批任务'" :flow="t.instanceId || undefined">
+              <template #action>
+                <button class="btn btn--ghost" :data-review="t.taskId" :disabled="!!busyKey"
+                  :aria-label="'核对任务 ' + t.taskId" @click="selectTask(t.taskId)">核对</button>
+              </template>
+              <template #status>
+                <span :class="t.assignee ? 'muted' : 'state'">{{ t.assignee ? '已认领 · ' + t.assignee : '待认领' }}</span>
+                <span v-if="t.priority" class="wf__prio" :data-tone="prioTone(t.priority)">{{ prioLabel(t.priority) }}</span>
+                <span v-if="comments[t.taskId]?.trim()" class="state">意见待提交</span>
+              </template>
+              <button class="link wf__summary" :aria-label="'查看摘要 ' + t.taskId + (t.summary ? ' · ' + t.summary : '')"
+                @click="previewId = t.taskId">{{ t.summary || '查看摘要' }}</button>
+            </TaskCard>
+          </ul>
+          <table v-else class="actions">
             <thead><tr><th>事项</th><th>认领状态</th><th>认领人</th><th>优先级</th><th>申请摘要</th><th>任务 ID</th><th>流程 ID</th><th>操作</th></tr></thead>
             <tbody><tr v-for="t in taskPage" :key="t.taskId">
               <td data-label="事项">{{t.name || '审批任务'}} <span class="state" v-if="comments[t.taskId]?.trim()">意见待提交</span></td>
@@ -866,6 +900,12 @@ const approveScopeHint = computed(() => {
 </template>
 
 <style scoped>
+.task-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 .saved-opinions {
   margin-block: var(--space-3);
   padding: var(--space-3) var(--space-4);
@@ -925,7 +965,7 @@ const approveScopeHint = computed(() => {
 .wf__status {
   font-size: var(--fs-xs);
   font-weight: 700;
-  padding: 1px 7px;
+  padding: var(--unit-2) var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--primary);
   background: var(--primary-soft);
@@ -934,7 +974,7 @@ const approveScopeHint = computed(() => {
 .wf__dedupe {
   font-size: var(--fs-xs);
   font-weight: 700;
-  padding: 1px 7px;
+  padding: var(--unit-2) var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--warning);
   background: var(--warning-soft);
@@ -944,7 +984,7 @@ const approveScopeHint = computed(() => {
 .wf__prio {
   font-size: var(--fs-xs);
   font-weight: 700;
-  padding: 1px 7px;
+  padding: var(--unit-2) var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--neutral);
   background: var(--neutral-soft);
@@ -965,7 +1005,7 @@ const approveScopeHint = computed(() => {
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface-2);
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
 }
 .wf__id--block {
@@ -1007,7 +1047,7 @@ const approveScopeHint = computed(() => {
 .wf__comment {
   width: auto;
   flex: 1;
-  min-width: 160px;
+  min-width: var(--field-medium);
 }
 /* 手机档：放开定宽下限 */
 @media (max-width: 640px) {
@@ -1017,7 +1057,7 @@ const approveScopeHint = computed(() => {
   }
 }
 .wf__btn {
-  padding: 6px 12px;
+  padding: var(--unit-6) var(--space-3);
 }
 .wf__nokey {
   font-size: var(--fs-sm);
@@ -1025,15 +1065,15 @@ const approveScopeHint = computed(() => {
   margin-bottom: var(--space-3);
 }
 
-.wf--inbox :deep(.wb-sec__title) { font-size:clamp(24px,2vw,28px); }
+.wf--inbox :deep(.wb-sec__title) { font-size:clamp(var(--type-section),2vw,var(--fs-2xl)); }
 .work.inbox { padding:0; max-width:none; min-width:0; }
 .inbox .wf__master {
   background:var(--surface);
-  padding:clamp(14px,2vw,20px);
+  padding:clamp(var(--space-4),2vw,var(--unit-20));
   border:1px solid var(--border);
-  border-radius:12px;
+  border-radius:var(--radius-lg);
 }
-.inbox .wf__master input[type=search] { width:auto; flex:1 1 220px; min-width:0; }
+.inbox .wf__master input[type=search] { width:auto; flex:1 1 var(--field-long); min-width:0; }
 .inbox .wf__detail-card { background:var(--surface); box-shadow:none; }
 .inbox .review-filters label {
   display: inline-flex;
@@ -1075,8 +1115,8 @@ const approveScopeHint = computed(() => {
 }
 .inbox .wf__detail-card code { overflow-wrap:anywhere; }
 .inbox .wf__detail { position:static; }
-.inbox .wf__detail-head { margin-top: 16px; }
-.inbox .actions td:nth-child(5) { min-width:180px; }
+.inbox .wf__detail-head { margin-top: var(--space-4); }
+.inbox .actions td:nth-child(5) { min-width:var(--field-medium); }
 /* ── 主从工作台布局 ── */
 .wf__md {
   display: grid;
@@ -1097,7 +1137,7 @@ const approveScopeHint = computed(() => {
 }
 .wf__master .wf__row-actions { margin: 0 0 var(--space-3); }
 .wf__tasklist {
-  padding: 2px;
+  padding: var(--unit-2);
   margin: 0;
   max-height: 50vh;
   overflow: auto;
@@ -1110,7 +1150,7 @@ const approveScopeHint = computed(() => {
 .wf__task {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   width: 100%;
   text-align: left;
   padding: var(--space-3);
@@ -1176,7 +1216,7 @@ const approveScopeHint = computed(() => {
 }
 .wf__kv-row dt {
   flex-shrink: 0;
-  width: 3.5em;
+  width: var(--term-width);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
 }
@@ -1191,7 +1231,7 @@ const approveScopeHint = computed(() => {
   color: var(--text-muted);
 }
 .wf__comment-area {
-  margin-top: 6px;
+  margin-top: var(--unit-6);
   width: 100%;
   resize: vertical;
 }

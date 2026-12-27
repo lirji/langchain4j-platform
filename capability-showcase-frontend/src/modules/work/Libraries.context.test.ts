@@ -147,7 +147,8 @@ it.each([
   await flushPromises()
   await buttonByText(view, '运营与权限').trigger('click')
   const links = (name: string) => view.findAll('[data-to="/work/' + name + '"]').length
-  expect(links('review')).toBe(ingest ? 2 : 0)
+  expect(links('review')).toBe(ingest ? 1 : 0)
+  expect(view.get('nav[aria-label="知识库功能"]').findAll('[data-to="/work/review"]')).toHaveLength(ingest ? 1 : 0)
   expect(links('sources')).toBe(ingest ? 1 : 0)
   expect(links('quality')).toBe(ingest ? 1 : 0)
   expect(links('access')).toBeGreaterThan(0)

@@ -109,6 +109,7 @@ export function humanizeError(err: unknown, cap?: Capability, opts?: HumanizeOpt
         }`.trim()
       // 前向兼容：若后端未来把陈旧写升级为 412/428（FINAL_PLAN §9.2），与 409 version_conflict 同语义。
       case 412:
+        if (cap?.id === 'rag.documents.delete') return '文档已更新，本次未删除。请核对最新版本后再操作。'
         return server ?? '版本冲突（412）：资源已被他人修改，请刷新后重做。'
       case 428:
         return server ?? '缺少前置版本（428）：请携带当前版本重试。'

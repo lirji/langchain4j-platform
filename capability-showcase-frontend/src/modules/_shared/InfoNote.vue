@@ -32,14 +32,14 @@ defineProps<{ tone?: 'info' | 'warning' | 'danger' | 'neutral' | 'success' }>()
   left: 0;
   top: 0;
   bottom: 0;
-  width: 3px;
+  width: var(--space-1);
   background: currentColor;
   opacity: 0.55;
 }
 .note :deep(code) {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  padding: 1px 5px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
   color: var(--text);
   background: var(--surface-2);

@@ -30,28 +30,28 @@ onBeforeUnmount(() => panel.value?.close?.())
 .work.sheet {
   position: fixed;
   margin: 0 0 0 auto;
-  width: min(560px, 100%);
+  width: min(var(--drawer-max), 100%);
   max-width: 100%;
   height: 100dvh;
   max-height: 100dvh;
   overflow: auto;
   overscroll-behavior: contain;
   border: none;
-  padding: 0 22px 24px;
+  padding: 0 min(var(--space-5), var(--page-px)) var(--space-5);
   background: var(--surface);
   color: var(--text);
   box-shadow: -12px 0 48px #10244420;
 }
 .work.sheet.wide {
-  width: min(1040px, 100%);
+  width: min(var(--drawer-max-wide), 100%);
 }
 header {
   position: sticky;
   top: 0;
   background: var(--surface);
-  padding: 16px 0;
+  padding: var(--space-4) 0;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 18px;
+  margin-bottom: var(--unit-20);
   z-index: 3;
 }
 </style>

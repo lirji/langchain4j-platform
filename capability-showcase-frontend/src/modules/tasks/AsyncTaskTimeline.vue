@@ -182,16 +182,16 @@ function isTerminal(status: string): boolean {
 .tl__filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--unit-6);
   margin-bottom: var(--space-3);
 }
 .tl__filter {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
-  padding: 3px 10px;
+  padding: var(--space-1) var(--unit-10);
   color: var(--text-muted);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -213,7 +213,7 @@ function isTerminal(status: string): boolean {
 }
 .tl__filter-count {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-subtle);
 }
 .tl__filter[data-active='true'] {
@@ -248,17 +248,17 @@ function isTerminal(status: string): boolean {
   background: var(--stream-soft);
   border: 1px solid var(--stream-border);
   border-radius: var(--radius-sm);
-  padding: 0 6px;
+  padding: 0 var(--unit-6);
 }
 .tl__resume {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 0 6px;
-  max-width: 160px;
+  padding: 0 var(--unit-6);
+  max-width: var(--column-actions);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -280,7 +280,7 @@ function isTerminal(status: string): boolean {
 .tl__row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   margin-bottom: var(--space-3);
   flex-wrap: wrap;
 }
@@ -288,7 +288,7 @@ function isTerminal(status: string): boolean {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--text);
-  max-width: 240px;
+  max-width: var(--column-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -304,7 +304,7 @@ function isTerminal(status: string): boolean {
   color: var(--primary);
   background: var(--primary-soft);
   border-radius: var(--radius-sm);
-  padding: 0 6px;
+  padding: 0 var(--unit-6);
 }
 .tl__time {
   font-size: var(--fs-xs);
@@ -316,11 +316,11 @@ function isTerminal(status: string): boolean {
 }
 .tl__actions {
   display: flex;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .tl__btn {
   font-size: var(--fs-xs);
-  padding: 3px 8px;
+  padding: var(--space-1) var(--space-2);
   color: var(--text-muted);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -345,7 +345,7 @@ function isTerminal(status: string): boolean {
   position: relative;
   font-size: var(--fs-xs);
   font-weight: 700;
-  padding: 3px 10px;
+  padding: var(--space-1) var(--unit-10);
   border-radius: var(--radius-pill);
   color: var(--text-subtle);
   background: var(--surface);
@@ -379,7 +379,7 @@ function isTerminal(status: string): boolean {
 .tl__node[data-current='true']::after {
   content: '';
   position: absolute;
-  inset: -1px;
+  inset: calc(-1 * var(--hairline));
   border-radius: inherit;
   box-shadow: 0 0 0 2px var(--primary);
   opacity: 0;
@@ -398,8 +398,8 @@ function isTerminal(status: string): boolean {
 }
 .tl__conn {
   flex: 1;
-  height: 2px;
-  min-width: 24px;
+  height: var(--unit-2);
+  min-width: var(--space-5);
   background: var(--border);
 }
 /* 已连通：蓝→青渐变；仅在非终态时流动 */

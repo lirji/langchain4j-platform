@@ -81,48 +81,69 @@ const events = useRead((ctx) => {
   }
   return rows<Event>(root + '/events?' + params, ctx)
 }, false)
-const panels = ['调用概览', '调用记录', '智能体分析', '操作审计', '配额管理']
-const panel = ref(allowed ? '调用概览' : '配额管理')
-const visitedQuota = ref(!allowed)
-function openPanel(name: string) {
-  if (panel.value === name) return
-  panel.value = name
-  if (name === '调用记录' || name === '操作审计') selectMode(name, false)
-  if ((route?.hash && name !== '配额管理') || route?.query.model)
-    void router?.replace({ query: { ...route.query, model: undefined }, hash: '' })
+const panels = ['调用概览', '调用记录', '智能体分析', '操作审计', '配额管理'] as const
+type Panel = typeof panels[number]
+const panelNames: Record<Panel, string> = {
+  调用概览: 'overview', 调用记录: 'logs', 智能体分析: 'agents', 操作审计: 'audit', 配额管理: 'quota',
 }
-watch(
-  () => route?.hash,
-  async (hash) => {
-    if (hash !== '#department' && hash !== '#quota') return
-    panel.value = '配额管理'
-    await nextTick()
-    const target = document.getElementById(hash.slice(1))
-    target?.focus()
-    target?.scrollIntoView?.({ block: 'start' })
-  },
-  { immediate: true },
-)
+const panel = ref<Panel>(allowed ? '调用概览' : '配额管理')
+const visitedQuota = ref(!allowed)
 const logPanel = ref<HTMLElement>()
 const windowDays = ref(1)
 const cutoff = ref(0)
+
+function navigate(name: Panel, days?: number, model = '') {
+  if (!route || !router) return applyPanel(name, days, model)
+  const query = {
+    ...route.query,
+    panel: name === '调用概览' ? undefined : panelNames[name],
+    failures: days ? 'true' : undefined,
+    model: days && model ? model : undefined,
+    days: days ? String(days) : undefined,
+  }
+  const target = { query, hash: '' }
+  // 退出通知中的配额锚点后，后退仍应回到通知。报表下钻则保留原视图。
+  if (route.hash === '#department' || route.hash === '#quota') void router.replace(target)
+  else void router.push(target)
+}
+function openPanel(name: Panel) {
+  if (panel.value !== name) void navigate(name)
+}
+function selectMode(tab: string) {
+  void navigate('调用记录', tab === '模型失败' ? windowDays.value : undefined)
+}
+function showFailures(days: number, model = '') {
+  void navigate('调用记录', days, model)
+}
+async function applyPanel(name: Panel, days?: number, model = '', hash = '') {
+  const focusLog = !!days && (panel.value !== name || (selectedModel.value && !model))
+  panel.value = name
+  selectedModel.value = days ? model : ''
+  windowDays.value = days ?? 1
+  mode.value = days ? '模型失败' : name
+  if (name === '调用记录' || name === '操作审计') turn(0)
+  else events.reset()
+  await nextTick()
+  const target = hash ? document.getElementById(hash.slice(1)) : focusLog ? logPanel.value : null
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView?.({ block: 'start' })
+}
 watch(
-  () => route?.query.model,
-  (m) => {
-    if (allowed && typeof m === 'string' && m && m.length <= 256 && !route?.hash) void showFailures(1, m)
+  () => route?.fullPath,
+  () => {
+    if (!route) return
+    const { hash, query } = route
+    const anchor = hash === '#department' || hash === '#quota' ? hash : ''
+    if (!allowed || anchor) return applyPanel('配额管理', undefined, '', anchor)
+    // 兼容接入检查页只有 model 的旧地址。仅接受服务支持的时间窗和已登记视图。
+    const model = typeof query.model === 'string' && query.model.length <= 256 ? query.model : ''
+    const failures = query.failures === 'true' || (!!model && query.failures == null)
+    const name = panels.find(p => panelNames[p] === query.panel) ?? (failures ? '调用记录' : '调用概览')
+    const days = query.days === '7' || query.days === '30' ? Number(query.days) : 1
+    return applyPanel(name, name === '调用记录' && failures ? days : undefined, model)
   },
   { immediate: true },
 )
-async function showFailures(days: number, model = '') {
-  selectedModel.value = model
-  panel.value = '调用记录'
-  windowDays.value = days
-  mode.value = '模型失败'
-  turn(0)
-  await nextTick()
-  logPanel.value?.focus()
-  logPanel.value?.scrollIntoView?.({ block: 'start' })
-}
 const quota = useRead(
   async (ctx) => {
     const target = selectedUser.value
@@ -262,13 +283,6 @@ async function update(isTenant: boolean) {
     saving.value = false
   }
 }
-function selectMode(tab: string, clearLink = true) {
-  selectedModel.value = ''
-  if (clearLink && route?.query.model)
-    void router?.replace({ query: { ...route.query, model: undefined } })
-  mode.value = tab
-  turn(0)
-}
 function turn(n: number) {
   if (!n) cutoff.value = Date.now() - windowDays.value * 86400000
   offset.value = n
@@ -313,7 +327,7 @@ function turn(n: number) {
             <div class="log-range">
               <label>
                 失败范围
-                <select v-model.number="windowDays" @change="turn(0)">
+                <select :value="windowDays" @change="showFailures(Number(($event.target as HTMLSelectElement).value), selectedModel)">
                   <option :value="1">近 24 小时</option>
                   <option :value="7">近 7 天</option>
                   <option :value="30">近 30 天</option>

@@ -41,10 +41,10 @@ defineEmits<{ action: [] }>()
   padding: var(--space-8) var(--space-4);
   text-align: center;
   color: var(--text-muted);
-  min-height: 200px;
+  min-height: var(--empty-min);
 }
 .empty__icon {
-  font-size: 32px;
+  font-size: var(--type-display);
   opacity: 0.6;
 }
 /* 空态图标：轻柔浮动 */
@@ -89,8 +89,8 @@ defineEmits<{ action: [] }>()
 }
 /* 渐变环 spinner：conic-gradient + mask 挖空 + 柔光 */
 .empty__spinner {
-  width: 30px;
-  height: 30px;
+  width: var(--space-6);
+  height: var(--space-6);
   border-radius: 50%;
   background: conic-gradient(from 90deg, transparent 0%, var(--primary) 100%);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));

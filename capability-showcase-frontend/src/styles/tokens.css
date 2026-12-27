@@ -40,9 +40,9 @@
 
   --header-h: 56px;
   --header-options-w: 240px;
-  --credential-panel-w: 320px;
+  --credential-panel-w: var(--popover-max);
   --shortcuts-w: 440px;
-  --confirmation-w: 440px;
+  --confirmation-w: var(--dialog-max);
   /* 方案③ 侧栏宽度：280px（较旧 288 收窄 8，容纳「中文名 + 英文副名 + 计数 + caret」双行模块行）。 */
   --sidenav-w: 280px;
 
@@ -407,6 +407,59 @@
   --landscape: #f5fff9;
   --mist: #a9eada;
   --sun: #ffcf82;
+}
+
+/* 项目尺寸依据现有内容和控件契约选取。布局断点、颜色与主题无关。 */
+:root {
+  --hairline: 1px;
+  --radius-xs: 2px;
+  --type-section: 24px;
+  --type-inline-code: 0.92em;
+  --sidenav-work: 228px;
+  --card-min-phone: 260px;
+  --drawer-max: 560px;
+  --drawer-max-wide: 1040px;
+  --dialog-max: 440px;
+  --palette-max: 640px;
+  --popover-max: 320px;
+  --panel-max: 360px;
+  --form-max-wide: 760px;
+
+  --field-short: 120px;
+  --field-medium: 176px;
+  --field-long: 220px;
+  --field-label: 104px;
+  --field-label-wide: 120px;
+  --field-lines: 84px;
+  --column-compact: 68px;
+  --column-min: 88px;
+  --column-actions: 152px;
+  --column-text: 240px;
+  --column-wide: 360px;
+  --table-wide: 640px;
+  --stat-min: 144px;
+  --stat-min-compact: 108px;
+  --label-short: 80px;
+  --term-width: 3.5em;
+
+  --empty-min: 200px;
+  --result-min: 320px;
+  --preview-max: 200px;
+  --scroll-short: 240px;
+  --scroll-medium: 320px;
+  --scroll-tall: 420px;
+  --work-gap: var(--space-2);
+  --work-group-gap: var(--space-3);
+}
+
+/* 密度只改变业务信息的间距，图标和触控尺寸沿用全局序列。 */
+.app-shell[data-density='compact'] {
+  --work-gap: var(--space-1);
+  --work-group-gap: var(--space-2);
+}
+.app-shell[data-density='roomy'] {
+  --work-gap: var(--space-3);
+  --work-group-gap: var(--unit-20);
 }
 
 /* 岚序主题。保留既有控件 API 和紧凑密度。 */

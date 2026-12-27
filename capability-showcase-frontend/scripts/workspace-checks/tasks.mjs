@@ -25,7 +25,7 @@ async function checkRow(link, width) {
   const row = await link.evaluate(el => {
     const wrapper = el.closest('.scroll')
     const cell = el.closest('td')
-    const tr = cell.parentElement
+    const tr = el.closest('tr, .task-card')
     const style = getComputedStyle(el)
     const record = tr.getBoundingClientRect()
     const frame = document.querySelector('#main-content').getBoundingClientRect()
@@ -35,15 +35,15 @@ async function checkRow(link, width) {
     return {
       recordVisible: record.height > frame.height ||
         (record.top >= frame.top - 1 && record.bottom <= frame.bottom + 1),
-      position: getComputedStyle(cell).position,
+      position: cell ? getComputedStyle(cell).position : 'card',
       space: wrapper.getBoundingClientRect().right - bounds.right - ring,
       width: Math.min(bounds.width, label.offsetWidth),
       height: Math.min(bounds.height, label.offsetHeight),
       overflow: wrapper.scrollWidth - wrapper.clientWidth,
-      colors: new Set([...tr.cells].map(td => getComputedStyle(td).backgroundColor)).size,
+      colors: cell ? new Set([...tr.cells].map(td => getComputedStyle(td).backgroundColor)).size : 1,
     }
   })
-  assert.equal(row.position, width <= 640 ? 'static' : 'sticky')
+  assert.equal(row.position, width <= 640 ? 'card' : 'sticky')
   assert(row.space >= -0.5, '操作焦点环被列表裁切 ' + width)
   assert(row.recordVisible, '返回时操作可见但整条任务未展示 ' + width)
   assert.equal(row.colors, 1, '同一记录底色分裂 ' + width)
@@ -106,6 +106,64 @@ async function checkTabs(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   assert(stats.changes >= paths.length, '应观察到主工作区的实际切换')
   assert.deepEqual([stats.pages, stats.overlap], [1, 0], '切页期间只能显示一个业务视图且不覆盖标签栏')
+}
+
+async function verifyRecordSwitch(page, open, engine) {
+  async function resize(width, locator) {
+    await page.setViewportSize({width, height: 600})
+    await locator.waitFor()
+  }
+  const action = page.locator('[data-task="review-6"]')
+  await page.setViewportSize({width: 640, height: 600})
+  await open('tasks?status=active&q=review&id=review-6')
+  await page.locator('.task-card [data-task="review-6"]').waitFor({state: 'attached'})
+  await page.getByRole('dialog', {name: '任务详情'}).getByText('取消任务', {exact:true}).waitFor()
+  await page.keyboard.press('Escape')
+  await visibleFocus(action, '从任务详情回到卡片')
+  await resize(641, page.locator('tr [data-task="review-6"]'))
+  await visibleFocus(action, '卡片换为表格时跟随原任务')
+  const pick = page.getByLabel('选择任务 review-6', {exact:true})
+  await pick.press('Space')
+  assert(await pick.isChecked())
+  await resize(640, page.locator('.task-card [data-task="review-6"]'))
+  await visibleFocus(pick, '表格换为卡片时保持勾选焦点')
+  assert(await pick.isChecked())
+  const info = page.locator('.task-card').filter({has: action}).locator('summary')
+  await info.press('Enter')
+  await page.locator('.task-card__facts:visible').getByText(/任务 ID review-6/).waitFor()
+  await page.waitForFunction(() => {
+    const details = document.querySelector('.task-card details[open]')
+    const main = document.querySelector('#main-content').getBoundingClientRect()
+    const rect = details?.getBoundingClientRect()
+    return rect && rect.top >= main.top - 1 && rect.bottom <= main.bottom + 1
+  })
+  if (process.env.REPORT_SHOTS)
+    await page.screenshot({path: process.env.REPORT_SHOTS + '/tasks-' + engine + '-expanded.png'})
+  await resize(641, page.locator('tr [data-task="review-6"]'))
+  await visibleFocus(action, '桌面无折叠入口时回到原对象详情')
+  const search = page.getByLabel('搜索任务 ID 或类型')
+  await search.focus()
+  await resize(320, page.locator('.task-card [data-task="review-6"]'))
+  assert(await search.evaluate(el => el === document.activeElement), '不能把焦点从搜索框抢走')
+
+  await open('approvals?id=T-2')
+  const back = page.getByRole('button', {name: '← 返回待办列表', exact: true})
+  await back.click()
+  const review = page.locator('[data-review="T-2"]')
+  await visibleFocus(review, '返回原审批卡片')
+  await resize(641, page.locator('tr [data-review="T-2"]'))
+  await visibleFocus(review, '审批卡片换为表格时保持核对入口')
+  const summary = page.getByRole('button', {name: /^查看摘要 T-2/})
+  await summary.focus()
+  await resize(390, page.locator('.task-card [data-review="T-2"]'))
+  await visibleFocus(summary, '审批表格换为卡片时保持摘要入口')
+  await page.keyboard.press('Enter')
+  await page.locator('dialog.sheet[open]').waitFor()
+  await resize(800, page.locator('tr [data-review="T-2"]'))
+  assert(await page.locator('dialog.sheet[open]').evaluate(el => el.contains(document.activeElement)))
+  await page.keyboard.press('Escape')
+  await page.locator('dialog.sheet[open]').waitFor({state:'hidden'})
+  await visibleFocus(summary, '切换布局后关闭摘要仍回到同一任务')
 }
 
 export async function verifyTaskActions(page, open, engine) {
@@ -217,6 +275,7 @@ export async function verifyTaskActions(page, open, engine) {
     assert.deepEqual(calls, [7, 5, 2, 3].map(id => ['DELETE', 'review-' + id]))
     await checkTabs(page)
     await shot('tabs')
+    await verifyRecordSwitch(page, open, engine)
   } finally {
     release()
     await page.unroute(routePattern, handler)

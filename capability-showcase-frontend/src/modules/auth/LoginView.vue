@@ -8,7 +8,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { useCatalogStore } from '../../stores/catalog'
 import { ApiError, humanizeError } from '../../api/errors'
-import { sanitizeInternalPath } from '../../auth/redirect'
+import { authLink, sanitizeInternalPath } from '../../auth/redirect'
 import { validateTenantSelection } from '../../auth/tenantSelection'
 import { AUTH_MODE, CASDOOR_TENANTS, DEMO_LOGIN_ENABLED, OIDC_ENABLED } from '../../config'
 import { resolvePortalLaunch } from './portalLaunch'
@@ -305,7 +305,7 @@ async function demoLogin(u: string): Promise<void> {
           </template>
 
           <p v-if="showLegacyForm && showRegister" class="lp-reg">
-            还没有账号？<RouterLink class="lp-reg-link" :to="{ name: 'register' }">去注册</RouterLink>
+            还没有账号？<RouterLink class="lp-reg-link" :to="authLink('register', route.query.redirect)">去注册</RouterLink>
           </p>
         </section>
       </div>
@@ -343,14 +343,14 @@ async function demoLogin(u: string): Promise<void> {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  padding: 32px 20px;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--unit-20);
 }
 .lp-card {
   display: flex;
   width: 100%;
-  max-width: 920px;
-  border-radius: 22px;
+  max-width: var(--login-wide);
+  border-radius: var(--radius-lg);
   overflow: hidden;
   background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(22px) saturate(165%);
@@ -371,51 +371,51 @@ async function demoLogin(u: string): Promise<void> {
 .lp-form {
   flex: 1;
   min-width: 0;
-  padding: 44px 44px 34px;
+  padding: var(--space-8) var(--space-8) var(--unit-36);
   display: flex;
   flex-direction: column;
 }
-.lp-compact-head { display: none; text-align: center; margin-bottom: 22px; }
-.lp-title { font-size: 22px; font-weight: 700; color: var(--lp-ink); }
-.lp-subtitle { font-size: 13px; color: var(--lp-muted); margin-top: 4px; }
+.lp-compact-head { display: none; text-align: center; margin-bottom: var(--space-5); }
+.lp-title { font-size: var(--fs-xl); font-weight: 700; color: var(--lp-ink); }
+.lp-subtitle { font-size: var(--fs-sm); color: var(--lp-muted); margin-top: var(--space-1); }
 
 .lp-error {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-  padding: 10px 12px;
-  font-size: 13px;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding: var(--unit-10) var(--space-3);
+  font-size: var(--fs-sm);
   color: #b42318;
   background: #fef3f2;
   border: 1px solid #fecdca;
-  border-radius: 11px;
+  border-radius: var(--radius);
 }
 
-.lp-fields { margin-top: 20px; display: flex; flex-direction: column; gap: 15px; }
-.lp-field { display: flex; flex-direction: column; gap: 6px; }
-.lp-label { font-size: 12.5px; font-weight: 600; color: var(--lp-muted); }
+.lp-fields { margin-top: var(--unit-20); display: flex; flex-direction: column; gap: var(--space-4); }
+.lp-field { display: flex; flex-direction: column; gap: var(--unit-6); }
+.lp-label { font-size: var(--fs-xs); font-weight: 600; color: var(--lp-muted); }
 .lp-input-wrap { position: relative; display: flex; align-items: center; }
 .lp-input-ico {
   position: absolute;
-  left: 12px;
-  font-size: 14px;
+  left: var(--space-3);
+  font-size: var(--fs-base);
   opacity: 0.6;
   pointer-events: none;
 }
 .lp-input {
   width: 100%;
-  height: 46px;
-  padding: 0 14px 0 38px;
-  font-size: 14px;
+  height: var(--space-8);
+  padding: 0 var(--space-4) 0 var(--unit-40);
+  font-size: var(--fs-base);
   color: var(--lp-ink);
   background: rgba(255, 255, 255, 0.62);
   border: 1px solid rgba(45, 108, 223, 0.16);
-  border-radius: 11px;
+  border-radius: var(--radius);
   transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
 .lp-input::placeholder { color: var(--lp-subtle); }
-.lp-input--pw { padding-right: 44px; }
+.lp-input--pw { padding-right: var(--nav-touch-min); }
 .lp-input:hover { border-color: rgba(45, 108, 223, 0.45); background: rgba(255, 255, 255, 0.85); }
 .lp-input:focus {
   outline: none;
@@ -426,36 +426,36 @@ async function demoLogin(u: string): Promise<void> {
 .lp-tenant-help {
   margin: var(--space-2) 0 0;
   color: var(--lp-muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.5;
 }
 .login__pw-toggle {
   position: absolute;
-  right: 8px;
-  padding: 4px 8px;
+  right: var(--space-2);
+  padding: var(--space-1) var(--space-2);
   background: transparent;
   border: none;
   cursor: pointer;
-  font-size: 15px;
+  font-size: var(--fs-md);
   line-height: 1;
   opacity: 0.75;
 }
 .login__pw-toggle:hover { opacity: 1; }
 
 .lp-btn {
-  height: 46px;
-  margin-top: 4px;
+  height: var(--space-8);
+  margin-top: var(--space-1);
   border: none;
-  border-radius: 11px;
+  border-radius: var(--radius);
   color: #fff;
-  font-size: 15px;
+  font-size: var(--fs-md);
   font-weight: 600;
   letter-spacing: 2px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-2);
   background-image: linear-gradient(120deg, #2d6cdf 0%, #4f6ff0 46%, #21a9e0 100%);
   background-size: 170% 170%;
   background-position: 0% 50%;
@@ -470,9 +470,9 @@ async function demoLogin(u: string): Promise<void> {
 .lp-btn:not(:disabled):active { transform: translateY(0); }
 .lp-btn:disabled { cursor: not-allowed; opacity: 0.75; }
 /* Casdoor 登录按钮：紧随副标题，留出间距（复用 .lp-btn 渐变样式）。 */
-.lp-btn--casdoor { margin-top: 20px; }
+.lp-btn--casdoor { margin-top: var(--unit-20); }
 .lp-spin {
-  width: 15px; height: 15px;
+  width: var(--space-4); height: var(--space-4);
   border: 2px solid rgba(255, 255, 255, 0.45);
   border-top-color: #fff;
   border-radius: 50%;
@@ -483,27 +483,27 @@ async function demoLogin(u: string): Promise<void> {
 .lp-divider {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 20px 0;
+  gap: var(--space-3);
+  margin: var(--unit-20) 0;
   color: var(--lp-subtle);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .lp-divider::before,
 .lp-divider::after {
   content: '';
   flex: 1;
-  height: 1px;
+  height: var(--hairline);
   background: var(--lp-line);
 }
 
-.lp-demos { display: flex; flex-direction: column; gap: 9px; }
+.lp-demos { display: flex; flex-direction: column; gap: var(--unit-10); }
 .lp-demo {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 9px 12px;
+  gap: var(--space-3);
+  padding: var(--unit-10) var(--space-3);
   border: 1px solid rgba(45, 108, 223, 0.13);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: rgba(255, 255, 255, 0.5);
   cursor: pointer;
   text-align: left;
@@ -518,32 +518,32 @@ async function demoLogin(u: string): Promise<void> {
 .lp-demo:not(:disabled):hover .lp-arrow { transform: translateX(3px); color: var(--lp-primary); }
 .lp-demo:disabled { cursor: not-allowed; }
 .lp-avatar {
-  width: 34px; height: 34px; border-radius: 50%;
+  width: var(--unit-36); height: var(--unit-36); border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: 16px; color: #fff; flex: 0 0 auto;
+  font-size: var(--type-touch); color: #fff; flex: 0 0 auto;
   box-shadow: 0 2px 6px rgba(26, 54, 110, 0.2);
 }
-.lp-demo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.lp-demo-name { font-size: 14px; font-weight: 600; color: var(--lp-ink); display: flex; align-items: center; gap: 7px; }
-.lp-tag { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
-.lp-demo-desc { font-size: 12px; color: var(--lp-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lp-arrow { color: var(--lp-subtle); font-size: 18px; flex: 0 0 auto; transition: transform 0.18s ease, color 0.18s ease; }
+.lp-demo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--unit-2); }
+.lp-demo-name { font-size: var(--fs-base); font-weight: 600; color: var(--lp-ink); display: flex; align-items: center; gap: var(--space-2); }
+.lp-tag { font-size: var(--fs-xs); font-weight: 600; padding: var(--unit-2) var(--space-2); border-radius: var(--radius-pill); }
+.lp-demo-desc { font-size: var(--fs-xs); color: var(--lp-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-arrow { color: var(--lp-subtle); font-size: var(--fs-lg); flex: 0 0 auto; transition: transform 0.18s ease, color 0.18s ease; }
 
-.lp-foot-note { font-size: 12px; color: var(--lp-subtle); margin-top: 14px; }
-.lp-reg { font-size: 13px; color: var(--lp-muted); margin-top: 16px; text-align: center; }
+.lp-foot-note { font-size: var(--fs-xs); color: var(--lp-subtle); margin-top: var(--space-4); }
+.lp-reg { font-size: var(--fs-sm); color: var(--lp-muted); margin-top: var(--space-4); text-align: center; }
 .lp-reg-link { color: var(--lp-primary); font-weight: 600; }
 .lp-reg-link:hover { text-decoration: underline; }
-.lp-foot { font-size: 12px; color: rgba(30, 50, 90, 0.5); }
+.lp-foot { font-size: var(--fs-xs); color: rgba(30, 50, 90, 0.5); }
 
 /* 窄屏：收起品牌区，表单卡片自带紧凑品牌头（canonical 1023，与主控制台抽屉断点对齐） */
 @media (max-width: 1023px) {
-  .lp-form { padding: 30px 22px 26px; }
+  .lp-form { padding: var(--space-6) var(--space-5) var(--unit-28); }
   /* 演示账号描述改可换行，避免窄屏截断 */
   .lp-demo-desc { white-space: normal; }
 }
 /* 触屏 16px 防 iOS 聚焦缩放 */
 @media (pointer: coarse) {
-  .lp-input { font-size: 16px; }
+  .lp-input { font-size: var(--type-touch); }
 }
 
 @media (prefers-reduced-motion: reduce) {

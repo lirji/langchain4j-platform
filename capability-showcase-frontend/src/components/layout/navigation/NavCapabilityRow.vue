@@ -34,8 +34,8 @@ const meta = computed(() => STATE_META[props.cap.state])
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
+  gap: var(--space-2);
+  padding: var(--unit-6) var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
   text-decoration: none;
@@ -66,11 +66,11 @@ const meta = computed(() => STATE_META[props.cap.state])
 .cap--active::before {
   content: '';
   position: absolute;
-  left: -13px;
+  left: calc(-1 * var(--space-3));
   top: 50%;
   transform: translateY(-50%);
-  width: 3px;
-  height: 17px;
+  width: var(--space-1);
+  height: var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--g);
 }
@@ -85,8 +85,8 @@ const meta = computed(() => STATE_META[props.cap.state])
 /* 五态状态点：颜色 + 形状双编码（不单靠颜色）。 */
 .cap__dot {
   flex: 0 0 auto;
-  width: 9px;
-  height: 9px;
+  width: var(--unit-10);
+  height: var(--unit-10);
   border-radius: 50%;
   background: var(--neutral);
 }
@@ -102,26 +102,26 @@ const meta = computed(() => STATE_META[props.cap.state])
   box-shadow: inset 0 0 0 1.6px var(--neutral);
 }
 .cap__dot[data-state='scope-required'] {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-xs);
   transform: rotate(45deg);
   background: var(--warning);
 }
 .cap__dot[data-state='display-only'] {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-xs);
   background: var(--danger);
 }
 
 /* 屏读补充：状态文字（视觉隐藏）。 */
 .cap__sr {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  width: var(--hairline);
+  height: var(--hairline);
   padding: 0;
-  margin: -1px;
+  margin: calc(-1 * var(--hairline));
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;

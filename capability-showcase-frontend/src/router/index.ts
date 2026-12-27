@@ -8,7 +8,7 @@ import {
 import LoginView from '../modules/auth/LoginView.vue'
 import { REQUIRE_LOGIN, CASDOOR_REDIRECT_PATH } from '../config'
 import { useAuthStore } from '../stores/auth'
-import { sanitizeInternalPath } from '../auth/redirect'
+import { authLink, sanitizeInternalPath } from '../auth/redirect'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -23,12 +23,12 @@ declare module 'vue-router' {
 const ModuleHost = () => import('../modules/ModuleHost.vue')
 const routes: RouteRecordRaw[] = [
   { path: "/memories", name: "memories", component: () => import("../modules/chat/MemoryCenter.vue") },
-  { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
+  { path: '/login', name: 'login', component: LoginView, meta: { public: true, title: '登录' } },
   {
     path: '/register',
     name: 'register',
     component: () => import('../modules/auth/RegisterView.vue'),
-    meta: { public: true, bypassCatalog: true },
+    meta: { public: true, bypassCatalog: true, title: '注册' },
   },
   {
     // Casdoor OIDC 顶层重定向回调（阶段④）。路径取自 CASDOOR_REDIRECT_PATH（与 oidc.ts 的 redirect_uri
@@ -37,7 +37,7 @@ const routes: RouteRecordRaw[] = [
     path: `/${CASDOOR_REDIRECT_PATH}`,
     name: 'callback',
     component: () => import('../modules/auth/CallbackView.vue'),
-    meta: { public: true, bypassCatalog: true },
+    meta: { public: true, bypassCatalog: true, title: '登录回调' },
   },
   { path: '/', name: 'overview', component: () => import('../modules/work/Home.vue') },
   { path: '/developer', name: 'developer', component: () => import('../modules/OverviewView.vue'), meta: { title: '开发者中心' } },
@@ -106,7 +106,7 @@ export interface RouteAccessContext {
 /**
  * 组合守卫裁决（纯函数，便于单测）：先跑登录层（复用 resolveAuthNavigation，保留 redirect 清洗），
  * 再叠加 register 门禁。
- * - /register：已登录→'/'；registrationEnabled!==true（关闭或未探测）→回 /login（fail-closed）。
+ * - /register：已登录→原深链或首页；registrationEnabled!==true（关闭或未探测）→回 /login（fail-closed）。
  */
 export function resolveRouteAccess(
   to: Pick<RouteLocationNormalized, 'name' | 'fullPath' | 'meta' | 'query'>,
@@ -116,8 +116,9 @@ export function resolveRouteAccess(
   if (authDecision !== true) return authDecision
 
   if (to.name === 'register') {
-    if (ctx.isAuthenticated) return { path: '/' }
-    if (ctx.registrationEnabled !== true) return { name: 'login' }
+    const redirect = sanitizeRedirect(to.query.redirect)
+    if (ctx.isAuthenticated) return redirect ?? { path: '/' }
+    if (ctx.registrationEnabled !== true) return authLink('login', redirect)
     return true
   }
   return true

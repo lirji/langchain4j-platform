@@ -64,9 +64,9 @@ const emit = defineEmits<{
 .grp__head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
-  padding: 6px 8px 4px;
+  padding: var(--unit-6) var(--space-2) var(--space-1);
   background: transparent;
   border: none;
   border-radius: var(--radius-sm);
@@ -77,8 +77,8 @@ const emit = defineEmits<{
   background: var(--surface-2);
 }
 .grp__bar {
-  width: 3px;
-  height: 13px;
+  width: var(--space-1);
+  height: var(--space-3);
   flex: 0 0 auto;
   border-radius: var(--radius-pill);
   background: var(--g);
@@ -113,7 +113,7 @@ const emit = defineEmits<{
 }
 .grp__mods {
   list-style: none;
-  margin: 4px 0 0;
+  margin: var(--space-1) 0 0;
   padding: 0;
 }
 </style>

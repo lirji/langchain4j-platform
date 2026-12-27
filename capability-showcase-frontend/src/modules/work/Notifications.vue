@@ -108,7 +108,22 @@ onMounted(() => {
   memo.id = ''
   void restorePosition()
 })
-watch(data, () => void restorePosition())
+watch(data, async (current, previous) => {
+  // DOM 更新前记录仍在操作的通知，跨页重排后只恢复原对象，用户已移走焦点则不抢回。
+  const active = document.activeElement
+  const item = list.value?.contains(active) && active?.closest('article')
+  const id = item && item.querySelector<HTMLElement>('[data-notice]')?.dataset.notice
+  if (!current || !previous || current.items === previous.items || !id || returnId) return restorePosition()
+  const index = visible.value.findIndex(row => row.id === id)
+  if (index >= 0) changePage(Math.floor(index / listSize.value) + 1)
+  else await restorePosition()
+  await nextTick()
+  if (data.value !== current || !list.value || (document.activeElement !== document.body && document.activeElement !== active)) return
+  const link = Array.from(list.value.querySelectorAll<HTMLElement>('[data-notice]')).find(el => el.dataset.notice === id)
+  const button = link?.closest('article')?.querySelector('button')
+  const target = (active?.tagName === 'BUTTON' && button) || link || search.value
+  if (target && document.activeElement !== target) target.focus()
+})
 async function refresh() {
   await load()
   await nextTick()
@@ -168,7 +183,7 @@ async function markOne(id: string, index: number, event: Event) {
         </label>
         <button
           class="link batch"
-          :disabled="!readKnown || saving || !pageUnread.length"
+          :disabled="busy || !readKnown || saving || !pageUnread.length"
           @click="mark(pageUnread.map((v) => v.id))"
         >
           {{
@@ -178,6 +193,7 @@ async function markOne(id: string, index: number, event: Event) {
       </div>
       <div class="line">
         <small role="status" v-if="data && !data.unavailable">
+          <template v-if="busy">正在更新，暂时显示上次结果 · </template>
           匹配 {{ visible.length }} 条
           <template v-if="readKnown"> · 本页未读 {{ pageUnread.length }} 条 · 标为已读后，待办仍需处理</template>
         </small>
@@ -196,8 +212,12 @@ async function markOne(id: string, index: number, event: Event) {
       <p v-if="data && !data.unavailable && !readKnown && !msg" class="problem" role="alert">
         已读状态暂不可用。仍可查看通知，刷新后再筛选未读或标为已读。
       </p>
-      <p v-if="busy" role="status">正在读取通知…</p>
-      <p v-else-if="data && !data.unavailable && !visible.length" class="empty">
+      <p v-if="data?.modelCoverage && data.modelCoverage.total > 0" class="muted">
+        模型告警已收录 {{ data.modelCoverage.shown }} / {{ data.modelCoverage.total }} 项，按近 24 小时失败次数降序。
+        <RouterLink to="/work/readiness#models">查看全部模型告警 →</RouterLink>
+      </p>
+      <p v-if="busy && !data" role="status">正在读取通知…</p>
+      <p v-else-if="!busy && data && !data.unavailable && !visible.length" class="empty">
         {{
           data.issues.length
             ? '已加载的来源中没有符合条件的通知。可刷新重试。'
@@ -208,7 +228,7 @@ async function markOne(id: string, index: number, event: Event) {
                 : '当前分类暂无通知。'
         }}
       </p>
-      <div ref="list" class="entries">
+      <div ref="list" class="entries" :aria-busy="busy">
         <article v-for="(n, index) in pageItems" :key="n.id" :class="{ fresh: readKnown && !isRead(n.id) }">
           <div class="notice">
             <div class="meta">
@@ -229,7 +249,8 @@ async function markOne(id: string, index: number, event: Event) {
               class="link"
               :aria-label="'标为已读 · ' + n.title + ' · ' + n.summary"
               :disabled="saving"
-              @click="markOne(n.id, index, $event)"
+              :aria-disabled="busy"
+              @click="!busy && markOne(n.id, index, $event)"
             >
               标为已读
             </button>

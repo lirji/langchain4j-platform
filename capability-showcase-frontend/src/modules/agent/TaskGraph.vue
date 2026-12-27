@@ -77,8 +77,8 @@ function condition(task: Task, event: Event) {
 .bar, .links { display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap }
 .bar { justify-content:space-between }
 .level, .node { min-width:0; padding:var(--space-2); border-inline-start:3px solid var(--primary, #3978c6) }
-.nodes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:var(--space-2) }
-.node { border:1px solid var(--border, #cbd5e1); border-radius:8px }
+.nodes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--field-long)),1fr)); gap:var(--space-2) }
+.node { border:1px solid var(--border, #cbd5e1); border-radius:var(--radius) }
 .gate { display:grid; gap:var(--space-1); margin-top:var(--space-2) }
 .gate select { max-width:100%; min-width:0 }
 .node textarea { width:100%; box-sizing:border-box; margin-block:var(--space-2) }

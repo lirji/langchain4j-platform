@@ -2,7 +2,7 @@
 import { computed, reactive, watch } from 'vue'
 import NavModuleIcon from './navigation/NavModuleIcon.vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { groups } from '../../modules/work/menus'
+import { groups, menuPath } from '../../modules/work/menus'
 defineEmits<{ navigate: []; clear: [] }>()
 const props = defineProps<{ query: string }>()
 import { usePreferences, toggle as pin } from '../../modules/work/preferences'
@@ -12,7 +12,7 @@ const { deniedScope } = useWorkspacePermissions()
 const route = useRoute()
 const open = reactive(new Set(['业务中心']))
 watch(
-  () => route.path,
+  () => menuPath(route.path),
   (path) => {
     const active = groups.find((g) => g.items.some(([, to]) => to === path))
     if (active) open.add(active.name)
@@ -47,7 +47,7 @@ function toggle(name: string) {
     </h2>
     <div v-show="term || open.has(group.name)">
       <div class="entry" v-for="[label, path] in group.items" :key="path">
-        <RouterLink :to="path" @click="$emit('navigate')">{{ label }}</RouterLink
+        <RouterLink :to="path === menuPath(route.path) && path !== route.path ? route.fullPath : path" @click="$emit('navigate')">{{ label }}</RouterLink
         ><button
           :aria-label="'常用入口 ' + label"
           :aria-pressed="prefs.pins.includes(path)"
@@ -66,16 +66,16 @@ function toggle(name: string) {
 }
 .entry a {
   flex: 1;
-  gap: 6px;
-  padding-left: 24px;
+  gap: var(--unit-6);
+  padding-left: var(--space-5);
 }
 .entry button {
   color: var(--text-muted);
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 16px;
-  padding: 4px;
+  font-size: var(--type-touch);
+  padding: var(--space-1);
 }
 .entry button[aria-pressed='true'] {
   color: var(--primary);
@@ -87,7 +87,7 @@ function toggle(name: string) {
 }
 
 section {
-  margin: 6px 0;
+  margin: var(--unit-6) 0;
 }
 h2 {
   margin: 0;
@@ -95,17 +95,17 @@ h2 {
 h2 button {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--unit-10);
   width: 100%;
-  padding: 11px 14px;
+  padding: var(--space-3) var(--space-4);
   border: 0;
   background: transparent;
   color: var(--text);
   font-family: inherit;
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--fs-base);
   cursor: pointer;
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 h2 button:disabled {
   cursor: default;
@@ -115,7 +115,7 @@ h2 button:enabled:hover {
 }
 h2 span {
   margin-left: auto;
-  font-size: 18px;
+  font-size: var(--fs-lg);
   line-height: 1;
   color: var(--text-muted);
 }
@@ -123,23 +123,23 @@ h2 [aria-expanded='true'] span {
   transform: rotate(90deg);
 }
 p {
-  font-size: 14px;
-  padding: 12px;
+  font-size: var(--fs-base);
+  padding: var(--space-3);
 }
 a {
   display: flex;
-  gap: 12px;
+  gap: var(--space-3);
   align-items: center;
   color: var(--text);
   text-decoration: none;
-  padding: 8px 4px 8px 31px;
-  font-size: 14px;
-  border-radius: 8px;
+  padding: var(--space-2) var(--space-1) var(--space-2) var(--space-6);
+  font-size: var(--fs-base);
+  border-radius: var(--radius);
 }
 a::before {
   content: '';
-  width: 6px;
-  height: 6px;
+  width: var(--unit-6);
+  height: var(--unit-6);
   border-radius: 50%;
   border: 1px solid var(--text-subtle);
 }

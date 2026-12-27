@@ -21,16 +21,19 @@ import SseStageConsole from './SseStageConsole.vue'
 import SseEventTimeline from './SseEventTimeline.vue'
 import CopyButton from '../common/CopyButton.vue'
 
-import { refundReceipt, type RefundReceipt, useRefundStore } from '../../modules/workflow/refund'
+import { useModuleDirectory } from '../../modules/_shared/moduleDirectory'
+import WorkflowTask from '../../modules/workflow/WorkflowTask.vue'
+import { flowReceipt, refundReceipt, type RefundReceipt, useRefundStore } from '../../modules/workflow/refund'
 import { recordLink } from '../../modules/work/flowHistory'
 import { governanceJson } from '../../api/governanceTransport'
 import { buildJsonBody } from '../../api/client'
 import { useAbortable } from '../../composables/useAbortable'
 import { ApiError } from '../../api/errors'
 
+import { deleteAction, useDeleteConfirmation } from '../../composables/useDeleteConfirmation'
 import {useConfirmation} from '../../modules/work/confirmation'
 const ask=useConfirmation()
-const props = defineProps<{ cap: Capability; taskId?: string; settledRefundId?: string }>()
+const props = defineProps<{ cap: Capability; taskId?: string; initialFlowId?: string; workflowTask?: boolean; compact?: boolean; settledRefundId?: string }>()
 const refund = useRefundStore()
 const lookup = useAbortable()
 const receiptNote = ref('')
@@ -86,19 +89,30 @@ async function checkReceipt() {
   }
   await revealReceipt(trigger)
 }
-const emit = defineEmits<{ result: [payload: { cap: Capability; data: unknown; status: number | null }] }>()
+const emit = defineEmits<{ busy: [running: boolean]; result: [payload: { cap: Capability; data: unknown; status: number | null }] }>()
 
 const session = useSessionStore()
 const history = useHistoryStore()
 const capRef = toRef(props, 'cap')
 const run = useCapabilityRun(capRef)
+watch(run.running, running => emit('busy', running), { flush: 'sync' })
 
 const values = ref<FormValues>({})
+// 深链只在流程编号变化时回填。切换同一路径的开发者视图不能用旧地址覆盖手改的编号。
+watch(() => props.initialFlowId, id => {
+  if (props.cap.id !== 'workflow.instances.get' || id == null) return
+  run.reset()
+  values.value = { instanceId: id }
+}, { immediate: true })
 const formRef = ref<InstanceType<typeof DynamicForm> | null>(null)
 const confirmed = ref(false)
+const { confirmDelete, checking: verifying, issue } = useDeleteConfirmation()
+const deletion = computed(() => props.cap.method === 'DELETE' ? deleteAction(props.cap.id, values.value) : null)
+watch([values, capRef], () => { confirmed.value = false; issue.value = '' })
 const showCurl = ref(false)
 const { isPhone } = useBreakpoint()
-const resEl = ref<HTMLElement | null>(null)
+const resEl = ref<HTMLElement>()
+useModuleDirectory()?.track(resEl, () => ['success', 'error', 'done'].includes(run.phase.value))
 
 const internalOnly = computed(() => props.cap.state === 'display-only' && !!props.cap.unavailableReason)
 const isDanger = computed(() => !props.cap.executableByDefault && !internalOnly.value)
@@ -219,12 +233,15 @@ function scrollResponseIntoView(): void {
 }
 
 async function execute(): Promise<void> {
-  if (run.running.value || !gate.value.allowed || (isRefund.value && refund.pending)) return
+  if (verifying.value || run.running.value || !gate.value.allowed || (isRefund.value && refund.pending)) return
   const errs = formRef.value?.validate() ?? {}
   if (Object.keys(errs).length > 0) return
-  recordSnapshot = { ...values.value }
   const trigger = document.activeElement
-  const capId=props.cap.id
+  const original = values.value
+  const capId = props.cap.id
+  const target = deletion.value ? await confirmDelete(capId, original) : undefined
+  if ((deletion.value && !target) || values.value !== original || props.cap.id !== capId) return
+  recordSnapshot = { ...original }
   if (capId === 'workflow.tasks.complete' && !(await ask(
     '确认' + (recordSnapshot.approved ? '通过' : '驳回') + '任务 ' + recordSnapshot.taskId +
     '？\n审批意见：' + (recordSnapshot.comment || '未填写'),
@@ -242,7 +259,9 @@ async function execute(): Promise<void> {
   }
   const attempt = refund.pending
   pendingRecord = true
-  await run.run(recordSnapshot, { confirmed: confirmed.value })
+  const result = run.run(recordSnapshot, { confirmed: confirmed.value, deletion: target })
+  confirmed.value = false
+  await result
   if (isRefund.value) {
     if (attempt !== refund.pending) return
     // HTTP 成功但回执缺失时仍锁定原申请，避免开放第二次写入。
@@ -256,7 +275,7 @@ async function execute(): Promise<void> {
       if (!receipt.value) return
     }
   }
-  if (isPhone.value && !receipt.value) scrollResponseIntoView()
+  if (isPhone.value && !props.workflowTask && !receipt.value) scrollResponseIntoView()
   if (run.phase.value === 'success' && run.result.value) {
     emit('result', {
       cap: props.cap,
@@ -281,10 +300,13 @@ async function releaseReceipt() {
   if (!(await ask('原申请可能已经生效。确认已人工核实，结束核对并清空当前表单？', '结束核对并清空')) ||
       refund.pending !== pending || checking.value) return
   refund.pending = null
+  resetWorkflow()
+}
+function resetWorkflow() {
+  run.reset()
   receiptNote.value = ''
   values.value = {}
   receipt.value = null
-  run.reset()
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -295,13 +317,29 @@ function onKeydown(e: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="runner page page--wide" @keydown="onKeydown">
-    <CapabilityHeader :cap="cap" />
+  <WorkflowTask v-if="workflowTask" v-model="values" :cap="cap" :gate="gate" :run="run"
+    :verified="receipt" :settled-refund-id="settledRefundId" :checking="checking" :receipt-note="receiptNote"
+    @submit="execute" @check="checkReceipt" @release="releaseReceipt" @reset="resetWorkflow">
+    <template #technical>
+      <CapabilityHeader :cap="cap" />
+      <CopyButton :text="curlText" compact />
+      <pre class="runner__curl-code">{{ curlText }}</pre>
+      <ResponseViewer v-if="run.phase.value !== 'idle' && (run.phase.value !== 'success' || receipt ||
+        (!isRefund && flowReceipt(run.result.value?.data, String(values.instanceId))))" :phase="run.phase.value"
+        :data="run.result.value?.data" :text="run.result.value?.text" :http-status="run.httpStatus.value"
+        :trace-id="run.traceId.value" :elapsed-ms="run.elapsedMs.value" :error="run.errorMessage.value" />
+    </template>
+  </WorkflowTask>
+  <div v-else class="runner" :class="{ 'page page--wide': !compact }" @keydown="onKeydown">
+    <CapabilityHeader v-if="!compact" :cap="cap" />
 
     <div class="runner__grid">
       <!-- 请求区 -->
       <section class="runner__pane runner__req" aria-label="请求参数">
-        <h2 class="runner__h">请求</h2>
+        <h2 class="runner__h">{{ compact ? cap.title : '请求' }}</h2>
+        <p v-if="compact && !gate.allowed && gate.reason" class="runner__reason" role="status">
+          {{ gate.reason }}
+        </p>
         <DynamicForm ref="formRef" v-model="values" :params="cap.params" :id-prefix="cap.id" />
 
         <template v-if="isRefund">
@@ -348,20 +386,20 @@ function onKeydown(e: KeyboardEvent): void {
               v-if="isDanger"
               type="button"
               class="btn btn--danger"
-              :disabled="!gate.allowed"
+              :disabled="!gate.allowed || verifying"
               @click="execute"
             >
-              危险执行
+              {{ deletion?.label || '危险执行' }}
             </button>
             <button
               v-else
               type="button"
               class="btn"
-              :class="run.isSse.value ? 'btn--stream' : 'btn--primary'"
-              :disabled="!gate.allowed || (isRefund && !!refund.pending)"
+              :class="deletion ? 'btn--danger' : run.isSse.value ? 'btn--stream' : 'btn--primary'"
+              :disabled="!gate.allowed || verifying || (isRefund && !!refund.pending)"
               @click="execute"
             >
-              {{ run.isSse.value ? '开始流式 ⌘⏎' : '执行 ⌘⏎' }}
+              {{ deletion ? deletion.label : run.isSse.value ? '开始流式 ⌘⏎' : '执行 ⌘⏎' }}
             </button>
             <button type="button" class="btn btn--ghost" @click="showCurl = !showCurl">
               {{ showCurl ? '隐藏' : '预览' }} curl
@@ -398,11 +436,17 @@ function onKeydown(e: KeyboardEvent): void {
           </button>
         </div>
 
-        <p v-if="!gate.allowed && gate.reason" class="runner__reason" role="status">
+        <p v-if="issue" class="runner__reason" role="alert">{{ issue }}</p>
+        <p v-if="verifying" role="status">正在核对操作范围…</p>
+        <p v-if="!compact && !gate.allowed && gate.reason" class="runner__reason" role="status">
           {{ gate.reason }}
         </p>
-        <p v-else-if="gate.hint" class="runner__hint" role="status">{{ gate.hint }}</p>
+        <p v-else-if="gate.allowed && gate.hint" class="runner__hint" role="status">{{ gate.hint }}</p>
 
+        <details v-if="compact" class="runner__technical">
+          <summary>接口详情</summary>
+          <CapabilityHeader :cap="cap" />
+        </details>
         <div v-if="showCurl" class="runner__curl">
           <div class="runner__curl-bar">
             <span>curl 预览（凭证以占位符呈现，不含明文）</span>
@@ -413,7 +457,7 @@ function onKeydown(e: KeyboardEvent): void {
       </section>
 
       <!-- 响应区 -->
-      <section ref="resEl" class="runner__pane runner__res" aria-label="响应">
+      <section ref="resEl" tabindex="-1" class="runner__pane runner__res" aria-label="响应">
         <h2 class="runner__h">响应</h2>
         <div class="runner__res-body">
           <SseConsole
@@ -461,6 +505,8 @@ function onKeydown(e: KeyboardEvent): void {
 </template>
 
 <style scoped>
+.runner__technical { color: var(--text-muted); }
+.runner__technical summary { cursor: pointer; font-size: var(--fs-sm); }
 .runner {
   display: flex;
   flex-direction: column;
@@ -547,7 +593,7 @@ function onKeydown(e: KeyboardEvent): void {
 .runner__confirm {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-sm);
   color: var(--danger);
 }
@@ -563,9 +609,9 @@ function onKeydown(e: KeyboardEvent): void {
   color: var(--text-muted);
 }
 .btn--chip {
-  padding: 3px 10px;
+  padding: var(--space-1) var(--unit-10);
   font-size: var(--fs-sm);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 .runner__reason {
   margin-top: var(--space-2);
@@ -587,8 +633,8 @@ function onKeydown(e: KeyboardEvent): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: var(--space-2);
+  padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface-2);
@@ -612,7 +658,7 @@ function onKeydown(e: KeyboardEvent): void {
 }
 .runner__res-body {
   flex: 1;
-  min-height: 320px;
+  min-height: var(--result-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   margin-bottom: var(--space-4);
@@ -643,7 +689,7 @@ function onKeydown(e: KeyboardEvent): void {
     flex: 1 1 100%;
   }
   .runner__res-body {
-    min-height: 200px;
+    min-height: var(--empty-min);
   }
 }
 </style>

@@ -104,20 +104,20 @@ defineExpose({
 <style scoped>
 .audience {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(var(--field-medium), 100%), 1fr));
+  gap: var(--unit-10);
 }
 .audience div {
   border: 1px solid var(--border);
-  padding: 14px;
-  border-radius: 12px;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
 }
 .audience b {
   display: block;
-  font-size: 24px;
+  font-size: var(--type-section);
   font-variant-numeric: tabular-nums;
 }
 input {
-  width: 110px;
+  width: var(--field-short);
 }
 </style>

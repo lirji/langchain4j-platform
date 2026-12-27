@@ -78,7 +78,7 @@ const isMultipart = computed(
 .caphead__top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
   margin-bottom: var(--space-2);
 }
@@ -90,14 +90,14 @@ const isMultipart = computed(
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: var(--surface-2);
-  padding: 3px 8px;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
 .caphead__tag {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
-  padding: 2px 7px;
+  padding: var(--unit-2) var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--text-subtle);
   background: var(--surface-2);
@@ -114,7 +114,7 @@ const isMultipart = computed(
   font-size: var(--fs-xl);
   font-weight: var(--fw-bold);
   letter-spacing: var(--ls-tight);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
   color: var(--text);
 }
 .caphead__title,
@@ -130,7 +130,7 @@ const isMultipart = computed(
 .caphead__badges {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
   margin-top: var(--space-3);
 }
@@ -148,7 +148,7 @@ const isMultipart = computed(
 }
 .caphead__notice code {
   font-size: var(--fs-xs);
-  padding: 1px 5px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
   background: rgba(127, 127, 127, 0.14);
 }

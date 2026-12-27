@@ -198,8 +198,8 @@ function clearFilter(): void {
 </template>
 
 <style scoped>
-.nav-modes { display:flex; gap:4px; background:var(--surface-2); padding:3px; margin:8px; border-radius:10px }
-.nav-modes button { flex:1; background:transparent; color:var(--text-muted); font-size:13px; border:0; padding:7px; border-radius:8px; cursor:pointer }
+.nav-modes { display:flex; gap:var(--space-1); background:var(--surface-2); padding:var(--space-1); margin:var(--space-2); border-radius:var(--radius) }
+.nav-modes button { flex:1; background:transparent; color:var(--text-muted); font-size:var(--fs-sm); border:0; padding:var(--space-2); border-radius:var(--radius); cursor:pointer }
 .nav-modes button[aria-pressed=true] { background:var(--surface); color:var(--primary); font-weight:600; box-shadow:0 1px 4px #0f172a14 }
 .nav {
   display: flex;
@@ -220,9 +220,9 @@ function clearFilter(): void {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   margin-bottom: var(--space-3);
-  padding: 0 10px;
+  padding: 0 var(--unit-10);
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -240,7 +240,7 @@ function clearFilter(): void {
 .nav__search-input {
   flex: 1;
   min-width: 0;
-  height: 34px;
+  height: var(--unit-36);
   color: var(--text);
   background: transparent;
   border: none;
@@ -253,18 +253,18 @@ function clearFilter(): void {
 /* 触屏 16px 防 iOS 聚焦缩放：<16px 输入聚焦会放大页面，残留 zoom 使 fixed 抽屉错位 */
 @media (pointer: coarse) {
   .nav__search-input {
-    font-size: 16px;
+    font-size: var(--type-touch);
   }
 }
 .nav__search-kbd {
   flex: 0 0 auto;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 0 5px;
+  padding: 0 var(--unit-6);
   line-height: 16px;
 }
 
@@ -272,8 +272,8 @@ function clearFilter(): void {
 .nav__overview {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
+  gap: var(--unit-10);
+  padding: var(--unit-6) var(--space-2);
   margin-bottom: var(--space-2);
   color: var(--text);
   border-radius: var(--radius);
@@ -288,7 +288,7 @@ function clearFilter(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--surface-2);
   color: var(--text-subtle);
 }
@@ -332,9 +332,9 @@ function clearFilter(): void {
 .nav__fav-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
-  padding: 6px 8px 4px;
+  padding: var(--unit-6) var(--space-2) var(--space-1);
   background: transparent;
   border: none;
   border-radius: var(--radius-sm);
@@ -350,7 +350,7 @@ function clearFilter(): void {
 }
 .nav__fav-list {
   list-style: none;
-  margin: 4px 0 0;
+  margin: var(--space-1) 0 0;
   padding: 0;
 }
 
@@ -368,18 +368,18 @@ function clearFilter(): void {
 .nav__legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: var(--space-1) var(--unit-10);
 }
 .nav__lg {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 10px;
+  gap: var(--unit-6);
+  font-size: var(--fs-xs);
   color: var(--text-subtle);
 }
 .nav__lg-dot {
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   flex: 0 0 auto;
   border-radius: 50%;
   background: var(--neutral);
@@ -396,16 +396,16 @@ function clearFilter(): void {
   box-shadow: inset 0 0 0 1.5px var(--neutral);
 }
 .nav__lg-dot[data-state='scope-required'] {
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-xs);
   transform: rotate(45deg);
   background: var(--warning);
 }
 .nav__lg-dot[data-state='display-only'] {
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-xs);
   background: var(--danger);
 }
 .nav__footer-bar {

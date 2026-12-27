@@ -109,12 +109,18 @@ describe('MultimodalConsoleView interaction', () => {
     expect(wrapper.get('[data-cap="chat.vision"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.get('[data-cap="voice.chat"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.findAll('[role="tab"][aria-selected="true"]')).toHaveLength(2)
-    expect(wrapper.findAllComponents(CapabilityRunner).map((r) => (r.props('cap') as { id: string }).id))
-      .toEqual(['chat.vision', 'voice.chat'])
+    // KeepAlive 还持有离开过的组件。每个真实面板只能有一个表单和一套执行按钮。
+    expect(wrapper.findAll('.mm [role="tabpanel"] .runner')).toHaveLength(2)
+    for (const [group, id] of [['image', 'chat.vision'], ['voice', 'voice.chat']]) {
+      const panel = wrapper.get('#media-panel-' + group)
+      expect(panel.findAll('.runner')).toHaveLength(1)
+      expect(panel.getComponent(CapabilityRunner).props('cap').id).toBe(id)
+      expect(panel.attributes('aria-labelledby')).toBe('media-' + id)
+    }
     wrapper.unmount()
   })
 
-  it('MM-03 文件 caption：required 阻断，选图预览，multipart 成功并在切换时回收 URL', async () => {
+  it('MM-03 文件 caption：required 阻断，选图预览，multipart 成功，切换保留预览和结果，离页回收 URL', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ caption: 'a red shoe' }))
     vi.stubGlobal('fetch', fetchMock)
     const wrapper = mount(MultimodalConsoleView, { props: { moduleId: 'multimodal' }, ...opts })
@@ -137,8 +143,14 @@ describe('MultimodalConsoleView interaction', () => {
     expect((init.body as FormData).get('file')).toBe(image)
     expect(capRunner.text()).toContain('a red shoe')
     await wrapper.get('[data-cap="vision.caption.json"]').trigger('click')
-    expect(revokeObjectUrl).toHaveBeenCalledWith('blob:test-preview')
+    expect(revokeObjectUrl).not.toHaveBeenCalled()
+    await wrapper.get('[data-cap="vision.caption.file"]').trigger('click')
+    const restored = runner(wrapper, 'vision.caption.file')
+    expect(restored.get('img.filepreview__thumb').attributes('src')).toBe('blob:test-preview')
+    expect(restored.text()).toContain('a red shoe')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     wrapper.unmount()
+    expect(revokeObjectUrl).toHaveBeenCalledWith('blob:test-preview')
   })
 
   it('MM-04 base64 caption 发送精确 JSON，凭证不进入 URL/body', async () => {
@@ -360,7 +372,7 @@ describe('MultimodalConsoleView interaction', () => {
     wrapper.unmount()
   })
 
-  it('MM-13 pending runner 切 chip 会 abort 旧请求且旧错误不泄漏', async () => {
+  it('MM-13 执行中禁止切换，显式停止后可以切换且不会泄漏旧错误', async () => {
     let seenSignal: AbortSignal | undefined
     vi.stubGlobal(
       'fetch',
@@ -380,7 +392,15 @@ describe('MultimodalConsoleView interaction', () => {
     expect(capRunner.text()).toContain('停止')
     await wrapper.get('[data-cap="rag.image.search"]').trigger('click')
     await settle()
+    expect(seenSignal?.aborted).toBe(false)
+    expect(wrapper.get('[data-cap="vision.caption.json"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.get('[data-cap="rag.image.search"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.mm__groups button').attributes('disabled')).toBeDefined()
+    await capRunner.get('.runner__actions .btn--danger').trigger('click')
+    await settle()
     expect(seenSignal?.aborted).toBe(true)
+    await wrapper.get('[data-cap="rag.image.search"]').trigger('click')
+    expect(wrapper.get('[data-cap="rag.image.search"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.text()).not.toContain('已取消本次请求')
     wrapper.unmount()
   })

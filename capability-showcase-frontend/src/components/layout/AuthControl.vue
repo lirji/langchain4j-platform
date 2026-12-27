@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useBreakpoint } from '../../composables/useBreakpoint'
 import { useHeaderPanel } from './useHeaderPanel'
 import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
@@ -8,7 +9,9 @@ import { AUTH_MODE } from '../../config'
 import ApiKeyInput from './ApiKeyInput.vue'
 
 const { root, trigger, opened, toggle, dismiss, escape } = useHeaderPanel()
+const { isPhone } = useBreakpoint()
 const auth = useAuthStore()
+const accountPanel = computed(() => auth.isAuthenticated && isPhone.value)
 const session = useSessionStore()
 const router = useRouter()
 
@@ -46,7 +49,7 @@ function clearOverride() {
   <div class="authctl">
     <template v-if="auth.isAuthenticated">
       <!-- 身份 chip 三段：用户名 · 租户 · 凭证模式 -->
-      <span class="authctl__user" :title="`租户 ${auth.user?.tenant ?? ''}`">
+      <span v-if="!isPhone" class="authctl__user" :title="`${auth.username} · 租户 ${auth.user?.tenant ?? ''}`">
         <span aria-hidden="true">👤</span>
         <span class="authctl__name">{{ auth.username }}</span>
         <template v-if="auth.user?.tenant">
@@ -64,21 +67,26 @@ function clearOverride() {
     </template>
     <RouterLink v-else class="authctl__btn authctl__btn--primary" :to="{ name: 'login' }">登录</RouterLink>
 
-    <div v-if="showApiKeyUi" ref="root" class="authctl__adv" @keydown.esc="escape">
+    <div v-if="showApiKeyUi || accountPanel" ref="root" class="authctl__adv" @keydown.esc="escape">
       <button
         ref="trigger"
         type="button"
         class="authctl__advbtn"
         :aria-expanded="opened"
         :aria-controls="opened ? 'key-options' : undefined"
-        :title="session.hasApiKey ? '已设置 API Key，仅保留在内存中' : '设置直连 API Key'"
+        :title="accountPanel ? '查看当前账号与租户' : session.hasApiKey ? '已设置 API Key，仅保留在内存中' : '设置直连 API Key'"
         @click="toggle"
-      >{{ auth.isAuthenticated ? '高级' : 'API Key' }}</button>
-      <div v-if="opened" id="key-options" class="authctl__panel" role="group" aria-label="API Key 设置">
-        <p class="authctl__hint">{{ AUTH_MODE === 'dual'
+      >{{ accountPanel ? '账号' : auth.isAuthenticated ? '高级' : 'API Key' }}</button>
+      <div v-if="opened" id="key-options" class="authctl__panel" role="group" :aria-label="accountPanel ? '当前账号与凭证' : 'API Key 设置'">
+        <template v-if="accountPanel">
+          <strong>{{ auth.username }}</strong>
+          <span v-if="auth.user?.tenant">租户 {{ auth.user.tenant }}</span>
+          <span>当前凭证 {{ credBadge.label }}</span>
+        </template>
+        <p v-if="showApiKeyUi" class="authctl__hint">{{ AUTH_MODE === 'dual'
           ? '单点登录优先，未登录时才使用 API Key。'
           : auth.isAuthenticated ? '保存后，能力请求将优先使用 API Key。' : '未登录时可用 API Key 直连。' }}</p>
-        <ApiKeyInput @saved="session.apiKeyOverridesBearer && dismiss()" />
+        <ApiKeyInput v-if="showApiKeyUi" @saved="session.apiKeyOverridesBearer && dismiss()" />
       </div>
     </div>
     <button v-if="auth.isAuthenticated" type="button" class="authctl__btn" @click="doLogout">登出</button>
@@ -182,6 +190,7 @@ function clearOverride() {
   max-height: calc(100dvh - var(--header-h) - var(--space-3) - env(safe-area-inset-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   scroll-padding-block: var(--space-2);
   display: flex;
   flex-direction: column;
@@ -232,12 +241,6 @@ function clearOverride() {
 }
 @media (max-width: 640px) {
   .authctl { white-space: nowrap; }
-  .authctl__name { overflow: hidden; text-overflow: ellipsis; max-width: 15vw; }
-  .authctl__cred { display: none; }
-  .authctl__tenant,
-  .authctl__sep {
-    display: none;
-  }
   .authctl__panel {
     position: fixed;
     top: calc(var(--header-h) + var(--space-1));

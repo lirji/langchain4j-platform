@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
+import { routeLocationKey, routerKey } from 'vue-router'
 import { root } from './assets'
 import { rows, useRead } from './read'
 import {
@@ -28,6 +29,25 @@ const group = ref<Dimension>('date')
 const metric = ref<Metric>('calls')
 const expanded = ref(false)
 const days = ref(7)
+// 报表窗口与排查窗口独立。用户改为查近一天后，返回仍可恢复原来的月报。
+const route = inject(routeLocationKey, null)
+const router = inject(routerKey, null)
+watch(() => route?.query, query => {
+  if (!query) return
+  days.value = query.reportDays === '1' || query.reportDays === '30' ? Number(query.reportDays) : 7
+  group.value = typeof query.group === 'string' && Object.hasOwn(dimensions, query.group) ? query.group as Dimension : 'date'
+  metric.value = typeof query.metric === 'string' && Object.hasOwn(metrics, query.metric) ? query.metric as Metric : 'calls'
+}, { immediate: true })
+watch([days, group, metric], () => {
+  if (!route || !router || route.path !== '/work/operations') return
+  const query = {
+    ...route.query,
+    reportDays: days.value === 7 ? undefined : String(days.value),
+    group: group.value === 'date' ? undefined : group.value,
+    metric: metric.value === 'calls' ? undefined : metric.value,
+  }
+  void router.replace({ query, hash: route.hash })
+})
 const { data, busy, error, load } = useRead((ctx) =>
   rows<Summary>(root + '/summary?group=' + group.value + '&days=' + days.value, ctx),
 )
@@ -113,7 +133,10 @@ const details = computed(() =>
       </div>
       <div class="line">
         <h2>{{ metrics[metric] }} · {{ group === 'date' ? '每日趋势' : dimensions[group] + '排行' }}</h2>
-        <small>{{ group === 'date' ? '仅列有调用的日期' : '按已知值降序，最多展示前 10 项' }}</small>
+        <small>
+          {{ group === 'date' ? '仅列有调用的日期' : '按已知值降序，最多展示前 10 项' }}
+          <template v-if="bars.length < sorted.length"> · 已展示 {{ bars.length }} / {{ sorted.length }} 项</template>
+        </small>
       </div>
       <small v-if="metric === 'usd' || metric === 'tokens'"
         >仅汇总已知值。分项覆盖次数见明细，费用不可用于结算。</small
@@ -174,39 +197,39 @@ const details = computed(() =>
 .figures {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--unit-10);
 }
 .figures div {
-  padding: 14px;
+  padding: var(--space-4);
   background: var(--surface-2);
-  border-radius: 10px;
+  border-radius: var(--radius);
 }
 .figures strong {
   display: block;
-  font-size: clamp(18px, 2vw, 26px);
+  font-size: clamp(var(--fs-lg), 2vw, var(--fs-2xl));
   line-height: 1.4;
-  margin: 4px 0;
+  margin: var(--space-1) 0;
 }
 .chart {
   display: grid;
-  gap: 10px;
-  max-height: 340px;
+  gap: var(--unit-10);
+  max-height: var(--scroll-medium);
   overflow: auto;
 }
 .bar {
   display: grid;
-  grid-template-columns: minmax(80px, 22%) 1fr minmax(55px, 20%);
+  grid-template-columns: minmax(var(--label-short), 22%) 1fr minmax(var(--unit-56), 20%);
   align-items: center;
-  gap: 10px;
+  gap: var(--unit-10);
 }
 .bar b {
   text-align: right;
 }
 .track,
 i {
-  height: 10px;
+  height: var(--unit-10);
   background: var(--surface-2);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
 }
 i {
   display: block;
@@ -219,18 +242,18 @@ summary {
   cursor: pointer;
   color: var(--primary);
   font-weight: 600;
-  padding: 6px 0;
+  padding: var(--unit-6) 0;
 }
 @media (max-width: 960px) {
   .figures {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .figures div {
-    padding: 10px;
+    padding: var(--unit-10);
   }
   .bar {
-    font-size: 13px;
-    gap: 6px;
+    font-size: var(--fs-sm);
+    gap: var(--unit-6);
   }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -11,10 +11,14 @@ import Brand from '../../components/common/Brand.vue'
  * 密码策略（min/max）来自 publicConfig，实时校验、提交前暴露错误。复用 LoginView 的工作台视觉体系。
  */
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import { ApiError, humanizeError } from '../../api/errors'
 
+import { authLink, sanitizeInternalPath } from '../../auth/redirect'
+
+const route = useRoute()
+const backToLogin = computed(() => authLink('login', route.query.redirect))
 const auth = useAuthStore()
 const router = useRouter()
 
@@ -60,7 +64,7 @@ async function submit(): Promise<void> {
   submitting.value = true
   try {
     await auth.register(u, password.value)
-    await router.replace('/')
+    await router.replace(sanitizeInternalPath(route.query.redirect) ?? '/')
   } catch (e) {
     reportError(registerErrorText(e))
   } finally {
@@ -84,7 +88,7 @@ async function submit(): Promise<void> {
           <div v-if="!registrationEnabled" class="lp-closed">
             <p class="lp-closed-title">注册当前未开放</p>
             <p class="lp-closed-desc">平台未启用自助注册，请联系管理员开通账号。</p>
-            <RouterLink to="/login" class="lp-back-link">返回登录</RouterLink>
+            <RouterLink :to="backToLogin" class="lp-back-link">返回登录</RouterLink>
           </div>
 
           <template v-else>
@@ -159,7 +163,7 @@ async function submit(): Promise<void> {
             </form>
 
             <p class="lp-foot-note">
-              已有账号？<RouterLink to="/login" class="lp-back-link">返回登录</RouterLink>
+              已有账号？<RouterLink :to="backToLogin" class="lp-back-link">返回登录</RouterLink>
             </p>
           </template>
         </section>
@@ -196,14 +200,14 @@ async function submit(): Promise<void> {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  padding: 32px 20px;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--unit-20);
 }
 .lp-card {
   display: flex;
   width: 100%;
-  max-width: 920px;
-  border-radius: 22px;
+  max-width: var(--login-wide);
+  border-radius: var(--radius-lg);
   overflow: hidden;
   background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(22px) saturate(165%);
@@ -222,53 +226,53 @@ async function submit(): Promise<void> {
 .lp-form {
   flex: 1;
   min-width: 0;
-  padding: 44px 44px 34px;
+  padding: var(--space-8) var(--space-8) var(--unit-36);
   display: flex;
   flex-direction: column;
 }
-.lp-compact-head { display: none; text-align: center; margin-bottom: 22px; }
-.lp-title { font-size: 22px; font-weight: 700; color: var(--lp-ink); }
-.lp-subtitle { font-size: 13px; color: var(--lp-muted); margin-top: 4px; }
+.lp-compact-head { display: none; text-align: center; margin-bottom: var(--space-5); }
+.lp-title { font-size: var(--fs-xl); font-weight: 700; color: var(--lp-ink); }
+.lp-subtitle { font-size: var(--fs-sm); color: var(--lp-muted); margin-top: var(--space-1); }
 .lp-error {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-  padding: 10px 12px;
-  font-size: 13px;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding: var(--unit-10) var(--space-3);
+  font-size: var(--fs-sm);
   color: #b42318;
   background: #fef3f2;
   border: 1px solid #fecdca;
-  border-radius: 11px;
+  border-radius: var(--radius);
 }
 .lp-closed {
-  margin-top: 22px;
-  padding: 18px;
+  margin-top: var(--space-5);
+  padding: var(--unit-20);
   text-align: center;
   border: 1px dashed rgba(45, 108, 223, 0.28);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: rgba(255, 255, 255, 0.5);
 }
-.lp-closed-title { font-size: 15px; font-weight: 700; color: var(--lp-ink); }
-.lp-closed-desc { font-size: 13px; color: var(--lp-muted); margin-top: 6px; }
-.lp-fields { margin-top: 20px; display: flex; flex-direction: column; gap: 15px; }
-.lp-field { display: flex; flex-direction: column; gap: 6px; }
-.lp-label { font-size: 12.5px; font-weight: 600; color: var(--lp-muted); }
+.lp-closed-title { font-size: var(--fs-md); font-weight: 700; color: var(--lp-ink); }
+.lp-closed-desc { font-size: var(--fs-sm); color: var(--lp-muted); margin-top: var(--unit-6); }
+.lp-fields { margin-top: var(--unit-20); display: flex; flex-direction: column; gap: var(--space-4); }
+.lp-field { display: flex; flex-direction: column; gap: var(--unit-6); }
+.lp-label { font-size: var(--fs-xs); font-weight: 600; color: var(--lp-muted); }
 .lp-input-wrap { position: relative; display: flex; align-items: center; }
-.lp-input-ico { position: absolute; left: 12px; font-size: 14px; opacity: 0.6; pointer-events: none; }
+.lp-input-ico { position: absolute; left: var(--space-3); font-size: var(--fs-base); opacity: 0.6; pointer-events: none; }
 .lp-input {
   width: 100%;
-  height: 46px;
-  padding: 0 14px 0 38px;
-  font-size: 14px;
+  height: var(--space-8);
+  padding: 0 var(--space-4) 0 var(--unit-40);
+  font-size: var(--fs-base);
   color: var(--lp-ink);
   background: rgba(255, 255, 255, 0.62);
   border: 1px solid rgba(45, 108, 223, 0.16);
-  border-radius: 11px;
+  border-radius: var(--radius);
   transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
 .lp-input::placeholder { color: var(--lp-subtle); }
-.lp-input--pw { padding-right: 44px; }
+.lp-input--pw { padding-right: var(--nav-touch-min); }
 .lp-input:hover { border-color: rgba(45, 108, 223, 0.45); background: rgba(255, 255, 255, 0.85); }
 .lp-input:focus {
   outline: none;
@@ -278,31 +282,31 @@ async function submit(): Promise<void> {
 }
 .login__pw-toggle {
   position: absolute;
-  right: 8px;
-  padding: 4px 8px;
+  right: var(--space-2);
+  padding: var(--space-1) var(--space-2);
   background: transparent;
   border: none;
   cursor: pointer;
-  font-size: 15px;
+  font-size: var(--fs-md);
   line-height: 1;
   opacity: 0.75;
 }
 .login__pw-toggle:hover { opacity: 1; }
-.lp-rule { font-size: 12px; color: var(--lp-muted); margin: -2px 0 0; }
+.lp-rule { font-size: var(--fs-xs); color: var(--lp-muted); margin: calc(-1 * var(--unit-2)) 0 0; }
 .lp-btn {
-  height: 46px;
-  margin-top: 4px;
+  height: var(--space-8);
+  margin-top: var(--space-1);
   border: none;
-  border-radius: 11px;
+  border-radius: var(--radius);
   color: #fff;
-  font-size: 15px;
+  font-size: var(--fs-md);
   font-weight: 600;
   letter-spacing: 2px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-2);
   background-image: linear-gradient(120deg, #2d6cdf 0%, #4f6ff0 46%, #21a9e0 100%);
   background-size: 170% 170%;
   background-position: 0% 50%;
@@ -317,25 +321,25 @@ async function submit(): Promise<void> {
 .lp-btn:not(:disabled):active { transform: translateY(0); }
 .lp-btn:disabled { cursor: not-allowed; opacity: 0.75; }
 .lp-spin {
-  width: 15px; height: 15px;
+  width: var(--space-4); height: var(--space-4);
   border: 2px solid rgba(255, 255, 255, 0.45);
   border-top-color: #fff;
   border-radius: 50%;
   animation: lp-rotate 0.7s linear infinite;
 }
 @keyframes lp-rotate { to { transform: rotate(360deg); } }
-.lp-foot-note { font-size: 12px; color: var(--lp-subtle); margin-top: 14px; }
+.lp-foot-note { font-size: var(--fs-xs); color: var(--lp-subtle); margin-top: var(--space-4); }
 .lp-back-link { color: var(--lp-primary); font-weight: 600; text-decoration: none; }
 .lp-back-link:hover { text-decoration: underline; }
-.lp-foot { font-size: 12px; color: rgba(30, 50, 90, 0.5); }
+.lp-foot { font-size: var(--fs-xs); color: rgba(30, 50, 90, 0.5); }
 
 /* canonical 1023，与主控制台抽屉断点对齐 */
 @media (max-width: 1023px) {
-  .lp-form { padding: 30px 22px 26px; }
+  .lp-form { padding: var(--space-6) var(--space-5) var(--unit-28); }
 }
 /* 触屏 16px 防 iOS 聚焦缩放 */
 @media (pointer: coarse) {
-  .lp-input { font-size: 16px; }
+  .lp-input { font-size: var(--type-touch); }
 }
 @media (prefers-reduced-motion: reduce) {
   .lp-card, .lp-spin { animation: none !important; }

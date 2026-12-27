@@ -14,7 +14,8 @@ export interface RefundReceipt {
 
 // 发起接口应给出可核对的状态。旧版原单查询只返回实例号时，仅确认申请存在。
 export function refundReceipt(value: unknown, lookup = false): RefundReceipt | null {
-  const result = value as Partial<RefundReceipt> | null
+  if (!value || typeof value !== 'object' || 'error' in value) return null
+  const result = value as Partial<RefundReceipt>
   if (!validFlowId(result?.instanceId) ||
     (result.deduplicated != null && typeof result.deduplicated !== 'boolean') ||
     (result.reply != null && typeof result.reply !== 'string')) return null
@@ -38,3 +39,13 @@ export const useRefundStore = defineStore('refund-receipt', () => {
   )
   return { pending }
 })
+
+// 流程查询的 InstanceView 没有待办编号。核对输入编号和状态，不能直接复用发起申请的回执。
+export function flowReceipt(value: unknown, expectedId: string): RefundReceipt | undefined {
+  if (!value || typeof value !== 'object' || 'error' in value) return
+  const row = value as Partial<RefundReceipt>
+  if (!validFlowId(row.instanceId) || row.instanceId !== expectedId ||
+      (row.status !== 'WAITING_APPROVAL' && row.status !== 'COMPLETED') ||
+      (row.reply != null && typeof row.reply !== 'string')) return
+  return { instanceId: row.instanceId, status: row.status, reply: row.reply }
+}

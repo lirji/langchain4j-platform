@@ -44,8 +44,8 @@ const IN_LABEL: Record<ParamIn, string> = {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: var(--space-2);
+  margin-bottom: var(--unit-6);
 }
 /* 手机档：label 与参数位置徽章允许换行，避免长参数名挤压 */
 @media (max-width: 640px) {
@@ -60,24 +60,24 @@ const IN_LABEL: Record<ParamIn, string> = {
 }
 .field__req {
   color: var(--danger);
-  margin-left: 2px;
+  margin-left: var(--unit-2);
 }
 .field__in {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 0 6px;
+  padding: 0 var(--unit-6);
 }
 .field__help {
-  margin-top: 5px;
+  margin-top: var(--unit-6);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
 }
 .field__error {
-  margin-top: 5px;
+  margin-top: var(--unit-6);
   font-size: var(--fs-xs);
   color: var(--danger);
   font-weight: 600;

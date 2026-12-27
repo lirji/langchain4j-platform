@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { moveSelection } from '../../utils/selectionKeys'
 /**
  * Agent Lab —— 目标驱动台面（module=agent）。
  *
@@ -100,6 +101,7 @@ watch(
   },
 )
 
+const modeName = computed(() => availableModes.value.find(m => m.id === modeId.value)?.label)
 const activeCap = computed(() => catalog.capabilityById(modeId.value))
 const isAsyncMode = computed(() => modeId.value.endsWith('.async'))
 
@@ -276,45 +278,11 @@ const moreCaps = computed<Capability[]>(() =>
 
   <!-- 工作台着陆：目标 composer + 模式 + 结果 + 更多能力 -->
   <div v-else class="ag">
-    <ModuleHeader :module-id="moduleId" />
+    <ModuleHeader :module-id="moduleId" task-title="智能体调试" />
 
     <div class="ag__lab">
       <!-- 目标 composer + 模式选择器 -->
       <section class="ag__composer" aria-label="目标与执行模式">
-        <div class="ag__modes">
-          <div v-for="g in modeGroups" :key="g.name" class="ag__modegroup">
-            <span class="ag__modegroup-label">{{ g.name }}</span>
-            <div class="ag__modebtns" role="tablist" :aria-label="`${g.name} 执行模式`">
-              <button
-                v-for="m in g.modes"
-                :key="m.id"
-                type="button"
-                role="tab"
-                class="ag__mode"
-                :class="{ active: m.id === modeId, 'is-off': m.cap.state === 'flag-off' }"
-                :aria-selected="m.id === modeId"
-                :disabled="run.running.value"
-                :title="
-                  m.cap.state === 'flag-off'
-                    ? `未启用：需开启 ${m.cap.featureFlag}`
-                    : m.cap.description
-                "
-                @click="modeId = m.id"
-              >
-                {{ m.label }}
-                <span v-if="m.cap.requestKind === 'sse'" class="ag__mode-sse">SSE</span>
-                <span v-else-if="m.id.endsWith('.async')" class="ag__mode-async">async</span>
-                <span v-if="m.cap.state === 'flag-off'" class="ag__mode-flag">未启用</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <p v-if="activeCap" class="ag__endpoint">
-          <code>{{ activeCap.method }} {{ activeCap.path }}</code>
-          <span class="ag__endpoint-desc">{{ activeCap.description }}</span>
-        </p>
-
         <label class="ag__goal-label">
           {{ primaryLabel }}
           <textarea
@@ -326,6 +294,43 @@ const moreCaps = computed<Capability[]>(() =>
             @keydown="onComposerKey"
           />
         </label>
+
+        <details class="ag__chooser">
+          <summary>执行模式 · <strong>{{ modeName }}</strong></summary>
+          <div class="ag__modes" role="group" aria-label="执行模式" @keydown="moveSelection">
+            <div v-for="g in modeGroups" :key="g.name" class="ag__modegroup">
+              <span class="ag__modegroup-label">{{ g.name }}</span>
+              <div class="ag__modebtns" role="group" :aria-label="`${g.name} 执行模式`">
+                <button
+                  v-for="m in g.modes"
+                  :key="m.id"
+                  type="button"
+                  :tabindex="m.id === modeId ? 0 : -1"
+                  class="ag__mode"
+                  :class="{ active: m.id === modeId, 'is-off': m.cap.state === 'flag-off' }"
+                  :aria-pressed="m.id === modeId"
+                  :disabled="run.running.value"
+                  :title="
+                    m.cap.state === 'flag-off'
+                      ? `未启用：需开启 ${m.cap.featureFlag}`
+                      : m.cap.description
+                  "
+                  @click="modeId = m.id"
+                >
+                  {{ m.label }}
+                  <span v-if="m.cap.requestKind === 'sse'" class="ag__mode-sse">SSE</span>
+                  <span v-else-if="m.id.endsWith('.async')" class="ag__mode-async">async</span>
+                  <span v-if="m.cap.state === 'flag-off'" class="ag__mode-flag">未启用</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p v-if="activeCap" class="ag__endpoint">
+            <code>{{ activeCap.method }} {{ activeCap.path }}</code>
+            <span class="ag__endpoint-desc">{{ activeCap.description }}</span>
+          </p>
+        </details>
 
         <!-- 高级参数（仅当所选能力声明时显示，不臆造字段） -->
         <div v-if="showWebhook || showTasks || showVoteN" class="ag__advanced">
@@ -521,7 +526,15 @@ const moreCaps = computed<Capability[]>(() =>
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-glass);
 }
+.ag__chooser summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.ag__chooser strong {
+  color: var(--primary);
+}
 .ag__modes {
+  margin-top: var(--space-3);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -529,7 +542,7 @@ const moreCaps = computed<Capability[]>(() =>
 .ag__modegroup {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .ag__modegroup-label {
   font-size: var(--fs-xs);
@@ -541,13 +554,13 @@ const moreCaps = computed<Capability[]>(() =>
 .ag__modebtns {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .ag__mode {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
+  gap: var(--unit-6);
+  padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   color: var(--text-muted);
@@ -579,9 +592,9 @@ const moreCaps = computed<Capability[]>(() =>
 .ag__mode-sse,
 .ag__mode-async,
 .ag__mode-flag {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
-  padding: 0 5px;
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-sm);
 }
 .ag__mode-sse {
@@ -612,7 +625,7 @@ const moreCaps = computed<Capability[]>(() =>
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface-2);
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
 }
 .ag__endpoint-desc {
@@ -624,7 +637,7 @@ const moreCaps = computed<Capability[]>(() =>
   color: var(--text-muted);
 }
 .ag__goal {
-  margin-top: 6px;
+  margin-top: var(--unit-6);
 }
 .ag__advanced {
   display: flex;
@@ -634,13 +647,13 @@ const moreCaps = computed<Capability[]>(() =>
 .ag__adv-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 .ag__adv-field--wide {
   flex: 1;
-  min-width: 220px;
+  min-width: var(--field-long);
 }
 /* 手机档：放开定宽下限，防撑破换行 */
 @media (max-width: 640px) {
@@ -655,7 +668,7 @@ const moreCaps = computed<Capability[]>(() =>
 /* 触屏 16px 防 iOS 聚焦缩放（scoped 特异性压过全局 .form-control 的 coarse 覆盖，须在此单补） */
 @media (pointer: coarse) {
   .ag__tasks {
-    font-size: 16px;
+    font-size: var(--type-touch);
   }
 }
 .ag__gate {
@@ -691,7 +704,7 @@ const moreCaps = computed<Capability[]>(() =>
 }
 .ag__result-body {
   flex: 1;
-  min-height: 320px;
+  min-height: var(--result-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   background: var(--code-bg);
@@ -713,7 +726,7 @@ const moreCaps = computed<Capability[]>(() =>
   background: var(--success-soft);
   border: 1px solid var(--success-border);
   border-radius: var(--radius-sm);
-  padding: 2px 8px;
+  padding: var(--unit-2) var(--space-2);
   margin-bottom: var(--space-3);
 }
 .ag__async-line {
@@ -730,7 +743,7 @@ const moreCaps = computed<Capability[]>(() =>
   color: var(--primary);
   background: var(--primary-soft);
   border: 1px solid var(--primary-border);
-  padding: 1px 6px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
 }
 .ag__async-hint {
@@ -764,7 +777,7 @@ const moreCaps = computed<Capability[]>(() =>
   color: var(--success);
 }
 .ag__final-text {
-  margin-top: 6px;
+  margin-top: var(--unit-6);
   font-size: var(--fs-sm);
   color: var(--text);
   line-height: 1.55;
@@ -785,8 +798,8 @@ const moreCaps = computed<Capability[]>(() =>
 .ag__raw-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 0;
+  gap: var(--unit-6);
+  padding: var(--space-1) 0;
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: none;

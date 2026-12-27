@@ -4,6 +4,7 @@
  * 留在会话里执行，不再把用户丢进通用 CapabilityRunner。
  */
 import { computed, nextTick, ref, watch } from 'vue'
+import { useDeleteConfirmation } from '../../composables/useDeleteConfirmation'
 import { useAbortable } from '../../composables/useAbortable'
 import { useSessionStore } from '../../stores/session'
 import { runCapability } from '../../api/client'
@@ -118,6 +119,7 @@ async function runExtract(): Promise<void> {
   }
 }
 
+const { confirmDelete, checking, issue } = useDeleteConfirmation()
 const memProfile = ref<string | null>(null)
 const memError = ref<string | null>(null)
 const memBusy = ref(false)
@@ -139,7 +141,7 @@ async function loadProfile(): Promise<void> {
   try {
     const res = await runCapability(
       cap,
-      { chatId: props.chatId.trim() || 'default' },
+      {},
       session.runContext(controller.signal),
     )
     if (my !== memSeq || controller.signal.aborted) return
@@ -160,18 +162,18 @@ async function clearProfile(): Promise<void> {
     memError.value = gate.reason ?? '当前不可执行。'
     return
   }
+  const before = memSeq
+  const target = await confirmDelete(cap.id)
+  if (!target || memSeq !== before || memBusy.value) return
   const my = ++memSeq
   const controller = memAbort.fresh()
   memBusy.value = true
   memError.value = null
+  memProfile.value = null
   try {
-    await runCapability(
-      cap,
-      { chatId: props.chatId.trim() || 'default' },
-      session.runContext(controller.signal),
-    )
+    const response = await runCapability(cap, {}, { ...session.runContext(controller.signal), ...target })
     if (my !== memSeq || controller.signal.aborted) return
-    memProfile.value = '（已清除）'
+    memProfile.value = '已清除 ' + (response.data as { removed: number }).removed + ' 条记忆'
   } catch (e) {
     if (my !== memSeq || isAbortError(e) || controller.signal.aborted) return
     memError.value = humanizeError(e, cap)
@@ -184,7 +186,7 @@ const cacheBusy = ref(false)
 const cacheError = ref<string | null>(null)
 const cacheNote = ref<string | null>(null)
 const cacheAbort = useAbortable()
-const cachePending = ref(false)
+
 
 const cacheGate = computed(() =>
   props.cacheCap
@@ -195,6 +197,7 @@ const cacheGate = computed(() =>
 async function clearCache(): Promise<void> {
   const cap = props.cacheCap
   if (!cap || !cacheGate.value.allowed) return
+  if (cacheBusy.value || !(await confirmDelete(cap.id))) return
   const controller = cacheAbort.fresh()
   cacheBusy.value = true
   cacheError.value = null
@@ -203,7 +206,6 @@ async function clearCache(): Promise<void> {
     await runCapability(cap, {}, session.runContext(controller.signal))
     if (controller.signal.aborted) return
     cacheNote.value = '已按当前租户清空语义缓存。'
-    cachePending.value = false
   } catch (e) {
     if (isAbortError(e) || controller.signal.aborted) return
     cacheError.value = humanizeError(e, cap)
@@ -305,6 +307,7 @@ defineExpose({ openMemory })
         </div>
       </section>
 
+      <InfoNote v-if="issue" tone="danger" role="alert">{{ issue }}</InfoNote>
       <!-- 画像：保留既有 class / 按钮文案，兼容 interaction 测试 -->
       <section v-if="memGetCap || memClearCap" class="chat__memory" data-tool="profile">
         <button
@@ -317,6 +320,7 @@ defineExpose({ openMemory })
           长期用户画像
         </button>
         <div v-show="showMemory" class="chat__memory-body">
+          <p class="chat__tool-hint">画像属于本租户的当前用户，清除会涉及所有会话。</p>
           <InfoNote v-if="memGetCap && memGetCap.state === 'flag-off'" tone="warning">
             画像读写需开启 <strong>{{ memGetCap.featureFlag }}</strong>=true；未启用时以下操作将被闸门拦截。
           </InfoNote>
@@ -327,7 +331,7 @@ defineExpose({ openMemory })
             <button
               type="button"
               class="btn btn--sm btn--danger"
-              :disabled="memBusy || !memClearCap"
+              :disabled="checking || memBusy || !memClearCap"
               @click="clearProfile"
             >
               清除画像
@@ -353,24 +357,9 @@ defineExpose({ openMemory })
           <p v-if="!cacheGate.allowed && cacheGate.reason" class="chat__tool-gate">{{ cacheGate.reason }}</p>
           <p class="chat__tool-hint">按租户清空 L1 语义响应缓存。此操作不可恢复。</p>
           <div class="chat__memory-actions">
-            <template v-if="!cachePending">
-              <button
-                type="button"
-                class="btn btn--sm btn--danger"
-                :disabled="cacheBusy || !cacheGate.allowed"
-                @click="cachePending = true"
-              >
-                清空缓存
-              </button>
-            </template>
-            <template v-else>
-              <button type="button" class="btn btn--sm btn--danger" :disabled="cacheBusy" @click="clearCache">
-                {{ cacheBusy ? '清除中…' : '确认清空' }}
-              </button>
-              <button type="button" class="btn btn--sm btn--ghost" :disabled="cacheBusy" @click="cachePending = false">
-                取消
-              </button>
-            </template>
+            <button type="button" class="btn btn--sm btn--danger" :disabled="checking || cacheBusy || !cacheGate.allowed" @click="clearCache">
+              {{ cacheBusy ? '清除中…' : '清空租户缓存' }}
+            </button>
           </div>
           <InfoNote v-if="cacheError" tone="danger" role="alert">{{ cacheError }}</InfoNote>
           <InfoNote v-if="cacheNote" tone="success">{{ cacheNote }}</InfoNote>
@@ -400,8 +389,8 @@ defineExpose({ openMemory })
 .chat__memory-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 0;
+  gap: var(--unit-6);
+  padding: var(--space-1) 0;
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: none;
@@ -437,13 +426,13 @@ defineExpose({ openMemory })
   background: var(--code-bg);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
-  max-height: 220px;
+  max-height: var(--scroll-short);
   overflow: auto;
 }
 .chat__tool-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
@@ -477,7 +466,7 @@ defineExpose({ openMemory })
 .chat__ticket-pri,
 .chat__ticket-cat {
   font-size: var(--fs-xs);
-  padding: 0 6px;
+  padding: 0 var(--unit-6);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
@@ -494,11 +483,11 @@ defineExpose({ openMemory })
 }
 .chat__ticket-steps {
   margin: var(--space-2) 0 0;
-  padding-left: 1.2em;
+  padding-left: var(--space-4);
   font-size: var(--fs-sm);
 }
 .chat__json {
-  max-height: 240px;
+  max-height: var(--scroll-short);
   overflow: auto;
 }
 @media (prefers-reduced-motion: reduce) {

@@ -229,3 +229,43 @@ it('局部快照带入其他账号的回执时不覆盖已确认的个人额度'
   await flushPromises()
   expect(view.text()).toContain('limit:个人:')
 })
+
+it('自动刷新在业务来源和已读两阶段都保留可见结果，核对期间不能标记旧通知', async () => {
+  await open()
+  const snapshot = feed.data.value
+  const use = deferred<Response>()
+  const marked = deferred<Response>()
+  reply = url => url.endsWith('/quota') ? use.promise : url.endsWith('/read') ? marked.promise : undefined
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  expect(feed.busy.value).toBe(true)
+  expect(feed.data.value).toBe(snapshot)
+  sync.completed('A')
+  use.resolve(jsonResponse(quota))
+  await flushPromises()
+  expect(feed.data.value).toBe(snapshot)
+  expect(reads).toHaveLength(2)
+  await feed.mark(['approve:A'])
+  expect(calls.some(url => url.endsWith('mark=true'))).toBe(false)
+  marked.resolve(jsonResponse(['approve:B']))
+  await flushPromises()
+  expect(feed.busy.value).toBe(false)
+  expect(feed.data.value).not.toBe(snapshot)
+  expect(feed.isRead('approve:B')).toBe(true)
+  expect(feed.data.value?.items.some(item => item.id === 'approve:A')).toBe(false)
+})
+
+it('后台刷新时移除凭证立即清空快照，旧请求晚到不能恢复', async () => {
+  await open()
+  const old = deferred<Response>()
+  reply = url => url.endsWith('/quota') ? old.promise : undefined
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  expect(feed.busy.value).toBe(true)
+  expect(feed.data.value?.items.length).toBeGreaterThan(0)
+  useSessionStore().setApiKey('')
+  expect(feed.data.value).toBeUndefined()
+  old.resolve(jsonResponse(quota))
+  await flushPromises()
+  expect(feed.data.value).toBeUndefined()
+})

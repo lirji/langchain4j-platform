@@ -18,7 +18,7 @@ defineProps<{ document: DocumentInfo }>()
   <p class="document-note">页码、表格行和解析提示随检索命中返回，可在“检索台”查看；此详情不提供完整解析报告。</p>
 </template>
 <style scoped>
-.document-facts { display:grid; grid-template-columns:minmax(120px,auto) 1fr; gap:var(--space-3); font-size:var(--fs-sm); }
+.document-facts { display:grid; grid-template-columns:minmax(var(--field-label-wide),auto) 1fr; gap:var(--space-3); font-size:var(--fs-sm); }
 dt,.document-note { color:var(--text-muted); } dd { margin:0; overflow-wrap:anywhere; }.document-note { font-size:var(--fs-sm); line-height:1.6; }
 @media(max-width:600px) { .document-facts { grid-template-columns:1fr; } }
 </style>

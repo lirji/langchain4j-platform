@@ -283,100 +283,15 @@ async function runSql(): Promise<void> {
 
   <!-- 工作台着陆：Schema 浏览器（左） + NL2SQL 台（右） -->
   <div v-else class="al">
-    <ModuleHeader :module-id="moduleId" />
+    <ModuleHeader :module-id="moduleId" task-title="数据问答" />
 
     <div class="al__cols">
-      <!-- 左：Schema 浏览器 -->
-      <div class="al__col">
-        <WorkbenchSection
-          v-if="tablesCap"
-          title="Schema 浏览器"
-          subtitle="浏览业务表与列结构；即使 NL2SQL 未启用也可用（schema 浏览默认开启）。"
-        >
-          <template #actions>
-            <button
-              type="button"
-              class="btn btn--primary btn--sm"
-              :disabled="tablesBusy || !session.hasCredential"
-              @click="loadTables"
-            >
-              {{ tablesBusy ? '加载中…' : tablesError ? '重试加载' : tablesLoaded ? '刷新表清单' : '加载表清单' }}
-            </button>
-          </template>
-          <template #notice>
-            <InfoNote tone="info">
-              <code>GET /analytics/schema/tables</code> 与 <code>/tables/&#123;table&#125;</code> 均为只读元数据接口，不依赖 NL2SQL flag。
-            </InfoNote>
-            <InfoNote v-if="!session.hasCredential" tone="warning">
-              登录后可查看数据表和列结构。
-            </InfoNote>
-            <InfoNote v-if="tablesError" tone="danger" role="alert">
-              {{ tables.length ? '刷新失败，以下是上次加载的表清单。' : '表清单加载失败。' }}{{ tablesError }}
-            </InfoNote>
-          </template>
-
-          <div v-if="tables.length || !tablesError" class="al__schema" :aria-busy="tablesBusy">
-            <!-- 表清单 -->
-            <div class="al__tables">
-              <PagedList v-if="tables.length" :rows="tables ?? []" label="数据表" v-slot="{items:subset}"><ul v-option-list class="al__tablelist" role="listbox" aria-label="表清单">
-                <li v-for="t in subset" :key="t.name" role="presentation">
-                  <button
-                    type="button"
-                    class="al__table-item"
-                    :class="{ 'is-selected': t.name === selectedTable }"
-                    role="option"
-                    :aria-selected="t.name === selectedTable"
-                    @click="selectTable(t.name)"
-                  >
-                    <span class="al__table-icon" aria-hidden="true">▤</span>
-                    <span class="al__table-name">{{ t.name }}</span>
-                  </button>
-                </li>
-              </ul></PagedList>
-              <p v-else-if="tablesBusy" class="al__muted" role="status">正在加载表清单…</p>
-              <EmptyState
-                v-else-if="tablesLoaded"
-                variant="empty"
-                icon="∅"
-                title="没有表"
-                description="当前租户 schema 下未返回任何表。"
-              />
-              <EmptyState
-                v-else
-                variant="empty"
-                icon="▤"
-                title="尚未加载 schema"
-                description="点击「加载表清单」查看业务表。"
-              />
-            </div>
-
-            <!-- 选中表结构 -->
-            <div v-if="selectedTable" class="al__describe" aria-live="polite">
-              <h3 class="al__describe-title">
-                <code>{{ selectedTable }}</code> 结构
-              </h3>
-              <p v-if="describeBusy" class="al__muted">加载列结构中…</p>
-              <InfoNote v-else-if="describeError" tone="danger" role="alert">{{ describeError }}</InfoNote>
-              <ResultTable
-                v-else-if="describeRows && describeRows.length"
-                :rows="describeRows"
-                :caption="`${describeRows.length} 列`"
-              />
-              <div v-else-if="describeData != null" class="al__json">
-                <JsonView :data="describeData" />
-              </div>
-              <p v-else class="al__muted">该表无列信息返回。</p>
-            </div>
-          </div>
-        </WorkbenchSection>
-      </div>
-
-      <!-- 右：NL2SQL 台 -->
+      <!-- 提问：NL2SQL 台 -->
       <div class="al__col">
         <WorkbenchSection
           v-if="sqlCap"
           title="NL2SQL 台"
-          subtitle="自然语言问题 → 生成 SQL 与结果。生成的 SQL 与行集将结构化呈现（无法解析时回退原始响应）。"
+          subtitle="用自然语言提问，查看生成的 SQL 和查询结果。"
         >
           <template #notice>
             <InfoNote v-if="!sqlGate.allowed && sqlGate.reason" tone="warning">
@@ -463,6 +378,91 @@ async function runSql(): Promise<void> {
           </div>
         </WorkbenchSection>
       </div>
+
+      <!-- 参考：Schema 浏览器 -->
+      <div class="al__col">
+        <WorkbenchSection
+          v-if="tablesCap"
+          title="Schema 浏览器"
+          subtitle="浏览业务表与列结构；即使 NL2SQL 未启用也可用（schema 浏览默认开启）。"
+        >
+          <template #actions>
+            <button
+              type="button"
+              class="btn btn--primary btn--sm"
+              :disabled="tablesBusy || !session.hasCredential"
+              @click="loadTables"
+            >
+              {{ tablesBusy ? '加载中…' : tablesError ? '重试加载' : tablesLoaded ? '刷新表清单' : '加载表清单' }}
+            </button>
+          </template>
+          <template #notice>
+            <InfoNote tone="info">
+              <code>GET /analytics/schema/tables</code> 与 <code>/tables/&#123;table&#125;</code> 均为只读元数据接口，不依赖 NL2SQL flag。
+            </InfoNote>
+            <InfoNote v-if="!session.hasCredential" tone="warning">
+              登录后可查看数据表和列结构。
+            </InfoNote>
+            <InfoNote v-if="tablesError" tone="danger" role="alert">
+              {{ tables.length ? '刷新失败，以下是上次加载的表清单。' : '表清单加载失败。' }}{{ tablesError }}
+            </InfoNote>
+          </template>
+
+          <div v-if="tables.length || !tablesError" class="al__schema" :aria-busy="tablesBusy">
+            <!-- 表清单 -->
+            <div class="al__tables">
+              <PagedList v-if="tables.length" :rows="tables ?? []" label="数据表" v-slot="{items:subset}"><ul v-option-list class="al__tablelist" role="listbox" aria-label="表清单">
+                <li v-for="t in subset" :key="t.name" role="presentation">
+                  <button
+                    type="button"
+                    class="al__table-item"
+                    :class="{ 'is-selected': t.name === selectedTable }"
+                    role="option"
+                    :aria-selected="t.name === selectedTable"
+                    @click="selectTable(t.name)"
+                  >
+                    <span class="al__table-icon" aria-hidden="true">▤</span>
+                    <span class="al__table-name">{{ t.name }}</span>
+                  </button>
+                </li>
+              </ul></PagedList>
+              <p v-else-if="tablesBusy" class="al__muted" role="status">正在加载表清单…</p>
+              <EmptyState
+                v-else-if="tablesLoaded"
+                variant="empty"
+                icon="∅"
+                title="没有表"
+                description="当前租户 schema 下未返回任何表。"
+              />
+              <EmptyState
+                v-else
+                variant="empty"
+                icon="▤"
+                title="尚未加载 schema"
+                description="点击「加载表清单」查看业务表。"
+              />
+            </div>
+
+            <!-- 选中表结构 -->
+            <div v-if="selectedTable" class="al__describe" aria-live="polite">
+              <h3 class="al__describe-title">
+                <code>{{ selectedTable }}</code> 结构
+              </h3>
+              <p v-if="describeBusy" class="al__muted">加载列结构中…</p>
+              <InfoNote v-else-if="describeError" tone="danger" role="alert">{{ describeError }}</InfoNote>
+              <ResultTable
+                v-else-if="describeRows && describeRows.length"
+                :rows="describeRows"
+                :caption="`${describeRows.length} 列`"
+              />
+              <div v-else-if="describeData != null" class="al__json">
+                <JsonView :data="describeData" />
+              </div>
+              <p v-else class="al__muted">该表无列信息返回。</p>
+            </div>
+          </div>
+        </WorkbenchSection>
+      </div>
     </div>
   </div>
 </template>
@@ -478,7 +478,7 @@ async function runSql(): Promise<void> {
 }
 .al__cols {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: var(--space-5);
   align-items: start;
 }
@@ -503,7 +503,7 @@ async function runSql(): Promise<void> {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  max-height: 320px;
+  max-height: var(--scroll-medium);
   overflow: auto;
 }
 .al__table-item {
@@ -563,7 +563,7 @@ async function runSql(): Promise<void> {
   color: var(--text-muted);
 }
 .al__sql-input {
-  margin-top: 6px;
+  margin-top: var(--unit-6);
 }
 .al__sql-actions {
   display: flex;
@@ -609,8 +609,8 @@ async function runSql(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: var(--space-2);
+  padding: var(--unit-6) var(--unit-10);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
   background: var(--surface-2);
@@ -633,16 +633,16 @@ async function runSql(): Promise<void> {
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   overflow: auto;
-  max-height: 360px;
+  max-height: var(--scroll-tall);
 }
 /* 手机档：JSON 面板矮一档，少占竖向空间 */
 @media (max-width: 640px) {
   .al__json {
-    max-height: 280px;
+    max-height: var(--scroll-medium);
   }
 }
 .al__fallback {
-  min-height: 200px;
+  min-height: var(--empty-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   background: var(--code-bg);
@@ -651,8 +651,8 @@ async function runSql(): Promise<void> {
 .al__raw-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 0;
+  gap: var(--unit-6);
+  padding: var(--space-1) 0;
   font-size: var(--fs-sm);
   color: var(--text-muted);
   background: none;

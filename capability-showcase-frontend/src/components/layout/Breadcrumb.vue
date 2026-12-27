@@ -44,8 +44,8 @@ const crumbs = computed<Crumb[]>(() => {
   <nav class="crumbs" aria-label="面包屑">
     <ol class="crumbs__list">
       <li v-for="(c, i) in crumbs" :key="i" class="crumbs__li" :data-last="i === crumbs.length - 1">
-        <RouterLink v-if="c.to" :to="c.to" class="crumbs__item">{{ c.label }}</RouterLink>
-        <span v-else class="crumbs__item crumbs__item--current" aria-current="page">{{ c.label }}</span>
+        <RouterLink v-if="c.to" :to="c.to" :title="c.label" class="crumbs__item">{{ c.label }}</RouterLink>
+        <span v-else :title="c.label" class="crumbs__item crumbs__item--current" aria-current="page">{{ c.label }}</span>
         <span v-if="i < crumbs.length - 1" class="crumbs__sep" aria-hidden="true">⟩</span>
       </li>
     </ol>
@@ -59,7 +59,7 @@ const crumbs = computed<Crumb[]>(() => {
 .crumbs__list {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--unit-2);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -68,8 +68,12 @@ const crumbs = computed<Crumb[]>(() => {
 .crumbs__li {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--unit-2);
   min-width: 0;
+}
+/* 首页和分隔符保持完整，剩余空间由模块名和能力名分配。 */
+.crumbs__li:first-child {
+  flex-shrink: 0;
 }
 .crumbs__item {
   display: inline-block;
@@ -77,11 +81,15 @@ const crumbs = computed<Crumb[]>(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 2px 6px;
+  padding: var(--unit-2) var(--unit-6);
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   color: var(--text-subtle);
   transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+a.crumbs__item {
+  align-content: center;
+  text-align: center;
 }
 a.crumbs__item:hover {
   color: var(--text);

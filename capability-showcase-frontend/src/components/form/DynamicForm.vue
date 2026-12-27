@@ -23,9 +23,13 @@ function defaultFor(p: ParamSpec): unknown {
   return ''
 }
 
-function initDefaults(): void {
+function initDefaults(params: ParamSpec[], previous?: ParamSpec[]): void {
   const next: FormValues = {}
-  for (const p of props.params) next[p.name] = defaultFor(p)
+  // 同一能力切换办理页与通用表单时保留输入。参数定义变更后重新初始化，不带入旧字段。
+  for (const p of params) {
+    next[p.name] = !previous && p.type !== 'file' && Object.hasOwn(model.value, p.name)
+      ? model.value[p.name] : defaultFor(p)
+  }
   model.value = next
   errors.value = {}
 }

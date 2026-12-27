@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useModuleDirectory } from '../../modules/_shared/moduleDirectory'
 import NavModuleIcon from './navigation/NavModuleIcon.vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useCatalogStore } from '../../stores/catalog'
 import type { CapabilityState } from '../../types/catalog'
 
@@ -8,7 +9,11 @@ import type { CapabilityState } from '../../types/catalog'
  * 富信息模块头：标题（实色，不用渐变）+ 描述 + 元信息行 + 五态分布条 + 图例。
  * 右上提供 module 级操作槽（slot）。单层玻璃，不叠 backdrop-filter（性能护栏）。
  */
-const props = defineProps<{ moduleId: string }>()
+const props = defineProps<{ moduleId: string; taskTitle?: string }>()
+const expanded = ref(false)
+const directory = useModuleDirectory()
+const nav = directory?.nav
+const showMeta = computed(() => !props.taskTitle || expanded.value)
 const catalog = useCatalogStore()
 
 const mod = computed(() => catalog.moduleById(props.moduleId))
@@ -48,14 +53,14 @@ const segments = computed(() =>
 
 <template>
   <header v-if="mod" class="mh">
-    <div class="mh__top">
+    <div class="mh__top" :class="{ 'mh__top--task': taskTitle }">
       <div class="mh__intro">
         <h1 class="mh__title">
           <span class="module-symbol" aria-hidden="true"><NavModuleIcon :name="moduleId" /></span>
-          {{ mod.title }}
+          {{ taskTitle || mod.title }}
         </h1>
-        <p class="mh__desc">{{ mod.description }}</p>
-        <div class="mh__meta">
+        <p v-show="showMeta" class="mh__desc">{{ mod.description }}</p>
+        <div v-show="showMeta" class="mh__meta">
           <span class="mh__meta-item">服务 {{ mod.service }}</span>
           <span class="mh__meta-sep" aria-hidden="true">·</span>
           <span class="mh__meta-item">{{ total }} 项能力</span>
@@ -64,11 +69,21 @@ const segments = computed(() =>
         </div>
       </div>
       <div class="mh__actions">
+        <button v-if="taskTitle" class="btn btn--ghost btn--sm" type="button" :aria-expanded="expanded" @click="expanded = !expanded">
+          {{ expanded ? '收起详情' : '服务与权限' }}
+        </button>
         <slot name="actions" />
       </div>
     </div>
 
-    <div v-if="total" class="mh__dist" role="img" :aria-label="`能力状态分布：共 ${total} 项`">
+    <nav v-if="directory" ref="nav" tabindex="-1" aria-label="模块目录" class="module-directory">
+      <button v-for="entry in directory.entries.value" :key="entry.label" class="btn btn--ghost btn--sm"
+        type="button" @click="directory.jump(entry.element)">{{ entry.label }}</button>
+      <button v-if="directory.latest.value" class="btn btn--primary btn--sm" type="button"
+        @click="directory.jump(directory.latest.value)">最近结果</button>
+    </nav>
+    <slot v-if="showMeta" name="details" />
+    <div v-if="total" v-show="showMeta" class="mh__dist" role="img" :aria-label="`能力状态分布：共 ${total} 项`">
       <span
         v-for="s in segments"
         :key="s.key"
@@ -79,7 +94,7 @@ const segments = computed(() =>
       />
     </div>
 
-    <ul v-if="total" class="mh__legend">
+    <ul v-if="total" v-show="showMeta" class="mh__legend">
       <li v-for="s in STATES" :key="s.key" class="mh__legend-item" :data-zero="counts[s.key] === 0">
         <span class="mh__swatch" :data-state="s.key" aria-hidden="true" />
         <span class="mh__legend-label">{{ s.label }}</span>
@@ -90,6 +105,11 @@ const segments = computed(() =>
 </template>
 
 <style scoped>
+.module-directory {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .mh {
   display: flex;
   flex-direction: column;
@@ -107,6 +127,8 @@ const segments = computed(() =>
   justify-content: space-between;
   gap: var(--space-4);
 }
+.mh__top.mh__top--task { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.mh__actions .btn { white-space: nowrap; }
 .mh__intro {
   min-width: 0;
 }
@@ -153,14 +175,14 @@ const segments = computed(() =>
 .mh__dist {
   display: flex;
   width: 100%;
-  height: 6px;
+  height: var(--unit-6);
   border-radius: var(--radius-pill);
   overflow: hidden;
   background: var(--surface-2);
 }
 .mh__seg {
   height: 100%;
-  min-width: 3px;
+  min-width: var(--space-1);
 }
 
 /* 状态配色（分布条 + 图例共用 data-state；图例另附文字/计数，不靠纯色） */
@@ -196,7 +218,7 @@ const segments = computed(() =>
 .mh__legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }
@@ -204,9 +226,9 @@ const segments = computed(() =>
   opacity: 0.45;
 }
 .mh__swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: var(--unit-10);
+  height: var(--unit-10);
+  border-radius: var(--radius-xs);
   flex-shrink: 0;
 }
 .mh__legend-count {

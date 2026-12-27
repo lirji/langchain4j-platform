@@ -19,7 +19,7 @@ const isLive = computed(() => props.source === 'live')
 <style scoped>
 .source {
   display: inline-block;
-  padding: 1px 7px;
+  padding: var(--unit-2) var(--space-2);
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--text-subtle);

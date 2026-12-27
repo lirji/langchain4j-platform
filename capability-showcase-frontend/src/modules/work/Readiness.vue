@@ -376,9 +376,9 @@ onUnmounted(() => clearInterval(timer))
   white-space: nowrap;
 }
 .health th:first-child {
+  /* 恢复表格时按内容分配列宽，首列不能挤占排查操作的空间。 */
   text-align: left;
   white-space: normal;
-  width: 100%;
 }
 #models .health tbody th {
   background: transparent;

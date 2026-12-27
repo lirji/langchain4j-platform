@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { provideModuleDirectory } from '../_shared/moduleDirectory'
 import { vOptionList } from '../_shared/optionList'
 import PagedList from '../_shared/PagedList.vue'
 /**
@@ -417,6 +418,7 @@ watch(
     retrievalBusy.value = false
   },
 )
+provideModuleDirectory()
 </script>
 
 <template>
@@ -446,12 +448,14 @@ watch(
 
   <!-- 工作台着陆：MCP / Agent Card / 评测 -->
   <div v-else class="ie">
-    <ModuleHeader :module-id="moduleId" />
+    <ModuleHeader :module-id="moduleId" task-title="互操作与评测" />
 
     <!-- ① MCP 工具：列表 → 详情 → 调用 三步串联 -->
     <WorkbenchSection
       v-if="toolsCap"
       title="MCP 工具"
+      :outcome="!toolsBusy && !detailBusy && !callBusy &&
+        (callError || callResult || called || detailError || detailData || toolsError || toolsRaw || toolsLoaded)"
       subtitle="列表 → 详情 → 调用 三步串联：列出工具后选中即拉取详情，并把 tool 名带入调用表单。"
     >
       <template #actions>
@@ -516,7 +520,8 @@ watch(
         </div>
 
         <!-- 从：详情 + 调用 -->
-        <div class="ie__mcp-detail">
+        <div class="ie__mcp-detail" tabindex="-1"
+          :data-section-output="selectedTool && !called && !callError ? '' : undefined">
           <template v-if="selectedTool">
             <h3 class="ie__step">② 工具详情 · <code>{{ selectedTool }}</code></h3>
             <p v-if="detailBusy" class="ie__muted">加载中…</p>
@@ -548,8 +553,8 @@ watch(
                 {{ callBusy ? '调用中…' : '调用' }}
               </button>
             </div>
-            <InfoNote v-if="callError" tone="danger" role="alert">{{ callError }}</InfoNote>
-            <div v-if="called && !callError" class="ie__json ie__json--result">
+            <InfoNote v-if="callError" data-section-output tabindex="-1" tone="danger" role="alert">{{ callError }}</InfoNote>
+            <div v-if="called && !callError" class="ie__json ie__json--result" data-section-output tabindex="-1">
               <JsonView v-if="callResult != null" :data="callResult" />
               <p v-else class="ie__muted">调用成功，无响应体。</p>
             </div>
@@ -590,6 +595,7 @@ watch(
     <!-- ③ 评测 Eval -->
     <WorkbenchSection
       title="评测 Eval"
+      :outcome="!retrievalBusy && (retrievalError || retrievalRaw || retrievalRan)"
       subtitle="检索评测（Recall@k / MRR / Hit@k）指标可视化；端到端 / 套件 / 双跑 / 门禁经卡片深链到运行器。"
     >
       <template #notice>
@@ -636,43 +642,45 @@ watch(
           <InfoNote v-if="!retrievalGate.allowed && retrievalGate.reason" tone="warning">
             {{ retrievalGate.reason }}
           </InfoNote>
-          <InfoNote v-if="retrievalError" tone="danger" role="alert">{{ retrievalError }}</InfoNote>
+          <InfoNote v-if="retrievalError" data-section-output tabindex="-1" tone="danger" role="alert">{{ retrievalError }}</InfoNote>
         </div>
 
-        <!-- 指标卡（按真实响应探测 recall/mrr/hit/... 数值字段） -->
-        <div v-if="retrievalMetrics && retrievalMetrics.length" class="ie__metrics">
-          <StatCard
-            v-for="m in retrievalMetrics"
-            :key="m.label"
-            :label="m.label"
-            :value="m.value"
-            :tone="m.tone"
+        <div tabindex="-1" :data-section-output="retrievalError ? undefined : ''">
+          <!-- 指标卡（按真实响应探测 recall/mrr/hit/... 数值字段） -->
+          <div v-if="retrievalMetrics && retrievalMetrics.length" class="ie__metrics">
+            <StatCard
+              v-for="m in retrievalMetrics"
+              :key="m.label"
+              :label="m.label"
+              :value="m.value"
+              :tone="m.tone"
+            />
+          </div>
+          <!-- 每用例明细表 -->
+          <ResultTable
+            v-if="retrievalRows && retrievalRows.length"
+            :rows="retrievalRows"
+            caption="每用例检索评测明细"
+          />
+          <!-- 兜底：无法探测出指标 / 用例行时展示原始响应，绝不臆造字段 -->
+          <div v-else-if="retrievalFallback" class="ie__fallback">
+            <ResponseViewer phase="success" :data="retrievalRaw" />
+          </div>
+          <EmptyState
+            v-else-if="retrievalRan && !retrievalBusy && !retrievalError && retrievalRaw == null"
+            variant="empty"
+            icon="∅"
+            title="成功，但响应体为空"
+            description="评测请求成功，但服务未返回任何数据。"
+          />
+          <EmptyState
+            v-else-if="!retrievalRan && !retrievalMetrics"
+            variant="empty"
+            icon="📈"
+            title="尚未评测"
+            description="填写用例并点击「运行检索评测」，Recall@k / MRR / Hit@k 将以指标卡呈现。"
           />
         </div>
-        <!-- 每用例明细表 -->
-        <ResultTable
-          v-if="retrievalRows && retrievalRows.length"
-          :rows="retrievalRows"
-          caption="每用例检索评测明细"
-        />
-        <!-- 兜底：无法探测出指标 / 用例行时展示原始响应，绝不臆造字段 -->
-        <div v-else-if="retrievalFallback" class="ie__fallback">
-          <ResponseViewer phase="success" :data="retrievalRaw" />
-        </div>
-        <EmptyState
-          v-else-if="retrievalRan && !retrievalBusy && !retrievalError && retrievalRaw == null"
-          variant="empty"
-          icon="∅"
-          title="成功，但响应体为空"
-          description="评测请求成功，但服务未返回任何数据。"
-        />
-        <EmptyState
-          v-else-if="!retrievalRan && !retrievalMetrics"
-          variant="empty"
-          icon="📈"
-          title="尚未评测"
-          description="填写用例并点击「运行检索评测」，Recall@k / MRR / Hit@k 将以指标卡呈现。"
-        />
       </div>
 
       <!-- 其余评测能力：卡片深链到通用运行器（结构化 ResponseViewer 展示） -->
@@ -761,7 +769,7 @@ watch(
 .ie__tool {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   width: 100%;
   text-align: left;
   padding: var(--space-3);
@@ -796,7 +804,7 @@ watch(
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   overflow: auto;
-  max-height: 280px;
+  max-height: var(--scroll-medium);
 }
 .ie__json--result {
   margin-top: var(--space-2);
@@ -804,7 +812,7 @@ watch(
 .ie__field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
@@ -832,7 +840,7 @@ watch(
   color: var(--primary);
 }
 .ie__fallback {
-  min-height: 180px;
+  min-height: var(--empty-min);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
   background: var(--code-bg);
@@ -854,7 +862,7 @@ watch(
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
-  max-width: 360px;
+  max-width: var(--panel-max);
 }
 /* 手机档：双列塌单列 */
 @media (max-width: 640px) {
@@ -868,7 +876,7 @@ watch(
 }
 .ie__metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--stat-min), 1fr));
   gap: var(--space-3);
 }
 

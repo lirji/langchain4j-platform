@@ -1,4 +1,4 @@
-import { computed, inject, onMounted, onUnmounted, provide, ref, watch, type InjectionKey } from 'vue'
+import { computed, inject, onMounted, onUnmounted, provide, ref, shallowRef, watch, type InjectionKey } from 'vue'
 import { useKnowledgeScope } from '../rag/useKnowledgeScope'
 import { governanceJson } from '../../api/governanceTransport'
 import { humanizeError } from '../../api/errors'
@@ -100,12 +100,16 @@ function createFeed() {
     if (!previous || items.value.some(item => !known.has(item.id))) reading = marks.load()
   }, { flush: 'sync' })
   const busy = computed(() => source.busy.value || marks.busy.value)
-  const data = computed(() => {
+  const live = computed(() => {
     if (!groups.value || marks.busy.value) return
     const issues = groups.value.flatMap(group => group.issue ? [group.issue] : [])
     const unavailable = issues.length === groups.value.length
-    return { items: items.value, issues, read: unavailable ? null : marks.data.value ?? null, unavailable }
+    const modelCoverage = source.data.value?.get('模型告警')?.coverage
+    return { items: items.value, issues, modelCoverage, read: unavailable ? null : marks.data.value ?? null, unavailable }
   })
+  // 后台更新跨越业务来源和已读标记两次读取。完整保留同一身份的上一帧，避免中间结果清空列表或改变筛选。
+  const snapshot = shallowRef<typeof live.value>()
+  const data = computed(() => snapshot.value ?? live.value)
 
   function apply(update: Update) {
     if (source.busy.value || saving.value) {
@@ -181,7 +185,7 @@ function createFeed() {
   }
   async function mark(ids: string[]) {
     const current = data.value
-    if (saving.value || !ids.length || !current?.read ||
+    if (busy.value || saving.value || !ids.length || !current?.read ||
       !validReceipt(ids, current.items.map(item => item.id))) return
     const { signal } = request.fresh()
     saving.value = true
@@ -211,12 +215,19 @@ function createFeed() {
       }
     }
   }
-  async function load() {
+  async function refresh(background: boolean) {
     if (saving.value) return
-    await source.load()
-    // 通知中心会在刷新结束后恢复键盘位置。等待已读状态，避免先定位到未筛选的临时列表。
-    await reading
+    const previous = background ? live.value : undefined
+    snapshot.value = previous
+    try {
+      await source.load()
+      // 恢复位置和焦点前，须等这一轮已读状态确认。
+      await reading
+    } finally {
+      if (snapshot.value === previous) snapshot.value = undefined
+    }
   }
+  const load = () => refresh(false)
   const scope = useKnowledgeScope()
   watch(
     scope,
@@ -232,7 +243,7 @@ function createFeed() {
   )
   let timer: ReturnType<typeof setInterval>
   function refreshVisible() {
-    if (session.hasCredential && !document.hidden && !busy.value && !saving.value) void load()
+    if (session.hasCredential && !document.hidden && !busy.value && !saving.value) void refresh(true)
   }
   onMounted(() => {
     timer = setInterval(refreshVisible, 60000)

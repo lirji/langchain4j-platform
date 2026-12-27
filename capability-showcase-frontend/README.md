@@ -179,17 +179,22 @@ PLAYWRIGHT_MODULE_URL=/path/to/playwright/index.mjs node scripts/verify-knowledg
 VITE_AUTH_MODE=apikey VITE_REQUIRE_LOGIN=false VITE_EDGE_BASE_URL='' VITE_LIVE_DISCOVERY=false npm run dev -- --host 127.0.0.1 --port 5187 --strictPort
 # 另一个终端
 node scripts/verify-workspace.mjs
+# 每个场景使用独立浏览器上下文。可按名称单独复验
+node --test --test-name-pattern='模型排查|检索反馈|操作审计' scripts/verify-workspace.mjs
 ```
 
 脚本从菜单读取入口，在 320 到 1920 像素的八种宽度检查页面边距和横向溢出，并模拟通知预览、配置切换、长对话回看等操作。可用 `PLAYWRIGHT_MODULE_URL` 指向已有 Playwright 的入口文件 URL，用 `REPORT_SHOTS` 指向已创建的截图目录。业务接口由浏览器拦截，真实账户的权限仍需在登录环境中验证。
 
-在同一隔离预览下可单独核对审批。安装相应浏览器后运行以下命令。
+在同一隔离预览下可单独核对任务和审批。安装相应浏览器后运行以下命令。
 
 ```sh
+node scripts/verify-workspace.mjs --tasks chromium firefox webkit
 node scripts/verify-workspace.mjs --confirmations chromium firefox webkit
 ```
 
-每个浏览器连续打开“通过”和“驳回”，在 320×568、568×320、812×375 和 1366×768 核对首行、末行、默认取消和退出焦点。第一笔滚到末尾后再开下一笔，必须从头核对。脚本还会检查同一路由切换模块时取消保留意见、确认后清理草稿，并断言未提交审批。可用 `REPORT_SHOTS` 保存按引擎和视口区分的截图。
+任务专项从 320×568、568×320、640×720、641×720 和 1366×768 检查关闭详情后原行与焦点是否同时可见。再检查单笔保留、确认取消、关闭后迟到的回执、批量部分成功、复核原任务、工作标签和快速变宽缩回。跨越 640 与 641 像素时核对选择、详情、摘要和复制入口。检查页面当前状态后再操作下一步，防止工具自动滚动掩盖焦点丢失。写请求使用浏览器内的合成任务，真实权限和并发结果需在隔离服务单独核对。
+
+审批专项会在每个浏览器连续打开“通过”和“驳回”，在 320×568、568×320、812×375 和 1366×768 核对首行、末行、默认取消和退出焦点。第一笔滚到末尾后再开下一笔，必须从头核对。脚本还会检查同一路由切换模块时取消保留意见、确认后清理草稿，并断言未提交审批。可用 `REPORT_SHOTS` 保存按引擎和视口区分的截图。
 
 登录、注册和顶栏凭证检查可以单独运行。先准备前端依赖、能力目录和 Playwright，命令会启动本机临时 Vite，退出时关闭。脚本不读取项目环境文件或代理配置，只在内存中模拟组织、登录会话和注册开关，外部请求会拦截。使用 `REPORT_SHOTS` 保留截图。Chrome 是默认 Chromium 通道，指定其他浏览器前先准备相应的 Playwright 浏览器。
 

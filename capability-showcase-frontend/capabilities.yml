@@ -194,13 +194,12 @@ modules:
       - id: memory.profile.get
         module: chat
         title: 查看长期画像
-        description: "GET /memory/profile，返回当前会话的长期用户画像。需开启 app.conversation.memory.profile.enabled。"
+        description: "GET /memory/profile，返回当前用户在本租户的长期画像。需开启 app.conversation.memory.profile.enabled。"
         method: GET
         path: /memory/profile
         requestKind: none
         responseKind: json
-        params:
-          - { name: chatId, in: query, type: string, required: false, label: 会话ID, defaultValue: "default" }
+        params: []
         requiredScopes: []
         featureFlag: app.conversation.memory.profile.enabled
         featureFlagDefault: true
@@ -210,13 +209,12 @@ modules:
       - id: memory.profile.clear
         module: chat
         title: 清除长期画像
-        description: "DELETE /memory/profile，清除当前会话的长期用户画像。"
+        description: "DELETE /memory/profile，清除当前用户在本租户所有会话及作用域的长期记忆、候选和版本正文，无法撤销。"
         method: DELETE
         path: /memory/profile
         requestKind: none
         responseKind: json
-        params:
-          - { name: chatId, in: query, type: string, required: false, label: 会话ID, defaultValue: "default" }
+        params: []
         requiredScopes: []
         featureFlag: app.conversation.memory.profile.enabled
         featureFlagDefault: true

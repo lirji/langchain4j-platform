@@ -157,8 +157,8 @@ function resetFilters(): void {
 }
 .mod-land__chips {
   display: inline-flex;
-  gap: 2px;
-  padding: 2px;
+  gap: var(--unit-2);
+  padding: var(--unit-2);
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -166,9 +166,9 @@ function resetFilters(): void {
 .mod-land__chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--unit-6);
   height: var(--control-h-sm);
-  padding: 0 10px;
+  padding: 0 var(--unit-10);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   color: var(--text-subtle);
@@ -187,7 +187,7 @@ function resetFilters(): void {
 }
 .mod-land__chip-n {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-subtle);
 }
 .mod-land__chip.is-active .mod-land__chip-n {

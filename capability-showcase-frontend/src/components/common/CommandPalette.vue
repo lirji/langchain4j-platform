@@ -384,7 +384,7 @@ useFocusTrap({
 .cmdk__panel {
   position: relative;
   width: 100%;
-  max-width: 640px;
+  max-width: var(--palette-max);
   max-height: 70dvh;
   display: flex;
   flex-direction: column;
@@ -416,12 +416,12 @@ useFocusTrap({
 }
 .cmdk__inputicon {
   color: var(--text-subtle);
-  font-size: 16px;
+  font-size: var(--type-touch);
 }
 .cmdk__input {
   flex: 1;
   min-width: 0;
-  height: 48px;
+  height: var(--space-8);
   border: none;
   background: transparent;
   color: var(--text);
@@ -440,7 +440,7 @@ useFocusTrap({
   overflow-y: auto;
 }
 .cmdk__grouphead {
-  padding: var(--space-2) var(--space-2) 4px;
+  padding: var(--space-2) var(--space-2) var(--space-1);
 }
 .cmdk__opt {
   display: flex;
@@ -473,8 +473,8 @@ useFocusTrap({
   color: var(--text-subtle);
 }
 .cmdk__dot {
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--neutral);
@@ -496,7 +496,7 @@ useFocusTrap({
   background: var(--danger);
 }
 .cmdk__actionicon {
-  width: 18px;
+  width: var(--unit-20);
   text-align: center;
   flex-shrink: 0;
 }

@@ -29,19 +29,23 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-it('普通检查只读，清理删除已迁移的次数和已移除文件，再引入同值也无法复用旧额度', () => {
+it('旧清单不减免违规项，全部迁移后才允许清理，回退同一声明仍报错', () => {
   writeFileSync(file(css), '.a { gap:8px } .b { gap:var(--space-1) }')
   expect(run().status).toBe(1)
+  expect(run('--prune').status).toBe(1)
   expect(readFileSync(file(legacy), 'utf8')).toBe(sample)
+  writeFileSync(file(css), '.a { gap:var(--space-1) }')
+  expect(run().status).toBe(1)
   expect(run('--prune').status).toBe(0)
-  expect(JSON.parse(readFileSync(file(legacy), 'utf8'))).toEqual({ [css]: { [entry]: 1 } })
+  expect(JSON.parse(readFileSync(file(legacy), 'utf8'))).toEqual({})
   expect(run().status).toBe(0)
   writeFileSync(file(css), '.a { gap:8px } .b { gap:8px }')
-  expect(run().stderr).toContain('gap:8px')
+  expect(run().stderr).toContain('gap: 8px')
 })
 
 it.each([
   '.a { gap:6px }',
+  '.a { width:VAR( --missing ) }',
   '.a { padding:var(--missing) }',
   '.a { padding:var( --missing ) }',
   '/* --missing: 1rem; */ .a { padding:var(--missing) }',

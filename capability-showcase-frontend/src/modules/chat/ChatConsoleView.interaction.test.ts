@@ -285,10 +285,12 @@ describe('ChatConsoleView interaction', () => {
     wrapper.unmount()
   })
 
-  it('画像 GET/DELETE 使用当前 chatId，并区分空画像、成功清除与错误', async () => {
+  it('画像 GET/DELETE 不按 chatId 分区，并区分空画像、成功清除与错误', async () => {
+    vi.stubGlobal('confirm', () => true)
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse({ profile: ['vip'] }))
-      .mockResolvedValueOnce(jsonResponse({ cleared: true }))
+      .mockResolvedValueOnce(jsonResponse({ tenant: 'team', username: 'alice' }))
+      .mockResolvedValueOnce(jsonResponse({ tenantId: 'team', removed: 1 }))
       .mockResolvedValueOnce(jsonResponse(null))
       .mockResolvedValueOnce(jsonResponse({ message: 'profile backend down' }, 500))
     vi.stubGlobal('fetch', fetchMock)
@@ -297,11 +299,13 @@ describe('ChatConsoleView interaction', () => {
     await buttonByText(wrapper, '长期用户画像').trigger('click')
     await buttonByText(wrapper, '查看画像').trigger('click')
     await settle()
-    expect(fetchMock.mock.calls[0][0]).toBe('/memory/profile?chatId=web-12345678')
+    expect(fetchMock.mock.calls[0][0]).toBe('/memory/profile')
     expect(wrapper.get('.chat__memory-pre').text()).toContain('vip')
     await buttonByText(wrapper, '清除画像').trigger('click')
     await settle()
-    expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe('DELETE')
+    expect(fetchMock.mock.calls[1][0]).toBe('/auth/me')
+    expect(fetchMock.mock.calls[2][0]).toBe('/memory/profile')
+    expect((fetchMock.mock.calls[2][1] as RequestInit).method).toBe('DELETE')
     expect(wrapper.get('.chat__memory-pre').text()).toContain('已清除')
     // null 响应 → 诚实的「空画像」占位，而非崩溃或空白。
     await buttonByText(wrapper, '查看画像').trigger('click')

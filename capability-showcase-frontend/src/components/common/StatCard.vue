@@ -39,7 +39,7 @@ const TREND_ICON: Record<'up' | 'down' | 'flat', string> = {
 .stat {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
   padding: var(--card-pad);
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
@@ -49,11 +49,11 @@ const TREND_ICON: Record<'up' | 'down' | 'flat', string> = {
 .stat__value-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .stat__dot {
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--primary);

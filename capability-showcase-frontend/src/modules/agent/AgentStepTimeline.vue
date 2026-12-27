@@ -110,22 +110,22 @@ const rendered = computed<Rendered[]>(() =>
   position: relative;
   display: flex;
   gap: var(--space-3);
-  padding-left: 2px;
+  padding-left: var(--unit-2);
 }
 /* 连接竖线（编号之间） */
 .st__item:not(:last-child)::before {
   content: '';
   position: absolute;
-  left: 13px;
-  top: 26px;
+  left: calc((var(--unit-28) - var(--unit-2)) / 2);
+  top: var(--unit-28);
   bottom: calc(-1 * var(--space-3));
-  width: 2px;
+  width: var(--unit-2);
   background: var(--border);
 }
 .st__node {
   flex-shrink: 0;
-  width: 26px;
-  height: 26px;
+  width: var(--unit-28);
+  height: var(--unit-28);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -145,7 +145,7 @@ const rendered = computed<Rendered[]>(() =>
 }
 .st__header {
   display: inline-block;
-  margin-bottom: 6px;
+  margin-bottom: var(--unit-6);
   font-size: var(--fs-xs);
   font-weight: var(--fw-bold);
   text-transform: uppercase;
@@ -162,7 +162,7 @@ const rendered = computed<Rendered[]>(() =>
 .st__fields {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .st__field {
   display: flex;
@@ -171,7 +171,7 @@ const rendered = computed<Rendered[]>(() =>
 }
 .st__field-label {
   flex-shrink: 0;
-  width: 3em;
+  width: var(--term-width);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
 }

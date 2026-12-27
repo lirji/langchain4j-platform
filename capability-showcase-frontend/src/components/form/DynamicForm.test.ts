@@ -29,6 +29,16 @@ describe('DynamicForm 渲染各字段类型', () => {
     expect(wrapper.findAll('select option').length).toBe(3)
   })
 
+  it('首次挂载保留已填写的表单值，换参数时清空，不回填文件或未知字段', async () => {
+    const modelValue = { t: '订单 210', i: 0, f: '不可重放', unused: '丢弃' }
+    const wrapper = mount(DynamicForm, { props: { params: allTypes, modelValue } })
+    const updates = () => wrapper.emitted('update:modelValue')?.at(-1)?.[0]
+    expect(updates()).toMatchObject({ t: '订单 210', i: 0, f: null, b: false })
+    expect(updates()).not.toHaveProperty('unused')
+    await wrapper.setProps({ params: [allTypes[1]!] })
+    expect(updates()).toEqual({ t: '' })
+  })
+
   it('无参数时提示可直接执行', () => {
     const wrapper = mount(DynamicForm, { props: { params: [] } })
     expect(wrapper.text()).toContain('无需参数')

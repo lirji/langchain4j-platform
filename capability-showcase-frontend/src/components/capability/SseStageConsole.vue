@@ -188,7 +188,7 @@ function eventTone(name: string): string {
 .stage__bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
@@ -196,14 +196,14 @@ function eventTone(name: string): string {
 .stage__status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--unit-6);
   font-size: var(--fs-xs);
   font-weight: 700;
   color: var(--text-muted);
 }
 .stage__pulse {
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   background: var(--neutral, var(--text-subtle));
 }
@@ -255,7 +255,7 @@ function eventTone(name: string): string {
   overflow: hidden;
 }
 .stage__tab {
-  padding: 2px 10px;
+  padding: var(--unit-2) var(--unit-10);
   font-size: var(--fs-xs);
   color: var(--text-muted);
   background: var(--surface);
@@ -322,7 +322,7 @@ function eventTone(name: string): string {
 }
 .stage__badge {
   font-size: var(--fs-xs);
-  padding: 1px 8px;
+  padding: var(--unit-2) var(--space-2);
   border-radius: var(--radius-pill);
   color: var(--warning);
   background: var(--warning-soft);
@@ -349,7 +349,7 @@ function eventTone(name: string): string {
 }
 .stage__answer-md :deep(code) {
   font-family: var(--font-mono);
-  font-size: 0.92em;
+  font-size: var(--type-inline-code);
 }
 .stage__answer-md :deep(p) {
   margin: 0 0 var(--space-2);
@@ -371,21 +371,21 @@ function eventTone(name: string): string {
   position: relative;
   display: flex;
   gap: var(--space-3);
-  padding-left: 2px;
+  padding-left: var(--unit-2);
 }
 .stage__round:not(:last-child)::before {
   content: '';
   position: absolute;
-  left: 13px;
-  top: 26px;
+  left: calc((var(--unit-28) - var(--unit-2)) / 2);
+  top: var(--unit-28);
   bottom: calc(-1 * var(--space-3));
-  width: 2px;
+  width: var(--unit-2);
   background: var(--border);
 }
 .stage__node {
   flex-shrink: 0;
-  width: 26px;
-  height: 26px;
+  width: var(--unit-28);
+  height: var(--unit-28);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -407,7 +407,7 @@ function eventTone(name: string): string {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: 6px;
+  margin-bottom: var(--unit-6);
 }
 .stage__round-title {
   font-size: var(--fs-sm);
@@ -416,7 +416,7 @@ function eventTone(name: string): string {
 }
 .stage__chip {
   font-size: var(--fs-xs);
-  padding: 1px 8px;
+  padding: var(--unit-2) var(--space-2);
   border-radius: var(--radius-pill);
   color: var(--text-muted);
   background: var(--surface-2);
@@ -431,7 +431,7 @@ function eventTone(name: string): string {
   color: var(--success);
 }
 .stage__raw {
-  margin: 0 0 6px;
+  margin: 0 0 var(--unit-6);
   padding: var(--space-2);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
@@ -445,7 +445,7 @@ function eventTone(name: string): string {
 .stage__scores {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--unit-6);
 }
 .stage__agg {
   display: flex;
@@ -465,7 +465,7 @@ function eventTone(name: string): string {
 .stage__meters {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .stage__meter {
   display: flex;
@@ -474,13 +474,13 @@ function eventTone(name: string): string {
 }
 .stage__meter-label {
   flex-shrink: 0;
-  width: 3.5em;
+  width: var(--term-width);
   font-size: var(--fs-xs);
   color: var(--text-subtle);
 }
 .stage__meter-track {
   flex: 1;
-  height: 6px;
+  height: var(--unit-6);
   border-radius: var(--radius-pill);
   background: var(--surface-2);
   overflow: hidden;
@@ -500,7 +500,7 @@ function eventTone(name: string): string {
   color: var(--text-muted);
 }
 .stage__issue {
-  margin: 4px 0 0;
+  margin: var(--space-1) 0 0;
   font-size: var(--fs-xs);
   color: var(--warning);
 }
@@ -516,22 +516,22 @@ function eventTone(name: string): string {
 }
 .stage__event {
   display: flex;
-  gap: 8px;
-  padding: 4px 0;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
   border-bottom: 1px dashed var(--border);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
 }
 .stage__event-name {
   flex-shrink: 0;
-  min-width: 120px;
+  min-width: var(--field-label);
   font-weight: 700;
   color: var(--text-muted);
 }
 /* 手机档：事件名列宽收窄，给数据列留空间 */
 @media (max-width: 640px) {
   .stage__event-name {
-    min-width: 80px;
+    min-width: var(--label-short);
   }
 }
 .stage__event-name[data-tone='ok'] {

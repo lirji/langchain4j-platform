@@ -21,8 +21,8 @@ const meta = computed(() => META[props.risk])
 .risk {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
+  gap: var(--space-1);
+  padding: var(--unit-2) var(--space-2);
   font-size: var(--fs-xs);
   font-weight: 600;
   border-radius: var(--radius-sm);

@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { useBreakpoint } from '../../composables/useBreakpoint'
+import TaskCard from '../_shared/TaskCard.vue'
+import { focusRecord, useTaskFocus } from '../_shared/taskFocus'
+const { isPhone } = useBreakpoint()
 import PageHeading from '../_shared/PageHeading.vue'
 import { useConfirmation } from '../work/confirmation'
 const ask = useConfirmation()
@@ -77,6 +81,7 @@ function filter(key: string, value: string) {
 }
 const position = computed(() => filtered.value.findIndex((t) => t.taskId === selected.value))
 const taskList = ref<HTMLElement>()
+useTaskFocus(taskList, isPhone)
 const taskNav = ref<HTMLElement>()
 const listState = ref<HTMLElement>()
 const searchField = ref<HTMLInputElement>()
@@ -93,12 +98,9 @@ watch([selected, position], ([id, index], [previous]) => {
 function reveal(target: HTMLElement | undefined, origin: Element | null = null, block: ScrollLogicalPosition = 'center') {
   const active = document.activeElement
   if (!target?.isConnected || (active !== document.body && active !== origin && active !== target)) return
+  if (block === 'nearest') return focusRecord(target)
   target.focus({ preventScroll: true })
-  // 手机卡片把任务号和状态排在操作下方。放得下整行时一并展示，否则优先让入口可操作。
-  const row = target.closest('tr')
-  const height = target.closest('main')?.clientHeight ?? window.innerHeight
-  const anchor = row && row.getBoundingClientRect().height <= height ? row : target
-  anchor.scrollIntoView?.({ block, inline: 'nearest' })
+  target.scrollIntoView?.({ block, inline: 'nearest' })
 }
 let receiptLink: HTMLElement | null = null
 function rememberReceipt(event: MouseEvent) {
@@ -141,7 +143,7 @@ watch(
       const origin = receiptLink
       receiptLink = null
       if (origin?.isConnected && origin.dataset.receipt === previous) {
-        reveal(origin, document.activeElement, 'nearest')
+        focusRecord(origin)
         return
       }
       returnRow = { id: previous, index: lastIndex }
@@ -613,10 +615,33 @@ function reset() {
           <small role="status">符合条件 {{ filtered.length }} 项</small>
         </div>
         <div ref="taskList" class="scroll" tabindex="0" aria-label="任务列表">
-          <table class="actions">
+          <ul v-if="isPhone" class="task-cards" aria-label="任务">
+            <TaskCard v-for="t in pageTasks" :key="t.taskId" :id="t.taskId" :title="taskName(t.kind)">
+              <template #select>
+                <label class="task-select">
+                  <input v-model="batch" type="checkbox" :aria-label="'选择任务 ' + t.taskId"
+                    :disabled="cancelling || !actionable(t)" :value="t.taskId" />
+                </label>
+              </template>
+              <template #action>
+                <RouterLink class="btn btn--ghost" :data-task="t.taskId"
+                  :aria-label="(t.status === 'FAILED' ? '查原因' : '详情') + ' · ' + t.taskId"
+                  :to="{ query: { ...route.query, id: t.taskId } }"
+                  @click="selected === t.taskId && detail.load()">{{ t.status === 'FAILED' ? '查原因' : '详情' }}</RouterLink>
+              </template>
+              <template #status>
+                <span class="state" :data-status="t.status">{{ statuses[t.status] || t.status }}</span>
+              </template>
+              <template #time>
+                <span>创建时间 {{ knowledgeDate(t.createdAt) }}</span>
+                <span>更新时间 {{ knowledgeDate(t.updatedAt) }}</span>
+              </template>
+            </TaskCard>
+          </ul>
+          <table v-else class="actions task-table">
             <thead>
               <tr>
-                <th scope="col" class="pick-cell">选择</th>
+                <th scope="col">选择</th>
                 <th>任务类型</th>
                 <th>任务 ID</th>
                 <th>状态</th>
@@ -627,8 +652,8 @@ function reset() {
             </thead>
             <tbody>
               <tr v-for="t in pageTasks" :key="t.taskId">
-                <td class="pick-cell" data-label="选择">
-                  <label class="row-pick">
+                <td data-label="选择">
+                  <label class="task-select">
                     <input
                       type="checkbox"
                       :aria-label="'选择任务 ' + t.taskId"
@@ -643,8 +668,8 @@ function reset() {
                 <td data-label="状态">
                   <span class="state" :data-status="t.status">{{ statuses[t.status] || t.status }}</span>
                 </td>
-                <td data-label="创建时间">{{ knowledgeDate(t.createdAt) }}</td>
-                <td data-label="更新时间">{{ knowledgeDate(t.updatedAt) }}</td>
+                <td class="task-date" data-label="创建时间">{{ knowledgeDate(t.createdAt) }}</td>
+                <td class="task-date" data-label="更新时间">{{ knowledgeDate(t.updatedAt) }}</td>
                 <td data-label="操作">
                   <RouterLink
                     :data-task="t.taskId"
@@ -671,6 +696,34 @@ function reset() {
 </template>
 
 <style scoped>
+.task-date {
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
+}
+/* 平板上给日期留出自然换行的宽度，避免操作列遮住更新日期。 */
+@media (min-width: 641px) and (max-width: 1023px) {
+  .work .task-table :is(td, th) {
+    min-width: var(--column-compact);
+    padding-inline: var(--unit-6);
+  }
+  .work .task-table :is(td, th):is(:first-child, :nth-child(4), :last-child) {
+    min-width: 0;
+    width: 1%;
+    white-space: nowrap;
+  }
+}
+.task-select {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--control-h);
+  min-height: var(--control-h);
+}
+.task-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 .work .selection-note {
   margin-block: var(--space-3);
 }

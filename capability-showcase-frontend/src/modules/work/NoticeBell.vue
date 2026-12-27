@@ -38,7 +38,7 @@ const preview = computed(() => remaining.value.slice(0, 5))
         <button type="button" class="link" aria-label="关闭通知预览" @click="close">关闭</button>
       </div>
       <div class="content">
-        <p v-if="busy" role="status">正在读取通知…</p>
+        <p v-if="busy" role="status">{{ data ? '正在更新，暂时显示上次结果' : '正在读取通知…' }}</p>
         <p v-else-if="error" role="alert">通知读取失败，请刷新重试。</p>
         <p v-else-if="data?.unavailable" role="alert">通知来源暂不可用，请刷新重试。</p>
         <p v-else-if="!readKnown" role="status">暂时无法获取已读状态。可刷新重试，或打开全部通知查看。</p>
@@ -78,8 +78,8 @@ const preview = computed(() => remaining.value.slice(0, 5))
 }
 b {
   position: absolute;
-  right: calc(-1 * var(--space-1));
-  top: calc(-1 * var(--unit-6));
+  right: 0;
+  top: calc(-1 * var(--unit-2));
   background: var(--danger);
   color: var(--surface);
   border-radius: var(--radius-pill);

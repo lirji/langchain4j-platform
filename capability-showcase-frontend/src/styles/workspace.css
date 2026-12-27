@@ -589,6 +589,9 @@
 #app .header .authctl {
   min-width: 0;
 }
+#app .header .authctl:not(:has(.authctl__user)) {
+  flex-shrink: 0;
+}
 #app .header .authctl__user {
   flex-shrink: 1;
 }
@@ -599,6 +602,14 @@
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+}
+#app .header__brand .lan-brand {
+  min-width: 0;
+}
+@media (min-width: 1024px) {
+  #app .app-header .header__brand {
+    flex-shrink: 0;
+  }
 }
 #app .header__brand .lan-brand span {
   overflow: hidden;
@@ -1029,19 +1040,20 @@
   #app .connected .work-horizon { order: -4; padding: var(--space-3); }
   #app .connected .workspace-kicker { display: none; }
   #app .connected .work-horizon .row { margin-top: var(--space-2); }
-  #app .connected .alert-strip { order: -3; }
+  #app .connected .alert-strip { order: -3; padding-block: var(--unit-2); }
   #app .connected .launchpad { order: -2; min-width: 0; }
-  #app .connected .launchpad nav {
-    display: flex;
-    overflow-x: auto;
-    padding: var(--space-1);
-    scrollbar-width: thin;
-    scroll-snap-type: x proximity;
+  #app .desk .launchpad .line { gap: var(--space-2); }
+  #app .desk .launchpad nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    margin-top: var(--space-1);
   }
-  #app .connected .launchpad nav a {
-    flex: none;
+  #app .desk .launchpad nav a {
+    flex-direction: row;
+    justify-content: flex-start;
     padding: var(--space-2);
-    scroll-snap-align: start;
+    text-align: start;
+    overflow-wrap: anywhere;
   }
   #app .connected .panes { display: contents; }
   #app .connected .queue { order: -1; }
@@ -1054,4 +1066,17 @@
   width: 100%;
   min-width: 0;
   padding-inline: var(--page-px);
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  #app .app-header .header__search {
+    min-width: var(--nav-touch-min);
+  }
+  #app :is(.authctl__btn, .authctl__advbtn, .desk-tabs summary, .chat-more summary) {
+    text-align: center;
+    align-content: center;
+  }
+  #app .card__top {
+    padding-inline-end: var(--space-8);
+  }
 }
