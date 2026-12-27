@@ -168,7 +168,11 @@ const shortcutIcons: Record<string, string> = {
   '/work/tasks': 'tasks',
   '/m/workflow/workflow.refund.start': 'workflow',
 }
+import { useBreakpoint } from '../../composables/useBreakpoint'
+const { isPhone } = useBreakpoint()
+const allShortcuts = ref(false)
 const shortcuts = computed(() => links(prefs.pins))
+const shownShortcuts = computed(() => isPhone.value && !allShortcuts.value ? shortcuts.value.slice(0, 4) : shortcuts.value)
 function refresh() {
   if (operator) void trend.load()
   if (!feed.saving.value) void feed.load()
@@ -238,10 +242,14 @@ function refresh() {
     <section class="launchpad">
       <div class="line">
         <h2>常用操作</h2>
+        <button v-if="isPhone && shortcuts.length > 4" class="link" :aria-expanded="allShortcuts"
+          aria-controls="home-shortcuts" @click="allShortcuts = !allShortcuts">
+          {{ allShortcuts ? '收起操作' : '全部操作（' + shortcuts.length + '）' }}
+        </button>
         <button class="link" @click="settings = true">偏好设置</button>
       </div>
-      <nav v-if="shortcuts.length" aria-label="常用操作">
-        <RouterLink v-for="[icon, label, to] in shortcuts" :key="to" :to="to">
+      <nav v-if="shortcuts.length" id="home-shortcuts" aria-label="常用操作">
+        <RouterLink v-for="[icon, label, to] in shownShortcuts" :key="to" :to="to">
           <Icon :name="shortcutIcons[to] ?? icon" />{{ label }}
         </RouterLink>
       </nav>

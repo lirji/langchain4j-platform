@@ -1009,17 +1009,18 @@
   #app .connected .work-horizon .row { margin-top: var(--space-2); }
   #app .connected .alert-strip { order: -3; }
   #app .connected .launchpad { order: -2; min-width: 0; }
-  #app .connected .launchpad nav {
-    display: flex;
-    overflow-x: auto;
-    padding: var(--space-1);
-    scrollbar-width: thin;
-    scroll-snap-type: x proximity;
+  #app .desk .launchpad .line { gap: var(--space-2); }
+  #app .desk .launchpad nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    margin-top: var(--space-1);
   }
-  #app .connected .launchpad nav a {
-    flex: none;
+  #app .desk .launchpad nav a {
+    flex-direction: row;
+    justify-content: flex-start;
     padding: var(--space-2);
-    scroll-snap-align: start;
+    text-align: start;
+    overflow-wrap: anywhere;
   }
   #app .connected .panes { display: contents; }
   #app .connected .queue { order: -1; }

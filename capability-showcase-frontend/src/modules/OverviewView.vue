@@ -77,8 +77,24 @@ const coreCaps = computed(() =>
       <p class="eyebrow">Developer tools</p>
       <h1 class="ov__title">开发者中心</h1>
       <p class="ov__lede">
-        选择模块，查看接口方法、权限范围、功能开关与调用风险。调试请求将直接发送至当前网关。
+        按名称、路径或方法查找接口。调试请求将发送至当前网关。
       </p>
+    </header>
+
+    <section class="module-filter" aria-label="模块筛选">
+      <h2>能力筛选 <span role="status">
+        {{ filteredModules.length }} / {{ modules.length }} 个模块 · {{ keyword.trim() || state ? found.length : totalCaps }} 项能力
+      </span></h2>
+      <input v-model="keyword" class="form-control" type="search" placeholder="模块、能力、方法或路径" aria-label="搜索模块或能力" />
+      <select v-model="state" class="form-control" aria-label="模块包含的能力状态">
+        <option value="">全部状态</option>
+        <option v-for="item in STATES" :key="item.key" :value="item.key">{{ item.label }}</option>
+      </select>
+      <button v-if="keyword || state" type="button" class="btn btn--ghost" @click="clearFilters">清除筛选</button>
+    </section>
+
+    <details class="ov__overview">
+      <summary>目录概览与快速开始</summary>
       <div class="ov__meta">
         <span>目录版本 <code>{{ cat?.version ?? '—' }}</code></span>
         <span v-if="cat?.generatedAt">生成于 {{ cat.generatedAt }}</span>
@@ -100,68 +116,57 @@ const coreCaps = computed(() =>
           {{ c.title }}
         </RouterLink>
       </nav>
-    </header>
-
-    <!-- 统计卡行 -->
-    <section class="ov__stats" aria-label="能力概览统计">
-      <StatCard label="模块" :value="modules.length" tone="primary" sub="按领域分组" />
-      <StatCard label="能力总数" :value="totalCaps" tone="primary" sub="已收录端点" />
-      <StatCard label="就绪" :value="globalCounts.ready" tone="success" sub="目录声明，执行时校验权限" />
-      <StatCard
-        label="需授权"
-        :value="globalCounts['scope-required']"
-        tone="warning"
-        sub="需对应 scope"
-      />
-      <StatCard
-        label="未启用"
-        :value="globalCounts['flag-off']"
-        tone="neutral"
-        sub="需开 feature flag"
-      />
-    </section>
-
-    <!-- 全局五态分布条 + 图例（不靠纯色，附文字与计数） -->
-    <section class="ov__dist-card" aria-label="全局能力状态分布">
-      <p class="eyebrow">状态分布</p>
-      <div
-        v-if="totalCaps"
-        class="ov__dist"
-        role="img"
-        :aria-label="`全局能力状态分布：共 ${totalCaps} 项`"
-      >
-        <span
-          v-for="s in globalSegments"
-          :key="s.key"
-          class="ov__seg"
-          :data-state="s.key"
-          :style="{ width: `${s.pct}%` }"
-          :title="`${s.label}：${s.count}`"
+      <!-- 统计卡行 -->
+      <section class="ov__stats" aria-label="能力概览统计">
+        <StatCard label="模块" :value="modules.length" tone="primary" sub="按领域分组" />
+        <StatCard label="能力总数" :value="totalCaps" tone="primary" sub="已收录端点" />
+        <StatCard label="就绪" :value="globalCounts.ready" tone="success" sub="目录声明，执行时校验权限" />
+        <StatCard
+          label="需授权"
+          :value="globalCounts['scope-required']"
+          tone="warning"
+          sub="需对应 scope"
         />
-      </div>
-      <ul class="ov__legend">
-        <li
-          v-for="s in STATES"
-          :key="s.key"
-          class="ov__legend-item"
-          :data-zero="globalCounts[s.key] === 0"
-        >
-          <span class="ov__swatch" :data-state="s.key" aria-hidden="true" />
-          <span class="ov__legend-label">{{ s.label }}</span>
-          <span class="ov__legend-count">{{ globalCounts[s.key] }}</span>
-        </li>
-      </ul>
-    </section>
+        <StatCard
+          label="未启用"
+          :value="globalCounts['flag-off']"
+          tone="neutral"
+          sub="需开 feature flag"
+        />
+      </section>
 
-    <section class="module-filter" aria-label="模块筛选">
-      <h2>能力模块 <span role="status">{{ filteredModules.length }} / {{ modules.length }}</span></h2>
-      <input v-model="keyword" class="form-control" type="search" placeholder="模块、能力名称或接口路径" aria-label="搜索模块或能力" />
-      <select v-model="state" class="form-control" aria-label="模块包含的能力状态">
-        <option value="">全部状态</option>
-        <option v-for="item in STATES" :key="item.key" :value="item.key">{{ item.label }}</option>
-      </select>
-      <button v-if="keyword || state" type="button" class="btn btn--ghost" @click="clearFilters">清除筛选</button>
-    </section>
+      <!-- 全局五态分布条 + 图例（不靠纯色，附文字与计数） -->
+      <section class="ov__dist-card" aria-label="全局能力状态分布">
+        <p class="eyebrow">状态分布</p>
+        <div
+          v-if="totalCaps"
+          class="ov__dist"
+          role="img"
+          :aria-label="`全局能力状态分布：共 ${totalCaps} 项`"
+        >
+          <span
+            v-for="s in globalSegments"
+            :key="s.key"
+            class="ov__seg"
+            :data-state="s.key"
+            :style="{ width: `${s.pct}%` }"
+            :title="`${s.label}：${s.count}`"
+          />
+        </div>
+        <ul class="ov__legend">
+          <li
+            v-for="s in STATES"
+            :key="s.key"
+            class="ov__legend-item"
+            :data-zero="globalCounts[s.key] === 0"
+          >
+            <span class="ov__swatch" :data-state="s.key" aria-hidden="true" />
+            <span class="ov__legend-label">{{ s.label }}</span>
+            <span class="ov__legend-count">{{ globalCounts[s.key] }}</span>
+          </li>
+        </ul>
+      </section>
+    </details>
     <p v-if="!filteredModules.length" class="module-empty" role="status">没有匹配的模块。请更换关键词或清除筛选。</p>
     <section v-if="found.length" class="found-capabilities">
       <h3>匹配到 {{ found.length }} 项能力</h3>
@@ -219,6 +224,12 @@ const coreCaps = computed(() =>
 }
 
 /* ── Hero ── */
+.ov__overview summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: var(--fw-semibold);
+}
+.ov__overview > section { margin-top: var(--space-4); }
 .ov__hero {
   display: flex;
   flex-direction: column;
