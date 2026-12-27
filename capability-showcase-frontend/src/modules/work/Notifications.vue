@@ -67,20 +67,16 @@ function clearFilters() {
   onlyUnread.value = false
 }
 const pageUnread = computed(() => pageItems.value.filter((n) => !isRead(n.id)))
-// 自动刷新时 useRead 会暂时清空数据，等新列表到达再恢复有效页码。
-let resumePage = returning ? memo.page : 1
-watch(
-  busy,
-  (loading) => {
-    if (loading) resumePage = page.value
-    else if (data.value) go(resumePage)
-  },
-  { flush: 'sync' },
-)
-watch([onlyUnread, category, keyword], () => {
-  resumePage = 1
-  go(1)
-})
+// 分页组件会把临时空列表夹到第一页。只有可靠结果或用户主动操作才能改写恢复位置。
+const resumePage = ref(returning ? memo.page : 1)
+let returnId = returning ? memo.id : ''
+const refreshButton = ref<HTMLButtonElement>()
+function changePage(n: number) {
+  returnId = ''
+  go(n)
+  resumePage.value = page.value
+}
+watch([onlyUnread, category, keyword, entry], () => changePage(1))
 const list = ref<HTMLElement>()
 const search = ref<HTMLInputElement>()
 function remember(id: string, event: MouseEvent) {
@@ -90,17 +86,34 @@ function remember(id: string, event: MouseEvent) {
     unread: onlyUnread.value, page: page.value, id,
   })
 }
-onMounted(async () => {
-  const id = memo.id
-  memo.id = ''
-  if (!returning || !data.value) return
-  const index = visible.value.findIndex(item => item.id === id)
-  go(index < 0 ? resumePage : Math.floor(index / listSize.value) + 1)
+async function restorePosition() {
+  const snapshot = data.value
+  if (!snapshot || snapshot.unavailable) return
+  const id = returnId
+  const index = id ? visible.value.findIndex(item => item.id === id) : -1
+  go(index < 0 ? resumePage.value : Math.floor(index / listSize.value) + 1)
+  // 部分来源缺失或未读筛选暂时失效时，先允许浏览，稍后再核对真实页数。
+  if ((onlyUnread.value && !readKnown.value) || (snapshot.issues.length && index < 0)) return
+  resumePage.value = page.value
+  if (!id) return
+  returnId = ''
   await nextTick()
+  if (snapshot !== data.value || (document.activeElement !== document.body &&
+      document.activeElement !== refreshButton.value)) return
   const link = Array.from(list.value?.querySelectorAll<HTMLElement>('[data-notice]') ?? [])
     .find(el => el.dataset.notice === id)
   ;(link ?? search.value)?.focus()
+}
+onMounted(() => {
+  memo.id = ''
+  void restorePosition()
 })
+watch(data, () => void restorePosition())
+async function refresh() {
+  await load()
+  await nextTick()
+  if (document.activeElement === document.body) refreshButton.value?.focus({ preventScroll: true })
+}
 async function markOne(id: string, index: number, event: Event) {
   const trigger = event.currentTarget
   await mark([id])
@@ -119,12 +132,15 @@ async function markOne(id: string, index: number, event: Event) {
 <template>
   <div class="work">
     <PageHeading icon="bell" title="通知中心" hint="页面可见时每分钟更新一次。">
-      <button class="btn btn--ghost" :disabled="busy || saving" @click="load">刷新</button>
+      <button ref="refreshButton" class="btn btn--ghost" :disabled="busy || saving" @click="refresh">刷新</button>
     </PageHeading>
     <section class="box stack feed">
       <p v-if="data?.unavailable" class="problem" role="alert">
         通知来源暂不可用，请刷新重试。
       </p>
+      <small v-if="data?.unavailable && resumePage > 1" class="muted">
+        已保留筛选和第 {{ resumePage }} 页的位置，刷新成功后将重新定位。
+      </small>
       <details v-if="data?.issues.length">
         <summary>
           <template v-if="data.unavailable">查看失败原因（{{ data.issues.length }}）</template>
@@ -220,7 +236,7 @@ async function markOne(id: string, index: number, event: Event) {
           </div>
         </article>
       </div>
-      <PageNav :size="listSize" label="通知" :page="page" :count="visible.length" @change="go" />
+      <PageNav :size="listSize" label="通知" :page="page" :count="visible.length" @change="changePage" />
     </section>
   </div>
 </template>
