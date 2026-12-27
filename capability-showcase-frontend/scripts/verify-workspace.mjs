@@ -1,13 +1,28 @@
 // 仅运行于本机独立 Vite。业务请求均拦截，测试凭据绝不提交给实际服务。
 import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
 // 仅开放本机端口选择，保留同源静态资源限制。可与已有的开发服务同时运行。
 const port = Number(process.env.WORKSPACE_UI_PORT || 5187)
 assert(Number.isInteger(port) && port >= 1024 && port <= 65535, '工作台预览端口无效')
 const origin = 'http://127.0.0.1:' + port
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_URL || 'playwright')
-const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' })
-try {
-  const page = await browser.newPage({ reducedMotion: 'reduce' })
+const { chromium, firefox, webkit } = await import(process.env.PLAYWRIGHT_MODULE_URL || 'playwright')
+const engines = { chromium, firefox, webkit }
+const confirmationsOnly = process.argv[2] === '--confirmations'
+const selected = confirmationsOnly && process.argv.length > 3 ? process.argv.slice(3) : ['chromium']
+if (process.env.REPORT_SHOTS) await mkdir(process.env.REPORT_SHOTS, { recursive: true })
+for (const name of selected) {
+  assert(Object.hasOwn(engines, name), '未知浏览器')
+  const launchOptions = name === 'chromium' ? { channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' } : {}
+  const browser = await engines[name].launch(launchOptions)
+  try {
+    await verifyWorkspace(browser, name)
+  } finally {
+    await browser.close()
+  }
+}
+
+async function verifyWorkspace(browser, engine) {
+  const page = await browser.newPage({ serviceWorkers: 'block', reducedMotion: 'reduce' })
   page.setDefaultTimeout(6000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -334,6 +349,80 @@ try {
       const { useSessionStore } = await import('/src/stores/session.ts')
       useSessionStore().setApiKey('test-fixture')
     })
+  }
+  async function verifyConfirmations() {
+    // 从业务模块进入审批，跨页时经过实际共用的 /m/:moduleId 记录。
+    await page.goto(origin + '/m/workflow')
+    await page.locator('.wf').first().waitFor()
+    await page.evaluate(async () =>
+      (await import('/src/stores/session.ts')).useSessionStore().setApiKey('test-fixture'),
+    )
+    await page.getByText('刷新待办', { exact: true }).first().click()
+    const comment = page.locator('.wf__comment-area').first()
+    const draft = '核对订单和附件编号，原申请金额仍需补充。'.repeat(45) + '末笔核对说明'
+    const confirmation = page.getByRole('dialog', { name: '请核对操作' })
+    await comment.fill(draft)
+    for (const [width, height] of [[320, 568], [568, 320], [812, 375], [1366, 768]]) {
+      await page.setViewportSize({ width, height })
+      for (const action of ['通过', '驳回']) {
+        const trigger = page.locator('.wf__detail-actions').getByRole('button', { name: new RegExp(action) })
+        await trigger.press('Enter')
+        await confirmation.getByRole('button', { name: '确认' + action, exact: true }).waitFor()
+        assert(await confirmation.getByRole('button', { name: '取消', exact: true })
+          .evaluate(el => document.activeElement === el))
+        if (process.env.REPORT_SHOTS && action === '驳回')
+          await page.screenshot({ path: process.env.REPORT_SHOTS + '/' + engine + '-decision-start' + width + '.png' })
+        assert(await confirmation.evaluate(el => {
+          const body = document.getElementById(el.getAttribute('aria-describedby'))
+          const within = child => {
+            const rect = child.getBoundingClientRect()
+            return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth
+          }
+          return body?.tabIndex === 0 && body.scrollHeight > body.clientHeight && body.scrollTop === 0 &&
+            el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1 &&
+            [...el.querySelectorAll('h2, button')].every(within)
+        }), engine + ' ' + width + ' ' + action + ' 标题、说明起点和操作应同时可见')
+        await page.keyboard.press(engine === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab')
+        assert(await confirmation.locator('p').evaluate(el => el === document.activeElement))
+        await page.keyboard.press('End')
+        await page.waitForFunction(() => {
+          const el = document.querySelector('.confirm-box p')
+          return el?.textContent.endsWith('末笔核对说明') && el.scrollHeight - el.clientHeight - el.scrollTop <= 2
+        })
+        if (process.env.REPORT_SHOTS && action === '驳回')
+          await page.screenshot({ path: process.env.REPORT_SHOTS + '/' + engine + '-decision-end' + width + '.png' })
+        await page.keyboard.press('Escape')
+        await confirmation.waitFor({ state: 'hidden' })
+        assert(await trigger.evaluate(el => el === document.activeElement))
+        assert.equal(await comment.inputValue(), draft)
+      }
+    }
+    assert(!calls.some(u => u.pathname.endsWith('/complete')), '取消审批不能触发提交')
+    async function switchToChat() {
+      await page.keyboard.press('Control+k')
+      await page.locator('.cmdk__input').fill('智能对话')
+      await page.locator('.cmdk__title').filter({ hasText: '智能对话' }).first().click()
+      await confirmation.getByRole('button', { name: '放弃意见并离开' }).waitFor()
+    }
+    await comment.focus()
+    await switchToChat()
+    assert.equal(await confirmation.locator('p[tabindex]').count(), 0)
+    await page.keyboard.press('Escape')
+    await confirmation.waitFor({ state: 'hidden' })
+    assert.equal(new URL(page.url()).pathname, '/m/workflow')
+    assert.equal(await comment.inputValue(), draft)
+    await page.waitForFunction(() => document.activeElement?.classList.contains('wf__comment-area'))
+    await switchToChat()
+    await confirmation.getByRole('button', { name: '放弃意见并离开' }).click()
+    await page.waitForURL('**/m/chat')
+    await page.locator('.chat__textarea').waitFor()
+    assert.equal(await comment.count(), 0)
+  }
+  if (confirmationsOnly) {
+    await verifyConfirmations()
+    assert.deepEqual(errors, [])
+    console.log('PASS', engine, '4 个视口的审批正文首尾、取消、重开和切换模块')
+    return
   }
   // 真实展开通知预览，单测按钮本身无法发现父容器对浮层宽度的限制。
   for (const width of [1366, 641, 390, 320]) {
@@ -787,70 +876,7 @@ try {
     await page.getByLabel('任务 T-1 审批意见').waitFor()
     assert.equal(await page.getByLabel('任务 T-1 审批意见').inputValue(), '')
   }
-  // 从业务模块进入审批，跨页时经过实际共用的 /m/:moduleId 记录。
-  await page.goto(origin + '/m/workflow')
-  await page.locator('.wf').first().waitFor()
-  await page.evaluate(async () =>
-    (await import('/src/stores/session.ts')).useSessionStore().setApiKey('test-fixture'),
-  )
-  await page.getByText('刷新待办', { exact: true }).first().click()
-  const comment = page.locator('.wf__comment-area').first()
-  const draft = '核对订单和附件编号，原申请金额仍需补充。'.repeat(45) + '末笔核对说明'
-  const confirmation = page.getByRole('dialog', { name: '请核对操作' })
-  await comment.fill(draft)
-  for (const [width, height] of [[320, 568], [568, 320], [1366, 768]]) {
-    await page.setViewportSize({ width, height })
-    for (const action of ['通过', '驳回']) {
-      const trigger = page.locator('.wf__detail-actions').getByRole('button', { name: new RegExp(action) })
-      await trigger.press('Enter')
-      await confirmation.getByRole('button', { name: '确认' + action, exact: true }).waitFor()
-      assert(await confirmation.getByRole('button', { name: '取消', exact: true })
-        .evaluate(el => document.activeElement === el))
-      assert(await confirmation.evaluate(el => {
-        const body = document.getElementById(el.getAttribute('aria-describedby'))
-        const within = child => {
-          const rect = child.getBoundingClientRect()
-          return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth
-        }
-        return body?.tabIndex === 0 && body.scrollHeight > body.clientHeight && body.scrollTop === 0 &&
-          el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1 &&
-          [...el.querySelectorAll('h2, button')].every(within)
-      }), '标题、说明起点和操作应同时可见')
-      await page.keyboard.press('Shift+Tab')
-      assert(await confirmation.locator('p').evaluate(el => el === document.activeElement))
-      await page.keyboard.press('End')
-      await page.waitForFunction(() => {
-        const el = document.querySelector('.confirm-box p')
-        return el?.textContent.endsWith('末笔核对说明') && el.scrollHeight - el.clientHeight - el.scrollTop <= 2
-      })
-      if (process.env.REPORT_SHOTS && action === '驳回')
-        await page.screenshot({ path: process.env.REPORT_SHOTS + '/decision' + width + '.png' })
-      await page.keyboard.press('Escape')
-      await confirmation.waitFor({ state: 'hidden' })
-      assert(await trigger.evaluate(el => el === document.activeElement))
-      assert.equal(await comment.inputValue(), draft)
-    }
-  }
-  assert(!calls.some(u => u.pathname.endsWith('/complete')))
-  async function switchToChat() {
-    await page.keyboard.press('Control+k')
-    await page.locator('.cmdk__input').fill('智能对话')
-    await page.locator('.cmdk__title').filter({ hasText: '智能对话' }).first().click()
-    await confirmation.getByRole('button', { name: '放弃意见并离开' }).waitFor()
-  }
-  await comment.focus()
-  await switchToChat()
-  assert.equal(await confirmation.locator('p[tabindex]').count(), 0)
-  await page.keyboard.press('Escape')
-  await confirmation.waitFor({ state: 'hidden' })
-  assert.equal(new URL(page.url()).pathname, '/m/workflow')
-  assert.equal(await comment.inputValue(), draft)
-  assert(await comment.evaluate(el => el === document.activeElement))
-  await switchToChat()
-  await confirmation.getByRole('button', { name: '放弃意见并离开' }).click()
-  await page.waitForURL('**/m/chat')
-  await page.locator('.chat__textarea').waitFor()
-  assert.equal(await comment.count(), 0)
+  await verifyConfirmations()
   many = true
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: 844 })
@@ -1073,6 +1099,4 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log('PASS workspace picker, scope search, mobile layout, model and quota status')
-} finally {
-  await browser.close()
 }

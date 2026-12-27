@@ -72,6 +72,8 @@ export function provideConfirmation() {
         dialog.append(header, body, actions)
         document.body.append(dialog)
         dialog.showModal()
+        // Firefox 可能为新正文恢复前一次核对的末行。只在打开时归位，缩放时保留阅读进度。
+        body.scrollTop = 0
         syncScroll()
         observer?.observe(body)
       }),

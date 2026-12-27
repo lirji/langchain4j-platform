@@ -81,6 +81,19 @@ it.each(['取消', 'Escape', '原生关闭', '页面销毁'])('%s 时撤销确�
   expect(dialog()).toBeNull()
 })
 
+it('打开时从正文首行核对，即使浏览器为新节点恢复了上一笔滚动位置', async () => {
+  prototype.showModal = function () {
+    this.open = true
+    this.querySelector('p')!.scrollTop = 864
+  }
+  const ask = setup()
+  const pending = ask('请从第一行核对金额', '确认驳回')
+  const box = dialog()
+  expect(box.querySelector('p')!.scrollTop).toBe(0)
+  box.querySelector('button')!.click()
+  expect(await pending).toBe(false)
+})
+
 it('正文随窗口大小切换可滚动状态，关闭后释放尺寸监听', async () => {
   let resize!: () => void
   const disconnect = vi.fn()
@@ -99,6 +112,9 @@ it('正文随窗口大小切换可滚动状态，关闭后释放尺寸监听', a
   resize()
   expect(body.tabIndex).toBe(0)
   expect(hint.hidden).toBe(false)
+  body.scrollTop = 24
+  resize()
+  expect(body.scrollTop).toBe(24)
   Object.defineProperty(body, 'clientHeight', { value: 140 })
   resize()
   expect(body.hasAttribute('tabindex')).toBe(false)
