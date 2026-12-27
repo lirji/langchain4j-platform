@@ -2,7 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CapabilityRunner from '../../components/capability/CapabilityRunner.vue'
 import WorkflowDeskView from './WorkflowDeskView.vue'
-import { buttonByText, capability, cleanup, jsonResponse, setupCatalog } from '../../test/interactionHarness'
+import { buttonByText, capability, cleanup, jsonResponse, RouterLinkStub, setupCatalog } from '../../test/interactionHarness'
 
 /**
  * Workflow 审批工作台交互测试：发起串联、待办主从、认领/取消认领/通过/驳回、boolean false 保留。
@@ -185,7 +185,7 @@ describe('WorkflowDeskView interaction', () => {
   it('issue-01 回归：complete 成功提示不被随后 refresh 清掉', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse([task()]))
-      .mockResolvedValueOnce(jsonResponse({ approved: true }))
+      .mockResolvedValueOnce(jsonResponse({ instanceId: 'wf-1', status: 'COMPLETED', approved: true }))
       .mockResolvedValueOnce(jsonResponse([]))
     vi.stubGlobal('fetch', fetchMock)
     const wrapper = mount(WorkflowDeskView, { props: { moduleId: 'workflow' } })
@@ -194,6 +194,82 @@ describe('WorkflowDeskView interaction', () => {
     await detailButton(wrapper, '通过').trigger('click')
     await settle()
     expect(wrapper.text()).toContain('任务 t-1 已通过')
+    wrapper.unmount()
+  })
+
+  function mountInbox() {
+    return mount(WorkflowDeskView, {
+      props: { moduleId: 'workflow', inboxOnly: true, initialId: 't-1' },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+  }
+
+  it.each([
+    null,
+    { approved: true },
+    { instanceId: 'other', status: 'COMPLETED', approved: true },
+    { instanceId: 'wf-1', status: 'COMPLETED', approved: false },
+    { instanceId: 'wf-1', status: 'WAITING_APPROVAL', approved: true },
+  ])('回执无法匹配时不报成功，任务离开列表仍可核对意见：%j', async (receipt) => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse([task()]))
+      .mockResolvedValueOnce(jsonResponse(receipt))
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(jsonResponse([task()]))
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mountInbox()
+    await settle()
+    await wrapper.get('textarea').setValue('保留凭证')
+    await detailButton(wrapper, '通过').trigger('click')
+    await settle()
+    expect(wrapper.get('[role="alert"]').text()).toContain('无法确认')
+    expect(wrapper.text()).not.toContain('已通过')
+    expect(wrapper.get('.saved-opinions').text()).toContain('保留凭证')
+    await buttonByText(wrapper, '刷新待办').trigger('click')
+    await settle()
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('保留凭证')
+    expect(wrapper.find('.saved-opinions').exists()).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    wrapper.unmount()
+  })
+
+  it('审批完成后列表刷新失败，重读保留办理记录且不自动打开另一笔任务', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse([task()]))
+      .mockResolvedValueOnce(jsonResponse({ instanceId: 'wf-1', status: 'COMPLETED', approved: false }))
+      .mockResolvedValueOnce(jsonResponse({}, 503))
+      .mockResolvedValueOnce(jsonResponse([{ ...task(), taskId: 't-2' }]))
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mountInbox()
+    await settle()
+    await wrapper.get('textarea').setValue('申请超期')
+    await detailButton(wrapper, '驳回').trigger('click')
+    await settle()
+    expect(wrapper.get('[role="alert"]').text()).toContain('无需重复审批')
+    expect(wrapper.text()).toContain('已驳回')
+    expect(wrapper.find('.saved-opinions').exists()).toBe(false)
+    await buttonByText(wrapper, '刷新待办').trigger('click')
+    await settle()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('.wf__detail-card').exists()).toBe(false)
+    expect(wrapper.get('[data-review]').attributes('data-review')).toBe('t-2')
+    expect(wrapper.find('[data-to="/work/history?id=wf-1&handled=true"]').exists()).toBe(true)
+    expect(fetchMock.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('认领回执任务不匹配时不提示成功', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(jsonResponse([task()]))
+      .mockResolvedValueOnce(jsonResponse({ ...task('alice'), taskId: 'other' }))
+      .mockResolvedValueOnce(jsonResponse([task('bob')])))
+    const wrapper = mountInbox()
+    await settle()
+    await detailButton(wrapper, '认领').trigger('click')
+    await settle()
+    expect(wrapper.get('[role="alert"]').text()).toContain('无法确认')
+    expect(wrapper.text()).not.toContain('已认领任务')
+    expect(wrapper.text()).toContain('@bob')
     wrapper.unmount()
   })
 })

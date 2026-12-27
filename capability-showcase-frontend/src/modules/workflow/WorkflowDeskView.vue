@@ -15,7 +15,7 @@ import { useAbortable } from '../../composables/useAbortable'
 import { useCatalogStore } from '../../stores/catalog'
 import { useSessionStore } from '../../stores/session'
 import { runCapability } from '../../api/client'
-import { humanizeError, isAbortError } from '../../api/errors'
+import { ApiError, humanizeError, isAbortError } from '../../api/errors'
 import { executionGate } from '../../utils/gate'
 import type { Capability } from '../../types/catalog'
 import type { FormValues } from '../../utils/validation'
@@ -73,6 +73,11 @@ const draftOnly = ref(false)
 const comments = reactive<Record<string, string>>(Object.create(null))
 const drafts = computed(() => Object.keys(comments).filter(id => comments[id]?.trim()))
 const pendingDrafts = computed(() => inboxTasks.value.filter(t => comments[t.taskId]?.trim()).length)
+// 待办可能已由同事处理。意见只保留在当前页面，不随列表刷新丢失，也不允许从此处重新提交。
+const detachedDrafts = computed(() => {
+  const current = new Set(inboxTasks.value.map(t => t.taskId))
+  return drafts.value.filter(id => !current.has(id))
+})
 const returned = ref(false)
 const listPanel = ref<HTMLElement>()
 async function backToInbox() {
@@ -102,6 +107,8 @@ watch(() => props.initialId, id => {
   draftOnly.value = false
   returned.value=false
   selectedTaskId.value = id || null
+  receiptId.value = ''
+  actionNote.value = null
   if (canAct.value) void refreshInbox()
 })
 const visibleTasks = computed(() => inboxTasks.value.filter(t =>
@@ -114,7 +121,8 @@ function turnPage(n:number){
   go(n)
   selectedTaskId.value=null
 }
-const receiptId=ref('')
+const receiptId = ref('')
+const missingTaskNote = '该任务已不在待办列表，请重新选择。'
 const actionError = ref<string | null>(null)
 const actionNote = ref<string | null>(null)
 const busyKey = ref<string | null>(null)
@@ -182,8 +190,11 @@ async function exec(
   busyKey.value = key
   if (opts.clearMessages !== false) {
     actionError.value = null
-    actionNote.value = null
-    receiptId.value = ''
+    // 刷新列表只读，不应抹掉已经确认的办理结果及其历史入口。
+    if (key !== 'list' || !receiptId.value) {
+      actionNote.value = null
+      receiptId.value = ''
+    }
   }
   const controller = actionAbort.fresh()
   try {
@@ -191,9 +202,18 @@ async function exec(
     return controller.signal.aborted ? undefined : res.data
   } catch (e) {
     if (isAbortError(e) || controller.signal.aborted) return undefined
-    const failure = humanizeError(e, cap)
+    let failure = humanizeError(e, cap)
+    if (props.inboxOnly && key !== 'list') {
+      if (e instanceof ApiError && e.status === 409) {
+        failure = '任务 ' + values.taskId + ' 状态已变化（409），请核对最新认领人和办理状态。'
+      } else if (e instanceof ApiError && e.status === 404) {
+        failure = '任务 ' + values.taskId + ' 已不在可处理范围内（404）。请核对待办或流程记录。'
+      } else if (key.startsWith('complete:') && (!(e instanceof ApiError) || e.status >= 500)) {
+        failure = '无法确认任务 ' + values.taskId + ' 的审批结果，请先核对流程记录，避免重复提交。'
+      }
+    }
     actionError.value = opts.clearMessages === false
-      ? [actionError.value, '待办刷新失败，请重新加载后核对。', failure].filter(Boolean).join(' ')
+      ? [actionError.value, receiptId.value ? '待办刷新失败，请点击「刷新待办」，无需重复审批。' : '待办刷新失败，请点击「刷新待办」核对。', failure].filter(Boolean).join(' ')
       : failure
     return undefined
   } finally {
@@ -247,11 +267,11 @@ async function loadInbox(clearMessages: boolean): Promise<void> {
     inboxTasks.value = parseInbox(data)
     inboxLoaded.value = true
     // 深链过期后即使再次刷新，也不替用户选中另一笔审批。
-    if (props.inboxOnly && !returned.value && !selectedTaskId.value && props.initialId) selectedTaskId.value = props.initialId
+    if (props.inboxOnly && !returned.value && !selectedTaskId.value && props.initialId && !receiptId.value) selectedTaskId.value = props.initialId
     if (!inboxTasks.value.some((t) => t.taskId === selectedTaskId.value)) {
       if (props.inboxOnly && selectedTaskId.value) {
         selectedTaskId.value = null
-        if (clearMessages) actionNote.value = '该任务已不在待办列表，请重新选择。'
+        if (clearMessages && !receiptId.value) actionNote.value = missingTaskNote
       } else selectedTaskId.value = props.inboxOnly && (returned.value || inboxTasks.value.length !== 1) ? null : taskPage.value[0]?.taskId ?? null
     }
     const index=visibleTasks.value.findIndex(t=>t.taskId===selectedTaskId.value)
@@ -260,8 +280,6 @@ async function loadInbox(clearMessages: boolean): Promise<void> {
       await nextTick()
       detailPanel.value?.focus()
     }
-    // 空清单提示只在手动刷新时给出，避免覆盖动作成功/失败消息（issue-01）。
-    if (!inboxTasks.value.length && clearMessages && !actionNote.value) actionNote.value = '当前没有待办审批任务。'
   }
 }
 
@@ -279,10 +297,15 @@ async function selectTask(taskId: string) {
 }
 
 async function claim(taskId: string): Promise<void> {
-  await exec(claimCap.value, { taskId }, `claim:${taskId}`)
+  const result = await exec(claimCap.value, { taskId }, `claim:${taskId}`)
   if (props.inboxOnly && !actionError.value) {
-    unclaimed.value = false
-    actionNote.value = '已认领任务 ' + taskId + '。'
+    const receipt = result as Partial<InboxTask> | null
+    if (receipt?.taskId === taskId && asStr(receipt.assignee)) {
+      unclaimed.value = false
+      actionNote.value = '已认领任务 ' + taskId + '。'
+    } else {
+      actionError.value = '无法确认任务 ' + taskId + ' 的认领结果，请核对最新认领人。'
+    }
   }
   await loadInbox(false)
 }
@@ -301,10 +324,16 @@ async function complete(taskId: string, approved: boolean): Promise<void> {
   const values: FormValues = { taskId, approved }
   if (comment) values.comment = comment
   const data = await exec(completeCap.value, values, `complete:${taskId}`)
-  if (data !== undefined) {
+  // HTTP 成功不能替代业务回执。兼容旧版按决定返回的终态，拒绝错单和未办结结果。
+  const receipt = data as { instanceId?: string; approved?: boolean; status?: string } | null
+  const terminal = receipt?.status === 'COMPLETED' || receipt?.status === (approved ? 'APPROVED' : 'REJECTED')
+  if (item?.instanceId && receipt?.instanceId === item.instanceId && terminal && receipt.approved === approved) {
     actionNote.value = `任务 ${taskId} 已${approved ? '通过' : '驳回'}。`
-    receiptId.value=item?.instanceId||''
+    receiptId.value = item.instanceId
+    returned.value = true
     comments[taskId] = ''
+  } else if (!actionError.value && !disposed) {
+    actionError.value = '无法确认任务 ' + taskId + ' 的审批结果，请先核对流程记录，避免重复提交。'
   }
   await loadInbox(false)
 }
@@ -420,17 +449,29 @@ const approveScopeHint = computed(() => {
         <InfoNote v-else-if="!inboxOnly" tone="warning">
           审批需要 <strong>{{ approveScopeHint }}</strong> 权限。仅处理当前租户的申请。
         </InfoNote>
-        <InfoNote v-if="actionError" tone="danger" role="alert">{{ actionError }}</InfoNote>
-        <InfoNote v-if="actionNote" tone="success">{{ actionNote }}
+        <InfoNote v-if="actionNote" :tone="actionNote === missingTaskNote ? 'info' : 'success'" role="status">{{ actionNote }}
           <RouterLink v-if="inboxOnly && receiptId" :to="recordLink(receiptId,true)">查看办理记录 →</RouterLink>
         </InfoNote>
+        <InfoNote v-if="actionError" tone="danger" role="alert">{{ actionError }}</InfoNote>
       </template>
 
-      <p v-if="!session.hasCredential" class="wf__nokey">请先登录 才能拉取待办。</p>
+      <p v-if="!session.hasCredential" class="wf__nokey">请先登录后查看待办。</p>
+      <details v-if="inboxOnly && !denied && session.hasCredential && detachedDrafts.length" class="saved-opinions">
+        <summary>暂存的审批意见（{{ detachedDrafts.length }}）</summary>
+        <p>{{ inboxLoaded ? '这些任务已不在当前待办中。' : '待办尚未加载成功。' }}意见仅保留在本页，离开前请核对。</p>
+        <div v-for="id in detachedDrafts" :key="id" class="saved-opinion">
+          <strong>任务 {{ id }}</strong>
+          <p>{{ comments[id] }}</p>
+          <button type="button" class="btn btn--ghost" :disabled="!!busyKey" @click="clearDraft(id)">清除意见</button>
+        </div>
+      </details>
 
       <div v-if="!denied && (!inboxOnly || session.hasCredential)" :class="inboxOnly ? 'work inbox' : 'wf__md'">
         <!-- 主：待办清单 -->
-        <div v-show="!inboxOnly || !selectedTask" ref="listPanel" tabindex="-1" class="wf__master">
+        <div
+          v-show="!inboxOnly || (!selectedTask && (inboxLoaded || busyKey || !actionError))"
+          ref="listPanel" tabindex="-1" class="wf__master"
+        >
           <div v-if="inboxOnly && inboxLoaded" class="wf__row-actions review-filters">
             <strong>租户待办 {{ inboxTasks.length }} · 待认领 {{ available }}</strong>
             <input class="form-control" v-model="search" type="search" placeholder="搜索任务、摘要或认领人" aria-label="搜索待办" />
@@ -641,6 +682,27 @@ const approveScopeHint = computed(() => {
 </template>
 
 <style scoped>
+.saved-opinions {
+  margin-block: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.saved-opinions summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--primary);
+}
+.saved-opinions p {
+  white-space: pre-wrap;
+  margin-block: var(--space-2);
+}
+.saved-opinion {
+  border-top: 1px solid var(--border);
+  padding-block: var(--space-3);
+}
+
 .wf {
   max-width: var(--content-max);
   margin: 0 auto;
