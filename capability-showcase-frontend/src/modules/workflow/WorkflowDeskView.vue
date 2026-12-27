@@ -113,6 +113,7 @@ watch(() => props.initialId, id => {
   selectedTaskId.value = id || null
   receiptId.value = ''
   actionNote.value = null
+  assignmentWarning.value = ''
   if (canAct.value) void refreshInbox()
 })
 const visibleTasks = computed(() => inboxTasks.value.filter(t =>
@@ -131,6 +132,7 @@ function turnPage(n:number){
 const receiptId = ref('')
 const missingTaskNote = '该任务已不在待办列表，请重新选择。'
 const actionError = ref<string | null>(null)
+const assignmentWarning = ref('')
 const actionNote = ref<string | null>(null)
 const busyKey = ref<string | null>(null)
 const processing = computed(() => !!busyKey.value && busyKey.value !== 'list')
@@ -197,6 +199,7 @@ async function exec(
   busyKey.value = key
   if (opts.clearMessages !== false) {
     actionError.value = null
+    assignmentWarning.value = ''
     // 刷新列表只读，不应抹掉已经确认的办理结果及其历史入口。
     if (key !== 'list' || !receiptId.value) {
       actionNote.value = null
@@ -258,19 +261,33 @@ function parseInbox(data: unknown): InboxTask[] {
     .filter((t) => t.taskId)
 }
 
+// 审批按钮和本页意见都以任务编号为键，缺失或重复时无法安全区分办理对象。
+function validInbox(data: unknown): boolean {
+  if (!Array.isArray(data)) return false
+  const ids = new Set<string>()
+  return data.every(row => {
+    const id = row?.taskId
+    if (typeof id !== 'string' || !id.trim() || id !== id.trim() || ids.has(id)) return false
+    ids.add(id)
+    return row.assignee == null || typeof row.assignee === 'string'
+  })
+}
+
 let disposed = false
 onScopeDispose(() => { disposed = true })
 
 /** 拉取待办。clearMessages=false（动作后的静默刷新）不清除也不覆盖动作消息。 */
 async function loadInbox(clearMessages: boolean): Promise<void> {
   const data = await exec(tasksListCap.value, {}, 'list', { clearMessages })
-  if (!Array.isArray(data) && props.inboxOnly) {
+  if (props.inboxOnly && !validInbox(data)) {
     // 失败时撤下旧操作，分页器会随空数组回到首页。连续失败保留首次中断的位置。
     if (inboxLoaded.value) resumePage.value = page.value
     previewId.value = ''
     inboxTasks.value = []
     inboxLoaded.value = false
-    if (!actionError.value) actionError.value = '待办格式异常，请刷新重试。'
+    if (!actionError.value) actionError.value = Array.isArray(data)
+      ? '待办数据异常，请核对任务编号和认领人后刷新。'
+      : '待办格式异常，请刷新重试。'
     return
   }
   if (data !== undefined) {
@@ -319,24 +336,42 @@ async function selectTask(taskId: string) {
   }
 }
 
+// 认领回执只代表操作当时。再次读取期间，同事可能已经接手或办结。
+async function refreshAssignment(taskId: string, expected: string | undefined) {
+  const confirmed = props.inboxOnly && !actionError.value
+  await loadInbox(false)
+  if (!confirmed || disposed) return
+  if (!inboxLoaded.value) {
+    assignmentWarning.value = '任务 ' + taskId + (expected ? ' 的认领' : ' 的取消认领') + '已确认，当前分工仍需刷新核对。'
+    return
+  }
+  const current = inboxTasks.value.find(t => t.taskId === taskId)
+  if (!current) {
+    assignmentWarning.value = '任务 ' + taskId + ' 已不在当前待办中，请核对流程记录。'
+  } else if (current.assignee !== expected) {
+    const state = current.assignee ? '当前由 ' + current.assignee + ' 认领' : '当前未认领'
+    assignmentWarning.value = '任务 ' + taskId + ' 的分工已变化，' + state + '。请核对后再处理。'
+  } else {
+    actionNote.value = (expected ? '已认领任务 ' : '已取消认领任务 ') + taskId + '。'
+  }
+}
+
 async function claim(taskId: string): Promise<void> {
-  const result = await exec(claimCap.value, { taskId }, `claim:${taskId}`)
+  const receipt = await exec(claimCap.value, { taskId }, `claim:${taskId}`) as Partial<InboxTask> | null
+  const owner = receipt?.assignee
   if (props.inboxOnly && !actionError.value) {
-    const receipt = result as Partial<InboxTask> | null
-    if (receipt?.taskId === taskId && asStr(receipt.assignee)) {
+    if (receipt?.taskId === taskId && typeof owner === 'string' && owner.trim()) {
       unclaimed.value = false
-      actionNote.value = '已认领任务 ' + taskId + '。'
     } else {
       actionError.value = '无法确认任务 ' + taskId + ' 的认领结果，请核对最新认领人。'
     }
   }
-  await loadInbox(false)
+  await refreshAssignment(taskId, owner)
 }
 async function unclaim(taskId: string): Promise<void> {
   if (!await ask('确认取消任务 ' + taskId + ' 的认领？当前认领人 ' + selectedTask.value?.assignee)) return
   await exec(unclaimCap.value, { taskId }, `unclaim:${taskId}`)
-  if (props.inboxOnly && !actionError.value) actionNote.value = '已取消认领任务 ' + taskId + '。'
-  await loadInbox(false)
+  await refreshAssignment(taskId, undefined)
 }
 async function complete(taskId: string, approved: boolean): Promise<void> {
   const comment = comments[taskId]?.trim()
@@ -472,6 +507,7 @@ const approveScopeHint = computed(() => {
         <InfoNote v-else-if="!inboxOnly" tone="warning">
           审批需要 <strong>{{ approveScopeHint }}</strong> 权限。仅处理当前租户的申请。
         </InfoNote>
+        <InfoNote v-if="assignmentWarning" tone="warning" role="status">{{ assignmentWarning }}</InfoNote>
         <InfoNote v-if="actionNote" :tone="actionNote === missingTaskNote ? 'info' : 'success'" role="status">{{ actionNote }}
           <RouterLink v-if="inboxOnly && receiptId" :to="recordLink(receiptId,true)">查看办理记录 →</RouterLink>
         </InfoNote>
