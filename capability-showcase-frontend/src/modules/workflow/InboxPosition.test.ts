@@ -120,3 +120,26 @@ it('认领已确认但重读失败，仅刷新列表，不重复认领', async (
   expect(requests.mock.calls.map(([, init]) => init.method)).toEqual(['POST', 'GET', 'GET'])
   view.unmount()
 })
+
+it('审批回执已确认但重读仍有旧待办时，保留回执并暂停重复办理', async () => {
+  const task = { taskId: 'T-1', instanceId: 'F-1', summary: '旧任务' }
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(jsonResponse([task]))
+    .mockResolvedValueOnce(jsonResponse({ instanceId: 'F-1', status: 'COMPLETED', approved: true }))
+    .mockResolvedValueOnce(jsonResponse([task]))
+  vi.stubGlobal('fetch', fetch)
+  vi.stubGlobal('confirm', () => true)
+  const view = mount(WorkflowDeskView, {
+    props: { moduleId: 'workflow', inboxOnly: true, initialId: 'T-1' },
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  })
+  await flushPromises()
+  await buttonByText(view, '✓ 通过').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('任务 T-1 已通过')
+  expect(view.text()).toContain('已暂停重复办理')
+  expect(view.find('[data-review]').exists()).toBe(false)
+  expect(view.text()).not.toContain('✓ 通过')
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/workflow/tasks', '/workflow/tasks/T-1/complete', '/workflow/tasks'])
+  view.unmount()
+})

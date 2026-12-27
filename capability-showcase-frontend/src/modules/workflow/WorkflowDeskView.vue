@@ -10,6 +10,8 @@ const listSize=usePageSize()
 import {usePagination} from '../_shared/pagination'
 import PageNav from '../_shared/PageNav.vue'
 import {recordLink} from '../work/flowHistory'
+import { validInbox, type Approval as InboxTask } from '../work/approvalInbox'
+import { useNoticeUpdates } from '../work/feed'
 import { computed, watch, nextTick, onMounted, onScopeDispose, reactive, ref } from 'vue'
 import { useAbortable } from '../../composables/useAbortable'
 import { useCatalogStore } from '../../stores/catalog'
@@ -28,6 +30,8 @@ import InfoNote from '../_shared/InfoNote.vue'
 const props = defineProps<{ moduleId: string; capId?: string; inboxOnly?: boolean; initialId?: string }>()
 const catalog = useCatalogStore()
 const session = useSessionStore()
+const notices = useNoticeUpdates()
+const completed = new Set<string>()
 
 const module = computed(() => catalog.moduleById(props.moduleId))
 const focusedCap = computed(() =>
@@ -52,15 +56,6 @@ interface StartedItem {
   deduplicated: boolean
   at: string
 }
-interface InboxTask {
-  taskId: string
-  name?: string
-  instanceId?: string
-  priority?: string
-  summary?: string
-  assignee?: string
-}
-
 const previewId = ref('')
 const preview = computed(() => taskPage.value.find(t => t.taskId === previewId.value))
 const startedItems = ref<StartedItem[]>([])
@@ -261,25 +256,15 @@ function parseInbox(data: unknown): InboxTask[] {
     .filter((t) => t.taskId)
 }
 
-// 审批按钮和本页意见都以任务编号为键，缺失或重复时无法安全区分办理对象。
-function validInbox(data: unknown): boolean {
-  if (!Array.isArray(data)) return false
-  const ids = new Set<string>()
-  return data.every(row => {
-    const id = row?.taskId
-    if (typeof id !== 'string' || !id.trim() || id !== id.trim() || ids.has(id)) return false
-    ids.add(id)
-    return row.assignee == null || typeof row.assignee === 'string'
-  })
-}
-
 let disposed = false
 onScopeDispose(() => { disposed = true })
 
 /** 拉取待办。clearMessages=false（动作后的静默刷新）不清除也不覆盖动作消息。 */
 async function loadInbox(clearMessages: boolean): Promise<void> {
   const data = await exec(tasksListCap.value, {}, 'list', { clearMessages })
-  if (props.inboxOnly && !validInbox(data)) {
+  if (disposed) return
+  const valid = validInbox(data)
+  if (props.inboxOnly && !valid) {
     // 失败时撤下旧操作，分页器会随空数组回到首页。连续失败保留首次中断的位置。
     if (inboxLoaded.value) resumePage.value = page.value
     previewId.value = ''
@@ -291,7 +276,13 @@ async function loadInbox(clearMessages: boolean): Promise<void> {
     return
   }
   if (data !== undefined) {
-    inboxTasks.value = parseInbox(data)
+    const tasks = parseInbox(data)
+    // 已核实终态的任务不能被滞后的列表重新放回可操作区。
+    inboxTasks.value = tasks.filter(task => !completed.has(task.taskId))
+    if (valid) notices?.approvals(inboxTasks.value)
+    if (tasks.length !== inboxTasks.value.length && !actionError.value) {
+      actionError.value = '已办结任务仍在待办列表中，已暂停重复办理。请核对流程记录后刷新。'
+    }
     inboxLoaded.value = true
     // 深链过期后即使再次刷新，也不替用户选中另一笔审批。
     if (props.inboxOnly && !keepList.value && !selectedTaskId.value && props.initialId && !receiptId.value) selectedTaskId.value = props.initialId
@@ -387,6 +378,8 @@ async function complete(taskId: string, approved: boolean): Promise<void> {
   const terminal = receipt?.status === 'COMPLETED' || receipt?.status === (approved ? 'APPROVED' : 'REJECTED')
   if (item?.instanceId && receipt?.instanceId === item.instanceId && terminal && receipt.approved === approved) {
     actionNote.value = `任务 ${taskId} 已${approved ? '通过' : '驳回'}。`
+    completed.add(taskId)
+    notices?.completed(taskId)
     receiptId.value = item.instanceId
     keepList.value = true
     comments[taskId] = ''

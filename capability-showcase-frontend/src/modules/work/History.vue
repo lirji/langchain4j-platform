@@ -3,10 +3,10 @@ import PageHeading from '../_shared/PageHeading.vue'
 import { computed, watch, ref, shallowReactive } from 'vue'
 import { pageSize } from '../_shared/pagination'
 import FlowReceipt from './FlowReceipt.vue'
-import { type FlowRecord, outcomeText, recordLink } from './flowHistory'
+import { type FlowRecord, listFlows, outcomeText, recordLink } from './flowHistory'
 import { useSessionStore } from '../../stores/session'
 import { useAuthStore } from '../../stores/auth'
-import { rows, useRead } from './read'
+import { useRead } from './read'
 import { knowledgeDate } from '../rag/knowledgePresentation'
 import ResultTable from '../_shared/ResultTable.vue'
 const session = useSessionStore()
@@ -20,10 +20,7 @@ const offset = computed(() => {
   return Number.isSafeInteger(n) && n > 0 && n <= 2147483600 && n % pageSize === 0 ? n : 0
 })
 const { data, error, busy, load } = useRead((ctx) =>
-  rows<FlowRecord>(
-    '/workflow/history?handled=' + handled.value + '&offset=' + offset.value + '&limit=' + (pageSize + 1),
-    ctx,
-  ),
+  listFlows(ctx, '?handled=' + handled.value + '&offset=' + offset.value + '&limit=' + (pageSize + 1)),
 )
 // 在当前查询范围内保留已核实的办结记录。列表与详情各自成功后才能采用同一编号的回执。
 const resolved = shallowReactive(new Map<string, FlowRecord>())

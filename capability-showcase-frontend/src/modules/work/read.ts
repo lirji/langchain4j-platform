@@ -1,6 +1,7 @@
 import { ref, shallowRef, onMounted } from 'vue'
 import { useSessionStore } from '../../stores/session'
 import { useAbortable } from '../../composables/useAbortable'
+import { taskPath } from './taskActions'
 import { humanizeError } from '../../api/errors'
 import { governanceJson } from '../../api/governanceTransport'
 import type { RunContext } from '../../types/api'
@@ -29,7 +30,19 @@ export async function rows<T>(path: string, ctx: RunContext) {
   return data
 }
 
-export const listJobs = (ctx: RunContext) => rows<Job>('/async/tasks', ctx)
+export async function listJobs(ctx: RunContext) {
+  const jobs = await rows<Job>('/async/tasks', ctx)
+  const ids = new Set<string>()
+  for (const job of jobs) {
+    taskPath(job?.taskId)
+    if (ids.has(job.taskId)) throw new Error('任务编号重复，无法核对选择，请刷新重试。')
+    if (typeof job.status !== 'string' || !job.status.trim() || (job.kind != null && typeof job.kind !== 'string')) {
+      throw new Error('任务数据不完整，请刷新重试。')
+    }
+    ids.add(job.taskId)
+  }
+  return jobs
+}
 
 // 每个面板各自加载，刷新和卸载时使旧响应失效。失败时不展示过期统计。
 export function useRead<T>(read: (ctx: RunContext) => Promise<T>, auto = true) {
