@@ -41,6 +41,44 @@ describe('AnalyticsLabView interaction', () => {
     cleanup()
   })
 
+  it('首次加载失败不显示空表，重试成功后才显示空结果', async () => {
+    mocks.run.mockRejectedValueOnce(new ApiError(503, 'down')).mockResolvedValueOnce(result([]))
+    const wrapper = mount(AnalyticsLabView, { props: { moduleId: 'analytics' }, ...opts })
+    await buttonByText(wrapper, '加载表清单').trigger('click')
+    await settle()
+    expect(wrapper.text()).toContain('表清单加载失败')
+    expect(wrapper.text()).not.toContain('没有表')
+    await buttonByText(wrapper, '重试加载').trigger('click')
+    await settle()
+    expect(wrapper.text()).toContain('没有表')
+    expect(wrapper.text()).not.toContain('表清单加载失败')
+    wrapper.unmount()
+  })
+
+  it('刷新失败标记旧清单，重试移除已选表后不回填迟到的结构', async () => {
+    const old = deferred<ReturnType<typeof result>>()
+    mocks.run
+      .mockResolvedValueOnce(result(['orders']))
+      .mockReturnValueOnce(old.promise)
+      .mockRejectedValueOnce(new ApiError(503, 'down'))
+      .mockResolvedValueOnce(result(['customers']))
+    const wrapper = mount(AnalyticsLabView, { props: { moduleId: 'analytics' }, ...opts })
+    await buttonByText(wrapper, '加载表清单').trigger('click')
+    await settle()
+    await wrapper.get('.al__table-item').trigger('click')
+    await buttonByText(wrapper, '刷新表清单').trigger('click')
+    await settle()
+    expect(wrapper.text()).toContain('上次加载的表清单')
+    expect(wrapper.text()).toContain('orders')
+    await buttonByText(wrapper, '重试加载').trigger('click')
+    await settle()
+    old.resolve(result([{ name: 'order_id' }]))
+    await settle()
+    expect(wrapper.text()).toContain('customers')
+    expect(wrapper.find('.al__describe').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it.each([
     [['orders', 'customers'], ['orders', 'customers']],
     [{ tables: [{ table: 'orders' }, { TABLE_NAME: 'legacy' }] }, ['orders', 'legacy']],

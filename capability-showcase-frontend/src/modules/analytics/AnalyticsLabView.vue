@@ -111,17 +111,27 @@ function parseTables(data: unknown): TableItem[] {
 }
 
 async function loadTables(): Promise<void> {
+  if (tablesBusy.value) return
   tablesBusy.value = true
   tablesError.value = null
   const { data, error, aborted } = await callCap(tablesCap.value, {}, tablesAbort.fresh().signal)
   if (aborted) return
   tablesBusy.value = false
-  tablesLoaded.value = true
   if (error) {
     tablesError.value = error
     return
   }
+  tablesLoaded.value = true
   tables.value = parseTables(data)
+  // 刷新后已移除的表不能继续显示结构，也不能让旧请求回填。
+  if (selectedTable.value && !tables.value.some((t) => t.name === selectedTable.value)) {
+    ++describeSeq
+    describeAbort.abort()
+    selectedTable.value = null
+    describeBusy.value = false
+    describeData.value = null
+    describeError.value = null
+  }
 }
 
 // 乱序保护（仿 RagWorkspaceView 的 detailSeq）：连点两张表时，慢的旧响应后到不得覆盖新选中表的结构。
@@ -289,7 +299,7 @@ async function runSql(): Promise<void> {
               :disabled="tablesBusy || !session.hasCredential"
               @click="loadTables"
             >
-              {{ tablesBusy ? '加载中…' : '加载表清单' }}
+              {{ tablesBusy ? '加载中…' : tablesError ? '重试加载' : tablesLoaded ? '刷新表清单' : '加载表清单' }}
             </button>
           </template>
           <template #notice>
@@ -297,12 +307,14 @@ async function runSql(): Promise<void> {
               <code>GET /analytics/schema/tables</code> 与 <code>/tables/&#123;table&#125;</code> 均为只读元数据接口，不依赖 NL2SQL flag。
             </InfoNote>
             <InfoNote v-if="!session.hasCredential" tone="warning">
-              请先登录 才能加载 schema。
+              登录后可查看数据表和列结构。
             </InfoNote>
-            <InfoNote v-if="tablesError" tone="danger" role="alert">{{ tablesError }}</InfoNote>
+            <InfoNote v-if="tablesError" tone="danger" role="alert">
+              {{ tables.length ? '刷新失败，以下是上次加载的表清单。' : '表清单加载失败。' }}{{ tablesError }}
+            </InfoNote>
           </template>
 
-          <div class="al__schema">
+          <div v-if="tables.length || !tablesError" class="al__schema" :aria-busy="tablesBusy">
             <!-- 表清单 -->
             <div class="al__tables">
               <PagedList v-if="tables.length" :rows="tables ?? []" label="数据表" v-slot="{items:subset}"><ul class="al__tablelist" role="listbox" aria-label="表清单">
@@ -320,6 +332,7 @@ async function runSql(): Promise<void> {
                   </button>
                 </li>
               </ul></PagedList>
+              <p v-else-if="tablesBusy" class="al__muted" role="status">正在加载表清单…</p>
               <EmptyState
                 v-else-if="tablesLoaded"
                 variant="empty"
@@ -332,7 +345,7 @@ async function runSql(): Promise<void> {
                 variant="empty"
                 icon="▤"
                 title="尚未加载 schema"
-                description="点击右上「加载表清单」拉取业务表。"
+                description="点击「加载表清单」查看业务表。"
               />
             </div>
 

@@ -5,12 +5,11 @@ import { CATALOG_URL as CONFIG_CATALOG_URL } from '../config'
 /** 能力目录来源（默认打包进前端的静态 catalog.json；无需 API Key）。见 config.ts。 */
 export const CATALOG_URL = CONFIG_CATALOG_URL
 
-/** live discovery 端点（best-effort，经网关，需 X-Api-Key）。 */
+/** live discovery 端点（best-effort，仅探测网关发布的服务，离线评测由独立作业运行）。 */
 export const LIVE_DISCOVERY_ENDPOINTS = [
   '/agent/capabilities',
   '/interop/mcp/tools',
   '/channel/capabilities',
-  '/eval/capabilities',
 ] as const
 
 /** 归一化后的 live 描述符（不同端点结构各异，只取能对齐目录的字段）。 */

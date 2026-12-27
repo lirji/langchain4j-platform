@@ -161,6 +161,14 @@ function changes(a: Asset, b: Asset) {
     .map((k) => ({ key: k, from: old[k], to: next[k] }))
 }
 const filtered = items.data
+const readFailures = computed(() => {
+  const groups = new Map<string, string[]>()
+  for (const [name, panel] of [['模型目录', catalog], ['配置列表', items], ['插件列表', plugins]] as const) {
+    const message = panel.error.value
+    if (message) groups.set(message, [...(groups.get(message) ?? []), name])
+  }
+  return Array.from(groups, ([message, names]) => ({ message, names: names.join('、') }))
+})
 function retryFailedReads() {
   if (catalog.error.value) void catalog.load()
   if (items.error.value) void items.load()
@@ -168,6 +176,10 @@ function retryFailedReads() {
 }
 import { useWorkspacePermissions } from './permissions'
 const { can } = useWorkspacePermissions()
+// 目录尚未返回时保持只读，避免把服务故障解释为缺少角色。
+const awaitingCatalog = computed(() =>
+  props.kind === 'route' && can('role-admin') && !catalog.data.value,
+)
 const permitted = computed(() =>
   props.kind === 'route' ? can('role-admin') && catalog.data.value?.admin === true : can('agent'),
 )
@@ -542,17 +554,19 @@ function clearRuns() {
       <RouterLink v-if="kind === 'agent' && can('role-admin')" to="/work/models">管理模型路由 →</RouterLink>
     </PageHeading>
     <div
-      v-if="catalog.error.value || items.error.value || plugins.error.value"
+      v-if="readFailures.length"
       class="line problem"
       role="alert"
     >
-      {{ catalog.error.value || items.error.value || plugins.error.value }}
+      <span v-for="failure in readFailures" :key="failure.message">
+        {{ failure.names }}加载失败。{{ failure.message }}
+      </span>
       <RouterLink v-if="!session.hasCredential" :to="{ path: '/login', query: { redirect: route.fullPath } }"
         >前往登录</RouterLink
       >
       <button v-else class="link" :disabled="busy" @click="retryFailedReads">重新加载失败项</button>
     </div>
-    <p v-if="draft && !permitted && !catalog.busy.value" class="box muted">
+    <p v-if="draft && !permitted && !awaitingCatalog && !catalog.busy.value" class="box muted">
       当前为只读模式。维护配置需要
       {{ kind === 'route' ? '目录管理（role-admin）' : '智能体（agent）' }} 权限。<RouterLink
         to="/work/access"
@@ -579,7 +593,8 @@ function clearRuns() {
       <section v-show="choosing" ref="results" tabindex="-1" aria-label="配置列表" class="box stack sidebar">
         <div class="line">
           <h2>配置列表</h2>
-          <span v-if="!permitted">只读</span><button class="link" @click="items.load">刷新</button>
+          <span v-if="awaitingCatalog">{{ catalog.error.value ? '暂不可编辑' : '正在核对权限…' }}</span>
+          <span v-else-if="!permitted">只读</span><button class="link" @click="items.load">刷新</button>
         </div>
         <details v-if="permitted && kind === 'agent'">
           <summary>从模板快速创建</summary>
@@ -663,7 +678,11 @@ function clearRuns() {
       </section>
 
       <section v-show="!choosing || !draft" class="box stack editor" ref="editor" tabindex="-1">
-        <div v-if="!draft && !permitted" class="stack">
+        <div v-if="!draft && awaitingCatalog" class="stack" role="status">
+          <h2>{{ catalog.error.value ? '暂时无法编辑模型路由' : '正在核对编辑权限…' }}</h2>
+          <p v-if="catalog.error.value">模型目录未加载，无法确认编辑权限。请点击「重新加载失败项」重试。</p>
+        </div>
+        <div v-else-if="!draft && !permitted" class="stack">
           <h2>只读浏览</h2>
           <p>
             可以从配置列表查看已有内容。新建和修改需要{{
