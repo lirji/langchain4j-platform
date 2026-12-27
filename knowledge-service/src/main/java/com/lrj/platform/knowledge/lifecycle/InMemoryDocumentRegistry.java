@@ -43,11 +43,12 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
     /** 在同一文档的 compute 内校验并提交，防止旧 worker 覆盖较新版本。 */
     @Override
     public boolean commitVersion(DocumentInfo info) {
+        if (info.deleted() || info.version() < 1) return false;
         var accepted = new java.util.concurrent.atomic.AtomicBoolean();
         map.computeIfAbsent(info.tenantId(), key -> new ConcurrentHashMap<>()).compute(info.docId(), (key, current) -> {
             if (unavailable(info, current)) return current;
             int version = current == null ? 0 : current.version();
-            if (version == info.version()) { accepted.set(true); return current; }
+            if (version == info.version()) { accepted.set(info.equals(current)); return current; }
             if (version + 1 == info.version()) { accepted.set(true); return info; }
             return current;
         });
@@ -80,7 +81,7 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
     }
 
     @Override
-    public boolean applyIfCurrent(Change change, GuardedWrite write) {
+    public boolean withGuard(Change change, GuardedWrite write, boolean publish) {
         var target = change.target();
         var key = new DocumentKey(target.tenantId(), target.docId());
         var docs = map.computeIfAbsent(key.tenant(), ignored -> new ConcurrentHashMap<>());
@@ -92,6 +93,7 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
         if (!acquired.get()) return false;
         try {
             write.run(() -> { });
+            if (!publish) return true;
             docs.compute(key.doc(), (id, current) -> {
                 if (!java.util.Objects.equals(change.before(), current))
                     throw new IllegalStateException("document changed during write");

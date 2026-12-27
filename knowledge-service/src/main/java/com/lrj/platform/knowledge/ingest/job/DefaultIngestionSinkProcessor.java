@@ -64,6 +64,37 @@ public class DefaultIngestionSinkProcessor implements IngestionSinkProcessor {
     @Override
     public void process(IngestionJob job, PreparedIngestionDocument prepared, IngestionSink sink, Runnable checkpoint) {
         checkpoint.run();
+        var info = prepared.info();
+        if (!job.tenantId().equals(info.tenantId()) || !job.documentId().equals(info.docId())
+                || job.documentVersion() != info.version() || info.deleted()) {
+            throw new IllegalArgumentException("prepared document does not match job");
+        }
+        var current = registry.get(job.tenantId(), job.documentId()).orElse(null);
+        // 注册表是最后一个阶段。提交响应丢失后，只允许确认同一快照，不能重写已发布的片段。
+        if (info.equals(current)) return;
+        var change = new DocumentRegistry.Change(current, info);
+        if (sink == IngestionSink.REGISTRY) {
+            // 快照读取后可能失去任务租约；提交前再次确认。暂时占用不应直接转入永久失败。
+            checkpoint.run();
+            if (!registry.commitVersion(info)) {
+                throw new IllegalStateException("document busy or changed during commit");
+            }
+            return;
+        }
+        boolean staged = registry.stageIfCurrent(change, ownership -> {
+            Runnable guard = () -> {
+                checkpoint.run();
+                ownership.run();
+            };
+            guard.run();
+            writeDerived(job, prepared, sink, guard);
+        });
+        // 短暂占用交给现有退避策略，下次重读快照再判定是否已过期。
+        if (!staged) throw new IllegalStateException("document busy or changed during ingestion");
+    }
+
+    private void writeDerived(IngestionJob job, PreparedIngestionDocument prepared,
+                              IngestionSink sink, Runnable checkpoint) {
         switch (sink) {
             case VECTOR, ELASTICSEARCH, GRAPH -> {
                 List<IngestionBatcher.Batch> batches = batcher.sinkBatches(prepared);
@@ -88,11 +119,7 @@ public class DefaultIngestionSinkProcessor implements IngestionSinkProcessor {
                             job.tenantId(), job.documentId(), job.userId(), job.department());
                 }
             }
-            case REGISTRY -> {
-                if (!registry.commitVersion(prepared.info())) {
-                    throw new IllegalArgumentException("document version commit rejected");
-                }
-            }
+            case REGISTRY -> throw new IllegalStateException("registry is not a derived sink");
         }
     }
 

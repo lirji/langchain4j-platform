@@ -13,7 +13,8 @@ class DocumentVersionCommitTest {
         var second = info(2, "second");
         assertThat(registry.commitVersion(second)).isFalse();
         assertThat(registry.commitVersion(first)).isTrue();
-        assertThat(registry.commitVersion(info(1, "late-first"))).isTrue();
+        assertThat(registry.commitVersion(first)).isTrue();
+        assertThat(registry.commitVersion(info(1, "late-first"))).isFalse();
         assertThat(registry.get("acme", "doc")).contains(first);
         assertThat(registry.commitVersion(second)).isTrue();
         assertThat(registry.commitVersion(first)).isFalse();

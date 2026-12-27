@@ -25,7 +25,7 @@ public interface DocumentRegistry {
 
     void put(DocumentInfo info);
 
-    /** 新版本只允许从前一版本提交；相同版本重放不覆盖，旧版本不能回退可见性。 */
+    /** 新版本只允许从前一版本提交；同版本仅接受完全相同的元数据重放，旧版本不能回退可见性。 */
     default boolean commitVersion(DocumentInfo info) {
         throw new UnsupportedOperationException("registry does not support atomic version commit");
     }
@@ -82,7 +82,18 @@ public interface DocumentRegistry {
     }
 
     /** 在外部写入前占用快照，回调成功后原子切换元数据。与异步任务的幂等重放分开。 */
-    boolean applyIfCurrent(Change change, GuardedWrite write);
+    default boolean applyIfCurrent(Change change, GuardedWrite write) {
+        return withGuard(change, write, true);
+    }
+
+    /** 异步任务每个派生写入阶段单独占用文档，成功后只释放占用，最终由注册表阶段发布。 */
+    default boolean stageIfCurrent(Change change, GuardedWrite write) {
+        if (change.after() == null) throw new IllegalArgumentException("missing candidate");
+        return withGuard(change, write, false);
+    }
+
+    /** 发布与准备共用快照校验和互斥范围。 */
+    boolean withGuard(Change change, GuardedWrite write, boolean publish);
 
     @FunctionalInterface
     interface GuardedWrite {

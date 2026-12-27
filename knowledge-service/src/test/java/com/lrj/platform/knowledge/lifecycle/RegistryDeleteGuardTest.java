@@ -31,6 +31,11 @@ class RegistryDeleteGuardTest {
     private void exercise(DocumentRegistry first, DocumentRegistry second) {
         var create = new DocumentRegistry.Change(null, original);
         var update = new DocumentRegistry.Change(original, next);
+        assertTrue(first.stageIfCurrent(create, check -> {
+            check.run();
+            assertFalse(second.applyIfCurrent(create, ignored -> fail("staging")));
+        }));
+        assertTrue(second.get(tenant, "doc").isEmpty());
         assertTrue(first.applyIfCurrent(create, check -> {
             check.run();
             assertFalse(second.applyIfCurrent(create, ignored -> fail("duplicate create")));
@@ -38,6 +43,15 @@ class RegistryDeleteGuardTest {
             assertThrows(IllegalStateException.class, () -> second.put(original));
             assertTrue(second.get(tenant, "doc").isEmpty());
         }));
+        assertTrue(second.commitVersion(original));
+        assertFalse(second.commitVersion(document("doc", 1, 2)));
+        assertTrue(first.stageIfCurrent(update, check -> {
+            check.run();
+            assertFalse(second.commitVersion(next));
+            assertTrue(second.remove(tenant, "doc").isEmpty());
+            assertFalse(second.stageIfCurrent(update, ignored -> fail("duplicate stage")));
+        }));
+        assertEquals(original, second.get(tenant, "doc").orElseThrow());
         assertFalse(second.applyIfCurrent(create, ignored -> fail("already created")));
         assertFalse(first.removeIfCurrent(document("doc", 1, 2), check -> fail("stale snapshot")));
         var failure = new IllegalStateException("cleanup failed");

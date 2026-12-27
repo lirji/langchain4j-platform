@@ -94,27 +94,30 @@ public class RedisDocumentRegistry implements DocumentRegistry {
             throw new IllegalStateException("document retired or busy");
     }
 
-    /** Redis Lua 在同一原子操作中读取版本并提交；重复版本保留首次提交的元数据。 */
+    /** Redis Lua 在同一原子操作中读取版本并提交；同版本返回原始 JSON，由 Java 精确核对时间和完整元数据。 */
     @Override
     public boolean commitVersion(DocumentInfo info) {
-        var script = new org.springframework.data.redis.core.script.DefaultRedisScript<Long>("""
-                if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
+        if (info.deleted() || info.version() < 1) return false;
+        var script = new DefaultRedisScript<String>("""
+                if redis.call('EXISTS', KEYS[2]) == 1 then return 'rejected' end
                 local raw = redis.call('HGET', KEYS[1], ARGV[1])
                 local version = 0
                 if raw then
                     local current = cjson.decode(raw)
-                    if current.deleted == true then return 0 end
+                    if current.deleted == true then return 'rejected' end
                     version = tonumber(current.version)
                 end
                 local incoming = tonumber(ARGV[2])
-                if version == incoming then return 1 end
-                if version + 1 ~= incoming then return 0 end
+                if version == incoming then return raw end
+                if version + 1 ~= incoming then return 'rejected' end
                 if KEYS[3] then redis.call('UNLINK', KEYS[3]) end
                 redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
-                return 1
-                """, Long.class);
-        return Long.valueOf(1).equals(redis.execute(script, writeKeys(info.tenantId(), info.docId()),
-                info.docId(), Integer.toString(info.version()), toJson(info)));
+                return 'committed'
+                """, String.class);
+        String result = redis.execute(script, writeKeys(info.tenantId(), info.docId()),
+                info.docId(), Integer.toString(info.version()), toJson(info));
+        if (result == null || "rejected".equals(result)) return false;
+        return "committed".equals(result) || info.equals(fromJson(result));
     }
 
     /** Lua同一原子操作保存版本墓碑；重放删除成功，但不能删除已经推进的新版本。 */
@@ -193,6 +196,7 @@ public class RedisDocumentRegistry implements DocumentRegistry {
     private static final DefaultRedisScript<Long> FINISH = new DefaultRedisScript<>("""
             if redis.call('GET', KEYS[2]) ~= ARGV[3] then return 0 end
             if (redis.call('HGET', KEYS[1], ARGV[1]) or '') ~= ARGV[2] then return 0 end
+            if ARGV[5] == 'stage' then return redis.call('DEL', KEYS[2]) end
             if KEYS[4] then redis.call('UNLINK', KEYS[4]) end
             if ARGV[4] == '' then
                 redis.call('HDEL', KEYS[3], ARGV[1])
@@ -206,7 +210,7 @@ public class RedisDocumentRegistry implements DocumentRegistry {
 
     /** 空串代表不存在的字段，合法文档始终是非空 JSON。占用与提交都核对原始快照。 */
     @Override
-    public boolean applyIfCurrent(Change change, GuardedWrite write) {
+    public boolean withGuard(Change change, GuardedWrite write, boolean publish) {
         String tenant = change.target().tenantId();
         String doc = change.target().docId();
         String guard = writeGuardKey(tenant, doc);
@@ -224,7 +228,8 @@ public class RedisDocumentRegistry implements DocumentRegistry {
             });
             var finishKeys = generation.isEmpty() ? List.of(key(tenant), guard, gcKey(tenant))
                     : List.of(key(tenant), guard, gcKey(tenant), pageKey(tenant));
-            if (!Long.valueOf(1).equals(redis.execute(FINISH, finishKeys, doc, raw, token, replacement)))
+            if (!Long.valueOf(1).equals(redis.execute(FINISH, finishKeys, doc, raw, token, replacement,
+                    publish ? "publish" : "stage")))
                 throw new IllegalStateException("document write could not be confirmed");
             return true;
         } catch (RuntimeException | Error failure) {

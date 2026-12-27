@@ -31,7 +31,7 @@ class DefaultIngestionSinkProcessorTest {
         when(router.forTenant("acme", 64)).thenReturn(store);
         var model = mock(dev.langchain4j.model.embedding.EmbeddingModel.class);
         when(model.dimension()).thenReturn(1024);
-        InMemoryDocumentRegistry registry = new InMemoryDocumentRegistry();
+        InMemoryDocumentRegistry registry = withPreviousVersion();
         RecordingIndexer indexer = new RecordingIndexer();
         DefaultIngestionSinkProcessor processor = new DefaultIngestionSinkProcessor(
                 router, model, indexer, null, new NoopKnowledgeAuthz(), registry);
@@ -48,10 +48,9 @@ class DefaultIngestionSinkProcessorTest {
                 prepared.embeddings(),
                 prepared.segments());
         assertThat(indexer.indexed).isEqualTo(prepared.segments());
-        assertThat(registry.get("acme", "doc-1")).isEmpty();
+        assertThat(registry.get("acme", "doc-1").orElseThrow().version()).isEqualTo(1);
 
-        registry.put(new DocumentInfo("doc-1", "acme", "guide.md", "text/markdown",
-                5, 1, 1, job.createdAt(), "manual"));
+        processor.process(job, prepared, IngestionSink.REGISTRY);
         processor.process(job, prepared, IngestionSink.REGISTRY);
 
         assertThat(registry.get("acme", "doc-1")).contains(prepared.info());
@@ -63,7 +62,7 @@ class DefaultIngestionSinkProcessorTest {
         EmbeddingStore<TextSegment> store = mock(EmbeddingStore.class);
         var router = mock(EmbeddingStoreRouter.class); when(router.forTenant("acme",1)).thenReturn(store);
         var limits = new IngestionResourceProperties(); limits.setMaxBatchSegments(2);
-        var registry = new InMemoryDocumentRegistry();
+        var registry = withPreviousVersion();
         var processor = new DefaultIngestionSinkProcessor(router,mock(dev.langchain4j.model.embedding.EmbeddingModel.class),
                 new RecordingIndexer(),null,new NoopKnowledgeAuthz(),registry,limits);
         var job = job(); var base = prepared(job);
@@ -78,12 +77,12 @@ class DefaultIngestionSinkProcessorTest {
         }).when(store).addAll(org.mockito.ArgumentMatchers.anyList(),org.mockito.ArgumentMatchers.anyList(),org.mockito.ArgumentMatchers.anyList());
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> processor.process(job,document,IngestionSink.VECTOR))
                 .isInstanceOf(IllegalStateException.class);
-        assertThat(registry.get("acme","doc-1")).isEmpty();
+        assertThat(registry.get("acme","doc-1").orElseThrow().version()).isEqualTo(1);
         processor.process(job,document,IngestionSink.VECTOR);
         assertThat(calls).extracting(List::size).containsExactly(2,2,2,2,1);
         assertThat(calls.get(0)).isEqualTo(calls.get(2)); assertThat(calls.get(1)).isEqualTo(calls.get(3));
         assertThat(calls.subList(2,5).stream().flatMap(List::stream).toList()).doesNotHaveDuplicates();
-        assertThat(registry.get("acme","doc-1")).isEmpty();
+        assertThat(registry.get("acme","doc-1").orElseThrow().version()).isEqualTo(1);
     }
 
     @Test
@@ -95,9 +94,81 @@ class DefaultIngestionSinkProcessorTest {
         var graph = new com.lrj.platform.knowledge.graph.GraphIngestor(extractor,graphStore,10,Set.of(),java.util.Map.of(),tasks::add,true);
         var processor = new DefaultIngestionSinkProcessor(mock(EmbeddingStoreRouter.class),
                 mock(dev.langchain4j.model.embedding.EmbeddingModel.class),new RecordingIndexer(),graph,
-                new NoopKnowledgeAuthz(),new InMemoryDocumentRegistry());
+                new NoopKnowledgeAuthz(),withPreviousVersion());
         processor.process(job(),prepared(job()),IngestionSink.GRAPH);
         assertThat(tasks).isEmpty(); verify(graphStore).add(List.of());
+    }
+
+    @Test
+    void lateWorkerCannotRewritePublishedSegmentsOrClaimSomeoneElsesCommit() {
+        var registry = new InMemoryDocumentRegistry();
+        var router = mock(EmbeddingStoreRouter.class);
+        var indexer = new RecordingIndexer();
+        var processor = new DefaultIngestionSinkProcessor(router,
+                mock(dev.langchain4j.model.embedding.EmbeddingModel.class), indexer, null,
+                new NoopKnowledgeAuthz(), registry);
+        var job = job();
+        var snapshot = prepared(job);
+        var winner = new DocumentInfo("doc-1", "acme", "guide.md", "text/markdown",
+                5, 1, 2, job.createdAt().plusNanos(1), "manual");
+        registry.put(winner);
+        for (var sink : IngestionSink.values()) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> processor.process(job, snapshot, sink))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(registry.get("acme", "doc-1")).contains(winner);
+        assertThat(indexer.indexed).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(router);
+    }
+
+    @Test
+    void temporaryContentionAllowsRetryAndLostWorkerLeasePreventsCommit() {
+        var registry = withPreviousVersion();
+        var processor = new DefaultIngestionSinkProcessor(mock(EmbeddingStoreRouter.class),
+                mock(dev.langchain4j.model.embedding.EmbeddingModel.class), new RecordingIndexer(), null,
+                new NoopKnowledgeAuthz(), registry);
+        var job = job();
+        var snapshot = prepared(job);
+        var previous = registry.get("acme", "doc-1").orElseThrow();
+        var update = new com.lrj.platform.knowledge.lifecycle.DocumentRegistry.Change(previous, snapshot.info());
+        assertThat(registry.stageIfCurrent(update, check -> {
+            for (var sink : List.of(IngestionSink.ELASTICSEARCH, IngestionSink.REGISTRY)) {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> processor.process(job, snapshot, sink))
+                        .isInstanceOf(IllegalStateException.class);
+            }
+        })).isTrue();
+        var checks = new java.util.concurrent.atomic.AtomicInteger();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                processor.process(job, snapshot, IngestionSink.REGISTRY, () -> {
+                    if (checks.incrementAndGet() == 2) throw new IllegalStateException("lease lost");
+                })).hasMessage("lease lost");
+        assertThat(registry.get("acme", "doc-1")).contains(previous);
+        processor.process(job, snapshot, IngestionSink.REGISTRY);
+        assertThat(registry.get("acme", "doc-1")).contains(snapshot.info());
+    }
+
+    private static InMemoryDocumentRegistry withPreviousVersion() {
+        var registry = new InMemoryDocumentRegistry();
+        registry.put(new DocumentInfo("doc-1", "acme", "guide.md", "text/markdown",
+                5, 1, 1, job().createdAt(), "manual"));
+        return registry;
+    }
+
+    @Test
+    void missingPredecessorFailsBeforeAnyDerivedWriteAndExactReplayIsANoop() {
+        var registry = new InMemoryDocumentRegistry();
+        var indexer = new RecordingIndexer();
+        var processor = new DefaultIngestionSinkProcessor(mock(EmbeddingStoreRouter.class),
+                mock(dev.langchain4j.model.embedding.EmbeddingModel.class), indexer, null,
+                new NoopKnowledgeAuthz(), registry);
+        var job = job();
+        var snapshot = prepared(job);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                processor.process(job, snapshot, IngestionSink.ELASTICSEARCH))
+                .isInstanceOf(IllegalArgumentException.class);
+        registry.put(snapshot.info());
+        processor.process(job, snapshot, IngestionSink.ELASTICSEARCH);
+        assertThat(indexer.indexed).isEmpty();
     }
 
     private static IngestionJob job() {
