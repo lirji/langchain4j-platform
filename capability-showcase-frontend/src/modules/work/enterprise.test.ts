@@ -271,6 +271,7 @@ it('接入检查隔离局部错误，不触发付费探测', async () => {
       return jsonResponse([
         { label: 'alpha', calls: 4, failures: 1, elapsed: 800 },
         { label: 'beta', calls: 5, failures: 3, elapsed: 500 },
+        { label: 'idle', calls: 0, failures: 0, elapsed: 0 },
       ])
     return jsonResponse([])
   })
@@ -289,7 +290,15 @@ it('接入检查隔离局部错误，不触发付费探测', async () => {
   expect(checks().map(row => row.text())).toEqual(flagged.map(row => row.text()))
   expect(view.text()).toContain('接近上限')
   expect(view.text()).toContain('75.0%')
-  expect(view.find('#models b').text()).toContain('beta · 告警')
+  const [alarm, normal, idle] = view.findAll('#models tbody tr')
+  expect(alarm.get('b').text()).toBe('beta')
+  expect(alarm.get('.check-state').text()).toBe('告警')
+  expect(alarm.get('a').attributes('aria-label')).toBe('排查失败 · beta')
+  expect(alarm.get('[data-label="平均耗时"]').text()).toBe('100 ms')
+  expect(normal.find('.check-state').exists()).toBe(false)
+  expect(normal.get('[data-label="成功率"]').text()).toBe('75.0%')
+  expect(idle.find('a').exists()).toBe(false)
+  expect(idle.findAll('td').map(cell => cell.text())).toEqual(['0', '0', '—', '—', '暂无调用'])
   expect(calls.mock.calls.some(([url]) => url.includes('/probe'))).toBe(false)
   view.unmount()
 })

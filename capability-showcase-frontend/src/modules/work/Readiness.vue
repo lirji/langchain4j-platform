@@ -119,10 +119,11 @@ const flagged = computed(() => checks.value.filter(needsAttention))
 import { inject } from 'vue'
 import { routeLocationKey } from 'vue-router'
 const route = inject(routeLocationKey, null)
+const selectedModel = computed(() => typeof route?.query.model === 'string' ? route.query.model : '')
 const models = computed(() =>
   [...(report.data.value?.models || [])].sort(
     (a, b) =>
-      Number(b.label === route?.query.model) - Number(a.label === route?.query.model) ||
+      Number(b.label === selectedModel.value) - Number(a.label === selectedModel.value) ||
       Number(inAlarm(b)) - Number(inAlarm(a)),
   ),
 )
@@ -208,25 +209,53 @@ onUnmounted(() => clearInterval(timer))
           </h2>
           <RouterLink to="/work/operations">查看趋势 →</RouterLink>
         </div>
-        <p :class="{ problem: report.data.value.models.some(inAlarm) }">告警条件 · {{ alarmThreshold }}</p>
-        <small>依据账本保留的实际调用，最多 1 万条事件。无调用时无法判断模型可用性。</small>
-        <p v-if="report.data.value.problem" class="problem">{{ report.data.value.problem }}</p>
-        <p v-else-if="!report.data.value.models.length">暂无模型调用记录</p>
-        <PagedList :rows="models ?? []" label="模型表现" v-slot="{ items: subset }"
-          ><div v-for="m in subset" class="line divider" :key="m.label">
-            <b :class="{ state: m.label === route?.query.model }"
-              >{{ m.label }}{{ inAlarm(m) ? ' · 告警' : '' }}</b
-            ><span v-if="!m.calls">暂无调用</span
-            ><span v-else :class="{ problem: inAlarm(m) }"
-              >{{ m.calls }} 次 · {{ m.failures }} 失败 · 成功率
-              {{ ((1 - m.failures / m.calls) * 100).toFixed(1) }}% · 平均
-              {{ Math.round(m.elapsed / m.calls) }} ms</span
-            >
-            <RouterLink v-if="m.failures" :to="{ path: '/work/operations', query: { model: m.label } }"
-              >排查失败 →</RouterLink
-            >
-          </div></PagedList
-        >
+        <div class="model-notes">
+          <small>告警条件 · {{ alarmThreshold }}</small>
+          <small>依据账本保留的实际调用，最多 1 万条事件。无调用时无法判断模型可用性。</small>
+        </div>
+        <p v-if="report.data.value.problem" class="problem" role="alert">{{ report.data.value.problem }}</p>
+        <template v-else>
+          <p v-if="selectedModel && !models.some(m => m.label === selectedModel)" role="status" class="muted">
+            近 24 小时未找到该模型的调用记录 · {{ selectedModel }}
+          </p>
+          <p v-else-if="!models.length" class="muted">暂无模型调用记录</p>
+          <PagedList v-if="models.length" :rows="models" label="模型表现" v-slot="{ items: subset }">
+            <table class="health" aria-label="近 24 小时模型表现">
+              <thead>
+                <tr>
+                  <th scope="col">模型</th>
+                  <th scope="col">调用次数</th>
+                  <th scope="col">失败次数</th>
+                  <th scope="col">成功率</th>
+                  <th scope="col">平均耗时</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="m in subset" :key="m.label" :class="{ selected: m.label === selectedModel }">
+                  <th scope="row">
+                    <div class="model-name">
+                      <b>{{ m.label }}</b>
+                      <span v-if="inAlarm(m)" class="check-state failed">告警</span>
+                    </div>
+                  </th>
+                  <td data-label="调用次数">{{ m.calls }}</td>
+                  <td data-label="失败次数" :class="{ failures: inAlarm(m) }">{{ m.failures }}</td>
+                  <td data-label="成功率">{{ m.calls ? ((1 - m.failures / m.calls) * 100).toFixed(1) + '%' : '—' }}</td>
+                  <td data-label="平均耗时">{{ m.calls ? Math.round(m.elapsed / m.calls) + ' ms' : '—' }}</td>
+                  <td class="investigate">
+                    <RouterLink
+                      v-if="m.failures"
+                      :aria-label="'排查失败 · ' + m.label"
+                      :to="{ path: '/work/operations', query: { model: m.label } }"
+                    >排查失败 →</RouterLink>
+                    <small v-else-if="!m.calls">暂无调用</small>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </PagedList>
+        </template>
       </section>
     </template>
   </div>
@@ -329,6 +358,96 @@ onUnmounted(() => clearInterval(timer))
   .check-action {
     flex-wrap: wrap;
     gap: var(--space-1);
+  }
+}
+.model-notes {
+  display: grid;
+  gap: var(--space-1);
+}
+.health {
+  font-variant-numeric: tabular-nums;
+}
+.health :is(th, td) {
+  min-width: 0;
+  max-width: none;
+  text-align: right;
+  padding: var(--space-3) var(--space-2);
+  white-space: nowrap;
+}
+.health th:first-child {
+  text-align: left;
+  white-space: normal;
+  width: 100%;
+}
+#models .health tbody th {
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-base);
+}
+.model-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.model-name b {
+  min-width: 0;
+  font-weight: var(--fw-semibold);
+}
+.health .check-state {
+  white-space: nowrap;
+}
+.health .failures {
+  color: var(--danger);
+  font-weight: var(--fw-semibold);
+}
+.health .selected,
+.health tbody tr:is(:hover, :focus-within) {
+  background: var(--primary-soft);
+}
+@media (max-width: 640px) {
+  .health,
+  .health tbody {
+    display: block;
+  }
+  .health thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 0;
+    height: 0;
+    overflow: hidden;
+  }
+  .health tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-4);
+    padding: var(--space-3) var(--space-2);
+    border-top: 1px solid var(--border);
+  }
+  .health tbody :is(th, td) {
+    border: 0;
+    padding: 0;
+    white-space: normal;
+  }
+  .health tbody th,
+  .health .investigate {
+    grid-column: 1 / -1;
+  }
+  .health .investigate:empty {
+    display: none;
+  }
+  .health td[data-label] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-1);
+  }
+  .health td[data-label]::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
   }
 }
 </style>
