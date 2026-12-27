@@ -1130,3 +1130,67 @@ it('审计抽屉翻条时清空旧版本与发布影响，迟到响应不能串�
   expect(view.get<HTMLInputElement>('[aria-label="调用标识"]').element.value).toBe(ids[0])
   view.unmount()
 })
+
+it('配额查询草稿不改变刷新目标，失败后可改查且不沿用旧上限', async () => {
+  const queries: string[] = []
+  const writes: unknown[] = []
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'PUT') {
+      writes.push(JSON.parse(String(init.body)))
+      return jsonResponse({})
+    }
+    if (!url.includes('/quota?')) return jsonResponse([])
+    const user = new URL(url, 'http://localhost').searchParams.get('user') || 'alice'
+    queries.push(user)
+    if (user === 'bad') return jsonResponse({}, 503)
+    return jsonResponse({ user, admin: true, userLimit: 15, tenantLimit: 60, userUsed: 1, tenantUsed: 5 })
+  })
+  const view = mount(Governance, { global })
+  await buttonByText(view, '配额管理').trigger('click')
+  await flushPromises()
+  const input = () => view.get('#quota input[type=number]')
+  const query = () => view.get('#quota input[maxlength]')
+  await input().setValue('22')
+  await query().setValue('bad')
+  expect(buttonByText(view, '修改 alice 配额').attributes('disabled')).toBeDefined()
+  await buttonByText(view, '刷新配额').trigger('click')
+  await flushPromises()
+  expect(queries).toEqual(['alice', 'alice'])
+  await view.get('#quota form').trigger('submit')
+  await flushPromises()
+  expect(view.get('#quota').text()).toContain('bad的配额读取失败')
+  await query().setValue('bob')
+  await view.get('#quota form').trigger('submit')
+  await flushPromises()
+  expect((input().element as HTMLInputElement).value).toBe('')
+  for (const value of ['15', '-1', '2.5', '100000001']) {
+    await input().setValue(value)
+    expect(buttonByText(view, '修改 bob 配额').attributes('disabled')).toBeDefined()
+  }
+  await input().setValue('0')
+  await buttonByText(view, '修改 bob 配额').trigger('click')
+  await flushPromises()
+  expect(writes).toEqual([{ user: 'bob', limit: 0, expected: 15 }])
+  view.unmount()
+})
+
+it('目录筛选提示隐藏选择，可一次清空，失去入库权限后只读', async () => {
+  const asset: Asset = {
+    id: 'L', title: '集合', kind: 'library', mine: true, state: 'DRAFT',
+    revision: 1, createdAt: 1, config: { documents: ['docA', 'docB'] },
+  }
+  const view = mount(FolderTree, { props: { asset, busy: false } })
+  await view.get('input[type=checkbox]').setValue(true)
+  await view.get('[aria-label="筛选集合目录"]').setValue('docB')
+  expect(view.text()).toContain('1 份在筛选范围外')
+  await buttonByText(view, '清空选择').trigger('click')
+  expect(buttonByText(view, '保存目录草稿').attributes('disabled')).toBeDefined()
+  useSessionStore().setApiKey('')
+  useAuthStore().accessToken = 'member'
+  await flushPromises()
+  expect(view.text()).toContain('docB')
+  expect(view.text()).not.toContain('保存目录草稿')
+  expect(view.find('input[type=checkbox]').exists()).toBe(false)
+  view.unmount()
+})

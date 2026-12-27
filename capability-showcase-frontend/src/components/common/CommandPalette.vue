@@ -276,8 +276,9 @@ useFocusTrap({
             type="text"
             class="cmdk__input"
             role="combobox"
-            aria-expanded="true"
-            aria-controls="cmdk-listbox"
+            aria-label="搜索工作台"
+            :aria-expanded="flat.length > 0"
+            :aria-controls="flat.length ? 'cmdk-listbox' : undefined"
             :aria-activedescendant="activeDescId"
             aria-autocomplete="list"
             autocomplete="off"
@@ -328,7 +329,7 @@ useFocusTrap({
             </li>
           </template>
         </ul>
-        <div v-else class="cmdk__empty">无匹配结果</div>
+        <div v-else class="cmdk__empty" role="status">无匹配结果</div>
       </div>
     </div>
   </Teleport>

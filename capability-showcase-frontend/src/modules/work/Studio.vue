@@ -1044,7 +1044,7 @@ Content-Type: application/json
                 "
               >
                 <div class="row" v-if="kind === 'prompt' && draft.mine">
-                  <select v-model.number="sample">
+                  <select v-model.number="sample" aria-label="比较基准版本">
                     <option :value="0">先加载版本历史，再选择基准</option>
                     <option
                       v-for="v in versions.filter((v) => v.revision !== draft?.revision)"

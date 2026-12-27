@@ -58,10 +58,13 @@ const alreadyPending = computed(() =>
 )
 const { items: reviews, page, go } = usePagination(() => visible.value, listSize)
 watch(reviewFilter, () => go(1))
+const adminQuery = ref(false)
 watch(budget.data, (value) => {
+  if (value) adminQuery.value = value.admin && can('role-admin')
   if (value?.admin && can('role-admin')) void pending.load()
 })
 function lookup() {
+  if (!adminQuery.value || saving.value || budget.busy.value) return
   selected.value = target.value.trim()
   note.value = ''
   edit.value = ''
@@ -74,7 +77,8 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
   const value = edit.value
   if (
     !item &&
-    (!current.department ||
+    (selected.value !== target.value.trim() ||
+      !current.department ||
       typeof value !== 'number' ||
       !Number.isInteger(value) ||
       value < 0 ||
@@ -91,6 +95,7 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
     ))
   )
     return
+  if (saving.value || budget.data.value !== current || (!item && (selected.value !== target.value.trim() || edit.value !== value))) return
   const { signal } = request.fresh()
   saving.value = true
   note.value = ''
@@ -126,7 +131,17 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
       <h2>部门日请求预算</h2>
       <button class="link" :disabled="saving || budget.busy.value" @click="budget.load">刷新部门预算</button>
     </div>
-    <p v-if="budget.error.value" class="problem">{{ budget.error.value }}</p>
+    <form v-if="adminQuery" class="row" @submit.prevent="lookup">
+      <label>部门 ID
+        <input v-model="target" maxlength="256" placeholder="留空查本人部门" :disabled="saving || budget.busy.value" />
+      </label>
+      <button class="btn btn--ghost" :disabled="saving || budget.busy.value">查询部门</button>
+    </form>
+    <p v-if="adminQuery && selected !== target.trim()" role="status">查询条件已更改，请先查询部门再申请调整。</p>
+    <p v-if="budget.error.value" class="problem" role="alert">
+      {{ selected || '本人部门' }}的预算读取失败。{{ budget.error.value }}
+      <button class="link" :disabled="saving" @click="budget.load">重试原查询</button>
+    </p>
     <template v-if="budget.data.value">
       <p v-if="budget.data.value.department">
         {{ budget.data.value.department }} · 今日 {{ budget.data.value.used }} /
@@ -135,14 +150,10 @@ async function change(action: 'REQUEST' | 'APPROVE' | 'REJECT' | 'CANCEL', item?
       <p v-else class="muted">登录身份未提供唯一部门，仍执行租户和个人配额。</p>
       <small>按登录凭证中的完整部门 ID 计数，北京时间零点重置。三项预算任一用尽即停止接收计量请求。</small>
       <template v-if="budget.data.value.admin && can('role-admin')">
-        <form class="row" @submit.prevent="lookup">
-          <label>部门 ID <input v-model="target" maxlength="256" placeholder="留空查本人部门" /></label
-          ><button class="btn btn--ghost" :disabled="saving">查询部门</button>
-        </form>
         <p v-if="alreadyPending">该部门已有待复核申请，请先处理或等待复核。</p>
         <form v-else-if="budget.data.value.department" class="row" @submit.prevent="change('REQUEST')">
           <label
-            >新上限（0 为不限）<input type="number" min="0" max="100000000" required v-model.number="edit"
+            >新上限（0 为不限）<input type="number" min="0" max="100000000" required v-model.number="edit" :disabled="saving || selected !== target.trim()"
           /></label>
           <button
             class="btn btn--primary"

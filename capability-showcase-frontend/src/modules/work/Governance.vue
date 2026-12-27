@@ -69,7 +69,8 @@ const mode = ref('调用记录'),
   request = useAbortable()
 const offset = ref(0),
   user = ref(''),
-  edit = ref(0),
+  selectedUser = ref(''),
+  edit = ref<number | string>(''),
   note = ref(''),
   saving = ref(false)
 const auth = useAuthStore()
@@ -128,9 +129,24 @@ async function showFailures(days: number, model = '') {
   logPanel.value?.scrollIntoView?.({ block: 'start' })
 }
 const quota = useRead(
-  (ctx) => governanceJson<Quota>(root + '/quota?user=' + encodeURIComponent(user.value.trim()), ctx),
+  (ctx) => governanceJson<Quota>(root + '/quota?user=' + encodeURIComponent(selectedUser.value), ctx),
   !allowed,
 )
+const adminQuery = ref(false)
+watch(quota.data, (value) => {
+  if (value) adminQuery.value = value.admin && (session.credentialMode !== 'bearer' || auth.hasScope('role-admin'))
+})
+const changedUser = computed(() => selectedUser.value !== user.value.trim())
+const validLimit = computed(() =>
+  typeof edit.value === 'number' && Number.isInteger(edit.value) && edit.value >= 0 && edit.value <= 100000000,
+)
+function queryUser() {
+  if (saving.value || quota.busy.value || !adminQuery.value) return
+  selectedUser.value = user.value.trim()
+  edit.value = ''
+  note.value = ''
+  void quota.load()
+}
 // 首次进入配额时再读取，切回概览仍保留部门查询和编辑中的上限。
 watch(
   panel,
@@ -191,32 +207,35 @@ async function update(isTenant: boolean) {
     !q.admin ||
     (session.credentialMode === 'bearer' && !auth.hasScope('role-admin')) ||
     saving.value ||
-    !Number.isInteger(edit.value) ||
-    edit.value < 0 ||
-    edit.value > 100000000
+    changedUser.value ||
+    !validLimit.value ||
+    edit.value === (isTenant ? q.tenantLimit : q.userLimit)
   )
     return
+  const limit = edit.value
   if (
     !(await ask(
       '确认修改' +
         (isTenant ? '当前租户' : q.user) +
         '的每日请求上限为' +
-        (edit.value || '不限') +
+        (limit || '不限') +
         '？立即生效。',
     ))
   )
     return
+  if (q !== quota.data.value || changedUser.value || limit !== edit.value || saving.value) return
   saving.value = true
   note.value = ''
   const { signal } = request.fresh()
   try {
     await governanceJson(root + '/quota', session.runContext(signal), 'PUT', {
       user: isTenant ? '' : q.user,
-      limit: edit.value,
+      limit,
       expected: isTenant ? q.tenantLimit : q.userLimit,
     })
     if (!signal.aborted) {
-      note.value = '已保存'
+      note.value = (isTenant ? '当前租户' : q.user) + '的配额已保存'
+      edit.value = ''
       await quota.load()
     }
   } catch (e) {
@@ -324,7 +343,9 @@ function turn(n: number) {
               >
                 追踪此请求
               </button>
-            </div></template
+            </div>
+            <p v-if="edit !== '' && !validLimit" class="problem" role="alert">请输入 0 至 100000000 的整数。</p>
+          </template>
           ></ResultTable
         >
         <p v-else>本批没有匹配的记录</p>
@@ -375,10 +396,20 @@ function turn(n: number) {
           <h2>每日请求配额</h2>
           <button class="link" :disabled="saving || quota.busy.value" @click="quota.load">刷新配额</button>
         </div>
+        <form v-if="adminQuery" class="row" @submit.prevent="queryUser">
+          <label>用户 ID
+            <input placeholder="用户 ID，留空查本人" v-model="user" maxlength="128" :disabled="saving || quota.busy.value" />
+          </label>
+          <button class="btn btn--ghost" :disabled="saving || quota.busy.value">查询用户</button>
+        </form>
+        <p v-if="changedUser && adminQuery" role="status">查询条件已更改，请先查询用户再调整配额。</p>
         <p v-if="quota.busy.value" role="status">正在读取配额…</p>
-        <p v-if="quota.error.value" class="problem">{{ quota.error.value }}</p>
-        <template v-if="quota.data.value"
-          ><p>
+        <p v-if="quota.error.value" class="problem" role="alert">
+          {{ selectedUser || '本人' }}的配额读取失败。{{ quota.error.value }}
+          <button class="link" :disabled="saving" @click="quota.load">重试原查询</button>
+        </p>
+        <template v-if="quota.data.value">
+          <p>
             租户 {{ quota.data.value.tenantUsed < 0 ? '用量受限' : quota.data.value.tenantUsed }} /
             {{ quota.data.value.tenantLimit || '不限' }}　{{ quota.data.value.user }} ·
             {{ quota.data.value.userUsed }} / {{ quota.data.value.userLimit || '不限' }}
@@ -387,28 +418,25 @@ function turn(n: number) {
             >北京时间零点重置。计入对话、智能体、分析、提取、视觉与语音模块的 POST
             请求，工作台只计生成与探测。与 Token 预算分别生效。</small
           >
-          <template
-            v-if="
-              quota.data.value.admin && (session.credentialMode !== 'bearer' || auth.hasScope('role-admin'))
-            "
-            ><form class="row" @submit.prevent="quota.load">
-              <input placeholder="用户 ID，留空查本人" v-model="user" maxlength="128" /><button
-                class="btn btn--ghost"
-                :disabled="saving"
-              >
-                查询用户
-              </button>
-            </form>
+          <template v-if="adminQuery && quota.data.value.admin">
             <div class="row">
-              <label
-                >新上限（0 为不限）
-                <input type="number" min="0" max="100000000" v-model.number="edit" /></label
-              ><button class="btn btn--ghost" :disabled="saving" @click="update(false)">
-                修改 {{ quota.data.value.user }} 配额</button
-              ><button class="btn btn--ghost" :disabled="saving" @click="update(true)">修改租户配额</button>
-            </div></template
-          ></template
-        >
+              <label>新上限（0 为不限）
+                <input type="number" min="0" max="100000000" v-model.number="edit" :disabled="saving || changedUser" />
+              </label>
+              <button
+                class="btn btn--ghost"
+                :disabled="saving || changedUser || !validLimit || edit === quota.data.value.userLimit"
+                @click="update(false)"
+              >修改 {{ quota.data.value.user }} 配额</button>
+              <button
+                class="btn btn--ghost"
+                :disabled="saving || changedUser || !validLimit || edit === quota.data.value.tenantLimit"
+                @click="update(true)"
+              >修改租户配额</button>
+            </div>
+            <p v-if="edit !== '' && !validLimit" class="problem" role="alert">请输入 0 至 100000000 的整数。</p>
+          </template>
+        </template>
         <p role="status">{{ note }}</p>
       </section>
       <DepartmentBudget id="department" tabindex="-1" />

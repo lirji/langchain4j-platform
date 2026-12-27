@@ -210,7 +210,14 @@ function turn(n: number) {
   void libs.load()
 }
 async function move(keys: string[], folder: string, tags: string) {
-  if (!(await ask('将为 ' + keys.length + ' 个文档更新目录和标签，当前集合名称也会保存到草稿。'))) return
+  const collection = current.value
+  if (!collection || !collection.mine || !can('ingest') || busy.value) return
+  const message = [
+    '将 ' + keys.length + ' 份已选文档移至「' + (folder || '根目录') + '」。',
+    tags ? '替换标签为「' + tags + '」。' : '清除这些文档的原有标签。',
+    '同时保存集合名称「' + collection.title + '」到草稿。',
+  ].join('\n')
+  if (!(await ask(message)) || current.value !== collection) return
   await update('DRAFT', '', Object.fromEntries(keys.map((id) => [id, { folder, tags }])))
 }
 async function update(state: string, action = '', moved?: Asset['config']['locations']) {
