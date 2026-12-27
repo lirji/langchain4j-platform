@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSearchTarget } from './searchTarget'
 import PendingSearch from './PendingSearch.vue'
 import PageHeading from '../_shared/PageHeading.vue'
 import { usePendingChanges, useConfirmation } from '../work/confirmation'
@@ -320,15 +321,15 @@ async function duplicate(v: Asset) {
   dirty.value = true
   note.value = '已复制为独立草稿，发布前请重新确认依赖。'
 }
-watch(
-  () => route.query.term,
-  (v) => {
-    if (typeof v === 'string') {
-      search.value = v
-      choosing.value = true
-      secret.value = ''
-      searchAll()
-    }
+const { target, missing: targetMissing } = useSearchTarget(
+  route, term, () => items.data.value?.slice(0, pageSize.value), (value) => {
+    search.value = value
+    choosing.value = true
+    secret.value = ''
+    scopeFilter.value = ''
+    sortOrder.value = 'updated'
+    market.value = false
+    searchAll()
   },
 )
 async function restore(v: Asset) {
@@ -633,6 +634,7 @@ function clearRuns() {
         <label class="market" v-if="kind === 'app'"
           ><input type="checkbox" v-model="market" @change="turn(0)" /> 应用市场 · 仅看生效发布版</label
         >
+        <p v-if="targetMissing" class="muted" role="status">本页未找到所选配置，请核对名称和访问权限。</p>
         <div v-if="filtered?.length" class="cards" :class="{ compact: prefs.layout === 'list' }">
           <article
             v-for="v in [...filtered.slice(0, pageSize)].sort(
@@ -642,6 +644,7 @@ function clearRuns() {
             class="asset"
           >
             <button class="card" :aria-pressed="v.id === draft?.id" :disabled="busy" @click="choose(v)">
+              <span v-if="target === v.id" class="state search-target">搜索目标</span>
               <b>{{ v.title || '未命名配置' }}</b
               ><small>v{{ v.revision }} · {{ states[v.state] }} · {{ v.mine ? '本人' : '来自组织' }}</small>
               <small>{{ v.createdAt ? knowledgeDate(v.createdAt) + ' 北京时间' : '暂无更新时间' }}</small>
@@ -661,7 +664,7 @@ function clearRuns() {
             </div>
           </article>
         </div>
-        <p v-if="!filtered?.length && !items.error.value" class="muted">
+        <p v-if="!filtered?.length && !items.error.value && !targetMissing" class="muted">
           {{ items.busy.value ? '正在加载…' : offset ? '本页已没有配置，请返回上一页。' : '本页暂无匹配配置' }}
         </p>
         <nav class="row asset-pages" aria-label="配置分页" v-if="offset || (filtered?.length ?? 0) > pageSize">
@@ -1172,6 +1175,9 @@ Content-Type: application/json
   border-radius: var(--radius) var(--radius) 0 0;
   min-width: 0;
   align-content: start;
+}
+.search-target {
+  justify-self: start;
 }
 .asset .card:hover {
   background: var(--primary-soft);

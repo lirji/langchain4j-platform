@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSearchTarget } from './searchTarget'
 import PendingSearch from './PendingSearch.vue'
 import PageHeading from '../_shared/PageHeading.vue'
 import { usePendingChanges, useConfirmation } from '../work/confirmation'
@@ -97,14 +98,13 @@ function findLibraries() {
   applied.value = filter.value.trim()
   turn(0)
 }
-watch(
-  () => route.query.term,
-  (v) => {
-    if (typeof v === 'string') {
-      listing.value = true
-      filter.value = v
-      findLibraries()
-    }
+const { target, missing: targetMissing } = useSearchTarget(
+  route, applied, () => libs.data.value ? matches.value : undefined, (value) => {
+    listing.value = true
+    filter.value = value
+    scopeFilter.value = ''
+    sortOrder.value = 'updated'
+    findLibraries()
   },
 )
 function resetFilters() {
@@ -429,12 +429,13 @@ function loadVersions() {
         v-model:size="pageSize"
         @change="turn(0)"
       />
+      <p v-if="targetMissing" class="muted" role="status">本页未找到所选集合，请核对名称和访问权限。</p>
       <p v-if="libs.busy.value" role="status">正在读取集合…</p>
       <p v-else-if="libs.error.value" class="problem" role="alert">
         第 {{ offset / pageSize + 1 }} 页集合加载失败。{{ libs.error.value }}
         <button class="link" @click="libs.load">重试本页</button>
       </p>
-      <p v-else-if="!matches.length" class="muted">
+      <p v-else-if="!matches.length && !targetMissing" class="muted">
         {{
           offset
             ? '本页已没有集合，请返回上一页。'
@@ -445,7 +446,7 @@ function loadVersions() {
                 : '还没有集合。点击「新建集合」，命名后从下方选择文档。'
         }}
       </p>
-      <div v-else class="scroll" tabindex="0" aria-label="集合列表">
+      <div v-else-if="matches.length" class="scroll" tabindex="0" aria-label="集合列表">
         <table class="actions">
           <thead>
             <tr>
@@ -459,7 +460,9 @@ function loadVersions() {
           </thead>
           <tbody>
             <tr v-for="l in matches" :key="l.id">
-              <td data-label="集合名称">{{ l.title }}</td>
+              <td data-label="集合名称">
+                {{ l.title }} <span v-if="target === l.id" class="state">搜索目标</span>
+              </td>
               <td data-label="发布范围">{{ states[l.state] }}</td>
               <td data-label="版本">v{{ l.revision }}</td>
               <td data-label="文档数">{{ l.config.documents?.length || 0 }}</td>
@@ -467,7 +470,7 @@ function loadVersions() {
               <td data-label="操作">
                 <button
                   class="link"
-                  :aria-label="'打开集合 ' + l.title"
+                  :aria-label="'打开集合 ' + l.title + (target === l.id ? '，搜索目标' : '')"
                   :disabled="busy"
                   @click="openCollection(l)"
                 >

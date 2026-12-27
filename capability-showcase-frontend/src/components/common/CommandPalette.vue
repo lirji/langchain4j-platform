@@ -22,16 +22,28 @@ const history = useHistoryStore()
 const router = useRouter()
 
 const query = ref('')
-import {useWorkspaceSearch} from '../../modules/work/search'
+import { useWorkspaceSearch } from '../../modules/work/search'
 import { useWorkspacePermissions } from '../../modules/work/permissions'
 const { available } = useWorkspacePermissions()
-import {usePreferences} from '../../modules/work/preferences'
-const prefs=usePreferences()
-const {hits,message}=useWorkspaceSearch(query)
-function destination(label:string,path:string,hint:string,index:number):CmdAction{
-return {kind:'action',key:'work.'+path+'.'+index,label,hint,icon:'↗',run:()=>{ui.closeCmdk();void router.push(path)}}
+import { usePreferences } from '../../modules/work/preferences'
+const prefs = usePreferences()
+const { hits, message, pending, failed, retry } = useWorkspaceSearch(query)
+function destination(label: string, path: string, hint: string, detail?: string): CmdAction {
+  return {
+    kind: 'action', key: 'work.' + path, label, hint, detail, icon: '↗',
+    run: () => {
+      ui.closeCmdk()
+      void router.push(path)
+    },
+  }
 }
-const activeIndex = ref(0)
+function retrySearch() {
+  inputEl.value?.focus()
+  retry()
+}
+// 异步结果会插入菜单和能力之间，键盘已选项按业务标识跟随。
+const activeKey = ref('')
+const activeIndex = computed(() => indexByKey.value.get(activeKey.value) ?? 0)
 const inputEl = ref<HTMLInputElement | null>(null)
 const panelEl = ref<HTMLElement | null>(null)
 
@@ -49,6 +61,7 @@ interface CmdAction {
   key: string
   label: string
   hint: string
+  detail?: string
   icon: string
   run: () => void
 }
@@ -149,7 +162,7 @@ const recentCaps = computed<Capability[]>(() => {
   const seen = new Set<string>()
   const out: Capability[] = []
   for (const e of history.entries) {
-    if (seen.has(e.capId)) continue
+    if (seen.has(e.capId) || favorites.isFav(e.capId)) continue
     seen.add(e.capId)
     const c = catalog.capabilityById(e.capId)
     if (c && fuzzy(q.value, capHay(c))) out.push(c)
@@ -173,8 +186,8 @@ const groups = computed<CmdGroup[]>(() => {
   const g: CmdGroup[] = []
   const menus = available.value
   const choices=q.value?menus.filter(m=>fuzzy(q.value,m.label)):prefs.recent.flatMap(p=>menus.filter(m=>m.path===p))
-  if(choices.length)g.push({id:'menus',label:q.value?'业务菜单':'最近访问',items:choices.map((m,i)=>destination(m.label,m.path,'菜单',i))})
-  if(hits.value.length)g.push({id:'workspace',label:'业务数据 · 每类最多 5 项',items:hits.value.map((h,i)=>destination(h.label,h.path,h.hint,i))})
+  if(choices.length)g.push({id:'menus',label:q.value?'业务菜单':'最近访问',items:choices.map(m=>destination(m.label,m.path,'菜单'))})
+  if(hits.value.length)g.push({id:'workspace',label:'业务数据 · 每类最多 5 项',items:hits.value.map(h=>destination(h.label,h.path,h.hint,h.detail))})
   if (favCaps.value.length) g.push({ id: 'fav', label: '收藏', items: favCaps.value.map(toCapItem) })
   if (recentCaps.value.length)
     g.push({ id: 'recent', label: '最近', items: recentCaps.value.map(toCapItem) })
@@ -213,7 +226,7 @@ function scrollActiveIntoView(): void {
 function move(delta: number): void {
   const n = flat.value.length
   if (!n) return
-  activeIndex.value = (activeIndex.value + delta + n) % n
+  activeKey.value = flat.value[(activeIndex.value + delta + n) % n].key
   scrollActiveIntoView()
 }
 
@@ -229,6 +242,7 @@ function selectAt(i: number): void {
 }
 
 function onKeydown(e: KeyboardEvent): void {
+  if (e.isComposing || e.keyCode === 229) return
   if (e.key === 'ArrowDown') {
     e.preventDefault()
     move(1)
@@ -247,12 +261,15 @@ watch(
   (open) => {
     if (open) {
       query.value = ''
-      activeIndex.value = 0
+      activeKey.value = ''
     }
   },
 )
+watch(activeIndex, () => {
+  if (activeKey.value && ui.cmdkOpen) scrollActiveIntoView()
+})
 watch(q, () => {
-  activeIndex.value = 0
+  activeKey.value = ''
 })
 
 useFocusTrap({
@@ -275,6 +292,7 @@ useFocusTrap({
             v-model="query"
             type="text"
             class="cmdk__input"
+            maxlength="120"
             role="combobox"
             aria-label="搜索工作台"
             :aria-expanded="flat.length > 0"
@@ -289,7 +307,10 @@ useFocusTrap({
           <kbd class="cmdk__esc">Esc</kbd>
         </div>
 
-        <small class="cmdk__grouphead" role="status">{{message||'输入至少两个字符可查业务数据，请勿输入凭据'}}</small>
+        <div class="cmdk__grouphead cmdk__feedback">
+          <small role="status">{{ message || (hits.length ? '已找到 ' + hits.length + ' 条业务结果' : '输入至少两个字符可查业务数据，请勿输入凭据') }}</small>
+          <button v-if="failed" class="btn btn--ghost" @click="retrySearch">重新搜索</button>
+        </div>
         <ul v-if="flat.length"  id="cmdk-listbox" class="cmdk__list" role="listbox">
           <template v-for="g in groups" :key="g.id">
             <li class="cmdk__grouphead eyebrow" role="presentation">{{ g.label }}</li>
@@ -301,7 +322,7 @@ useFocusTrap({
               role="option"
               :aria-selected="indexByKey.get(item.key) === activeIndex"
               @click="selectAt(indexByKey.get(item.key) ?? -1)"
-              @mousemove="activeIndex = indexByKey.get(item.key) ?? activeIndex"
+              @mousemove="activeKey = item.key"
             >
               <template v-if="item.kind === 'cap'">
                 <MethodBadge :method="item.cap.method" />
@@ -323,13 +344,17 @@ useFocusTrap({
               </template>
               <template v-else>
                 <span class="cmdk__actionicon" aria-hidden="true">{{ item.icon }}</span>
-                <span class="cmdk__title">{{ item.label }}</span>
+                <span v-if="item.detail" class="cmdk__record">
+                  <strong>{{ item.label }}</strong>
+                  <small>{{ item.detail }}</small>
+                </span>
+                <span v-else class="cmdk__title">{{ item.label }}</span>
                 <kbd v-if="item.hint" class="cmdk__hint">{{ item.hint }}</kbd>
               </template>
             </li>
           </template>
         </ul>
-        <div v-else class="cmdk__empty" role="status">无匹配结果</div>
+        <div v-else-if="!pending && !failed" class="cmdk__empty" role="status">无匹配结果</div>
       </div>
     </div>
   </Teleport>
@@ -477,6 +502,24 @@ useFocusTrap({
 }
 .cmdk__hint {
   flex-shrink: 0;
+}
+.cmdk__feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.cmdk__record {
+  display: grid;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cmdk__record small {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
 }
 .cmdk__empty {
   padding: var(--space-6);
