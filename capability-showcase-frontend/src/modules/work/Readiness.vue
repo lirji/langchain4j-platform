@@ -115,6 +115,7 @@ const checks = computed(() =>
     (a, b) => Number(needsAttention(b)) - Number(needsAttention(a)),
   ),
 )
+const flagged = computed(() => checks.value.filter(needsAttention))
 import { inject } from 'vue'
 import { routeLocationKey } from 'vue-router'
 const route = inject(routeLocationKey, null)
@@ -157,26 +158,46 @@ onUnmounted(() => clearInterval(timer))
     <p v-if="report.busy.value" role="status">正在检查…</p>
     <p v-if="report.error.value" class="problem">{{ report.error.value }}</p>
     <template v-if="report.data.value">
-      <section class="box stack">
-        <h2>业务检查 · {{ checks.filter(needsAttention).length }} 项需关注 · {{ report.data.value.at }}</h2>
-        <label><input type="checkbox" v-model="attention" />仅看需关注项</label>
-        <progress
-          aria-label="无需关注的检查项"
-          :value="checks.filter((c) => !needsAttention(c)).length"
-          :max="checks.length || 1"
-        />
-        <RouterLink
-          class="line divider"
-          v-for="c in attention ? checks.filter(needsAttention) : checks"
-          :key="c.name"
-          :to="deniedScope(c.to) ? '/work/access' : c.to"
-        >
-          <div>
-            <b :class="{ problem: needsAttention(c) }">{{ c.name }} · {{ c.state }}</b>
-            <p class="muted">{{ c.info }}</p>
+      <section class="box stack" aria-labelledby="check-title">
+        <div class="line">
+          <div class="check-heading">
+            <h2 id="check-title">业务检查</h2>
+            <small>{{ report.data.value.at }}</small>
           </div>
-          <span>{{ c.ms }} ms {{ deniedScope(c.to) ? '· 查看权限' : '' }} →</span>
-        </RouterLink>
+          <label class="check-filter">
+            <input type="checkbox" v-model="attention" />仅看需关注项
+          </label>
+        </div>
+        <div class="check-summary">
+          <span>{{ checks.length - flagged.length }} / {{ checks.length }} 项正常</span>
+          <progress
+            aria-label="无需关注的检查项"
+            :value="checks.length - flagged.length"
+            :max="checks.length || 1"
+          />
+          <span>{{ flagged.length }} 项需关注</span>
+        </div>
+        <p v-if="attention && !flagged.length" class="empty" role="status">当前没有需关注的检查项。</p>
+        <div v-else class="checks">
+          <RouterLink
+            v-for="c in attention ? flagged : checks"
+            :key="c.name"
+            class="check-row"
+            :to="deniedScope(c.to) ? '/work/access' : c.to"
+          >
+            <strong>{{ c.name }}</strong>
+            <span class="check-state" :class="{
+              warning: needsAttention(c),
+              failed: c.state === '有失败' || c.state === '已用尽',
+            }">{{ c.state }}</span>
+            <span class="check-info">{{ c.info }}</span>
+            <span class="check-action">
+              <small>{{ c.ms }} ms</small>
+              <span v-if="deniedScope(c.to)">查看权限</span>
+              <span aria-hidden="true">→</span>
+            </span>
+          </RouterLink>
+        </div>
       </section>
       <section id="models" tabindex="-1" ref="modelPanel" class="box stack" v-if="canReadUsage">
         <div class="line">
@@ -210,3 +231,104 @@ onUnmounted(() => clearInterval(timer))
     </template>
   </div>
 </template>
+
+<style scoped>
+.check-heading,
+.check-filter,
+.check-summary,
+.check-action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.check-heading {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+.check-filter {
+  cursor: pointer;
+  min-height: var(--unit-36);
+}
+.check-summary,
+.check-info,
+.check-action {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+.check-summary,
+.check-info {
+  color: var(--text-muted);
+}
+.check-summary progress {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: var(--unit-10);
+  accent-color: var(--primary);
+}
+.checks {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, 1fr) max-content;
+  column-gap: var(--space-5);
+}
+.checks .check-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: var(--space-4) var(--space-2);
+  border-top: 1px solid var(--border);
+  text-decoration: none;
+}
+.check-row strong {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.check-row:is(:hover, :focus-visible) {
+  background: var(--surface-2);
+}
+.check-row:is(:hover, :focus-visible) strong {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.check-state {
+  justify-self: start;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-snug);
+}
+.check-state.warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.check-state.failed {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.check-action {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .checks {
+    grid-template-columns: auto max-content minmax(0, 1fr);
+    column-gap: var(--space-2);
+  }
+  .checks .check-row {
+    padding-inline: 0;
+    row-gap: var(--space-2);
+  }
+  .check-info {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .check-action {
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+}
+</style>
