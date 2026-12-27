@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopyButton from '../../components/common/CopyButton.vue'
 import { takeActionKey } from '../../utils/keyboard'
 /**
  * 通用「行集 → 表格」展示组件（领域工作台复用）。
@@ -171,6 +172,14 @@ function style(c: string) {
 const detailBody = ref<HTMLElement>()
 // 用筛选、排序后的序号定位。表格可接收普通对象或响应式行，不能依赖引用相等。
 const detail = computed(() => results.value[currentIndex.value])
+// 通用表格也可收到本地对象。不可序列化的字段仍按原规则展示，禁止复制残缺记录。
+const detailText = computed(() => {
+  try {
+    return JSON.stringify(detail.value, null, 2) ?? ''
+  } catch {
+    return ''
+  }
+})
 const rowNumber = (index: number) => (page.value - 1) * listSize.value + index + 1
 async function moveDetail(delta: number) {
   const index = currentIndex.value + delta
@@ -203,19 +212,6 @@ async function closeDetail() {
 }
 function showDetail(index: number) {
   currentIndex.value = index
-  copied.value = ''
-}
-const copied = ref('')
-async function copyRow() {
-  const row = detail.value
-  try {
-    await navigator.clipboard.writeText(JSON.stringify(row, null, 2))
-    if (detail.value !== row) return
-    copied.value = '已复制'
-  } catch {
-    if (detail.value !== row) return
-    copied.value = '未能复制，请手动选择字段'
-  }
 }
 function download(onlySelected = false) {
   const output = results.value
@@ -419,7 +415,12 @@ function download(onlySelected = false) {
           <small>{{ c }}</small>
           <p>{{ fmt(detail[c]) }}</p>
         </div>
-        <button type="button" class="btn btn--ghost" @click="copyRow">{{ copied || '复制完整记录' }}</button>
+        <CopyButton
+          :key="currentIndex"
+          class="btn btn--ghost"
+          label="复制完整记录"
+          :text="detailText"
+        />
       </div>
       <!-- 翻条时销毁上一条的版本、引用及其请求，保留抽屉本身和翻条控件。 -->
       <div :key="currentIndex">

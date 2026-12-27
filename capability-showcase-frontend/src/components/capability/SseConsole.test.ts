@@ -22,7 +22,7 @@ describe('SseConsole', () => {
       },
     })
     expect(wrapper.get('.sse__transcript').text()).toContain('hello world')
-    expect(wrapper.get('[role="status"]').text()).toContain('护栏提示')
+    expect(wrapper.get('.sse__note[role="status"]').text()).toContain('护栏提示')
     expect(wrapper.get('[role="alert"]').text()).toContain('流错误')
     expect(wrapper.text()).toContain('2 事件')
     expect(wrapper.text()).toContain('trace 12345678')

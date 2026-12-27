@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { origin, scenario } from './workspace-fixture.mjs'
 import './workspace-guardrails.mjs'
+import { verifyCopy } from './workspace-checks/copy.mjs'
 import { verifyTaskActions } from './workspace-checks/tasks.mjs'
 
 scenario('通知预览边界、配置列表键盘与焦点', async ({ page, open }) => {
@@ -41,6 +42,8 @@ scenario('通知预览边界、配置列表键盘与焦点', async ({ page, open
     await page.waitForFunction(() => document.activeElement?.matches('.card[aria-pressed=true]'))
   }
 })
+
+scenario('任务编号和整条记录的复制拒绝、兼容处理与迟到反馈', verifyCopy, {suite: '--copy', many: true})
 
 scenario('任务卡片、延迟回执、部分失败和工作标签', async ({ page, open, engine }) => {
   await verifyTaskActions(page, open, engine)
