@@ -13,7 +13,7 @@ import java.util.TreeMap;
 public record GenerationSpec(Map<String,String> splitting, String parserDigest, String rulesDigest,
                              String sinksDigest, Space space) {
     public GenerationSpec {
-        splitting = Map.copyOf(splitting);
+        splitting = java.util.Collections.unmodifiableMap(new TreeMap<>(Map.copyOf(splitting)));
         if (space == null || splitting.isEmpty()) throw new IllegalArgumentException("missing profile");
         for (String digest : List.of(parserDigest, rulesDigest, sinksDigest)) checkDigest(digest);
     }
@@ -51,7 +51,7 @@ public record GenerationSpec(Map<String,String> splitting, String parserDigest, 
         if (digest == null || !digest.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("invalid digest");
     }
 
-    private static String hash(List<String> fields) {
+    static String hash(List<String> fields) {
         try {
             var md = MessageDigest.getInstance("SHA-256");
             for (String value : fields) {

@@ -1,0 +1,188 @@
+package com.lrj.platform.knowledge.generation;
+
+import tools.jackson.databind.ObjectMapper;
+import java.util.HashMap;
+import java.util.Map;
+import static com.lrj.platform.knowledge.generation.GenerationRoute.*;
+
+/** 目录数据原语，仅供同一分区的可信编排层使用。调用前必须完成授权和派生目标核对。 */
+final class ProjectionCatalog {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private final CatalogStore store;
+    private final String partition;
+
+    record Document(String id,long version,String revision,long sequence,boolean deleted) {
+        Document {
+            if (id.isBlank() || id.length() > 256 || version < 1 || sequence < 0 || revision.isBlank())
+                throw new IllegalArgumentException("invalid document");
+        }
+    }
+    record Projection(String partition,String generation,String profile,String document,long version,
+                      String revision,String artifact,int required,int verified) {
+        void verify(GenerationRoute route,Document doc) {
+            if (doc == null || doc.deleted || !partition.equals(route.partition()) || !generation.equals(route.generation())
+                    || !profile.equals(route.spec().fingerprint()) || !document.equals(doc.id) || version != doc.version
+                    || !revision.equals(doc.revision) || artifact.isBlank() || required <= 0 || (verified & required) != required)
+                throw new IllegalStateException("INDEX_PROJECTION_MISMATCH");
+        }
+    }
+
+    ProjectionCatalog(CatalogStore store,String partition) {
+        this.store = store;
+        this.partition = partition;
+    }
+
+    /** 仅在隔离环境或已核实首次激活的空目录使用。 */
+    String initialize(GenerationRoute initial,String op,String fingerprint) {
+        check(initial);
+        if (initial.gate() != Gate.OPEN) throw new IllegalStateException("INDEX_STATE_CONFLICT");
+        return store.commit(new CatalogStore.Change(op,fingerprint,Map.of("route",""),
+                Map.of("route",json(initial)),json(initial)));
+    }
+
+    GenerationRoute current() {
+        var route = parse(store.read("route"),GenerationRoute.class);
+        check(route);
+        return route;
+    }
+
+    /** 记录外层已核实的连续水位与清单。封存与登记竞争时以构建计数判定是否需重新核验。 */
+    record Seal(GenerationRoute frozen, GenerationRoute next, long applied, String manifest, long builds) {
+        Seal {
+            GenerationSpec.checkDigest(manifest);
+            if (applied != frozen.sequence() || builds < 0 ||
+                    !frozen.activate(frozen,applied,next.generation(),next.spec()).equals(next))
+                throw new IllegalStateException("INDEX_STATE_CONFLICT");
+        }
+    }
+
+    long builds(String generation) {
+        String value = store.read("builds:" + generation);
+        return value == null ? 0 : Long.parseLong(value);
+    }
+
+    String seal(Seal proof, String op, String fingerprint) {
+        check(proof.frozen);
+        String count = "builds:" + proof.next.generation();
+        String key = "seal:" + proof.next.generation();
+        String prior = store.read(key);
+        return store.commit(new CatalogStore.Change(op,fingerprint,
+                Map.of("route",json(proof.frozen),count,proof.builds == 0 ? "" : Long.toString(proof.builds),
+                        key,prior == null ? "" : "consumed"),Map.of(key,json(proof)),json(proof.next)));
+    }
+
+    /** 冻结中出现新墓碑时，显式作废旧验收凭据。 */
+    String unseal(GenerationRoute frozen, Seal old, String op, String fingerprint) {
+        check(frozen);
+        if (frozen.gate() != Gate.FROZEN || frozen.epoch() != old.frozen.epoch()
+                || !frozen.generation().equals(old.frozen.generation())) throw new IllegalStateException("INDEX_STATE_CONFLICT");
+        String key = "seal:" + old.next.generation();
+        return store.commit(new CatalogStore.Change(op,fingerprint,Map.of("route",json(frozen),key,json(old)),
+                Map.of(key,"consumed"),json(frozen)));
+    }
+
+    String activate(Seal proof,String op,String fingerprint) {
+        check(proof.frozen);
+        String key = "seal:" + proof.next.generation();
+        return store.commit(new CatalogStore.Change(op,fingerprint,
+                Map.of("route",json(proof.frozen),key,json(proof)),
+                Map.of("route",json(proof.next),key,"consumed"),json(proof.next)));
+    }
+
+    /** 已复验的门状态或指针更新。对完整旧值比较，冻结后删除会使旧批准失效。 */
+    String move(GenerationRoute expected, GenerationRoute next,String op,String fingerprint) {
+        check(expected);
+        check(next);
+        GenerationRoute allowed;
+        if (!expected.generation().equals(next.generation()))
+            throw new IllegalStateException("INDEX_SEAL_REQUIRED");
+        else if (expected.gate() == Gate.SUSPENDED && next.gate() == Gate.OPEN)
+            allowed = expected.resumeRead();
+        else allowed = expected.transition(next.gate());
+        if (!allowed.equals(next)) throw new IllegalStateException("INDEX_STATE_CONFLICT");
+        return store.commit(new CatalogStore.Change(op,fingerprint,Map.of("route",json(expected)),
+                Map.of("route",json(next)),json(next)));
+    }
+
+    /** 发布、墓碑及增量使用同一次提交。删除不允许靠旧标识重生。 */
+    String publish(GenerationRoute expected, Document old, Document next, Projection ready,
+                   String op, String fingerprint) {
+        check(expected);
+        long sequence = Math.incrementExact(expected.sequence());
+        if (next.sequence != sequence || old != null && (!old.id.equals(next.id) || old.deleted
+                || old.sequence > expected.sequence()) || next.deleted && (old == null || ready != null
+                || next.version != old.version || !old.revision.equals(next.revision)))
+            throw new IllegalStateException("INDEX_DOCUMENT_CONFLICT");
+        var before = new HashMap<String,String>();
+        var after = new HashMap<String,String>();
+        String doc = "doc:" + next.id;
+        before.put(doc,old == null ? "" : json(old));
+        before.put("route",json(expected));
+        before.put("delta:" + sequence,"");
+        if (!next.deleted) {
+            if (expected.gate() != Gate.OPEN || ready == null || next.version != (old == null ? 1 :
+                    Math.incrementExact(old.version)) || old != null && old.revision.equals(next.revision))
+                throw new IllegalStateException("INDEX_DOCUMENT_CONFLICT");
+            ready.verify(expected,next);
+            String key = projection(expected.generation(),next.id);
+            String previous = store.read(key);
+            before.put(key,previous == null ? "" : previous);
+            after.put(key,json(ready));
+        }
+        after.put(doc,json(next));
+        after.put("delta:" + sequence,json(next));
+        after.put("route",json(new GenerationRoute(partition,expected.generation(),expected.epoch(),
+                expected.readFence(),sequence,expected.gate(),expected.blocked(),expected.spec())));
+        return store.commit(new CatalogStore.Change(op,fingerprint,before,after,json(next)));
+    }
+
+    /** 指定的候选代必须已由上层发放构建资格。登记无业务版本和文档序号副作用。 */
+    String register(GenerationRoute active,GenerationRoute target,Document doc,Projection ready,
+                    String op,String fingerprint) {
+        check(active);
+        check(target);
+        if (active.generation().equals(target.generation())) throw new IllegalStateException("INDEX_STATE_CONFLICT");
+        ready.verify(target,doc);
+        String key = projection(target.generation(),doc.id);
+        String prior = store.read(key);
+        if (prior != null && store.read("result:" + op) == null) {
+            var existing = parse(prior,Projection.class);
+            if (existing.version >= doc.version && !existing.equals(ready))
+                throw new IllegalStateException("INDEX_DOCUMENT_CONFLICT");
+        }
+        String counter = "builds:" + target.generation();
+        long count = builds(target.generation());
+        String seal = "seal:" + target.generation();
+        return store.commit(new CatalogStore.Change(op,fingerprint,Map.of("route",json(active),
+                "doc:"+doc.id,json(doc),key,prior == null ? "" : prior,
+                counter,count == 0 ? "" : Long.toString(count),seal,store.read(seal) == null ? "" : "consumed"),
+                Map.of(key,json(ready),counter,Long.toString(Math.incrementExact(count))),json(doc)));
+    }
+
+    /** 读取前后核实版本与纪元，外层还须复核用户权限。 */
+    Projection visible(ReadView view,String id) {
+        var route = current();
+        if (!route.view().equals(view)) throw new IllegalStateException("INDEX_VIEW_UNAVAILABLE");
+        String snapshot = store.read("doc:"+id);
+        if (snapshot == null) return null;
+        var doc = parse(snapshot,Document.class);
+        if (doc.deleted) return null;
+        var result = parse(store.read(projection(view.generation(),id)),Projection.class);
+        result.verify(route,doc);
+        if (!id.equals(doc.id) || !snapshot.equals(store.read("doc:"+id)) || !current().view().equals(view))
+            throw new IllegalStateException("INDEX_VIEW_UNAVAILABLE");
+        return result;
+    }
+
+    private void check(GenerationRoute route) {
+        if (route == null || !partition.equals(route.partition())) throw new IllegalStateException("INDEX_VIEW_UNAVAILABLE");
+    }
+    private static String projection(String generation,String id) {
+        return "projection:" + generation.length() + ":" + generation + ":" + id;
+    }
+    private static String json(Object value) { return JSON.writeValueAsString(value); }
+    private static <T> T parse(String json,Class<T> type) {
+        if (json == null) throw new IllegalStateException("INDEX_VIEW_UNAVAILABLE");
+        return JSON.readValue(json,type);
+    }
+}
