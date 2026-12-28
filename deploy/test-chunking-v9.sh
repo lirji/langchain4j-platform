@@ -5,11 +5,13 @@ cd "$(dirname "$0")/.."
 unset V9_MINIO_PORT V9_MINIO_USER V9_MINIO_PASSWORD
 [[ $# == 0 || ( $# == 1 && "$1" == --with-objects ) ]] || exit 2
 objects=""
+marker=""
 export V9_RECOVERY_PREFIX="v9-restart-$(openssl rand -hex 16):"
 container=$(docker run --pull never -d -p 127.0.0.1::6379 redis:7-alpine redis-server --save "" --appendonly yes --appendfsync always)
 cleanup() {
     (docker stop "$container" >/dev/null && docker rm -v "$container" >/dev/null) &
     local stopping=$!
+    if [[ -n "${marker:-}" ]]; then rm -f "$marker"; fi
     if [[ -n "$objects" ]]; then docker stop "$objects" >/dev/null; fi
     wait "$stopping"
 }
@@ -39,8 +41,14 @@ for attempt in {1..40}; do
     sleep .25
 done
 docker exec "$container" redis-cli ping | grep -q PONG
+if [[ "${V9_STORES_ONLY:-}" == --stores-only ]]; then
+    test -n "${V9_QDRANT_PORT:-}" && test -n "${V9_AUTH_URL:-}" || exit 2
+    mvn -B -pl knowledge-service -am -Dtest=ManagedStoresV9Test -Dsurefire.failIfNoSpecifiedTests=false test
+    exit 0
+fi
+marker=$(mktemp)
 mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am \
-    '-Dtest=*V9*Test,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest' \
+    '-Dtest=*V9*Test,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest,JdbcIngestionContentDedupTest,PreparedIngestionRecoveryTest,ObjectStorageIngestionPreparedStoreTest,DefaultIngestionSinkProcessorTest,IngestionRecoveryTest,KnowledgeVersionGarbageCollectorTest,IngestionAdmissionTest,KnowledgeRoleRequestFilterTest' \
     -Dsurefire.failIfNoSpecifiedTests=false test
 python3 - "$container" <<'PY'
 from pathlib import Path
@@ -94,8 +102,11 @@ PY
 
 if [[ -n "${V9_MINIO_PORT:-}" ]]; then
     # 将真实归档映射出的合成样例交给会话端，回执已在导出前替换为占位符。
-    mvn -B -pl conversation-service -am -Dtest=VerifiedCitationStreamV9Test \
+    mvn -B -pl conversation-service -am -Dtest=VerifiedCitationStreamV9Test,SentenceChatV9Test \
         -Dv9.stream.fixture="$PWD/knowledge-service/target/v9-stream.json" \
         -Dsurefire.failIfNoSpecifiedTests=false test
     echo 'PASS 知识服务导出与会话端严格流契约'
+fi
+if [[ -n "${V9_MINIO_PORT:-}" ]]; then
+    python3 -B deploy/check-v9-migration.py "$marker"
 fi
