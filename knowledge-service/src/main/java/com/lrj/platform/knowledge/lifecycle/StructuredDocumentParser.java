@@ -183,19 +183,46 @@ final class StructuredDocumentParser {
     private void spreadsheet(Path path) throws Exception {
         try (var book = WorkbookFactory.create(path.toFile(), null, true)) {
             var formatter = new DataFormatter(Locale.ROOT); formatter.setUseCachedValuesForFormulaCells(true);
+            // 公式缓存可能间接引用隐藏内容，工作簿存在隐藏数据时保守排除所有缓存值。
+            boolean restricted = false;
+            long inspected = 0;
+            for (int i = 0; i < book.getNumberOfSheets(); i++) {
+                var tab = book.getSheetAt(i);
+                if (book.isSheetHidden(i) || book.isSheetVeryHidden(i)) restricted = true;
+                for (var row : tab) {
+                    inspected += 1L + Math.max(0, row.getLastCellNum());
+                    if (inspected > limits.getMaxStructureUnits()) fail(DocumentParsingError.STRUCTURE_LIMIT);
+                    if (row.getZeroHeight()) restricted = true;
+                    for (var cell : row) if (tab.isColumnHidden(cell.getColumnIndex())) restricted = true;
+                }
+            }
             for (int sheetIndex = 0; sheetIndex < book.getNumberOfSheets(); sheetIndex++) {
                 var sheet = book.getSheetAt(sheetIndex);
                 var location = new Location(null,null,sheet.getSheetName(),null,sheetIndex + 1,null,null,null,null);
+                if (book.isSheetHidden(sheetIndex) || book.isSheetVeryHidden(sheetIndex)) {
+                    warn(ParsingWarnings.HIDDEN_CONTENT, Location.none());
+                    continue;
+                }
                 if (sheet.getNumMergedRegions() > 0) warn(ParsingWarnings.MERGED_CELLS, location);
-                boolean hidden = book.isSheetHidden(sheetIndex) || book.isSheetVeryHidden(sheetIndex), formula = false;
+                boolean hidden = false, formula = false, formulaExcluded = false;
                 List<Row> rows = new ArrayList<>();
                 for (var row : sheet) {
-                    hidden |= row.getZeroHeight();
+                    if (row.getZeroHeight()) { hidden = true; continue; }
                     List<String> cells = new ArrayList<>();
                     int last = Math.max(0, row.getLastCellNum());
                     if (last > limits.getMaxStructureUnits()) fail(DocumentParsingError.STRUCTURE_LIMIT);
                     for (int column = 0; column < last; column++) {
+                        if (sheet.isColumnHidden(column)) {
+                            hidden = true;
+                            cells.add("");
+                            continue;
+                        }
                         var cell = row.getCell(column);
+                        if (restricted && cell != null && cell.getCellType() == CellType.FORMULA) {
+                            formulaExcluded = true;
+                            cells.add("");
+                            continue;
+                        }
                         formula |= cell != null && cell.getCellType() == CellType.FORMULA;
                         // 不调用 FormulaEvaluator，避免外部链接/任意公式执行，并保留格式化前导零和日期。
                         cells.add(cell == null ? "" : formatter.formatCellValue(cell));
@@ -203,6 +230,7 @@ final class StructuredDocumentParser {
                     addRow(rows, new Row(row.getRowNum() + 1, cells));
                 }
                 if (hidden) warn(ParsingWarnings.HIDDEN_CONTENT, location);
+                if (formulaExcluded) warn(ParsingWarnings.FORMULA_EXCLUDED, location);
                 if (formula) warn(ParsingWarnings.FORMULA_CACHE, location);
                 addTable(rows, location, List.of());
             }
@@ -289,10 +317,32 @@ final class StructuredDocumentParser {
                 while (headings.size() < heading.getLevel() - 1) headings.add("");
                 headings.add(title.toString());
             }
+            // 仅接受列数明确的管道表格。转义、代码跨度等歧义场景保持原文。
+            if (node instanceof org.commonmark.node.Paragraph && markdownTable(raw,headings,first.getLineIndex()+1)) continue;
             add(new Block(node instanceof FencedCodeBlock || node instanceof IndentedCodeBlock ? CODE : TEXT, raw,
                     new Location(null,null,null,null,null,null,null,first.getLineIndex()+1,first.getLineIndex()+lineCount(raw)),
                     headings.stream().filter(s -> !s.isBlank()).toList(),List.of()));
         }
+    }
+
+    private boolean markdownTable(String raw,List<String> headings,int line) {
+        if (raw.indexOf('|') < 0 || raw.contains("\\") || raw.contains("`")) return false;
+        List<String> lines = raw.stripTrailing().lines().toList();
+        if (lines.size() < 3) return false;
+        List<Row> rows = new ArrayList<>();
+        for (int i=0;i<lines.size();i++) {
+            String value = lines.get(i).strip();
+            if (!value.startsWith("|") || !value.endsWith("|") || value.length()<2) return false;
+            var cells = java.util.Arrays.stream(value.substring(1,value.length()-1).split("\\|",-1))
+                    .map(String::strip).toList();
+            if (i>0 && cells.size()!=rows.getFirst().cells().size()) return false;
+            if (i==1) {
+                if (!cells.stream().allMatch(c -> c.matches(":?-{3,}:?"))) return false;
+            } else rows.add(new Row(i+1,cells));
+        }
+        rows.forEach(row -> reserve(row.cells().stream().mapToLong(String::length).sum(),1L+row.cells().size()));
+        addTable(rows,new Location(null,null,null,null,line,null,null,line,line+lines.size()-1),headings);
+        return true;
     }
 
     private void pdf(Path path) throws Exception {

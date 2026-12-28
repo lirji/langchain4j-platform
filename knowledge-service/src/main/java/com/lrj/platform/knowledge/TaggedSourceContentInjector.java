@@ -37,13 +37,17 @@ public class TaggedSourceContentInjector implements ContentInjector {
         List<RetrievedSourcesContext.Source> collected = new ArrayList<>(contents.size());
         // parent-child：多个 child 命中同一 parent → 按 id 去重，parent 文本只注入一次。
         // 非 parent-child 场景 id 天然各异（file#index），去重不会误合并不同 chunk。
+        Set<List<Object>> identities = new HashSet<>();
         Set<String> seenIds = new HashSet<>(contents.size());
         for (int i = 0; i < contents.size(); i++) {
             TextSegment seg = contents.get(i).textSegment();
             String id = inferId(seg, i);
-            if (!seenIds.add(id)) {
-                continue;
-            }
+            // 显示名只用于引用展示，分区、文档和版本不同的同名证据必须分别保留。
+            var meta = seg.metadata();
+            if (!identities.add(java.util.Arrays.asList(id, meta.getString("tenantId"),
+                    meta.getString("docId"), meta.getString("version"), sourceBody(seg)))) continue;
+            String base = id;
+            for (int n = 2; !seenIds.add(id); n++) id = base + "-" + n;
             // parent-child：命中的是小 child，但喂给模型的是它所属的 parent 全文（上下文完整）
             String body = sourceBody(seg);
             collected.add(new RetrievedSourcesContext.Source(id, body));

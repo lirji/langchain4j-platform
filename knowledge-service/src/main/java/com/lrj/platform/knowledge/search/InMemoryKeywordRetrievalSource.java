@@ -75,7 +75,7 @@ public class InMemoryKeywordRetrievalSource implements RetrievalSource {
                         segment.metadata().getString("version"),
                         com.lrj.platform.knowledge.lifecycle.SourceProvenance.sourceText(segment),
                         "keyword",
-                        shared, com.lrj.platform.knowledge.lifecycle.SourceProvenance.publicMetadata(segment.metadata().toMap())));
+                        shared, com.lrj.platform.knowledge.lifecycle.SourceProvenance.retrievalMetadata(segment.metadata().toMap())));
             }
         }
         return out;

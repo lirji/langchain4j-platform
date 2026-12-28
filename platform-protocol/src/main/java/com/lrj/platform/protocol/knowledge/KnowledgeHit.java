@@ -15,7 +15,14 @@ public record KnowledgeHit(String id,
                            String source,
                            String visibility,
                            String version,
-                           java.util.Map<String,String> sourceMetadata) {
+                           java.util.Map<String,String> sourceMetadata,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                           String contextText) {
+    /** 父文独立于原始子块及其来源定位，旧调用方保持原响应。 */
+    public KnowledgeHit(String id, Double score, String docId, String displayName, String category, String index,
+                        String text, String source, String visibility, String version, java.util.Map<String,String> sourceMetadata) {
+        this(id,score,docId,displayName,category,index,text,source,visibility,version,sourceMetadata,null);
+    }
     public KnowledgeHit { sourceMetadata = sourceMetadata == null ? java.util.Map.of() : java.util.Map.copyOf(sourceMetadata); }
     /** 加法字段：只含来源定位/质量告警，历史响应未提供时为空；不参与身份与权限判断。 */
     public KnowledgeHit(String id, Double score, String docId, String displayName, String category, String index,

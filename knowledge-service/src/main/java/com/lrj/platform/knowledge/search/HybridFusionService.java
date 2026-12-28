@@ -31,15 +31,22 @@ public class HybridFusionService {
         return fuseWeightedMax(orderedGroups);
     }
 
+    /** 同一请求内公共与租户分区的正文、分数和授权标识不能相互覆盖。 */
+    private record FusionKey(boolean shared, String docId, String version, String key) {}
+
+    private static FusionKey partitionKey(RetrievalHit hit) {
+        return new FusionKey(hit.shared(), hit.docId(), hit.version(), hit.mergeKey());
+    }
+
     private List<Hit> fuseWeightedMax(List<List<RetrievalHit>> orderedGroups) {
-        LinkedHashMap<String, Hit> merged = new LinkedHashMap<>();
+        LinkedHashMap<FusionKey, Hit> merged = new LinkedHashMap<>();
         for (List<RetrievalHit> group : orderedGroups) {
             for (RetrievalHit rh : group) {
                 Hit incoming = toHit(rh);
                 if ("graph".equals(rh.source())) {
-                    merged.putIfAbsent(rh.mergeKey(), incoming);
+                    merged.putIfAbsent(partitionKey(rh), incoming);
                 } else {
-                    merged.merge(rh.mergeKey(), incoming, (existing, in) ->
+                    merged.merge(partitionKey(rh), incoming, (existing, in) ->
                             existing.source().equals(in.source()) ? keepHigher(existing, in) : mergeHits(existing, in));
                 }
             }
@@ -51,44 +58,36 @@ public class HybridFusionService {
 
     private List<Hit> fuseRrf(List<List<RetrievalHit>> orderedGroups, int rrfK) {
         int k = Math.max(1, rrfK);
-        LinkedHashMap<String, RetrievalHit> representative = new LinkedHashMap<>();
-        Map<String, Double> scoreByKey = new LinkedHashMap<>();
-        Map<String, Set<String>> sourcesByKey = new LinkedHashMap<>();
+        LinkedHashMap<FusionKey, RetrievalHit> representative = new LinkedHashMap<>();
+        Map<FusionKey, Double> scoreByKey = new LinkedHashMap<>();
+        Map<FusionKey, Set<String>> sourcesByKey = new LinkedHashMap<>();
         for (List<RetrievalHit> group : orderedGroups) {
             // #7：源内先按 mergeKey 去重，保留最高分那条（如向量多变体命中同一 chunk），
             // 再按分降序定名次——每个源对同一 doc 只贡献一次最佳 rank，避免 RRF 重复加权。
-            LinkedHashMap<String, RetrievalHit> bestPerKey = new LinkedHashMap<>();
+            LinkedHashMap<FusionKey, RetrievalHit> bestPerKey = new LinkedHashMap<>();
             for (RetrievalHit rh : group) {
-                bestPerKey.merge(rh.mergeKey(), rh, (a, b) -> a.score() >= b.score() ? a : b);
+                bestPerKey.merge(partitionKey(rh), rh, (a, b) -> a.score() >= b.score() ? a : b);
             }
             List<RetrievalHit> ranked = new ArrayList<>(bestPerKey.values());
             ranked.sort(Comparator.comparingDouble(RetrievalHit::score).reversed());
             int rank = 0;
             for (RetrievalHit rh : ranked) {
                 rank++;
-                String key = rh.mergeKey();
+                FusionKey key = partitionKey(rh);
                 scoreByKey.merge(key, 1.0 / (k + rank), Double::sum);
                 sourcesByKey.computeIfAbsent(key, x -> new LinkedHashSet<>()).add(rh.source());
                 representative.putIfAbsent(key, rh);
             }
         }
-        // visibility 贯穿：同一 mergeKey 跨源/跨分区聚合时，只有全部贡献源都判 shared 才算 public，
-        // 任一源判 tenant 即 tenant（AND，fail-safe 偏向不把租户内容误标为共享，且顺序无关、可测）。
-        Map<String, Boolean> sharedByKey = new LinkedHashMap<>();
-        for (List<RetrievalHit> group : orderedGroups) {
-            for (RetrievalHit rh : group) {
-                sharedByKey.merge(rh.mergeKey(), rh.shared(), (a, b) -> a && b);
-            }
-        }
         List<Hit> out = new ArrayList<>(representative.size());
-        for (Map.Entry<String, RetrievalHit> e : representative.entrySet()) {
-            String key = e.getKey();
+        for (Map.Entry<FusionKey, RetrievalHit> e : representative.entrySet()) {
+            FusionKey key = e.getKey();
             RetrievalHit r = e.getValue();
             Set<String> sources = sourcesByKey.get(key);
             String source = sources.size() > 1 ? "hybrid" : sources.iterator().next();
             out.add(new Hit(r.id(), scoreByKey.get(key), r.docId(), r.displayName(),
                     r.category(), r.index(), r.version(), r.text(),
-                    source, sharedByKey.getOrDefault(key, r.shared()), r.sourceMetadata()));
+                    source, r.shared(), r.sourceMetadata()));
         }
         out.sort(Comparator.comparingDouble(HybridFusionService::scoreOrZero).reversed());
         return out;
@@ -106,7 +105,7 @@ public class HybridFusionService {
 
     /**
      * 跨源同 chunk：取 max 分、标 hybrid、保留先到者的 id 与非空字段（复刻原 mergeHits，existing=先到源）。
-     * visibility 用 AND（both shared 才 public），fail-safe 偏向 tenant，且与 RRF 分支一致、顺序无关。
+     * 调用前已按分区隔离。
      */
     private static Hit mergeHits(Hit existing, Hit incoming) {
         return new Hit(
@@ -119,8 +118,8 @@ public class HybridFusionService {
                 firstNonNull(existing.version(), incoming.version()),
                 firstNonNull(existing.text(), incoming.text()),
                 "hybrid",
-                existing.shared() && incoming.shared(),
-                existing.sourceMetadata().isEmpty() ? incoming.sourceMetadata() : existing.sourceMetadata());
+                existing.shared(),
+                existing.text() == null ? incoming.sourceMetadata() : existing.sourceMetadata());
     }
 
     private static double scoreOrZero(Hit hit) {

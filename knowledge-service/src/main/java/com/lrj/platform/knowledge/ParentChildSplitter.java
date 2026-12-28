@@ -42,11 +42,21 @@ public class ParentChildSplitter implements DocumentSplitter {
 
     private final DocumentSplitter parentSplitter;
     private final DocumentSplitter childSplitter;
+    private final int parentLimit;
 
     public ParentChildSplitter(DocumentSplitter parentSplitter, DocumentSplitter childSplitter) {
+        this(parentSplitter, childSplitter, 0);
+    }
+
+    /** 父块合并沿用工厂配置的字符或 Token 预算。 */
+    public ParentChildSplitter(DocumentSplitter parentSplitter, DocumentSplitter childSplitter, int parentLimit) {
+        this.parentLimit = parentLimit;
         this.parentSplitter = Objects.requireNonNull(parentSplitter, "parentSplitter");
         this.childSplitter = Objects.requireNonNull(childSplitter, "childSplitter");
     }
+
+    /** 返回结构化跨段聚合上限。 */
+    public int parentLimit() { return parentLimit; }
 
     @Override
     public List<TextSegment> split(Document document) {
@@ -63,6 +73,12 @@ public class ParentChildSplitter implements DocumentSplitter {
             }
             for (TextSegment kid : kids) {
                 Metadata meta = kid.metadata().copy();
+                if (parent.metadata().getString("source_start") != null && meta.getString("source_start") != null) {
+                    int base = Integer.parseInt(parent.metadata().getString("source_start"));
+                    for (String key : List.of("source_start","source_end"))
+                        meta.put(key, Integer.toString(base + Integer.parseInt(meta.getString(key))));
+                }
+                if (parents.size() > 1 || kids.size() > 1) meta.put("parent_partial","true");
                 meta.put(PARENT_ID, parentId);
                 meta.put(PARENT_TEXT, parent.text());
                 children.add(TextSegment.from(kid.text(), meta));

@@ -99,9 +99,9 @@ class StructuredDocumentParsingTest {
             book.getCreationHelper().createFormulaEvaluator().evaluateFormulaCell(formula);
             row.setZeroHeight(true);sheet.addMergedRegion(new org.apache.poi.ss.util.CellRangeAddress(3,3,0,1));
             book.write(bytes);var parsed=parse(bytes.toByteArray(),"data.xlsx");
-            assertThat(parsed.text()).contains("00001,3");
+            assertThat(parsed.text()).doesNotContain("00001",",3");
             assertThat(parsed.warnings()).extracting(ParsedDocument.Warning::code)
-                    .contains(ParsingWarnings.FORMULA_CACHE,ParsingWarnings.HIDDEN_CONTENT,ParsingWarnings.MERGED_CELLS);
+                    .contains(ParsingWarnings.HIDDEN_CONTENT,ParsingWarnings.MERGED_CELLS);
         }
     }
 
@@ -237,5 +237,83 @@ class StructuredDocumentParsingTest {
             assertThat(SourceProvenance.publicMetadata(hit.metadata().toMap()))
                     .containsEntry("source_page","2").containsEntry("source_table","1").containsEntry("source_row_start","2");
         }
+    }
+
+    @Test void windowsRetainGraphemesAndEnforceBothEntryLimits() {
+        var f = factory("chars");
+        String text = "x".repeat(299) + "👩‍💻é\r\n" + "y".repeat(500);
+        var doc = dev.langchain4j.data.document.Document.from(text);
+        var chunks = f.create().split(doc);
+        assertThat(chunks.getFirst().text()).isEqualTo("x".repeat(299));
+        for (var chunk : chunks) {
+            assertThat(StandardCharsets.UTF_8.newEncoder().canEncode(chunk.text())).isTrue();
+            assertThat(chunk.text()).isEqualTo(text.substring(Integer.parseInt(chunk.metadata().getString("source_start")),
+                    Integer.parseInt(chunk.metadata().getString("source_end"))));
+        }
+        f.setMaxChunks(1);
+        assertThatThrownBy(() -> f.create().split(doc)).isInstanceOf(DocumentParsingException.class);
+        assertThatThrownBy(() -> f.split(ParsedDocument.plain(text), IDENTITY)).isInstanceOf(DocumentParsingException.class);
+    }
+
+    @Test void preserveCodeWhitespaceWithoutIndexingBlankSegments() {
+        String code = "x" + " ".repeat(900) + "y" + "\r\n".repeat(400);
+        var block = new ParsedDocument.Block(ParsedDocument.CODE,code,
+                new ParsedDocument.Location(null,null,null,null,null,null,null,1,401),List.of(),List.of());
+        var parts = factory("chars").split(new ParsedDocument(1,"markdown",List.of(block),List.of()),IDENTITY);
+        assertThat(parts).allSatisfy(part -> assertThat(part.text()).isNotBlank());
+        assertThat(String.join("",parts.stream().map(SourceProvenance::restoreCode).toList())).isEqualTo(code);
+    }
+
+    @Test void coalesceExceptionsWithinSectionOnlyAndRecognizeTable() {
+        var f = new DocumentSplitterFactory("parent-child","chars",300,50,0,"gpt-4o-mini","recursive",1200,0,1,95,1000,0,null);
+        String markdown = "# 退款\n\n七天内。\n\n但定制品除外。\n\n# 运输\n\n包邮。\n\n|编号|天数|\n|---|---|\n|A|7|\n";
+        var parts = f.split(parse(markdown.getBytes(StandardCharsets.UTF_8),"policy.md"),IDENTITY);
+        var rule = parts.stream().filter(c -> c.text().contains("七天内")).findFirst().orElseThrow();
+        assertThat(rule.metadata().getString("parent_text")).contains("定制品").doesNotContain("运输","包邮");
+        assertThat(parts.getLast().metadata().getString("source_kind")).isEqualTo("table");
+    }
+
+    @Test void visibleFormulaCacheRequiresUnrestrictedWorkbook() throws Exception {
+        try (var book = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
+            var sheet = book.createSheet("data");
+            var header = sheet.createRow(0);
+            header.createCell(0).setCellValue("key");
+            header.createCell(1).setCellValue("amount");
+            var row = sheet.createRow(1);
+            row.createCell(0).setCellValue("A001");
+            var formula = row.createCell(1);
+            formula.setCellFormula("12344+1");
+            book.getCreationHelper().createFormulaEvaluator().evaluateFormulaCell(formula);
+            book.write(bytes);
+            assertThat(parse(bytes.toByteArray(),"visible.xlsx").text()).contains("12345");
+            row.createCell(2).setCellValue("secret-col");
+            sheet.setColumnHidden(2,true);
+            book.createSheet("hidden").createRow(0).createCell(0).setCellValue("secret-sheet");
+            book.setSheetHidden(1,true);
+            bytes.reset();
+            book.write(bytes);
+            var parsed = parse(bytes.toByteArray(),"filtered.xlsx");
+            assertThat(parsed.text()).contains("A001").doesNotContain("12345","secret-col","secret-sheet");
+            assertThat(parsed.warnings()).extracting(ParsedDocument.Warning::code)
+                    .contains(ParsingWarnings.FORMULA_EXCLUDED,ParsingWarnings.HIDDEN_CONTENT);
+        }
+    }
+
+    @Test void fragmentsCarryRowAnchorAndWholeGraphemes() {
+        String cell = "👩‍💻".repeat(190);
+        var doc = parse(("id,details\nA001," + cell + "\n").getBytes(StandardCharsets.UTF_8),"data.csv");
+        var parts = factory("chars").split(doc,IDENTITY);
+        assertThat(parts).hasSizeGreaterThan(1);
+        assertThat(parts).allSatisfy(part -> assertThat(part.text()).startsWith("id,details\nA001,"));
+        assertThat(String.join("",parts.stream().map(c -> c.text().substring("id,details\nA001,".length())).toList()))
+                .isEqualTo(cell + "\n");
+    }
+
+    @Test void repeatedHeadingStartsNewParentEvenWhenPathMatches() {
+        var f = new DocumentSplitterFactory("parent-child","chars",300,50,0,"gpt-4o-mini","recursive",1200,0,1,95,1000,0,null);
+        String markdown = "# 规则\n\n第一节\n\n# 规则\n\n第二节\n";
+        var parts = f.split(parse(markdown.getBytes(StandardCharsets.UTF_8),"policy.md"),IDENTITY);
+        assertThat(parts.getFirst().metadata().getString("parent_text")).contains("第一节").doesNotContain("第二节");
+        assertThat(parts.getLast().metadata().getString("parent_text")).contains("第二节").doesNotContain("第一节");
     }
 }

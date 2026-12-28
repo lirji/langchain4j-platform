@@ -535,7 +535,9 @@ public class KnowledgeQueryService implements AutoCloseable {
             versions.put(partition, documentRegistry.committedVersions(partition, keys));
         });
         return candidates.stream().filter(hit -> {
-            if (hit.docId() == null || hit.version() == null) return true;
+            // 启用强制授权后，有文档身份却缺版本的旧片无法证明仍然可见。
+            if (hit.docId() == null || hit.version() == null)
+                return knowledgeAuthz.mode() != com.lrj.platform.knowledge.authz.AuthzMode.ENFORCE;
             String partition = hit.shared() ? publicKbTenantId : tenantId;
             Integer current = versions.get(partition).get(hit.docId());
             try {

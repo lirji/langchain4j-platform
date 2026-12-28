@@ -67,7 +67,7 @@ public class GraphIngestor {
         for (int i = 0; i < segments.size(); i++) {
             checkpoint.run();
             TextSegment segment = segments.get(i);
-            ExtractedTriples extracted = extractor.extract(segment.text());
+            ExtractedTriples extracted = extractor.extract(com.lrj.platform.knowledge.lifecycle.SourceProvenance.sourceText(segment));
             checkpoint.run();
             String tenantId = segment.metadata().getString("tenantId");
             String category = segment.metadata().getString("category");

@@ -87,4 +87,11 @@ class TaggedSourceContentInjectorTest {
         assertThat(RetrievedSourcesContext.get()).hasSize(1);
         assertThat(RetrievedSourcesContext.get().get(0).id()).isEqualTo("notes.md#3");
     }
+
+    @Test void identicalNamesDoNotMergeDifferentDocuments() {
+        var sources = List.of("A","B").stream().map(id -> Content.from(TextSegment.from("TEXT-" + id,
+                new Metadata().put("docId",id).put("file_name","policy.pdf").put("index","0")))).toList();
+        var result = (UserMessage) injector.inject(sources, UserMessage.from("question"));
+        assertThat(result.singleText()).contains("TEXT-A","TEXT-B","policy.pdf#0-2");
+    }
 }

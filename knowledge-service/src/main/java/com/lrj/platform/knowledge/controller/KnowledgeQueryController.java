@@ -25,6 +25,13 @@ public class KnowledgeQueryController {
     private static final boolean SHARED_IMAGES_SUPPORTED = false;
 
     private final KnowledgeQueryService queryService;
+    private io.micrometer.core.instrument.MeterRegistry meters;
+
+    /** 仅统计展开结果，不以文档、用户或租户作为指标标签。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setMeters(io.micrometer.core.instrument.MeterRegistry meters) {
+        this.meters = meters;
+    }
     private final RagRuntimeInfo ragRuntimeInfo;
 
     public KnowledgeQueryController(KnowledgeQueryService queryService, RagRuntimeInfo ragRuntimeInfo) {
@@ -46,7 +53,15 @@ public class KnowledgeQueryController {
                     request.topK(),
                     request.minScore(),
                     request.category());
-            return ResponseEntity.ok(toReply(result));
+            boolean expand = Boolean.TRUE.equals(request.includeContext());
+            var reply = toReply(result, expand);
+            if (expand && meters != null) {
+                for (var hit : reply.hits()) {
+                    meters.counter("rag.query.parent", "outcome",
+                            hit.contextText() == null ? "child_only" : "expanded").increment();
+                }
+            }
+            return ResponseEntity.ok(reply);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().header("X-Error", e.getMessage()).build();
         }
@@ -66,24 +81,30 @@ public class KnowledgeQueryController {
     }
 
     private static KnowledgeQueryReply toReply(KnowledgeQueryService.QueryResult result) {
-        return new KnowledgeQueryReply(
-                result.query(),
-                result.tenantId(),
-                result.hits().stream()
-                        .map(hit -> new KnowledgeHit(
-                                hit.id(),
-                                hit.score(),
-                                hit.docId(),
-                                hit.displayName(),
-                                hit.category(),
-                                hit.index(),
-                                hit.text(),
-                                hit.source(),
-                                visibilityOf(hit),
-                                hit.version(), hit.sourceMetadata()))
-                        .toList());
+        return toReply(result, false);
     }
 
+    /** 主查询完成版本和授权过滤后才读取父文；旧客户端及链接查询保持子块响应。 */
+    static KnowledgeQueryReply toReply(KnowledgeQueryService.QueryResult result, boolean expand) {
+        var seen = new java.util.HashSet<java.util.List<String>>();
+        var hits = new java.util.ArrayList<KnowledgeHit>();
+        int remaining = 16384;
+        for (var hit : result.hits()) {
+            String context = null;
+            var metadata = hit.sourceMetadata();
+            String id = metadata.get("parent_id"), body = metadata.get("parent_text");
+            if (expand && id != null && body != null && hit.docId() != null && hit.version() != null
+                    && hit.text() != null && body.contains(hit.text()) && !body.equals(hit.text())
+                    && body.length() <= remaining && seen.add(java.util.List.of(visibilityOf(hit),hit.docId(),hit.version(),id))) {
+                context = body;
+                remaining -= body.length();
+            }
+            hits.add(new KnowledgeHit(hit.id(),hit.score(),hit.docId(),hit.displayName(),hit.category(),
+                    hit.index(),hit.text(),hit.source(),visibilityOf(hit),hit.version(),
+                    com.lrj.platform.knowledge.lifecycle.SourceProvenance.publicMetadata(metadata),context));
+        }
+        return new KnowledgeQueryReply(result.query(), result.tenantId(), java.util.List.copyOf(hits));
+    }
     /** shared → {@code "public"}（共享库保留分区），否则 {@code "tenant"}（当前租户）。 */
     private static String visibilityOf(KnowledgeQueryService.Hit hit) {
         return hit.shared() ? "public" : "tenant";

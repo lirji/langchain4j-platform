@@ -135,4 +135,20 @@ class ObjectStorageIngestionPreparedStoreTest {
         var previous = new IngestionPreparation(1, saved.processingVersion(), ref);
         assertThat(store().load(job, previous)).isEqualTo(expected);
     }
+
+    @Test void rejectsReplayAcrossEmbeddingModels() throws Exception {
+        var job = job("changed-model");
+        var old = new ObjectStorageIngestionPreparedStore(objects,mapper,properties,Map.of("app.rag.embedding.model-name","a"));
+        var ref = old.save(job, prepared(job));
+        var changed = new ObjectStorageIngestionPreparedStore(objects,mapper,properties,Map.of("app.rag.embedding.model-name","b"));
+        assertError(() -> changed.load(job, ref), PreparedResultError.VERSION);
+    }
+
+    @Test void workerWithVisibilityPolicyRejectsUnmarkedSnapshots() throws Exception {
+        var job = job("visibility");
+        var ref = store().save(job, prepared(job));
+        var worker = new ObjectStorageIngestionPreparedStore(objects,mapper,properties,
+                Map.of("spreadsheet.visibility","visible-only-v1"));
+        assertError(() -> worker.load(job, ref), PreparedResultError.VERSION);
+    }
 }

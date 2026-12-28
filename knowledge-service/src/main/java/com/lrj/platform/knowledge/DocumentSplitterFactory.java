@@ -1,7 +1,7 @@
 package com.lrj.platform.knowledge;
 
 import dev.langchain4j.data.document.DocumentSplitter;
-import dev.langchain4j.data.document.splitter.DocumentSplitters;
+import com.lrj.platform.knowledge.lifecycle.SourceWindows;
 import dev.langchain4j.model.TokenCountEstimator;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.openai.OpenAiTokenCountEstimator;
@@ -64,7 +64,7 @@ public class DocumentSplitterFactory {
             com.lrj.platform.knowledge.ingest.job.IngestionModelWork work) {
         TokenCountEstimator estimator = "tokens".equals(unit) ? new OpenAiTokenCountEstimator(tokenizerModel) : null;
         return new com.lrj.platform.knowledge.lifecycle.StructuredDocumentSplitter(
-                "semantic".equals(strategy) ? semanticMaxSize : maxSize, maxChunks, create(work), estimator).split(document, metadata);
+                "semantic".equals(strategy) ? semanticMaxSize : maxSize, maxChunks, strategySplitter(work, estimator), estimator).split(document, metadata, work::localCheckpoint);
     }
 
     public DocumentSplitterFactory(
@@ -84,6 +84,8 @@ public class DocumentSplitterFactory {
             EmbeddingModel embeddingModel) {
         this.strategy = strategy == null ? "recursive" : strategy.trim().toLowerCase();
         this.unit = unit == null ? "chars" : unit.trim().toLowerCase();
+        if (!java.util.Set.of("chars", "tokens").contains(this.unit))
+            throw new IllegalArgumentException("chunking.unit must be chars or tokens");
         this.maxSize = maxSize;
         this.overlap = overlap;
         this.minSectionSize = Math.max(0, minSectionSize);
@@ -107,14 +109,32 @@ public class DocumentSplitterFactory {
     public DocumentSplitter create(com.lrj.platform.knowledge.ingest.job.IngestionModelWork work) {
         boolean tokenMode = "tokens".equals(unit);
         TokenCountEstimator estimator = tokenMode ? new OpenAiTokenCountEstimator(tokenizerModel) : null;
-        DocumentSplitter recursive = tokenMode
-                ? DocumentSplitters.recursive(maxSize, overlap, estimator)
-                : DocumentSplitters.recursive(maxSize, overlap);
+        DocumentSplitter splitter = strategySplitter(work, estimator);
+        return document -> {
+            var result = splitter.split(document);
+            if (result.size() > maxChunks) throw new com.lrj.platform.knowledge.lifecycle.DocumentParsingException(
+                    com.lrj.platform.knowledge.lifecycle.DocumentParsingError.STRUCTURE_LIMIT, null);
+            return result.stream().map(segment -> {
+                if (!java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(segment.text()))
+                    throw new IllegalArgumentException("invalid chunk encoding");
+                var metadata=segment.metadata().copy();
+                if(metadata.getString(SemanticChunkingSplitter.ACTUAL_STRATEGY)==null)
+                    metadata.put(SemanticChunkingSplitter.ACTUAL_STRATEGY,
+                            java.util.Set.of("recursive","markdown-header","parent-child","semantic").contains(strategy)?strategy:"recursive-fallback");
+                return dev.langchain4j.data.segment.TextSegment.from(segment.text(),metadata);
+            }).toList();
+        };
+    }
+
+    /** 结构入口需要保留具体策略，以便跨段聚合，并在整文范围检查片数。 */
+    private DocumentSplitter strategySplitter(com.lrj.platform.knowledge.ingest.job.IngestionModelWork work,
+                                               TokenCountEstimator estimator) {
+        DocumentSplitter recursive = new SourceWindows(maxSize, overlap, maxChunks, estimator, work::localCheckpoint);
 
         DocumentSplitter splitter = switch (strategy) {
             case "recursive" -> recursive;
             case "markdown-header" -> new MarkdownHeaderSplitter(maxSize, recursive, estimator, minSectionSize);
-            case "parent-child" -> new ParentChildSplitter(buildParentSplitter(estimator), recursive);
+            case "parent-child" -> new ParentChildSplitter(buildParentSplitter(estimator, work::localCheckpoint), recursive, parentSize);
             case "semantic" -> buildSemanticSplitter(estimator,work);
             default -> {
                 log.warn("Unknown app.rag.chunking.strategy '{}', falling back to recursive", strategy);
@@ -123,27 +143,17 @@ public class DocumentSplitterFactory {
         };
         log.info("Knowledge chunking: strategy={} unit={} max-size={} overlap={}",
                 strategy, unit, maxSize, overlap);
-        return document -> splitter.split(document).stream().map(segment -> {
-            var metadata=segment.metadata().copy();
-            if(metadata.getString(SemanticChunkingSplitter.ACTUAL_STRATEGY)==null)
-                metadata.put(SemanticChunkingSplitter.ACTUAL_STRATEGY,
-                        java.util.Set.of("recursive","markdown-header","parent-child","semantic").contains(strategy)?strategy:"recursive-fallback");
-            return dev.langchain4j.data.segment.TextSegment.from(segment.text(),metadata);
-        }).toList();
+        return splitter;
     }
 
     private DocumentSplitter buildSemanticSplitter(TokenCountEstimator estimator,com.lrj.platform.knowledge.ingest.job.IngestionModelWork work) {
-        DocumentSplitter fallback = estimator != null
-                ? DocumentSplitters.recursive(semanticMaxSize, overlap, estimator)
-                : DocumentSplitters.recursive(semanticMaxSize, overlap);
+        DocumentSplitter fallback = new SourceWindows(semanticMaxSize, overlap, maxChunks, estimator, work::localCheckpoint);
         return new SemanticChunkingSplitter(embeddingModel, semanticBufferSize, semanticPercentile,
                 semanticMaxSize, semanticMinSize, fallback, estimator,work,interpolatePercentile);
     }
 
-    private DocumentSplitter buildParentSplitter(TokenCountEstimator estimator) {
-        DocumentSplitter parentRecursive = estimator != null
-                ? DocumentSplitters.recursive(parentSize, parentOverlap, estimator)
-                : DocumentSplitters.recursive(parentSize, parentOverlap);
+    private DocumentSplitter buildParentSplitter(TokenCountEstimator estimator, Runnable checkpoint) {
+        DocumentSplitter parentRecursive = new SourceWindows(parentSize, parentOverlap, maxChunks, estimator, checkpoint);
         return switch (parentStrategy) {
             case "recursive" -> parentRecursive;
             case "markdown-header" -> new MarkdownHeaderSplitter(parentSize, parentRecursive, estimator, minSectionSize);

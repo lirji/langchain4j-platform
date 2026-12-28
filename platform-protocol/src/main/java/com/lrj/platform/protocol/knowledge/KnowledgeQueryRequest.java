@@ -8,7 +8,14 @@ package com.lrj.platform.protocol.knowledge;
 public record KnowledgeQueryRequest(String query, Integer topK, Double minScore, String category,
                                     java.util.List<String> documentIds,
                                     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                                    String entryDocumentId) {
+                                    String entryDocumentId,
+                                    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                                    Boolean includeContext) {
+    /** 默认不请求父文，兼容既有检索及链接调用。 */
+    public KnowledgeQueryRequest(String query, Integer topK, Double minScore, String category,
+                                 java.util.List<String> documentIds, String entryDocumentId) {
+        this(query,topK,minScore,category,documentIds,entryDocumentId,null);
+    }
     /** 指定入口时只允许在显式文档集合内沿引用多检索一跳。 */
     public KnowledgeQueryRequest(String query, Integer topK, Double minScore, String category,
                                  java.util.List<String> documentIds) {

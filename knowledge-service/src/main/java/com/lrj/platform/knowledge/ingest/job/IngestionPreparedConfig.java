@@ -33,6 +33,8 @@ public class IngestionPreparedConfig {
             objects = new InMemoryDocumentSourceStore();
         }
         var profile = new LinkedHashMap<>(splitters.processingConfiguration());
+        // 旧快照可能含隐藏表格数据，禁止在采用可见内容策略的新工作进程重放。
+        profile.put("spreadsheet.visibility", "visible-only-v1");
         // 严格允许列表，禁止将 Environment 整体导出到包含用户正文的对象中。
         for (String key : List.of("app.rag.embedding.provider", "app.rag.embedding.model-name",
                 "app.rag.embedding.ollama.model-name", "app.rag.contextual.enabled", "app.rag.llm.model-name",

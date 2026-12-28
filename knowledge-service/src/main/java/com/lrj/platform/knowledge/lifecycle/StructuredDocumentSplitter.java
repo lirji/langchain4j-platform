@@ -5,7 +5,6 @@ import com.lrj.platform.knowledge.ParentChildSplitter;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.DocumentSplitter;
 import dev.langchain4j.data.document.Metadata;
-import dev.langchain4j.data.document.splitter.DocumentSplitters;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.TokenCountEstimator;
 
@@ -27,8 +26,14 @@ public final class StructuredDocumentSplitter {
 
     /** 原始结构不含租户身份；由已认证的入库层提供 metadata，源文件不能覆盖 tenant/doc/version。 */
     public List<TextSegment> split(ParsedDocument parsed, Metadata base) {
+        return split(parsed,base,() -> {});
+    }
+
+    /** 在结构循环内复核取消和预算，避免大表只在整文处理完成后响应。 */
+    public List<TextSegment> split(ParsedDocument parsed, Metadata base, Runnable checkpoint) {
         List<TextSegment> out = new ArrayList<>(); int blockIndex = 0;
         for (Block block : parsed.blocks()) {
+            checkpoint.run();
             Metadata metadata = base.copy();
             metadata.put("source_format", parsed.format()); metadata.put("source_block", Integer.toString(blockIndex++));
             metadata.put("source_kind", block.kind()); block.location().metadata().forEach(metadata::put);
@@ -41,30 +46,32 @@ public final class StructuredDocumentSplitter {
                         .map(w -> String.valueOf(w.location().page())).collect(Collectors.joining(","));
                 if (!missing.isEmpty()) metadata.put("source_pages_without_text", missing);
             }
-            if (TABLE.equals(block.kind())) table(block,metadata,out);
+            if (TABLE.equals(block.kind())) table(block,metadata,out,checkpoint);
             else if (CODE.equals(block.kind())) {
-                // 代码不可经递归 splitter 的 trim/空白规整；超预算时逐字符片段保留缩进与换行。
-                if (size(block.text()) <= maxSize) add(out,block.text(),metadata);
-                else {
-                    int part = 0;
-                    Integer line = block.location().lineStart();
-                    for (String fragment : fragments("",block.text())) {
-                        var values = metadata.copy(); values.put("source_code_fragment",Integer.toString(++part));
-                        if (line != null) {
-                            int endLine = line + (int) fragment.lines().count() - 1;
-                            values.put("source_line_start",line.toString());
-                            values.put("source_line_end",Integer.toString(endLine));
-                            values.put(SOURCE_LOCATION,"line_start=" + line + ";line_end=" + endLine);
-                            line = endLine + (fragment.endsWith("\n") || fragment.endsWith("\r") ? 1 : 0);
-                        }
-                        add(out,fragment,values);
-                    }
+                // 代码禁用重叠。超长纯空白不送模型，作为内部还原信息跟随相邻片段。
+                if (block.text().isBlank()) fail();
+                var windows = new SourceWindows(maxSize, 0, maxChunks, estimator, checkpoint)
+                        .split(Document.from(block.text(),metadata));
+                int cursor = 0, part = 0;
+                for (var window : windows) {
+                    var values = window.metadata().copy();
+                    int start = Integer.parseInt(values.getString("source_start"));
+                    if (start > cursor) values.put("code_gap_before", block.text().substring(cursor, start));
+                    cursor = Integer.parseInt(values.getString("source_end"));
+                    if (windows.size() > 1) values.put("source_code_fragment",Integer.toString(++part));
+                    if (window == windows.getLast() && cursor < block.text().length())
+                        values.put("code_gap_after",block.text().substring(cursor));
+                    add(out,window.text(),values);
                 }
             }
             else if (!block.text().isBlank()) {
+                String actual = fallback instanceof ParentChildSplitter ? "parent-child"
+                        : fallback instanceof SourceWindows ? "recursive" : "markdown-header";
                 List<TextSegment> chunks = fallback.split(Document.from(block.text(),metadata));
                 for (TextSegment chunk : chunks) {
                     var values = chunk.metadata().copy();
+                    if (values.getString(com.lrj.platform.knowledge.SemanticChunkingSplitter.ACTUAL_STRATEGY) == null)
+                        values.put(com.lrj.platform.knowledge.SemanticChunkingSplitter.ACTUAL_STRATEGY, actual);
                     String parent = values.getString(ParentChildSplitter.PARENT_ID);
                     if (parent != null) values.put(ParentChildSplitter.PARENT_ID, metadata.getString("source_block") + ":" + parent);
                     // 语义策略等兜底也必须遵守最终模型输入尺寸，不能因上层策略返回超大段而绕过预算。
@@ -73,10 +80,72 @@ public final class StructuredDocumentSplitter {
                 }
             }
         }
+        if (fallback instanceof ParentChildSplitter parents) joinParents(out, parents.parentLimit(), checkpoint);
         return ChunkIndexing.sequential(out);
     }
 
-    private void table(Block block, Metadata base, List<TextSegment> out) {
+    /** 保留每个子块的页、段、行位置，只共享同章节连续短块的回答上下文。 */
+    private void joinParents(List<TextSegment> out, int limit, Runnable checkpoint) {
+        for (int begin = 0; begin < out.size();) {
+            checkpoint.run();
+            var first = out.get(begin);
+            int end = begin + 1;
+            if (standalone(first)) {
+                String body = first.text();
+                while (end < out.size()) {
+                    var next = out.get(end);
+                    var previous = out.get(end - 1).metadata();
+                    if (!standalone(next) || !continuous(previous, next)
+                            || !java.util.Objects.equals(first.metadata().getString("breadcrumb"), next.metadata().getString("breadcrumb"))
+                            || Integer.parseInt(next.metadata().getString("source_block")) !=
+                               Integer.parseInt(previous.getString("source_block")) + 1) break;
+                    String candidate = body + "\n\n" + next.text();
+                    if (size(candidate) > limit) break;
+                    body = candidate;
+                    end++;
+                }
+                if (end > begin + 1) {
+                    String id = first.metadata().getString(ParentChildSplitter.PARENT_ID);
+                    for (int j = begin; j < end; j++) {
+                        out.get(j).metadata().put(ParentChildSplitter.PARENT_ID,id);
+                        out.get(j).metadata().put(ParentChildSplitter.PARENT_TEXT,body);
+                    }
+                }
+            }
+            begin = end;
+        }
+    }
+
+    /** PDF 只对相邻页的显式例外条款续接，避免跨过空页或混入下一章。 */
+    private boolean continuous(Metadata previous, TextSegment next) {
+        var current = next.metadata();
+        if (!previous.getString("source_kind").equals(current.getString("source_kind"))) return false;
+        if (TEXT.equals(current.getString("source_kind"))) {
+            // 重复标题可能具有完全相同的路径。碰到标题块仍须开启新父文。
+            String section = current.getString("section");
+            String body = next.text().strip();
+            if (section == null) return true;
+            if ("markdown".equals(current.getString("source_format")))
+                return !body.startsWith("#") && !body.lines().skip(1).findFirst()
+                        .map(line -> line.strip().matches("=+|-+")).orElse(false);
+            return !body.equals(section.strip());
+        }
+        String page = previous.getString("source_page");
+        String following = current.getString("source_page");
+        String text = next.text().stripLeading().toLowerCase(java.util.Locale.ROOT);
+        return page != null && following != null && Integer.parseInt(page) + 1 == Integer.parseInt(following)
+                && (text.startsWith("except ") || text.startsWith("但") || text.startsWith("以下情形除外"));
+    }
+
+    private boolean standalone(TextSegment item) {
+        return item.metadata().getString("parent_partial") == null && (TEXT.equals(item.metadata().getString("source_kind"))
+                || "pdf".equals(item.metadata().getString("source_format")) && PAGE.equals(item.metadata().getString("source_kind")))
+                && item.text().equals(item.metadata().getString(ParentChildSplitter.PARENT_TEXT))
+                && "0".equals(item.metadata().getString("source_start"))
+                && item.metadata().getString(ParentChildSplitter.PARENT_ID) != null;
+    }
+
+    private void table(Block block, Metadata base, List<TextSegment> out, Runnable checkpoint) {
         List<Row> rows = block.rows();
         Row header = rows.stream().filter(row -> row.cells().stream().anyMatch(cell -> !cell.isBlank())).findFirst().orElse(null);
         if (header == null) return;
@@ -97,6 +166,7 @@ public final class StructuredDocumentSplitter {
             if (size(prefix) >= maxSize) fail(); // 单个超长字段名也不能静默丢弃或截断。
             List<Row> pending = new ArrayList<>(); StringBuilder body = new StringBuilder();
             for (Row row : rows) {
+                checkpoint.run();
                 if (row.number() <= header.number()) continue;
                 String raw = render(row,columns) + "\n";
                 if (!body.isEmpty() && size(prefix + body + raw) > maxSize) {
@@ -105,7 +175,9 @@ public final class StructuredDocumentSplitter {
                 }
                 if (size(prefix + raw) > maxSize) {
                     // 长行先按列收窄，避免在不同单元格之间盲切，把字段标识拆成无法检索的两半。
+                    // 仅将首列作为行锚点，不能只索引一个脱离数据的键。
                     for (Integer column : columns) {
+                        if (column == 0 && columns.size() > 1) continue;
                         List<Integer> cellColumns = column == 0 ? List.of(0) : List.of(0,column);
                         String cellHeader = render(header,cellColumns) + "\n";
                         String cellValue = render(row,cellColumns) + "\n";
@@ -115,7 +187,9 @@ public final class StructuredDocumentSplitter {
                         else {
                             // 单个超长单元格最终分段，保留行/列/片段定位，不声称每片都是完整 CSV 记录。
                             int part = 0;
-                            for (String fragment : fragments(cellHeader,cellValue))
+                            String anchor = column == 0 ? "" : render(row,List.of(0)) + ",";
+                            if (size(cellHeader + anchor) >= maxSize) fail();
+                            for (String fragment : fragments(cellHeader + anchor,cellValue.substring(anchor.length())))
                                 tableChunk(out,fragment,base,row.number(),row.number(),cellColumns,++part);
                         }
                     }
@@ -142,7 +216,12 @@ public final class StructuredDocumentSplitter {
 
     /** 长单元格保留全部字符并记录同一行的分段；不在 UTF-16 代理对中间截断。 */
     private List<String> fragments(String prefix, String text) {
-        List<String> result = new ArrayList<>(); int start = 0;
+        List<String> result = new ArrayList<>();
+        int start = 0;
+        var boundaries = new java.util.BitSet(text.length() + 1);
+        var matcher = SourceWindows.GRAPHEME.matcher(text);
+        boundaries.set(0);
+        while (matcher.find()) boundaries.set(matcher.end());
         while (start < text.length()) {
             // 字符预算直接定位；Token 模式指数扩窗，避免逐片反复编码大半篇剩余文档。
             int available = text.length() - start;
@@ -161,14 +240,16 @@ public final class StructuredDocumentSplitter {
                 if (size(prefix + text.substring(start,end)) <= maxSize) { best = end; low = end + 1; }
                 else high = end - 1;
             }
-            if (best < text.length() && best > start && Character.isHighSurrogate(text.charAt(best - 1))) best--;
-            if (best > start + 1 && best < text.length() && text.charAt(best-1) == '\r' && text.charAt(best) == '\n') best--;
+            best = boundaries.previousSetBit(best);
+            while (best > start && size(prefix + text.substring(start,best)) > maxSize)
+                best = boundaries.previousSetBit(best - 1);
             if (best == start) fail();
             // 在可用区间后半段优先保留完整行，其次选句末。没有合适边界时按硬预算切分。
             if (best < text.length()) {
                 int lower = start + (best - start) / 2;
                 int candidate = -1;
                 for (int i = best - 1; i >= lower; i--) {
+                    if (!boundaries.get(i + 1)) continue;
                     char current = text.charAt(i);
                     if (current == '\n') { candidate = i + 1; break; }
                     if (candidate < 0 && "。！？；!?;".indexOf(current) >= 0) candidate = i + 1;
@@ -182,7 +263,8 @@ public final class StructuredDocumentSplitter {
         return result;
     }
     private void add(List<TextSegment> out, String text, Metadata metadata) {
-        if (out.size() >= maxChunks || size(text) > maxSize) fail();
+        if (out.size() >= maxChunks || size(text) > maxSize || text.isBlank()
+                || !java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(text)) fail();
         if(metadata.getString(com.lrj.platform.knowledge.SemanticChunkingSplitter.ACTUAL_STRATEGY)==null)
             metadata.put(com.lrj.platform.knowledge.SemanticChunkingSplitter.ACTUAL_STRATEGY,"structure");
         out.add(TextSegment.from(text,metadata));

@@ -51,7 +51,7 @@ public class LlmContextualEnricher implements ContextualEnricher {
         }
         work.preflightContext(0,segments.size());long totalTokens=0;
         for(int index=0;index<segments.size();index++) {
-            work.checkpoint();
+            work.localCheckpoint();
             totalTokens+=work.promptTokens(ContextualEnrichmentConfig.prompt(window(segments,index),segments.get(index).text()));
         }
         work.preflightContext(totalTokens,segments.size());

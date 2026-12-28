@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * HybridFusionServiceTest：验证 {@link HybridFusionService} 的多路结果融合。WEIGHTED_MAX 分支将向量/关键词/ES
  * 命中同一 chunk 合并为 hybrid 并取最高分、同源保留更高分、graph 结果独立成条；RRF 分支按倒数名次排序、
- * 同源重复 chunk 只计一次最佳名次、多源命中标记为 hybrid；两分支均保留公共库 shared 可见性并在冲突时 fail-safe 取 tenant。
+ * 同源重复 chunk 只计一次最佳名次、多源命中标记为 hybrid；两分支均保留公共库 shared 可见性且按分区隔离。
  */
 class HybridFusionServiceTest {
 
@@ -91,30 +91,17 @@ class HybridFusionServiceTest {
     }
 
     @Test
-    void weightedMax_conflictingVisibilitySameChunkFailsSafeToTenant() {
-        // 极端情形：同一 mergeKey 一源标 tenant、一源标 public → AND fail-safe 取 tenant（不误标共享）。
-        List<RetrievalHit> vector = List.of(hit("vector", "doc1#0", 0.9, false));
-        List<RetrievalHit> es = List.of(hit("es", "doc1#0", 0.8, true));
-        List<Hit> out = fusion.fuse(List.of(vector, es), FusionStrategy.WEIGHTED_MAX, 60);
-        assertThat(out).singleElement().satisfies(h -> {
-            assertThat(h.source()).isEqualTo("hybrid");
-            assertThat(h.shared()).isFalse();
-        });
-    }
-
-    @Test
-    void rrf_preservesSharedAndFailsSafeOnConflict() {
-        // RRF 分支同样：纯 public 命中保 public；tenant+public 冲突取 tenant。
-        List<Hit> pub = fusion.fuse(List.of(List.of(hit("vector", "pub1#0", 0.9, true))), FusionStrategy.RRF, 60);
-        assertThat(pub).singleElement().satisfies(h -> assertThat(h.shared()).isTrue());
-
-        List<RetrievalHit> vector = List.of(hit("vector", "doc1#0", 0.9, false));
-        List<RetrievalHit> es = List.of(hit("es", "doc1#0", 12.0, true));
-        List<Hit> mixed = fusion.fuse(List.of(vector, es), FusionStrategy.RRF, 60);
-        assertThat(mixed).singleElement().satisfies(h -> {
-            assertThat(h.source()).isEqualTo("hybrid");
-            assertThat(h.shared()).isFalse();
-        });
+    void publicAndTenantNeverMergeEvenWithIdenticalKeys() {
+        var pub = new RetrievalHit("v","D#v1#0",0.8,"D","sample",null,"0","1","public-text","vector",true);
+        var own = new RetrievalHit("e","D#v1#0",0.9,"D","sample",null,"0","1","tenant-text","es",false);
+        for (var strategy : FusionStrategy.values()) {
+            for (var inputs : List.of(List.of(List.of(pub),List.of(own)),List.of(List.of(own),List.of(pub)))) {
+                var hits = fusion.fuse(inputs,strategy,60);
+                assertThat(hits).hasSize(2);
+                assertThat(hits).allSatisfy(h -> assertThat(h.text()).isEqualTo(h.shared() ? "public-text" : "tenant-text"));
+                assertThat(hits).extracting(Hit::shared).containsExactlyInAnyOrder(true,false);
+            }
+        }
     }
 
     @Test

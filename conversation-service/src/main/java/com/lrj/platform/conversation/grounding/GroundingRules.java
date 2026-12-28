@@ -68,7 +68,7 @@ public final class GroundingRules {
     public static Set<String> sourceIds(List<KnowledgeHit> sources) {
         Set<String> ids = new LinkedHashSet<>();
         for (KnowledgeHit hit : sources) {
-            ids.add(RagPromptAugmenter.sourceId(hit));
+            ids.add(RagPromptAugmenter.sourceId(hit, ids));
         }
         return ids;
     }
@@ -89,9 +89,14 @@ public final class GroundingRules {
     /** 把命中渲染为 faithfulness 判官可读的 {@code <source id="..">...</source>} 文本。 */
     public static String renderSources(List<KnowledgeHit> sources) {
         StringBuilder sb = new StringBuilder();
+        var ids = new LinkedHashSet<String>();
         for (KnowledgeHit hit : sources) {
             String text = hit.text() == null ? "" : hit.text().trim();
-            sb.append("<source id=\"").append(RagPromptAugmenter.sourceId(hit)).append("\">\n")
+            String id = RagPromptAugmenter.sourceId(hit, ids);
+            ids.add(id);
+            if (hit.contextText() != null && !text.isEmpty() && hit.contextText().contains(text))
+                text = hit.contextText();
+            sb.append("<source id=\"").append(id).append("\">\n")
                     .append(text).append("\n</source>\n");
         }
         return sb.toString();

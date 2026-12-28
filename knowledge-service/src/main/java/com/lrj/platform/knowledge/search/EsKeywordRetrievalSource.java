@@ -96,7 +96,7 @@ public class EsKeywordRetrievalSource implements RetrievalSource {
             String id = "es:" + mergeKey;
             out.add(new RetrievalHit(id, mergeKey, score, h.docId(), h.displayName(),
                     h.category(), h.index(), h.version(), h.sourceMetadata().getOrDefault(com.lrj.platform.knowledge.lifecycle.ParsedDocument.SOURCE_TEXT, h.text()), "es", shared,
-                    com.lrj.platform.knowledge.lifecycle.SourceProvenance.publicMetadata(h.sourceMetadata())));
+                    com.lrj.platform.knowledge.lifecycle.SourceProvenance.retrievalMetadata(h.sourceMetadata())));
         }
     }
 }

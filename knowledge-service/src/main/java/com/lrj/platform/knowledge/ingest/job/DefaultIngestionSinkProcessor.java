@@ -72,6 +72,11 @@ public class DefaultIngestionSinkProcessor implements IngestionSinkProcessor {
         var current = registry.get(job.tenantId(), job.documentId()).orElse(null);
         // 注册表是最后一个阶段。提交响应丢失后，只允许确认同一快照，不能重写已发布的片段。
         if (info.equals(current)) return;
+        // 自动重试也必须检查提交主体当前的编辑权，不能沿用排队前的许可。
+        if (!job.newDocument() && authorization.enabled()
+                && !authorization.checkDocument(job.tenantId(),job.userId(),job.documentId(),"edit")) {
+            throw new IngestionAuthorizationException("edit permission required");
+        }
         var change = new DocumentRegistry.Change(current, info);
         if (sink == IngestionSink.REGISTRY) {
             // 快照读取后可能失去任务租约；提交前再次确认。暂时占用不应直接转入永久失败。

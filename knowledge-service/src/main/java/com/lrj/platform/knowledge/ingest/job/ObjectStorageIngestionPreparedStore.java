@@ -100,6 +100,13 @@ public final class ObjectStorageIngestionPreparedStore implements IngestionPrepa
                     || !Objects.equals(snapshot.documentId(), job.documentId())
                     || snapshot.documentVersion() != job.documentVersion()
                     || !Objects.equals(snapshot.sourceHash(), job.source().contentHash())) throw invalid();
+            // 同维不同模型的向量也不能混写。允许旧切片策略重放，但必须仍属于同一嵌入空间。
+            for (String key : List.of("spreadsheet.visibility", "app.rag.embedding.provider", "app.rag.embedding.model-name",
+                    "app.rag.embedding.ollama.model-name")) {
+                if (profile.containsKey(key) && (snapshot.profile() == null
+                        || !Objects.equals(profile.get(key),snapshot.profile().get(key))))
+                    throw new PreparedResultException(PreparedResultError.VERSION);
+            }
             var segments = snapshot.blocks().stream().map(block -> {
                 Map<String, Object> metadata = new LinkedHashMap<>();
                 block.metadata().forEach((key, value) -> metadata.put(key, value.decode()));

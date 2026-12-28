@@ -34,6 +34,7 @@ class StructuredProvenanceEsTest {
                 var indexer=new ElasticsearchSegmentIndexer(gateway,props);
                 var metadata=Metadata.from(Map.of("tenantId","alpha","docId","manual","index","0","version","2",
                         "source_page","3","source_location","page=3",ParsedDocument.SOURCE_TEXT,"original manual evidence"));
+                metadata.put("parent_id","0").put("parent_text","original manual evidence plus exception");
                 var segment=TextSegment.from("generated summary original manual evidence",metadata);
                 indexer.index(List.of(segment)); indexer.index(List.of(segment));
                 gateway.ensureIndex(); // 已建立 mapping 的再次接入只检查，不需要重建索引。
@@ -52,7 +53,8 @@ class StructuredProvenanceEsTest {
                 });
                 for(var strategy:List.of(FusionStrategy.WEIGHTED_MAX,FusionStrategy.RRF)) {
                     var fused=new HybridFusionService().fuse(List.of(candidates),strategy,60);
-                    assertThat(fused.getFirst().sourceMetadata()).containsEntry("source_location","page=3");
+                    assertThat(fused.getFirst().sourceMetadata()).containsEntry("source_location","page=3")
+                            .containsEntry("parent_text","original manual evidence plus exception");
                     assertThat(fused.getFirst().text()).doesNotContain("generated");
                 }
                 assertThat(gateway.search("unrelated",null,"manual",10)).isEmpty();

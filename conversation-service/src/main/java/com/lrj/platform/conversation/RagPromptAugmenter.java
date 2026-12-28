@@ -166,7 +166,7 @@ public class RagPromptAugmenter {
         }
         KnowledgeQueryReply reply;
         try {
-            reply = knowledgeClient.query(new KnowledgeQueryRequest(message, requested, minScore, effectiveCategory));
+            reply = knowledgeClient.query(new KnowledgeQueryRequest(message, requested, minScore, effectiveCategory, null, null, true));
         } catch (RestClientException failure) {
             // 不把下游响应正文、检索词或凭据写入日志。
             Throwable cause = failure.getMostSpecificCause();
@@ -192,10 +192,15 @@ public class RagPromptAugmenter {
         int remainingBytes = budget - utf8(context.toString());
         KnowledgeHit fallback = null;
         String fallbackPrefix = null;
+        var used = new java.util.HashSet<String>();
         for (KnowledgeHit hit : hits) {
-            String prefix = "<source id=\"" + sourceId(hit) + "\" type=\"" + hit.source() + "\">\n";
+            String citation = sourceId(hit, used);
+            String prefix = "<source id=\"" + citation + "\" type=\"" + hit.source() + "\">\n";
             int remaining = maxContextChars - context.length() - prefix.length() - suffix.length();
-            String text = hit.text().trim();
+            // 父文不可截成可能丢失例外条件的半句，无法完整容纳时跳过。
+            boolean expanded = hit.contextText() != null && hit.contextText().contains(hit.text());
+            String text = expanded ? hit.contextText() : hit.text().trim();
+            if (expanded && text.length() > remaining) continue;
             if (budget > 0) {
                 int required = utf8(prefix) + utf8(text) + utf8(suffix);
                 if (required > remainingBytes || text.length() > remaining) continue;
@@ -213,7 +218,8 @@ public class RagPromptAugmenter {
                 continue;
             }
             context.append(prefix).append(text).append(suffix);
-            included.add(withText(hit, text));
+            used.add(citation);
+            included.add(expanded ? hit : withText(hit, text));
         }
         if (included.isEmpty() && fallback != null) {
             context.append(fallbackPrefix).append(fallback.text()).append(suffix);
@@ -277,5 +283,13 @@ public class RagPromptAugmenter {
         String displayName = hit.displayName() == null || hit.displayName().isBlank() ? "doc" : hit.displayName();
         String index = hit.index() == null || hit.index().isBlank() ? "0" : hit.index();
         return displayName + "#" + index;
+    }
+
+    /** 仅在本次实际展示的来源重名时分配后缀，核对端按同一顺序复算。 */
+    public static String sourceId(KnowledgeHit hit, java.util.Set<String> used) {
+        String base = sourceId(hit);
+        String id = base;
+        for (int n = 2; used.contains(id); n++) id = base + "-" + n;
+        return id;
     }
 }

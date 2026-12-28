@@ -82,7 +82,7 @@ class RagPromptAugmenterTest {
 
         augmenter.augment("refund policy");
 
-        assertThat(client.request).isEqualTo(new KnowledgeQueryRequest("refund policy", 7, 0.4, "manual"));
+        assertThat(client.request).isEqualTo(new KnowledgeQueryRequest("refund policy", 7, 0.4, "manual", null, null, true));
     }
 
     @Test
@@ -92,7 +92,7 @@ class RagPromptAugmenterTest {
 
         augmenter.contextWithHits("退款怎么审批？", "policy");
 
-        assertThat(client.request).isEqualTo(new KnowledgeQueryRequest("退款怎么审批？", 5, 0.0, "policy"));
+        assertThat(client.request).isEqualTo(new KnowledgeQueryRequest("退款怎么审批？", 5, 0.0, "policy", null, null, true));
     }
 
     @Test
@@ -102,7 +102,7 @@ class RagPromptAugmenterTest {
 
         augmenter.contextWithHits("hi", "   ");
 
-        assertThat(client.request).isEqualTo(new KnowledgeQueryRequest("hi", 5, 0.0, "manual"));
+        assertThat(client.request).isEqualTo(new KnowledgeQueryRequest("hi", 5, 0.0, "manual", null, null, true));
     }
 
     @Test
@@ -208,5 +208,18 @@ class RagPromptAugmenterTest {
         augmenter.contextWithHits("问".repeat(700), "faq");
         assertThat(augmenter.contextWithHits("问".repeat(1200), "faq").status()).isEqualTo(Status.OVER_BUDGET);
         assertThat(seen).containsExactly(3, 1);
+    }
+
+    @Test void parentEvidenceKeepsOriginalChildAndDisambiguatesNames() {
+        var child = new KnowledgeHit("a", 1.0, "a", "退款", "manual", "0", "七天", "hybrid", "tenant",
+                "1", java.util.Map.of(), "七天，定制品除外");
+        KnowledgeClient client = req -> new KnowledgeQueryReply(req.query(), "demo", List.of(child,
+                new KnowledgeHit("b", 0.8, "b", "退款", "manual", "0", "其他规定", "hybrid", "public")));
+        var rag = new RagPromptAugmenter(client, true, 3, 0.2, "manual", 4000);
+        var result = rag.contextWithHits("question");
+        assertThat(result.hits().getFirst().text()).isEqualTo("七天");
+        assertThat(result.context()).contains("定制品除外", "退款#0-2");
+        assertThat(com.lrj.platform.conversation.grounding.GroundingRules.renderSources(result.hits()))
+                .contains("定制品除外", "退款#0-2");
     }
 }

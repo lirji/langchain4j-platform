@@ -134,6 +134,6 @@ public class VectorRetrievalSource implements RetrievalSource {
                 segment.metadata().getString("version"),
                 com.lrj.platform.knowledge.lifecycle.SourceProvenance.sourceText(segment),
                 "vector",
-                shared, com.lrj.platform.knowledge.lifecycle.SourceProvenance.publicMetadata(segment.metadata().toMap()));
+                shared, com.lrj.platform.knowledge.lifecycle.SourceProvenance.retrievalMetadata(segment.metadata().toMap()));
     }
 }

@@ -19,6 +19,18 @@ public final class IngestionModelWork {
     private final EnumMap<Stage,Long> inputTokens = new EnumMap<>(Stage.class);
     private final EnumMap<Stage,Integer> calls = new EnumMap<>(Stage.class);
     private long tokens, metadataBytes, parentBytes;
+    private int localChecks;
+    private long lastCheck;
+
+    /** 纯计算定期核实权威租约，远程调用和版本提交仍逐次强校验。 */
+    public void localCheckpoint() {
+        if (Thread.currentThread().isInterrupted()) throw new IngestionResourceException(IngestionResourceError.DEADLINE);
+        long now = System.nanoTime();
+        if ((localChecks++ & 127) == 0 || now - lastCheck >= 250_000_000L) {
+            checkpoint.run();
+            lastCheck = now;
+        }
+    }
     private int totalCalls, contextualCalls;
 
     public IngestionModelWork(IngestionResourceProperties limits, Runnable checkpoint) {
@@ -40,7 +52,7 @@ public final class IngestionModelWork {
     }
     /** 构造每个窗口后立即校验，避免大 buffer 在进入批次器前先放大堆占用。 */
     public WindowSize preflightWindow(EmbeddingModel model,String text,long previousTokens,long previousBytes) {
-        checkpoint.run();
+        localCheckpoint();
         text=IngestionBatcher.modelInput(model,text);
         if(text.length()>limits.getMaxBatchBytes()) throw new IngestionResourceException(IngestionResourceError.MODEL_INPUT_LIMIT);
         int count=tokenizer.estimateTokenCountInText(text),bytes=text.getBytes(StandardCharsets.UTF_8).length;
@@ -89,7 +101,7 @@ public final class IngestionModelWork {
     public void validateMetadata(List<TextSegment> segments) {
         long bytes=0,parents=0;
         for(var segment:segments) {
-            checkpoint.run();
+            localCheckpoint();
             bytes += IngestionBatcher.metadataBytes(segment, IngestionResourceError.METADATA_LIMIT);
             String parent=segment.metadata().getString(ParentChildSplitter.PARENT_TEXT);
             if(parent!=null) parents+=parent.getBytes(StandardCharsets.UTF_8).length;

@@ -213,4 +213,19 @@ class DefaultIngestionSinkProcessorTest {
         public void deleteByDoc(String tenantId, String docId) {
         }
     }
+
+    @Test void revokedEditPermissionStopsPublicationAfterIndexing() {
+        var auth = mock(com.lrj.platform.knowledge.authz.KnowledgeAuthz.class);
+        var job = job();
+        when(auth.enabled()).thenReturn(true);
+        when(auth.checkDocument(job.tenantId(),job.userId(),job.documentId(),"edit")).thenReturn(true,false);
+        var registry = withPreviousVersion();
+        var processor = new DefaultIngestionSinkProcessor(mock(EmbeddingStoreRouter.class),
+                mock(dev.langchain4j.model.embedding.EmbeddingModel.class), new RecordingIndexer(), null, auth, registry);
+        var prepared = prepared(job);
+        processor.process(job, prepared, IngestionSink.ELASTICSEARCH);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> processor.process(job, prepared, IngestionSink.REGISTRY))
+                .isInstanceOf(IngestionAuthorizationException.class);
+        assertThat(registry.get("acme", "doc-1").orElseThrow().version()).isEqualTo(1);
+    }
 }
