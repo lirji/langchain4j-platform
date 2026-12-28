@@ -106,22 +106,15 @@ public final class ChunkingPreview implements AutoCloseable {
             return PdfWordLayout.resolve(page.text(),words);
         }
 
-        /** 只报告连续性，不改写来源。每次连接均核对链首，空页重置候选。 */
+        /** 多栏和局部表区的物理来源、边界及断行决定。 */
+        public PdfTables pdfTables(Runnable checkpoint) {
+            return PdfTables.inspect(ledger,checkpoint);
+        }
+
+        /** 兼容旧页级接口，细分到栏和表区时请使用 pdfTables。 */
         public List<Link> links() {
-            var byBlock = ledger.boxes().stream().collect(java.util.stream.Collectors.groupingBy(SourceLedger.Box::block));
-            var result = new ArrayList<Link>();
-            PdfTableDetector.Region first = null, previous = null;
-            for (int i = 0; i < ledger.document().blocks().size(); i++) {
-                var region = PdfTableDetector.detect(ledger,i,byBlock.getOrDefault(i,List.of())).orElse(null);
-                if (previous != null && region != null) {
-                    var decision = TableContinuation.resolve(first.edge(true),List.of(previous.edge(true)),
-                            List.of(region.edge(false))).getFirst();
-                    result.add(new Link(previous.page(),region.page(),decision));
-                    if (decision.outcome() != TableContinuation.Outcome.JOIN) first = region;
-                } else first = region;
-                previous = region;
-            }
-            return List.copyOf(result);
+            return pdfTables(()->{}).boundaries().stream().map(link -> new Link(link.left().page(),
+                    link.right().page(),link.decision())).toList();
         }
 
         /** 命中任意一句时同时返回规则和例外。放不下则整组不可用。 */

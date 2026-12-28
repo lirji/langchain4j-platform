@@ -1,0 +1,111 @@
+package com.lrj.platform.knowledge.lifecycle;
+
+import java.util.*;
+import static com.lrj.platform.knowledge.lifecycle.PdfTableDetector.*;
+import static com.lrj.platform.knowledge.lifecycle.SourceLedger.Box;
+import static com.lrj.platform.knowledge.lifecycle.TableContinuation.Outcome;
+
+/** 整份 PDF 的只读表区视图。行号连续可关联表，只有双侧续写标记和一致身份才能关联描述。 */
+public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integer> limitedBlocks) {
+    public enum RowAction { INDEPENDENT, DESCRIPTION, REVIEW }
+    public record Boundary(Region left,Region right,TableContinuation.Decision decision,RowAction action) {}
+    /** 来源按页、表头、数据行保存。断行时不拼数字、不改变任何原值。 */
+    public record RecordRow(List<Box> required,boolean continued) {
+        public RecordRow { required = List.copyOf(required); }
+    }
+    public PdfTables {
+        regions = List.copyOf(regions);
+        boundaries = List.copyOf(boundaries);
+        limitedBlocks = Set.copyOf(limitedBlocks);
+    }
+
+    /** 仅扫描已验证的原件账本。 */
+    public static PdfTables inspect(SourceLedger ledger,Runnable checkpoint) {
+        var byBlock = ledger.boxes().stream().collect(java.util.stream.Collectors.groupingBy(Box::block));
+        var regions = new ArrayList<Region>();
+        var links = new ArrayList<Boundary>();
+        var limited = new TreeSet<Integer>();
+        var tails = new HashMap<String,Region>();
+        var origins = new IdentityHashMap<Region,Region>();
+        for (int i=0; i<ledger.document().blocks().size(); i++) {
+            checkpoint.run();
+            var scan = PdfTableDetector.detect(ledger,i,byBlock.getOrDefault(i,List.of()));
+            if (scan.limited()) limited.add(i);
+            var current = scan.regions();
+            regions.addAll(current);
+            var heads = current.stream().filter(Region::head).toList();
+            var ends = current.stream().filter(Region::tail).toList();
+            // 同栏两侧都必须唯一。禁止 Map 覆盖候选后把歧义变成唯一匹配。
+            if (heads.size()*tails.size()>64 || heads.stream().map(Region::lane).distinct().count()!=heads.size()
+                    || ends.stream().map(Region::lane).distinct().count()!=ends.size()) {
+                limited.add(i);
+                tails.clear();
+            }
+            for (var right : heads) {
+                var left = tails.get(right.lane());
+                if (left==null) continue;
+                var first = origins.getOrDefault(left,left);
+                var action = rowAction(ledger,left,right);
+                var edge = right.edge(false,action==RowAction.DESCRIPTION);
+                var decision = TableContinuation.resolve(first.edge(true,false),List.of(left.edge(true,false)),
+                        List.of(edge)).getFirst();
+                if (!sameLane(first,right) || !sameLane(left,right))
+                    decision = new TableContinuation.Decision(0,0,0,Outcome.SEPARATE);
+                if (decision.outcome()==Outcome.JOIN) origins.put(right,first);
+                else if (action==RowAction.DESCRIPTION) action=RowAction.REVIEW;
+                links.add(new Boundary(left,right,decision,action));
+            }
+            tails.clear();
+            if (!limited.contains(i)) for (var region : ends) tails.put(region.lane(),region);
+        }
+        return new PdfTables(regions,links,limited);
+    }
+
+    private static boolean sameLane(Region a,Region b) {
+        return Math.abs(a.rows().getFirst().cells().getFirst().left()
+                -b.rows().getFirst().cells().getFirst().left())<=.020000000001;
+    }
+
+    private static RowAction rowAction(SourceLedger ledger,Region a,Region b) {
+        if (a.last()!=b.first()) return RowAction.INDEPENDENT;
+        if (!a.header().equals(b.header()) || a.header().size()!=3
+                || !Set.of("物料编码","订单号","合同号","SKU").contains(a.header().get(1))
+                || !Set.of("描述","说明","Description").contains(a.header().getLast())) return RowAction.REVIEW;
+        var left = a.rows().getLast().cells();
+        var right = b.rows().get(1).cells();
+        String x = ledger.document().blocks().get(a.block()).text();
+        String y = ledger.document().blocks().get(b.block()).text();
+        String before = value(x,left.getLast()), after = value(y,right.getLast());
+        boolean marked = before.endsWith("下页续") && after.startsWith("接上页")
+                || before.endsWith("[more]") && after.startsWith("[continued]");
+        String key = value(x,left.get(1));
+        if (!marked || key.isBlank() || !key.equals(value(y,right.get(1)))
+                || before.codePoints().anyMatch(Character::isDigit) || after.codePoints().anyMatch(Character::isDigit))
+            return RowAction.REVIEW;
+        return RowAction.DESCRIPTION;
+    }
+
+    /** 每个物理行只进入一个证据组，跨页描述带齐两页的真实表头与原始键。 */
+    public List<RecordRow> records() {
+        var next = new IdentityHashMap<Region,Region>();
+        var skip = Collections.newSetFromMap(new IdentityHashMap<Region,Boolean>());
+        for (var link : boundaries) if (link.action==RowAction.DESCRIPTION && link.decision.outcome()==Outcome.JOIN) {
+            next.put(link.left,link.right);
+            skip.add(link.right);
+        }
+        var result = new ArrayList<RecordRow>();
+        for (var region : regions) {
+            for (int i=skip.contains(region) ? 2 : 1; i<region.rows().size(); i++) {
+                var required = new ArrayList<>(region.rows().getFirst().cells());
+                required.addAll(region.rows().get(i).cells());
+                var continuation = i==region.rows().size()-1 ? next.get(region) : null;
+                if (continuation!=null) {
+                    required.addAll(continuation.rows().getFirst().cells());
+                    required.addAll(continuation.rows().get(1).cells());
+                }
+                result.add(new RecordRow(required,continuation!=null));
+            }
+        }
+        return List.copyOf(result);
+    }
+}

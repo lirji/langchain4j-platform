@@ -1,44 +1,145 @@
 package com.lrj.platform.knowledge.lifecycle;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 import static com.lrj.platform.knowledge.lifecycle.SourceLedger.Box;
 
-/** 仅识别单栏、完整重复表头、固定列和显式行号的原生 PDF。疑似多栏或缺格时保留原页。 */
-final class PdfTableDetector {
+/** 只从带显式行号和稳定列起点的原生页提取局部网格，不重写原页。 */
+public final class PdfTableDetector {
+    private static final Set<String> NUMBERS = Set.of("序号","行号","No","No.","#");
+    private static final int MAX_REGIONS = 32;
     private PdfTableDetector() {}
 
-    record Line(List<Box> cells) {
-        Line { cells = List.copyOf(cells); }
+    public record Line(List<Box> cells) {
+        public Line { cells = List.copyOf(cells); }
     }
-    record Region(int page,List<String> header,List<Double> edges,List<Line> rows,int first,int last) {
-        TableContinuation.Edge edge(boolean tail) {
-            var row = tail ? rows.getLast() : rows.getFirst();
-            double margin = tail ? 1-row.cells.getFirst().bottom() : row.cells.getFirst().top();
-            return new TableContinuation.Edge(page,"single",null,null,null,null,header,edges,
-                    margin,true,false,false,tail ? last : first);
+
+    /** 同页区域按遇到表头的顺序编号。head/tail 表示与页边之间没有其他正文。 */
+    public record Region(int block,int page,int index,String lane,List<String> header,List<Double> edges,
+                         List<Line> rows,int first,int last,boolean head,boolean tail) {
+        public Region {
+            header = List.copyOf(header);
+            edges = List.copyOf(edges);
+            rows = List.copyOf(rows);
+        }
+        TableContinuation.Edge edge(boolean end,boolean continuation) {
+            var row = end ? rows.getLast() : rows.getFirst();
+            double margin = end ? 1-row.cells.getFirst().bottom() : row.cells.getFirst().top();
+            boolean units = header.stream().noneMatch(value -> Set.of("price","amount","单价","金额","数量","总价")
+                    .contains(value.toLowerCase(Locale.ROOT)));
+            return new TableContinuation.Edge(page,lane,null,null,null,null,header,edges,
+                    margin,units,false,continuation,end ? last : first);
         }
     }
 
-    /** 未证实表区的文本不写回块，仅对齐可验证的页面全部非空白词。 */
-    static Optional<Region> detect(SourceLedger ledger, int block, List<Box> words) {
-        if (words.size() < 6 || words.size() > 8192) return Optional.empty();
+    public record Scan(List<Region> regions,boolean limited) {
+        public Scan { regions = List.copyOf(regions); }
+    }
+    private static final Scan EMPTY = new Scan(List.of(),false);
+    private static final Scan LIMITED = new Scan(List.of(),true);
+
+    /** 一次识别整页。坐标覆盖不完整、方向不明、混合层及超限页不提交部分结果。 */
+    static Scan detect(SourceLedger ledger,int block,List<Box> words) {
+        if (words.size()>8192) return LIMITED;
+        if (words.size()<6) return EMPTY;
         var source = ledger.document().blocks().get(block);
-        if (!ParsedDocument.PAGE.equals(source.kind()) || source.location().page() == null) return Optional.empty();
-        // 竖向阅读和 OCR 混合页只留定位，不允许套用水平原生表的连续性假设。
         var location = source.location();
-        if (location.rotation() != null && location.rotation() != 0
-                || location.extractionMethod() != null && !PdfPageOcr.NATIVE.equals(location.extractionMethod()))
-            return Optional.empty();
+        if (!ParsedDocument.PAGE.equals(source.kind()) || location.page()==null || location.page()<1
+                || location.ocrChars()!=null && location.ocrChars()>0
+                || location.rotation()!=null && location.rotation()!=0
+                || location.extractionMethod()!=null && !PdfPageOcr.NATIVE.equals(location.extractionMethod()))
+            return EMPTY;
         String text = source.text();
         int cursor = 0;
+        var cuts = SourceLedger.boundaries(text);
         for (var word : words) {
-            if (word.block() != block || !text.substring(cursor,word.from()).isBlank()) return Optional.empty();
+            if (word.ocr()!=null || word.block()!=block || !text.substring(cursor,word.from()).isBlank()
+                    || !cuts.get(word.from()) || !cuts.get(word.to())) return EMPTY;
             cursor = word.to();
         }
-        if (!text.substring(cursor).isBlank()) return Optional.empty();
+        if (!text.substring(cursor).isBlank()) return EMPTY;
+        var lines = lines(words);
+        var regions = new ArrayList<Region>();
+        int attempts = 0;
+        for (int r=0; r+2<lines.size(); r++) {
+            var top = lines.get(r).cells;
+            if (!NUMBERS.contains(value(text,top.getFirst()))) continue;
+            // 仅将并排出现且各自有行号列的网格分栏。不凭大空白猜第二张表。
+            var starts = new ArrayList<Integer>();
+            for (int c=0; c<top.size(); c++) if (NUMBERS.contains(value(text,top.get(c)))) starts.add(c);
+            attempts += starts.size();
+            if (attempts>MAX_REGIONS) return LIMITED;
+            starts.add(top.size());
+            var candidates = new ArrayList<Region>();
+            for (int lane=0; lane<starts.size()-1; lane++) {
+                int left = starts.get(lane), right = starts.get(lane+1);
+                if (right-left<2 || right-left>256) return EMPTY;
+                double lo = left==0 ? 0 : mid(top,left);
+                double hi = right==top.size() ? 1 : mid(top,right);
+                var candidate = grid(block,location.page(),regions.size()+lane,lane+"/"+(starts.size()-1),
+                        text,lines,r,top.subList(left,right),lo,hi);
+                if (candidate==null) break;
+                candidates.add(candidate);
+            }
+            if (candidates.size()==starts.size()-1) regions.addAll(candidates);
+        }
+        return new Scan(regions,false);
+    }
+
+    private static double mid(List<Box> top,int c) {
+        return (top.get(c-1).right()+top.get(c).left())/2;
+    }
+
+    private static Region grid(int block,int page,int index,String lane,String text,List<Line> lines,
+                               int start,List<Box> top,double lo,double hi) {
+        var names = top.stream().map(b -> value(text,b)).toList();
+        if (names.stream().anyMatch(String::isBlank) || names.stream().distinct().count()!=names.size()) return null;
+        var rows = new ArrayList<Line>();
+        int number = 0;
+        double right = 0;
+        boolean head = true, tail = true, ended = false;
+        for (int r=0; r<lines.size(); r++) {
+            var cells = new ArrayList<Box>();
+            for (var b : lines.get(r).cells) {
+                if (b.right()<=lo || b.left()>=hi) continue;
+                if (b.left()<lo || b.right()>hi) return null;
+                cells.add(b);
+            }
+            if (cells.isEmpty()) continue;
+            if (r<start) { head=false; continue; }
+            if (ended) { tail=false; break; }
+            boolean aligned = cells.size()==top.size();
+            for (int c=0; aligned && c<cells.size(); c++) {
+                var b = cells.get(c);
+                aligned = Math.abs(b.left()-top.get(c).left())<=.005
+                        && (c==0 || b.left()>cells.get(c-1).right());
+            }
+            if (r>start) {
+                String raw = value(text,cells.getFirst());
+                if (!aligned || !raw.matches("[1-9][0-9]{0,8}")) {
+                    // 新正文或下一张表终止当前表。缺格数字行不能作为已验证网格的一部分。
+                    if (raw.matches("[0-9]+")) return null;
+                    ended=true;
+                    tail=false;
+                    continue;
+                }
+                int next = Integer.parseInt(raw);
+                if (number!=0 && next!=number+1) return null;
+                number=next;
+            } else if (!aligned) return null;
+            right = Math.max(right,cells.getLast().right());
+            rows.add(new Line(cells));
+        }
+        if (rows.size()<3) return null;
+        double left = top.getFirst().left();
+        var edges = new ArrayList<Double>();
+        for (var b : top) edges.add((b.left()-left)/(right-left));
+        edges.add(1d);
+        return new Region(block,page,index,lane,names,edges,rows,number-rows.size()+2,number,head,tail);
+    }
+
+    static String value(String text,Box b) { return text.substring(b.from(),b.to()).strip(); }
+
+    private static List<Line> lines(List<Box> words) {
         var sorted = words.stream().sorted(Comparator.comparingDouble(Box::bottom)).toList();
         var lines = new ArrayList<Line>();
         var cells = new ArrayList<Box>();
@@ -53,37 +154,7 @@ final class PdfTableDetector {
             cells.add(box);
         }
         lines.add(line(cells));
-        if (lines.size() < 3) return Optional.empty();
-        var top = lines.getFirst().cells;
-        if (top.size() < 2 || top.size() > 256) return Optional.empty();
-        var names = top.stream().map(w -> text.substring(w.from(),w.to()).strip()).toList();
-        if (!List.of("序号","行号","No","No.","#").contains(names.getFirst())
-                || names.stream().anyMatch(String::isBlank) || names.stream().distinct().count() != names.size())
-            return Optional.empty();
-        int number = 0;
-        double right = 0;
-        for (var row : lines) {
-            if (row.cells.size() != top.size()) return Optional.empty();
-            for (int c = 0; c < top.size(); c++) {
-                var box = row.cells.get(c);
-                if (Math.abs(box.left()-top.get(c).left()) > .005 ||
-                        c > 0 && box.left() <= row.cells.get(c-1).right()) return Optional.empty();
-            }
-            right = Math.max(right,row.cells.getLast().right());
-            if (row == lines.getFirst()) continue;
-            var cell = row.cells.getFirst();
-            String value = text.substring(cell.from(),cell.to());
-            if (!value.matches("[1-9][0-9]{0,8}")) return Optional.empty();
-            int next = Integer.parseInt(value);
-            if (number != 0 && next != number+1) return Optional.empty();
-            number = next;
-        }
-        double left = top.getFirst().left();
-        var edges = new ArrayList<Double>();
-        for (var box : top) edges.add((box.left()-left)/(right-left));
-        edges.add(1d);
-        return Optional.of(new Region(source.location().page(),names,List.copyOf(edges),List.copyOf(lines),
-                number-lines.size()+2,number));
+        return lines;
     }
 
     private static Line line(List<Box> cells) {

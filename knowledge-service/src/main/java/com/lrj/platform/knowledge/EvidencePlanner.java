@@ -54,6 +54,18 @@ final class EvidencePlanner {
 
     EvidencePlan plan(Map<Integer,List<Integer>> tables,Map<Integer,TablePolicy.Decision> decisions) {
         var keys = new TreeMap<Integer,BusinessKeyPlan>();
+        Map<Integer,List<PdfTableSlices.Slice>> pdf = decisions == null ? Map.of()
+                : PdfTableSlices.prepare(ledger,work::localCheckpoint,this::measure,size,maximum);
+        // 避免表区替换拆散跨页的主规则与例外。原组含跨页依赖时保留原文路径。
+        if (!pdf.isEmpty()) {
+            for (var group : groups) {
+                int unit = group.required().getFirst().unit();
+                if (group.required().stream().anyMatch(range -> range.unit()!=unit)) {
+                    pdf = Map.of();
+                    break;
+                }
+            }
+        }
         int id = 0;
         int tableCount = 0;
         for (int b=0; b<ledger.document().blocks().size(); b++) {
@@ -64,6 +76,13 @@ final class EvidencePlanner {
                 if (decisions == null && !tables.containsKey(b)) throw new IllegalArgumentException("TABLE_HEADER_UNCONFIRMED");
                 id = table(block,id,tables.get(b),decisions == null ? null : decisions.get(b),keys,b);
                 tableCount++;
+            } else if (pdf.containsKey(b)) {
+                for (var row : pdf.get(b)) {
+                    work.localCheckpoint();
+                    groups.add(new Group(row.sources()));
+                    add(row.text(),row.strategy(),row.sources(),List.of(groups.size()-1),null);
+                }
+                id++;
             } else {
                 if (CODE.equals(block.kind()) && block.text().isBlank()) throw invalid();
                 if (!block.text().isBlank()) prose(id,block);

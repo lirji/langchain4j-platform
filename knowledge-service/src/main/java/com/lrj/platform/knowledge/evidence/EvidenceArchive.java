@@ -151,7 +151,9 @@ public final class EvidenceArchive {
                 throw invalid();
             var unit = ledger.units().get(r.unit());
             var block = ledger.document().blocks().get(unit.block());
-            if (block.location().ocrChars()!=null && block.location().ocrChars()>0)
+            String method = block.location().extractionMethod();
+            if (method!=null && !"native".equals(method)
+                    || block.location().ocrChars()!=null && block.location().ocrChars()>0)
                 return new Group(id,List.of());
             chars += r.to()-r.from();
             if (chars>8192) return new Group(id,List.of());
