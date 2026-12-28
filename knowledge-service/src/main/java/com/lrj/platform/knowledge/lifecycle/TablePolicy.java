@@ -37,10 +37,31 @@ public final class TablePolicy {
 
     public record Decision(TableRegion region,BusinessKeyPlan plan,boolean allowLocator) {}
     private final Map<Integer,Binding> bindings;
+    /** 仅受信导入配置能声明无重印表头的连续页段。表号和完整列名须在原件中再次核实。 */
+    public record PdfSeries(int firstBlock,int lastBlock,String id,int revision,int table,List<String> header) {
+        public PdfSeries {
+            header=List.copyOf(header);
+            if (firstBlock<0 || lastBlock<=firstBlock || lastBlock>=500 || table<=0 || revision<1
+                    || !id.matches("[A-Za-z0-9_.-]{1,96}") || header.size()<2 || header.size()>31
+                    || header.stream().anyMatch(String::isBlank) || new HashSet<>(header).size()!=header.size())
+                throw invalid();
+        }
+    }
+
+    private final Map<Integer,PdfSeries> series;
+    /** 指定的续表页段不可静默回退为无表头的正文。 */
+    public boolean requiresPdfSeries() { return !series.isEmpty(); }
+
+    Map<Integer,PdfSeries> series() { return series; }
     private final String digest;
 
     /** 绑定到单个可信来源；同一区块冲突或同一模板 ID 对应不同内容在初始化时失败。 */
     public TablePolicy(String partition,String sourceType,List<Binding> approved) {
+        this(partition,sourceType,approved,List.of());
+    }
+
+    /** 一个物理块最多属于一个模板，防止候选被后出现的配置覆盖。 */
+    public TablePolicy(String partition,String sourceType,List<Binding> approved,List<PdfSeries> pdf) {
         if (partition.isBlank() || sourceType.isBlank()) throw invalid();
         var entries = new TreeMap<Integer,Binding>();
         var ids = new HashMap<String,Template>();
@@ -61,6 +82,18 @@ public final class TablePolicy {
             fields.add(String.valueOf(t.keys.size()));
             for (var key : t.keys) fields.add(key.column+":"+key.format.name());
         }
+        var bound=new TreeMap<Integer,PdfSeries>();
+        var definitions=new HashMap<String,PdfSeries>();
+        for (var item:pdf) {
+            if (ids.containsKey(item.id) || definitions.put(item.id,item)!=null) throw invalid();
+            for (int i=item.firstBlock;i<=item.lastBlock;i++)
+                if (entries.containsKey(i) || bound.put(i,item)!=null) throw invalid();
+        }
+        series=Map.copyOf(bound);
+        fields.add("pdf-series/1");
+        for (var item:definitions.values().stream().sorted(Comparator.comparingInt(PdfSeries::firstBlock)).toList())
+            fields.addAll(List.of(String.valueOf(item.firstBlock),String.valueOf(item.lastBlock),item.id,
+                    String.valueOf(item.revision),String.valueOf(item.table),GenerationSpec.hash(item.header)));
         digest = GenerationSpec.hash(fields);
     }
 
@@ -72,6 +105,10 @@ public final class TablePolicy {
         var result = new TreeMap<Integer,Decision>();
         var spans = ledger.merges().stream().collect(java.util.stream.Collectors.groupingBy(SourceLedger.Merge::block));
         var doc = ledger.document();
+        if (!series.isEmpty() && (!"pdf".equalsIgnoreCase(doc.format())
+                || doc.blocks().stream().anyMatch(b -> !ParsedDocument.PAGE.equals(b.kind()))
+                || series.keySet().stream().anyMatch(i -> i>=doc.blocks().size())))
+            throw new IllegalStateException("TABLE_BINDING_MISMATCH");
         var restricted = new HashSet<ParsedDocument.Location>();
         for (var warning : doc.warnings()) {
             if (Set.of(ParsingWarnings.HIDDEN_CONTENT,ParsingWarnings.FORMULA_EXCLUDED,

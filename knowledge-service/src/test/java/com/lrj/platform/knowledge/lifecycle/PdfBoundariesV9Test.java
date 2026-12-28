@@ -16,7 +16,10 @@ import static com.lrj.platform.knowledge.lifecycle.ParsedDocument.*;
 
 class PdfBoundariesV9Test {
     static EvidencePlan plan(ChunkingPreview.Preview input,int limit) {
-        var policy = new TablePolicy("org","native",List.of());
+        return plan(input,limit,new TablePolicy("org","native",List.of()));
+    }
+
+    static EvidencePlan plan(ChunkingPreview.Preview input,int limit,TablePolicy policy) {
         var factory = factory("recursive",limit,MODEL);
         String h="2".repeat(64);
         var space = new GenerationSpec.Space("fixture",h,h,h,"q","d",32,true,"cosine");

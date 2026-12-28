@@ -52,10 +52,10 @@ final class EvidencePlanner {
         if (size <= 0 || overlap < 0 || overlap >= size) throw invalid();
     }
 
-    EvidencePlan plan(Map<Integer,List<Integer>> tables,Map<Integer,TablePolicy.Decision> decisions) {
+    EvidencePlan plan(Map<Integer,List<Integer>> tables,Map<Integer,TablePolicy.Decision> decisions,TablePolicy policy) {
         var keys = new TreeMap<Integer,BusinessKeyPlan>();
         Map<Integer,List<PdfTableSlices.Slice>> pdf = decisions == null ? Map.of()
-                : PdfTableSlices.prepare(ledger,work::localCheckpoint,this::measure,size,maximum);
+                : PdfTableSlices.prepare(ledger,policy,work::localCheckpoint,this::measure,size,maximum);
         // 避免表区替换拆散跨页的主规则与例外。原组含跨页依赖时保留原文路径。
         if (!pdf.isEmpty()) {
             for (var group : groups) {
@@ -66,6 +66,8 @@ final class EvidencePlanner {
                 }
             }
         }
+        if (policy!=null && policy.requiresPdfSeries() && pdf.isEmpty())
+            throw new IllegalStateException("TABLE_SERIES_UNVERIFIED");
         int id = 0;
         int tableCount = 0;
         for (int b=0; b<ledger.document().blocks().size(); b++) {

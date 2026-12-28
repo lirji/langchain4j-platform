@@ -10,12 +10,12 @@ final class PdfTableSlices {
     record Slice(String text,String strategy,List<Range> sources) {}
     private PdfTableSlices() {}
 
-    static Map<Integer,List<Slice>> prepare(SourceLedger ledger,Runnable checkpoint,ToIntFunction<String> measure,
+    static Map<Integer,List<Slice>> prepare(SourceLedger ledger,TablePolicy policy,Runnable checkpoint,ToIntFunction<String> measure,
                                              int limit,int maximum) {
         if (!"pdf".equalsIgnoreCase(ledger.document().format())
                 || ledger.document().blocks().stream().anyMatch(b -> !ParsedDocument.PAGE.equals(b.kind())))
             return Map.of();
-        var tables = PdfTables.inspect(ledger,checkpoint);
+        var tables = PdfTables.inspect(ledger,policy,checkpoint);
         if (tables.regions().isEmpty() || !tables.limitedBlocks().isEmpty()) return Map.of();
         var result = new TreeMap<Integer,List<Slice>>();
         var occupied = new TreeMap<Integer,BitSet>();
@@ -37,7 +37,9 @@ final class PdfTableSlices {
             }
             var slice = new Slice(rendered.toString(),record.continued() ? "pdf-description" : "pdf-row",List.copyOf(ranges));
             if (!remaining.accept(slice,measure,limit)) return Map.of();
-            result.computeIfAbsent(ranges.getFirst().unit(),k -> new ArrayList<>()).add(slice);
+            // 续表使用首页的真实表头，片段仍按承载数据的物理页装箱。
+            int page=record.continued() ? ranges.getFirst().unit() : ranges.getLast().unit();
+            result.computeIfAbsent(page,k -> new ArrayList<>()).add(slice);
         }
         // 只回收表格占用区间的补集。保留正文真实偏移，避免重复把整页作为正文入片。
         for (var entry : occupied.entrySet()) {
@@ -57,7 +59,8 @@ final class PdfTableSlices {
                 }
                 from=mask.nextClearBit(end);
             }
-            out.sort(Comparator.comparingInt(slice -> slice.sources.getFirst().from()));
+            out.sort(Comparator.comparingInt(slice -> slice.sources.stream().filter(r -> r.unit()==id)
+                    .findFirst().orElseThrow().from()));
         }
         return result;
     }

@@ -27,9 +27,14 @@ final class PdfGridExtractor extends PDFGraphicsStreamEngine {
     }
 
     /** 每页硬上限独立计算。复杂或冲突的网格不能退回基于文字的猜测。 */
-    static Result read(PDPage page,int block) throws IOException {
+    static Result read(PDPage page,int block) {
         var engine = new PdfGridExtractor(page);
-        engine.processPage(page);
+        try {
+            engine.processPage(page);
+        } catch (IOException unavailable) {
+            // 正文已由独立的文本解析流程取得。图形读取失败不能提交半页网格。
+            return new Result(List.of(),true);
+        }
         if (engine.blocked) return new Result(List.of(),true);
         return engine.resolve(block);
     }
@@ -55,7 +60,7 @@ final class PdfGridExtractor extends PDFGraphicsStreamEngine {
             for (var s:component) (s.vertical ? x : y).computeIfAbsent(s.at,k->new ArrayList<>()).add(s);
             if (x.size()<2 || y.size()<2) continue;
             if (x.size()==2 && y.size()==2) continue;
-            if (x.size()<3 || y.size()<4 || x.size()>257 || (long)(x.size()-1)*(y.size()-1)>8192
+            if (x.size()<3 || y.size()<2 || x.size()>257 || (long)(x.size()-1)*(y.size()-1)>8192
                     || grids.size()>=32 || !complete(x,y) || !complete(y,x)) return new Result(List.of(),true);
             grids.add(new PdfGrid(block,List.copyOf(x.keySet()),List.copyOf(y.keySet())));
         }

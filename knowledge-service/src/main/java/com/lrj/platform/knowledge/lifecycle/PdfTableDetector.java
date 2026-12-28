@@ -15,19 +15,26 @@ public final class PdfTableDetector {
 
     /** 同页区域按遇到表头的顺序编号。head/tail 表示与页边之间没有其他正文。 */
     public record Region(int block,int page,int index,String lane,List<String> header,List<Double> edges,
-                         List<Line> rows,int first,int last,boolean head,boolean tail) {
+                         List<Line> rows,int first,int last,boolean head,boolean tail,
+                         TablePolicy.PdfSeries series,Box caption) {
+        Region(int block,int page,int index,String lane,List<String> header,List<Double> edges,
+               List<Line> rows,int first,int last,boolean head,boolean tail) {
+            this(block,page,index,lane,header,edges,rows,first,last,head,tail,null,null);
+        }
+        boolean inherited() { return series!=null && block!=series.firstBlock(); }
         public Region {
             header = List.copyOf(header);
             edges = List.copyOf(edges);
             rows = List.copyOf(rows);
         }
         TableContinuation.Edge edge(boolean end,boolean continuation) {
-            var row = end ? rows.getLast() : rows.getFirst();
+            var row = end ? rows.getLast() : rows.get(inherited() ? 1 : 0);
             double margin = end ? 1-row.cells.getFirst().bottom() : row.cells.getFirst().top();
             boolean units = header.stream().noneMatch(value -> Set.of("price","amount","单价","金额","数量","总价")
                     .contains(value.toLowerCase(Locale.ROOT)));
-            return new TableContinuation.Edge(page,lane,null,null,null,null,header,edges,
-                    margin,units,false,continuation,end ? last : first);
+            return new TableContinuation.Edge(page,lane,null,series==null ? null : String.valueOf(series.table()),
+                    null,series==null ? null : series.id()+"@"+series.revision(),inherited() ? List.of() : header,edges,
+                    margin,units,false,continuation || inherited(),end ? last : first);
         }
     }
 
@@ -38,9 +45,10 @@ public final class PdfTableDetector {
     private static final Scan LIMITED = new Scan(List.of(),true);
 
     /** 一次识别整页。坐标覆盖不完整、方向不明、混合层及超限页不提交部分结果。 */
-    static Scan detect(SourceLedger ledger,int block,List<Box> words,List<PdfGrid> grids) {
+    static Scan detect(SourceLedger ledger,int block,List<Box> words,List<PdfGrid> grids,
+                       TablePolicy.PdfSeries series,Region origin) {
         if (words.size()>8192) return LIMITED;
-        if (words.size()<6) return EMPTY;
+        if (words.size()<6 && series==null) return EMPTY;
         var source = ledger.document().blocks().get(block);
         var location = source.location();
         if (!ParsedDocument.PAGE.equals(source.kind()) || location.page()==null || location.page()<1
@@ -57,7 +65,8 @@ public final class PdfTableDetector {
             cursor = word.to();
         }
         if (!text.substring(cursor).isBlank()) return EMPTY;
-        if (!grids.isEmpty()) return PdfGridRows.scan(text,location.page(),words,grids);
+        if (series!=null && grids.size()!=1) return EMPTY;
+        if (!grids.isEmpty()) return PdfGridRows.scan(text,location.page(),words,grids,series,origin);
         var lines = lines(words);
         var regions = new ArrayList<Region>();
         int attempts = 0;

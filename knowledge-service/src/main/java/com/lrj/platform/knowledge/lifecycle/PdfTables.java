@@ -21,6 +21,13 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
 
     /** 仅扫描已验证的原件账本。 */
     public static PdfTables inspect(SourceLedger ledger,Runnable checkpoint) {
+        return inspect(ledger,null,checkpoint);
+    }
+
+    /** 配置声明的页段必须完整验证，失败时不向规划器交付半条关联链。 */
+    public static PdfTables inspect(SourceLedger ledger,TablePolicy policy,Runnable checkpoint) {
+        var series = policy==null ? Map.<Integer,TablePolicy.PdfSeries>of() : policy.series();
+        int verified=0;
         var byBlock = ledger.boxes().stream().collect(java.util.stream.Collectors.groupingBy(Box::block));
         var grids = ledger.grids().stream().collect(java.util.stream.Collectors.groupingBy(PdfGrid::block));
         var blocked = new HashSet<Integer>();
@@ -33,11 +40,15 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
         var origins = new IdentityHashMap<Region,Region>();
         for (int i=0; i<ledger.document().blocks().size(); i++) {
             checkpoint.run();
+            var binding=series.get(i);
             if (blocked.contains(ledger.document().blocks().get(i).location().page())) {
                 tails.clear();
                 continue;
             }
-            var scan = PdfTableDetector.detect(ledger,i,byBlock.getOrDefault(i,List.of()),grids.getOrDefault(i,List.of()));
+            var previous=tails.get("grid/0");
+            var scan = PdfTableDetector.detect(ledger,i,byBlock.getOrDefault(i,List.of()),grids.getOrDefault(i,List.of()),
+                    binding,previous==null ? null : origins.getOrDefault(previous,previous));
+            if (binding!=null && scan.regions().size()==1 && binding.firstBlock()==i) verified++;
             if (scan.limited()) limited.add(i);
             var current = scan.regions();
             regions.addAll(current);
@@ -51,7 +62,7 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
             }
             for (var right : heads) {
                 var left = tails.get(right.lane());
-                if (left==null) continue;
+                if (left==null || !Objects.equals(left.series(),right.series())) continue;
                 var first = origins.getOrDefault(left,left);
                 var action = rowAction(ledger,left,right);
                 var edge = right.edge(false,action==RowAction.DESCRIPTION);
@@ -59,19 +70,23 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
                         List.of(edge)).getFirst();
                 if (!sameLane(first,right) || !sameLane(left,right))
                     decision = new TableContinuation.Decision(0,0,0,Outcome.SEPARATE);
-                if (decision.outcome()==Outcome.JOIN) origins.put(right,first);
+                if (decision.outcome()==Outcome.JOIN) {
+                    origins.put(right,first);
+                    if (right.inherited()) verified++;
+                }
                 else if (action==RowAction.DESCRIPTION) action=RowAction.REVIEW;
                 links.add(new Boundary(left,right,decision,action));
             }
             tails.clear();
             if (!limited.contains(i)) for (var region : ends) tails.put(region.lane(),region);
         }
+        if (verified!=series.size()) throw new IllegalStateException("TABLE_SERIES_UNVERIFIED");
         return new PdfTables(regions,links,limited);
     }
 
     private static boolean sameLane(Region a,Region b) {
-        return Math.abs(a.rows().getFirst().cells().getFirst().left()
-                -b.rows().getFirst().cells().getFirst().left())<=.020000000001;
+        return Math.abs(a.rows().get(1).cells().getFirst().left()
+                -b.rows().get(1).cells().getFirst().left())<=.020000000001;
     }
 
     private static RowAction rowAction(SourceLedger ledger,Region a,Region b) {
@@ -105,6 +120,7 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
         for (var region : regions) {
             for (int i=skip.contains(region) ? 2 : 1; i<region.rows().size(); i++) {
                 var required = new ArrayList<>(region.rows().getFirst().cells());
+                if (region.caption()!=null) required.add(region.caption());
                 required.addAll(region.rows().get(i).cells());
                 var continuation = i==region.rows().size()-1 ? next.get(region) : null;
                 if (continuation!=null) {

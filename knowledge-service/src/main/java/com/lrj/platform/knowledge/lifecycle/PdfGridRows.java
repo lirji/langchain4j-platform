@@ -8,25 +8,37 @@ import static com.lrj.platform.knowledge.lifecycle.SourceLedger.Box;
 final class PdfGridRows {
     private PdfGridRows() {}
 
-    static Scan scan(String text,int page,List<Box> words,List<PdfGrid> grids) {
+    static Scan scan(String text,int page,List<Box> words,List<PdfGrid> grids,
+                     TablePolicy.PdfSeries series,Region origin) {
         var regions = new ArrayList<Region>();
         var assigned = new HashSet<Box>();
         for (var grid:grids) {
-            var region = extract(grid,page,text,words,assigned,regions.size());
+            var region = extract(grid,page,text,words,assigned,regions.size(),series,origin);
             if (region==null) return new Scan(List.of(),false);
             regions.add(region);
         }
         return new Scan(regions,false);
     }
 
-    private static Region extract(PdfGrid grid,int page,String text,List<Box> words,Set<Box> assigned,int index) {
+    private static Region extract(PdfGrid grid,int page,String text,List<Box> words,Set<Box> assigned,int index,
+                                  TablePolicy.PdfSeries series,Region origin) {
         var x=grid.x();
         var y=grid.y();
         int width=x.size()-1, height=y.size()-1;
         if (width*height>words.size()) return null;
         boolean head=true,tail=true;
+        boolean inherited=series!=null && grid.block()!=series.firstBlock();
+        if (!inherited && height<3) return null;
+        if (inherited && (origin==null || !series.equals(origin.series()) || width!=origin.header().size())) return null;
+        Box caption=null;
         var cells=new Box[height][width];
         for (var word:words) {
+            if (series!=null && word.bottom()<=y.getFirst()) {
+                if (word.left()<x.getFirst() || word.right()>x.getLast() || y.getFirst()-word.bottom()>.06) return null;
+                caption=caption==null ? word : join(text,caption,word);
+                if (caption==null) return null;
+                continue;
+            }
             if (word.right()<=x.getFirst() || word.left()>=x.getLast()) continue;
             if (word.bottom()<=y.getFirst()) { head=false; continue; }
             if (word.top()>=y.getLast()) { tail=false; continue; }
@@ -41,10 +53,18 @@ final class PdfGridRows {
             }
         }
         var rows=new ArrayList<Line>();
+        if (series!=null) {
+            if (caption==null) return null;
+            String marker=value(text,caption).replaceAll("\\s+"," ");
+            int n=series.table();
+            if (!(inherited ? Set.of("续表"+n,"续表 "+n,"Table "+n+" (continued)")
+                    : Set.of("表"+n,"表 "+n,"Table "+n)).contains(marker)) return null;
+        }
+        if (inherited) rows.add(origin.rows().getFirst());
         int last=0;
         for (int r=0;r<height;r++) {
             for (var cell:cells[r]) if (cell==null) return null;
-            if (r>0) {
+            if (r>0 || inherited) {
                 var raw=value(text,cells[r][0]);
                 if (!raw.matches("[1-9][0-9]{0,8}")) return null;
                 int number=Integer.parseInt(raw);
@@ -53,14 +73,15 @@ final class PdfGridRows {
             }
             rows.add(new Line(List.of(cells[r])));
         }
-        var names=rows.getFirst().cells().stream().map(box->value(text,box)).toList();
+        var names=inherited ? origin.header() : rows.getFirst().cells().stream().map(box->value(text,box)).toList();
         if (!NUMBERS.contains(names.getFirst()) || names.stream().anyMatch(String::isBlank)
                 || names.stream().distinct().count()!=width) return null;
+        if (series!=null && !names.equals(series.header())) return null;
         double left=x.getFirst(), span=x.getLast()-left;
         var edges=x.stream().map(v->(v-left)/span).toList();
-        // 同一横向带内若有未归属的旁栏，不能依赖网格序号自动跨页关联。
+        // 序号只作候选标识，仍须由 PdfTables 复核同栏位置、首表和行号。
         String lane="grid/"+index;
-        return new Region(grid.block(),page,index,lane,names,edges,rows,last-height+2,last,head,tail);
+        return new Region(grid.block(),page,index,lane,names,edges,rows,last-rows.size()+2,last,head,tail,series,caption);
     }
 
     private static int slot(List<Double> axis,double lo,double hi) {

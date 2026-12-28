@@ -104,7 +104,7 @@ public class DocumentSplitterFactory {
     public EvidencePlan plan(com.lrj.platform.knowledge.lifecycle.ChunkingPreview.Preview input,
                              java.util.Map<Integer,java.util.List<Integer>> confirmedTables,
                              com.lrj.platform.knowledge.ingest.job.IngestionModelWork work) {
-        return planner(input,work).plan(confirmedTables,null);
+        return planner(input,work).plan(confirmedTables,null,null);
     }
 
     /** 使用受控表格策略，先核对代次，再做整份文档的表区判定。 */
@@ -122,7 +122,7 @@ public class DocumentSplitterFactory {
             if (decision.plan().mode() == com.lrj.platform.knowledge.lifecycle.BusinessKeyPlan.Mode.REVIEW)
                 throw new IllegalStateException(decision.plan().reason());
         }
-        return planner.plan(java.util.Map.of(),decisions);
+        return planner.plan(java.util.Map.of(),decisions,policy);
     }
 
     private EvidencePlanner planner(com.lrj.platform.knowledge.lifecycle.ChunkingPreview.Preview input,

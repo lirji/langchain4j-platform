@@ -7,7 +7,7 @@ public record PdfGrid(int block,List<Double> x,List<Double> y) {
     public PdfGrid {
         x = List.copyOf(x);
         y = List.copyOf(y);
-        if (block<0 || x.size()<3 || x.size()>257 || y.size()<4 || (long)(x.size()-1)*(y.size()-1)>8192)
+        if (block<0 || x.size()<3 || x.size()>257 || y.size()<2 || (long)(x.size()-1)*(y.size()-1)>8192)
             throw invalid();
         check(x);
         check(y);
