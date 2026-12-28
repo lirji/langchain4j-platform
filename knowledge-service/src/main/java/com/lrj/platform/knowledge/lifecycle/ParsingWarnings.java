@@ -12,6 +12,7 @@ public final class ParsingWarnings {
     public static final String PDF_BLANK = "PDF_BLANK_PAGE";
     public static final String PDF_NO_TEXT = "PDF_PAGE_WITHOUT_TEXT";
     public static final String PDF_READING_ORDER = "PDF_READING_ORDER_UNVERIFIED";
+    public static final String PDF_GRID_UNCERTAIN = "PDF_GRID_UNCERTAIN";
     public static final String PDF_ROTATED = "PDF_ROTATED_PAGE";
     public static final String EMBEDDED_SKIPPED = "EMBEDDED_ATTACHMENTS_NOT_PARSED";
     public static final String WORD_AUXILIARY = "WORD_AUXILIARY_CONTENT_NOT_INDEXED";

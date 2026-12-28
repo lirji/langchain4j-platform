@@ -22,7 +22,7 @@ final class ParsedDocumentCodec {
             throw new DocumentParsingException(DocumentParsingError.STRUCTURE_LIMIT,null);
         try {
             var received = MAPPER.readValue(bytes, SourceLedger.class);
-            var verified = SourceLedger.build(received.document(), received.boxes(), received.merges(), limits);
+            var verified = SourceLedger.build(received.document(), received.boxes(), received.merges(), received.grids(), limits);
             if (!verified.equals(received)) throw new IllegalArgumentException("source mismatch");
             return verified;
         } catch (DocumentParsingException failure) { throw failure; }

@@ -5,7 +5,7 @@ import static com.lrj.platform.knowledge.lifecycle.SourceLedger.Box;
 
 /** 只从带显式行号和稳定列起点的原生页提取局部网格，不重写原页。 */
 public final class PdfTableDetector {
-    private static final Set<String> NUMBERS = Set.of("序号","行号","No","No.","#");
+    static final Set<String> NUMBERS = Set.of("序号","行号","No","No.","#");
     private static final int MAX_REGIONS = 32;
     private PdfTableDetector() {}
 
@@ -38,7 +38,7 @@ public final class PdfTableDetector {
     private static final Scan LIMITED = new Scan(List.of(),true);
 
     /** 一次识别整页。坐标覆盖不完整、方向不明、混合层及超限页不提交部分结果。 */
-    static Scan detect(SourceLedger ledger,int block,List<Box> words) {
+    static Scan detect(SourceLedger ledger,int block,List<Box> words,List<PdfGrid> grids) {
         if (words.size()>8192) return LIMITED;
         if (words.size()<6) return EMPTY;
         var source = ledger.document().blocks().get(block);
@@ -57,6 +57,7 @@ public final class PdfTableDetector {
             cursor = word.to();
         }
         if (!text.substring(cursor).isBlank()) return EMPTY;
+        if (!grids.isEmpty()) return PdfGridRows.scan(text,location.page(),words,grids);
         var lines = lines(words);
         var regions = new ArrayList<Region>();
         int attempts = 0;
@@ -98,7 +99,7 @@ public final class PdfTableDetector {
         double right = 0;
         boolean head = true, tail = true, ended = false;
         for (int r=0; r<lines.size(); r++) {
-            var cells = new ArrayList<Box>();
+            List<Box> cells = new ArrayList<>();
             for (var b : lines.get(r).cells) {
                 if (b.right()<=lo || b.left()>=hi) continue;
                 if (b.left()<lo || b.right()>hi) return null;
@@ -107,6 +108,10 @@ public final class PdfTableDetector {
             if (cells.isEmpty()) continue;
             if (r<start) { head=false; continue; }
             if (ended) { tail=false; break; }
+            if (r>start && cells.size()>top.size() && value(text,cells.getFirst()).matches("[0-9]+")) {
+                cells = PdfGridRows.align(text,cells,top,names);
+                if (cells.isEmpty()) return null;
+            }
             boolean aligned = cells.size()==top.size();
             for (int c=0; aligned && c<cells.size(); c++) {
                 var b = cells.get(c);

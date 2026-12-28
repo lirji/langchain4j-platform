@@ -55,6 +55,9 @@ final class StructuredDocumentParser {
 
     List<SourceLedger.Merge> merges() { return List.copyOf(merges); }
 
+    private final List<PdfGrid> grids = new ArrayList<>();
+    List<PdfGrid> grids() { return List.copyOf(grids); }
+
     List<SourceLedger.Box> boxes() { return List.copyOf(boxes); }
 
     ParsedDocument parse(Path input, String filename) {
@@ -451,6 +454,14 @@ final class StructuredDocumentParser {
                 }
                 @Override protected void endPage(PDPage page) throws IOException {
                     var location = new Location(getCurrentPageNo(),page.getRotation(),null,null,null,null,null,null,null);
+                    if (geometry && page.getRotation()==0 && !pageText.toString().isBlank()) {
+                        var result=PdfGridExtractor.read(page,blocks.size());
+                        if (result.blocked()) warn(ParsingWarnings.PDF_GRID_UNCERTAIN,location);
+                        for (var grid:result.grids()) {
+                            reserve(0,grid.x().size()+grid.y().size());
+                            grids.add(grid);
+                        }
+                    }
                     if (pageText.toString().isBlank()) warn(ParsingWarnings.PDF_NO_TEXT, location);
                     if (page.getRotation() != 0) warn(ParsingWarnings.PDF_ROTATED, location);
                     // 写入时已计字符预算，这里只加块数，避免重复统计。

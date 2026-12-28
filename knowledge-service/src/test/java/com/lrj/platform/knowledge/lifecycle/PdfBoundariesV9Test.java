@@ -15,7 +15,7 @@ import static com.lrj.platform.knowledge.lifecycle.EvidencePlanV9Test.*;
 import static com.lrj.platform.knowledge.lifecycle.ParsedDocument.*;
 
 class PdfBoundariesV9Test {
-    private static EvidencePlan plan(ChunkingPreview.Preview input,int limit) {
+    static EvidencePlan plan(ChunkingPreview.Preview input,int limit) {
         var policy = new TablePolicy("org","native",List.of());
         var factory = factory("recursive",limit,MODEL);
         String h="2".repeat(64);
@@ -25,7 +25,7 @@ class PdfBoundariesV9Test {
         return factory.planTables(input,policy,spec,work());
     }
 
-    private static void write(PDPageContentStream stream,PDFont font,int x,int y,String text) throws IOException {
+    static void write(PDPageContentStream stream,PDFont font,int x,int y,String text) throws IOException {
         stream.beginText();
         stream.setFont(font,10);
         stream.newLineAtOffset(x,y);

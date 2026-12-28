@@ -22,6 +22,10 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
     /** 仅扫描已验证的原件账本。 */
     public static PdfTables inspect(SourceLedger ledger,Runnable checkpoint) {
         var byBlock = ledger.boxes().stream().collect(java.util.stream.Collectors.groupingBy(Box::block));
+        var grids = ledger.grids().stream().collect(java.util.stream.Collectors.groupingBy(PdfGrid::block));
+        var blocked = new HashSet<Integer>();
+        for (var warning:ledger.document().warnings())
+            if (ParsingWarnings.PDF_GRID_UNCERTAIN.equals(warning.code())) blocked.add(warning.location().page());
         var regions = new ArrayList<Region>();
         var links = new ArrayList<Boundary>();
         var limited = new TreeSet<Integer>();
@@ -29,7 +33,11 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
         var origins = new IdentityHashMap<Region,Region>();
         for (int i=0; i<ledger.document().blocks().size(); i++) {
             checkpoint.run();
-            var scan = PdfTableDetector.detect(ledger,i,byBlock.getOrDefault(i,List.of()));
+            if (blocked.contains(ledger.document().blocks().get(i).location().page())) {
+                tails.clear();
+                continue;
+            }
+            var scan = PdfTableDetector.detect(ledger,i,byBlock.getOrDefault(i,List.of()),grids.getOrDefault(i,List.of()));
             if (scan.limited()) limited.add(i);
             var current = scan.regions();
             regions.addAll(current);

@@ -7,7 +7,11 @@ import static com.lrj.platform.knowledge.lifecycle.ParsedDocument.*;
 
 /** v2 外层使用物理坐标回指未改写的 v1 单元，避免在协议中重复整份文本。 */
 public record SourceLedger(int schema, ParsedDocument document, List<Unit> units, List<Box> boxes,
-                           List<Merge> merges) {
+                           List<Merge> merges,List<PdfGrid> grids) {
+    public SourceLedger(int schema,ParsedDocument document,List<Unit> units,List<Box> boxes,List<Merge> merges) {
+        this(schema,document,units,boxes,merges,List.of());
+    }
+
     /** 已验证的表头合并范围。行列均从零起，末端包含在范围内。 */
     public record Merge(int block,int firstRow,int lastRow,int firstCol,int lastCol) {}
 
@@ -45,6 +49,7 @@ public record SourceLedger(int schema, ParsedDocument document, List<Unit> units
         if (schema != 2) throw invalid();
         units = List.copyOf(units);
         boxes = List.copyOf(boxes);
+        grids = grids == null ? List.of() : List.copyOf(grids);
         merges = merges == null ? List.of() : List.copyOf(merges);
     }
 
@@ -55,8 +60,22 @@ public record SourceLedger(int schema, ParsedDocument document, List<Unit> units
 
     /** 双端复核几何边界，覆盖格必须为空，禁止覆盖真实值或重叠传播。 */
     static SourceLedger build(ParsedDocument doc,List<Box> boxes,List<Merge> merges,DocumentParsingProperties limits) {
+        return build(doc,boxes,merges,List.of(),limits);
+    }
+
+    static SourceLedger build(ParsedDocument doc,List<Box> boxes,List<Merge> merges,List<PdfGrid> grids,
+                              DocumentParsingProperties limits) {
         doc.validate(limits);
         int budget = limits.getMaxStructureUnits();
+        int previousGrid=-1, count=0;
+        for (var grid:grids) {
+            if (grid.block()<previousGrid || grid.block()>=doc.blocks().size()) throw invalid();
+            if (grid.block()!=previousGrid) count=0;
+            previousGrid=grid.block();
+            var page=doc.blocks().get(grid.block());
+            if (++count>32 || !PAGE.equals(page.kind()) || !Integer.valueOf(0).equals(page.location().rotation())
+                    || (budget-=grid.x().size()+grid.y().size())<0) throw invalid();
+        }
         var occupied = new java.util.HashSet<Unit>();
         for (var span : merges) {
             if (span.block < 0 || span.block >= doc.blocks().size()) throw invalid();
@@ -117,7 +136,7 @@ public record SourceLedger(int schema, ParsedDocument document, List<Unit> units
             lastBlock = box.block;
             lastEnd = box.to;
         }
-        return new SourceLedger(2,doc,units,boxes,merges);
+        return new SourceLedger(2,doc,units,boxes,merges,grids);
     }
 
     /** 取原始抽取文本，行号由对应 Row 提供，禁止对展平 CSV 反查。 */
