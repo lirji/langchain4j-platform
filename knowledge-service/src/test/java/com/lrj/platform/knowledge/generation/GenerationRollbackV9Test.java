@@ -33,7 +33,7 @@ class GenerationRollbackV9Test {
         local.move(initial,drain,"drain",H);
         local.move(drain,frozen,"freeze",H);
         var next=frozen.activate(frozen,98,"G1",SPEC);
-        var expired=new Seal(frozen,next,98,H,0,1);
+        var expired=new Seal(frozen,next,98,H,0,1,local.freezeId());
         assertThrows(IllegalStateException.class,()->local.seal(expired,"late",H));
         // 恢复已过期的封存快照，验证提交检查独立于封存检查。
         String raw=new tools.jackson.databind.ObjectMapper().writeValueAsString(expired);
@@ -42,6 +42,14 @@ class GenerationRollbackV9Test {
         assertThrows(IllegalStateException.class,()->local.activate(expired,"lateSwitch",H));
         local.unseal(frozen,expired,"discard",H);
         assertEquals(frozen,local.current());
+        var valid=new Seal(frozen,next,98,H,0,memory.nowMillis()+60000,local.freezeId());
+        local.seal(valid,"oldWindow",H);
+        local.move(frozen,initial,"reopen",H);
+        local.move(initial,drain,"drain2",H);
+        local.move(drain,frozen,"freeze2",H);
+        assertThrows(IllegalStateException.class,()->local.activate(valid,"aba",H));
+        local.unseal(frozen,valid,"invalidateWindow",H);
+        assertThrows(IllegalStateException.class,()->local.seal(valid,"reseal",H));
     }
 
     @Test void memory() throws Exception { exercise(new CatalogStore.Memory()); }

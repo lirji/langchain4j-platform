@@ -39,6 +39,8 @@ final class MigrationAudit {
         require(frozen.equals(catalog.current()) && clock.instant().isBefore(validUntil)
                 && baseline>=0 && baseline<=frozen.sequence() && frozen.sequence()-baseline<=100_000
                 && frozen.activate(frozen,frozen.sequence(),target.generation(),target.spec()).equals(target));
+        String freeze=catalog.freezeId();
+        require(freeze!=null);
         long builds=catalog.builds(target.generation());
         var expected=new TreeMap<String,Document>();
         for (var doc:snapshot) {
@@ -62,7 +64,7 @@ final class MigrationAudit {
         }
         require(applied==frozen.sequence() && store.documents().equals(expected.keySet()));
         var remaining=new HashMap<>(inventory);
-        var manifest=new ArrayList<>(List.of("migration/1",target.partition(),target.generation(),
+        var manifest=new ArrayList<>(List.of("migration/2",freeze,target.partition(),target.generation(),
                 Long.toString(target.epoch()),target.spec().fingerprint(),Long.toString(applied)));
         for (var doc:expected.values()) {
             String raw=JSON.writeValueAsString(doc);
@@ -74,8 +76,8 @@ final class MigrationAudit {
             manifest.add(JSON.writeValueAsString(projection));
         }
         require(remaining.isEmpty() && frozen.equals(catalog.current())
-                && builds==catalog.builds(target.generation()) && clock.instant().isBefore(validUntil));
-        return new Seal(frozen,target,applied,GenerationSpec.hash(manifest),builds,validUntil.toEpochMilli());
+                && freeze.equals(catalog.freezeId()) && builds==catalog.builds(target.generation()) && clock.instant().isBefore(validUntil));
+        return new Seal(frozen,target,applied,GenerationSpec.hash(manifest),builds,validUntil.toEpochMilli(),freeze);
     }
 
     private static void require(boolean pass) {

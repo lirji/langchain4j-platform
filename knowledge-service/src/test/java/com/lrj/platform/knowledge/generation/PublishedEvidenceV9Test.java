@@ -263,7 +263,7 @@ class PublishedEvidenceV9Test {
         catalog.move(route,draining,"drain"+target,manifest);
         catalog.move(draining,frozen,"freeze"+target,manifest);
         var next = frozen.activate(frozen,frozen.sequence(),target,frozen.spec());
-        var proof = new ProjectionCatalog.Seal(frozen,next,frozen.sequence(),manifest,catalog.builds(target),System.currentTimeMillis()+60000);
+        var proof = new ProjectionCatalog.Seal(frozen,next,frozen.sequence(),manifest,catalog.builds(target),System.currentTimeMillis()+60000,catalog.freezeId());
         catalog.seal(proof,"seal"+target,manifest);
         var result = catalog.activate(proof,"activate"+target,manifest);
         assertEquals(result,catalog.activate(proof,"activate"+target,manifest));

@@ -1,5 +1,6 @@
 """从本轮 Surefire 用例生成故障证据索引。任何缺失、跳过或重复的用例均阻止通过。"""
 from pathlib import Path
+import hashlib
 import json
 import sys
 import os
@@ -57,8 +58,20 @@ def check(marker):
         for case in cases:
             if evidence.get(case) != [True]:
                 raise SystemExit(f"{scenario} missing or unsuccessful {case}")
-    Path("knowledge-service/target/v9-migration.json").write_text(json.dumps(
-        {"scope": "isolated-component-drill", "production": "HOLD", "cases": CASES}, indent=2) + "\n")
+    target = Path("knowledge-service/target")
+    report = {"scope": "isolated-component-drill", "production": "HOLD", "cases": CASES}
+    if os.getenv("V9_QDRANT_PORT"):
+        # 只为本次真实存储演练签出文件清单，防止上轮残留或单独重跑覆盖。
+        exports = {}
+        for name in ("synthetic-selection", "table-results", "pdf-selection", "grid-selection",
+                     "spans-selection", "template-pin", "stream", "roundtrip", "inventory",
+                     "bootstrap", "rebuild", "shadow", "rollback"):
+            path = target / f"v9-{name}.json"
+            if path.is_symlink() or not path.is_file() or path.stat().st_mtime_ns < marker.stat().st_mtime_ns:
+                raise SystemExit(f"stale or missing export {path.name}")
+            exports[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        report["exports"] = exports
+    (target / "v9-migration.json").write_text(json.dumps(report, indent=2) + "\n")
     print("PASS F01–F14 组件故障证据可追溯，生产切换保持 HOLD")
 
 

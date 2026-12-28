@@ -68,15 +68,18 @@ final class ProjectionCatalog {
     }
 
     /** 记录外层已核实的连续水位与清单。封存与登记竞争时以构建计数判定是否需重新核验。 */
-    record Seal(GenerationRoute frozen, GenerationRoute next, long applied, String manifest, long builds, long expiresAt) {
+    record Seal(GenerationRoute frozen, GenerationRoute next, long applied, String manifest, long builds, long expiresAt, String freezeId) {
         Seal {
             GenerationSpec.checkDigest(manifest);
+            GenerationSpec.checkDigest(freezeId);
             // 旧凭据没有期限，不可用来切换。最终有效性由目录时钟在提交时判定。
             if (expiresAt <= 0 || applied != frozen.sequence() || builds < 0 ||
                     !frozen.activate(frozen,applied,next.generation(),next.spec()).equals(next))
                 throw new IllegalStateException("INDEX_STATE_CONFLICT");
         }
     }
+
+    String freezeId() { return store.read("freeze-id"); }
 
     long builds(String generation) {
         String value = store.read("builds:" + generation);
@@ -90,6 +93,7 @@ final class ProjectionCatalog {
         String prior = store.read(key);
         var guards = new HashMap<>(Map.of("route",json(proof.frozen),count,
                 proof.builds == 0 ? "" : Long.toString(proof.builds),key,prior == null ? "" : "consumed"));
+        guards.put("freeze-id",proof.freezeId);
         guards.put(GenerationCleanup.field(proof.next.generation()),"");
         GenerationBuildService.guardSeal(store, proof, guards);
         return store.commit(new CatalogStore.Change(op,fingerprint,guards,Map.of(key,json(proof)),json(proof.next),proof.expiresAt));
@@ -114,7 +118,7 @@ final class ProjectionCatalog {
         GenerationSpec.checkDigest(fingerprint);
         String decision=GenerationSpec.hash(List.of("activate/2",fingerprint,json(proof)));
         return store.commit(new CatalogStore.Change(op,decision,
-                Map.of("route",json(proof.frozen),key,json(proof),GenerationCleanup.field(proof.next.generation()),"",retired,
+                Map.of("route",json(proof.frozen),"freeze-id",proof.freezeId,key,json(proof),GenerationCleanup.field(proof.next.generation()),"",retired,
                         java.util.Objects.toString(store.read(retired),"")),
                 Map.of("route",json(proof.next),key,"consumed",retired,json(proof.frozen)),
                 json(proof.next),proof.expiresAt));
@@ -135,8 +139,13 @@ final class ProjectionCatalog {
             if (count!=null && !"0".equals(count)) throw new IllegalStateException("INDEX_ADMISSION_PENDING");
             guard.put(ManagedAdmission.PENDING,count==null?"":count);
         }
-        return store.commit(new CatalogStore.Change(op,fingerprint,guard,
-                Map.of("route",json(next)),json(next)));
+        var updates=new HashMap<>(Map.of("route",json(next)));
+        if (next.gate()==Gate.FROZEN) {
+            // 开门后再次冻结可能恰好有同一纪元和水位，旧验收不能跨维护窗口生效。
+            guard.put("freeze-id",java.util.Objects.toString(freezeId(),""));
+            updates.put("freeze-id",GenerationSpec.hash(List.of("freeze/1",partition,op,json(next))));
+        }
+        return store.commit(new CatalogStore.Change(op,fingerprint,guard,updates,json(next)));
     }
 
     /** 外层可信审核绑定停读时的完整视图和独立复核人，普通开门路径不接受此转换。 */

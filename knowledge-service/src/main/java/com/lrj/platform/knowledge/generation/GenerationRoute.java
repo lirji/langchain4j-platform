@@ -49,7 +49,7 @@ public record GenerationRoute(String partition, String generation, long epoch, l
             case FROZEN -> next == Gate.SUSPENDED || !blocked && next == Gate.OPEN;
         });
         boolean stop = next == Gate.SUSPENDED;
-        return new GenerationRoute(partition, generation, epoch, stop && !blocked ? Math.incrementExact(readFence)
+        return new GenerationRoute(partition, generation, epoch, stop ? Math.incrementExact(readFence)
                 : readFence, sequence, next, blocked || stop, spec);
     }
 

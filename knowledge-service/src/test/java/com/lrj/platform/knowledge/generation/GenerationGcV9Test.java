@@ -32,7 +32,7 @@ class GenerationGcV9Test {
         catalog.move(route,draining,"drain"+target,H);
         catalog.move(draining,frozen,"freeze"+target,H);
         var next=frozen.activate(frozen,0,target,spec);
-        return new ProjectionCatalog.Seal(frozen,next,0,H,0,store.nowMillis()+60000);
+        return new ProjectionCatalog.Seal(frozen,next,0,H,0,store.nowMillis()+60000,catalog.freezeId());
     }
 
     private void activate(String target) {
