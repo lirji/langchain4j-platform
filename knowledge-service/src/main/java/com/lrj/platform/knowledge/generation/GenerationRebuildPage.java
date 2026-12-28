@@ -32,6 +32,16 @@ final class GenerationRebuildPage implements Runnable {
     private final JdbcIngestionJobStore jobs;
     private final IngestionJobProperties limits;
     private final SourceProjector projector;
+    private GenerationMetrics metrics;
+    private io.micrometer.observation.ObservationRegistry observations=io.micrometer.observation.ObservationRegistry.NOOP;
+
+    /** 只在启用重建的 worker 上注册，实例标签由采集端提供。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    void observe(io.micrometer.core.instrument.MeterRegistry registry,
+                 io.micrometer.observation.ObservationRegistry observations) {
+        metrics=new GenerationMetrics(registry,Clock.systemUTC());
+        this.observations=observations;
+    }
 
     GenerationRebuildPage(StringRedisTemplate redis, IngestionJobStore jobStore, IngestionJobProperties properties,
                           DocumentSourceStore sources, DocumentSplitterFactory splitter, DocumentParsingProperties parsing,
@@ -67,13 +77,30 @@ final class GenerationRebuildPage implements Runnable {
 
     /** 先持久化意图，真正执行时再领取共享额度。数据库额度期限 180 秒，目录写资格最多 120 秒。 */
     @Override public void run() {
+        var span=io.micrometer.observation.Observation.start("knowledge.generation.poll",observations);
+        long start=System.nanoTime();
+        var outcome=GenerationMetrics.Outcome.FAILED;
+        try (var ignored=span.openScope()) {
+            outcome=execute();
+        } finally {
+            span.lowCardinalityKeyValue("outcome",outcome.name());
+            span.stop();
+            if (metrics!=null) metrics.record(outcome,System.nanoTime()-start);
+        }
+    }
+
+    private GenerationMetrics.Outcome execute() {
         var active = new ProjectionCatalog(store,partition).current();
-        if (!sourceGeneration.equals(active.generation()) || epoch!=active.epoch() || active.blocked()) return;
+        if (!sourceGeneration.equals(active.generation()) || epoch!=active.epoch() || active.blocked()
+                || store.read("seal:"+target)!=null) {
+            if (metrics!=null) metrics.clear();
+            return GenerationMetrics.Outcome.IDLE;
+        }
         if (cancel) {
             service.cancel(run);
-            return;
+            if (metrics!=null) metrics.clear();
+            return GenerationMetrics.Outcome.CANCELLED;
         }
-        if (store.read("seal:"+target)!=null) return;
         if (store.read(GenerationBuildService.field(target))==null) {
             var sourceView = projector.stores().capture(partition);
             require(sourceView.generation().equals(sourceGeneration) && sourceView.epoch()==epoch);
@@ -86,13 +113,25 @@ final class GenerationRebuildPage implements Runnable {
         }
         var state = service.status();
         require(state.run().equals(run));
-        if (state.phase()==GenerationBuildService.Phase.CANCELLED || state.until()>store.nowMillis()
-                || state.phase()==GenerationBuildService.Phase.REPLAY && state.applied()==active.sequence()) return;
+        sample(state);
+        if (state.phase()==GenerationBuildService.Phase.CANCELLED)
+            return GenerationMetrics.Outcome.CANCELLED;
+        if (state.until()>store.nowMillis() || state.phase()==GenerationBuildService.Phase.REPLAY
+                && state.applied()==active.sequence()) return GenerationMetrics.Outcome.IDLE;
         long start = System.nanoTime();
-        jobs.acquireBuild(partition,limits).ifPresent(token -> {
-            try {
-                if (System.nanoTime()-start < TimeUnit.SECONDS.toNanos(20)) worker.page(token,120000,size);
-            } finally { jobs.releaseBuild(token); }
-        });
+        var lease = jobs.acquireBuild(partition,limits);
+        if (lease.isEmpty()) return GenerationMetrics.Outcome.WAITING;
+        String token=lease.get();
+        try {
+            if (System.nanoTime()-start >= TimeUnit.SECONDS.toNanos(20)) return GenerationMetrics.Outcome.WAITING;
+            sample(worker.page(token,120000,size));
+            return state.phase()==GenerationBuildService.Phase.SCAN ?
+                    GenerationMetrics.Outcome.BUILT : GenerationMetrics.Outcome.REPLAYED;
+        } finally { jobs.releaseBuild(token); }
+    }
+
+    private void sample(GenerationBuildService.Job job) {
+        if (metrics!=null) metrics.sample(job,service.route(job).sequence(),
+                Long.parseLong(java.util.Objects.toString(store.read(ManagedAdmission.PENDING),"0")));
     }
 }

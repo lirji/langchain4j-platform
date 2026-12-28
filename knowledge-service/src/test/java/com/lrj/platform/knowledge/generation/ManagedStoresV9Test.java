@@ -234,13 +234,20 @@ class ManagedStoresV9Test {
                 assertEquals(projection,catalog.visible(route.view(),"managed"));
                 assertEquals(1,targetEs.search("A",null,"退货",5).size());
                 var resumed = new GenerationBuildService(new CatalogStore.Redis(redis,prefix,"A"),"A","G2",route.spec());
+                var metrics = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+                background.observe(metrics,io.micrometer.observation.ObservationRegistry.create());
                 var occupied = jobs.acquireBuild("A",quota).orElseThrow();
                 try {
                     background.run();
                     assertEquals(0,resumed.status().fence());
+                    assertEquals(1d,metrics.get("rag.generation.scanning").gauge().value());
+                    assertEquals(1,metrics.get("rag.projection.stage").tag("outcome","waiting").timer().count());
                 } finally { assertTrue(jobs.releaseBuild(occupied)); }
                 background.run();
                 var progress = resumed.status();
+                assertEquals(0d,metrics.get("rag.generation.scanning").gauge().value());
+                assertEquals(0d,metrics.get("rag.generation.lag").gauge().value());
+                assertEquals(1,metrics.get("rag.projection.stage").tag("outcome","built").timer().count());
                 background.run();
                 assertEquals(progress,resumed.status());
                 assertEquals(GenerationBuildService.Phase.REPLAY,progress.phase());
@@ -260,7 +267,48 @@ class ManagedStoresV9Test {
                 assertEquals(1,catalog.builds("G2"));
                 TenantContext.set(new TenantContext.Tenant("A","reader",Set.of("chat")));
                 assertEquals(422,targetController.query(h,input).getStatusCode().value());
+                // 期望位置由固定原件独立指定，不用任一检索结果生成标注。
+                var vector=new ArrayList<Float>();
+                for (float value:model.embed(text).content().vector()) vector.add(value);
+                var line=new ParsedDocument.Location(null,null,null,null,null,null,null,1,1);
+                var gold=new EvidenceArchive.Entry(0,0,text.length(),line,null,null,text);
+                var sample=new GenerationComparison.Sample(vector,"managed",List.of(gold));
+                var manifest=new GenerationComparison.Manifest("A","reader","roundtrip","G1","G2",1,1,
+                        route.spec().fingerprint(),candidate.spec().fingerprint(),Map.of("managed",doc),List.of(sample));
+                var meters=new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+                var compare=new GenerationComparison(resumed,routed,authz,docs,S3EvidenceObjects.reader(s3,bucket),
+                        meters,manifest.digest(),clock);
+                var deadline=clock.instant().plusSeconds(30);
+                assertThrows(IllegalStateException.class,()->compare.shadow(manifest,deadline));
+                TenantContext.set(new TenantContext.Tenant("A","reader",Set.of("chat","v9.generation.shadow")));
+                assertThrows(IllegalStateException.class,()->compare.shadow(manifest,Instant.EPOCH));
+                var reportShadow=compare.shadow(manifest,deadline);
+                assertEquals(1d,reportShadow.active().evidenceRecall3());
+                assertEquals(reportShadow.active(),reportShadow.candidate());
+                assertEquals(0,reportShadow.missing());
+                assertEquals("HOLD",reportShadow.productionDecision());
+                assertEquals(reportShadow,compare.shadow(manifest,deadline));
+                var wrong=new EvidenceArchive.Entry(0,0,text.length(),
+                        new ParsedDocument.Location(2,null,null,null,null,null,null,1,1),null,null,text);
+                var wrongPlan=new GenerationComparison.Manifest("A","reader","roundtrip","G1","G2",1,1,
+                        route.spec().fingerprint(),candidate.spec().fingerprint(),Map.of("managed",doc),
+                        List.of(new GenerationComparison.Sample(vector,"managed",List.of(wrong))));
+                assertThrows(IllegalStateException.class,()->compare.shadow(wrongPlan,deadline));
+                var negative=new GenerationComparison(resumed,routed,authz,docs,S3EvidenceObjects.reader(s3,bucket),
+                        meters,wrongPlan.digest(),clock).shadow(wrongPlan,deadline);
+                assertEquals(1,negative.missing());
+                assertEquals(0d,negative.candidate().evidenceRecall3());
+                assertEquals(1d,negative.candidate().documentRecall3());
+                if (Boolean.getBoolean("v9.export.synthetic"))
+                    new ObjectMapper().writeValue(java.nio.file.Path.of("target","v9-shadow.json").toFile(),reportShadow);
+                authz.revokeDocumentViewer("A","managed","reader");
+                assertThrows(IllegalStateException.class,()->compare.shadow(manifest,deadline));
+                authz.grantDocumentViewer("A","managed","reader");
+                assertEquals(active,catalog.current());
+                assertEquals(progress,resumed.status());
+                TenantContext.set(new TenantContext.Tenant("A","reader",Set.of("chat")));
                 switchGeneration(store,catalog,doc,"G2",replica,authz,h);
+                assertThrows(IllegalStateException.class,()->compare.shadow(manifest,deadline));
                 assertThrows(IllegalStateException.class,() ->
                         new GenerationBuildService(store,"A","G1",route.spec()).create("reuse"));
                 assertEquals(409,controller.verify(h,result.proof()).getStatusCode().value());

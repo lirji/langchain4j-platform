@@ -52,3 +52,10 @@ scrape_configs:
     static_configs:
       - targets: ["agentscope-orchestrator:8085"]
         labels: { service: agentscope-orchestrator }
+
+  # 仅在启用重建的独立 worker 上提供目标文件，未部署时无静态失败目标。
+  - job_name: knowledge-rebuild
+    metrics_path: /actuator/prometheus
+    file_sd_configs:
+      - files: ["/etc/prometheus/rebuild-targets/*.json"]
+        refresh_interval: 1m

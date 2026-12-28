@@ -132,6 +132,8 @@ final class GenerationBuildService {
                 route(job),Map.of(),Map.of(),job.until);
     }
 
+    String partition() { return partition; }
+    GenerationSpec spec() { return spec; }
     CatalogStore store() { return store; }
 
     /** 扫描已落实更高版本时，增量逐条确认但不重复请求模型。 */
