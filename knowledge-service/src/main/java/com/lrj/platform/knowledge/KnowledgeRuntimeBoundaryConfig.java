@@ -31,6 +31,12 @@ public class KnowledgeRuntimeBoundaryConfig {
         return () -> {
             boolean admin=environment.getProperty("app.rag.v9.admin-enabled",Boolean.class,false);
             boolean managed=environment.getProperty("app.rag.v9.enabled",Boolean.class,false);
+            boolean routing=environment.getProperty("app.rag.v9.routing",Boolean.class,false);
+            if (routing && (!managed || !"qdrant".equals(environment.getProperty("app.rag.vector-store.provider"))
+                    || !environment.getProperty("app.rag.es.enabled",Boolean.class,false)))
+                throw new IllegalStateException("v9 routing requires managed Qdrant and ES");
+            if (admin && (!"jdbc".equals(ingestion.getStore()) || !"s3".equals(source.getStore())))
+                throw new IllegalStateException("v9 inventory requires durable stores");
             // 物理索引和模型放行前只允许隔离环境。阻止宽松绑定角色与条件装配不一致。
             if (admin || managed) {
                 String role=runtime.getRole().name().toLowerCase(java.util.Locale.ROOT).replace('_','-');

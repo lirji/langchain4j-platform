@@ -50,7 +50,8 @@ public class KnowledgeRoleRequestFilter extends OncePerRequestFilter {
         String normalizedPath = new org.springframework.web.util.UrlPathHelper()
                 .getPathWithinApplication(request).replaceAll("/{2,}", "/").replaceAll("/+$", "");
         if (adminOnly) return "POST".equals(request.getMethod())
-                && normalizedPath.equals("/internal/knowledge/evidence/templates")
+                && (normalizedPath.equals("/internal/knowledge/evidence/templates")
+                || normalizedPath.equals("/internal/knowledge/generation/inspect"))
                 || normalizedPath.startsWith("/actuator/health") || normalizedPath.equals("/error");
         if (!legacyWriteEnabled && "POST".equals(request.getMethod())
                 && (normalizedPath.equals("/rag/documents") || normalizedPath.equals("/rag/image")

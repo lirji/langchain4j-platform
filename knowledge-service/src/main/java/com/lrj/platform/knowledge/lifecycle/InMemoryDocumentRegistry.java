@@ -74,6 +74,14 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
     }
 
     @Override
+    public List<DocumentInfo> inventory(String tenant,int limit) {
+        var docs=map.get(tenant);
+        if (docs==null) return List.of();
+        if (limit<1 || docs.size()>limit) throw new IllegalStateException("INDEX_INVENTORY_LIMIT");
+        return List.copyOf(docs.values());
+    }
+
+    @Override
     public List<DocumentInfo> list(String tenantId) {
         ConcurrentMap<String, DocumentInfo> tenantMap = map.get(tenantId);
         if (tenantMap == null) return List.of();

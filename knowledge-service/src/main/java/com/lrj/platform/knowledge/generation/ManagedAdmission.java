@@ -28,11 +28,11 @@ public final class ManagedAdmission {
         this.partition=partition;
     }
 
-    private static String field(IngestionJob job) {
+    static String field(IngestionJob job) {
         return "admission:"+GenerationSpec.hash(List.of(job.tenantId(),job.idempotencyKey()));
     }
 
-    private static String fingerprint(IngestionJob job,GenerationRoute route) {
+    static String fingerprint(IngestionJob job,GenerationRoute route) {
         return GenerationSpec.hash(List.of("admission/1",job.tenantId(),route.generation(),Long.toString(route.epoch()),
                 route.spec().fingerprint(),job.userId(),job.documentId(),Long.toString(job.documentVersion()),
                 job.displayName(),JSON.writeValueAsString(job.category()),JSON.writeValueAsString(job.department()),

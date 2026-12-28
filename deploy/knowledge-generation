@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""专用管理实例只读检查。连接与身份来自本机受控环境，不接受调用方提供分区和物理目标。"""
+import argparse
+import http.client
+import json
+import os
+import sys
+from urllib.parse import urlsplit
+
+
+def inspect(action):
+    origin = urlsplit(os.environ["V9_ADMIN_ORIGIN"])
+    if (origin.scheme not in ("https", "http") or not origin.hostname or origin.username is not None
+            or origin.query or origin.fragment or origin.path not in ("", "/")
+            or origin.scheme == "http" and origin.hostname not in ("127.0.0.1", "::1")):
+        raise ValueError()
+    connection = http.client.HTTPSConnection if origin.scheme == "https" else http.client.HTTPConnection
+    client = connection(origin.hostname, origin.port, timeout=60)
+    try:
+        client.request("POST", "/internal/knowledge/generation/inspect", json.dumps(action.upper()), {
+            "Content-Type": "application/json",
+            "X-Internal-Token": os.environ["V9_INTERNAL_TOKEN"],
+            "X-Evidence-Admin": os.environ["V9_ADMIN_TOKEN"],
+        })
+        response = client.getresponse()
+        if response.status != 200:
+            print("预检未完成 HTTP", response.status, file=sys.stderr)
+            return 3
+        payload = response.read(65537)
+        if len(payload) > 65536:
+            raise ValueError()
+        data = json.loads(payload)
+        status = data if action == "status" else data["status"]
+        if set(status) != {"generation", "epoch", "sequence", "readFence", "profile", "gate", "pending"}:
+            raise ValueError()
+        if action == "inventory" and set(data) != {
+            "status", "live", "tombstones", "tasks", "unsettled", "inconsistent",
+            "verifiedSources", "brokenSources", "unmatchedReservations", "manifest", "empty",
+        }:
+            raise ValueError()
+        print(json.dumps(data, ensure_ascii=False, sort_keys=True))
+        if action == "inventory" and (status["pending"] or data["unsettled"] or data["inconsistent"]
+                                      or data["brokenSources"] or data["unmatchedReservations"] or data["verifiedSources"] != data["live"]):
+            return 4
+        return 0
+    finally:
+        client.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="只读代次状态与存量接管预检，永不执行切换或删除")
+    parser.add_argument("action", choices=["status", "inventory"])
+    parser.add_argument("--dry-run", action="store_true", help="兼容显式只读标志，默认即只读")
+    arguments = parser.parse_args()
+    try:
+        sys.exit(inspect(arguments.action))
+    except (KeyError, TypeError, ValueError, OSError, http.client.HTTPException):
+        sys.exit("预检失败，请检查管理实例、身份与响应格式")

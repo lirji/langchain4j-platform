@@ -170,6 +170,13 @@ public class InMemoryIngestionJobStore implements IngestionJobStore {
     }
 
     @Override
+    public synchronized List<IngestionJob> inventory(String tenant,int limit) {
+        var rows=jobs.values().stream().filter(job->tenant.equals(job.tenantId())).limit(limit+1L).toList();
+        if (rows.size()>limit) throw new IllegalStateException("INDEX_INVENTORY_LIMIT");
+        return rows;
+    }
+
+    @Override
     public synchronized Map<IngestionStatus, Long> countsByStatus() {
         return jobs.values().stream().collect(java.util.stream.Collectors.groupingBy(
                 IngestionJob::status, java.util.stream.Collectors.counting()));

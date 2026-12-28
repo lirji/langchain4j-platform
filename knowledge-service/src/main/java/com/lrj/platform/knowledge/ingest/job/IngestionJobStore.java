@@ -62,6 +62,11 @@ public interface IngestionJobStore {
     /** 恢复筛选在存储层先过滤到期任务，再限量，避免未到期任务阻塞后续队列。 */
     List<IngestionJob> findRecoverable(Instant processingStaleBefore, Instant now, int limit);
 
+    /** 限量盘点本租户所有任务状态，超限必须阻止接管。 */
+    default List<IngestionJob> inventory(String tenant,int limit) {
+        throw new UnsupportedOperationException("INDEX_INVENTORY_UNSUPPORTED");
+    }
+
     /** 全局低基数运行指标，不暴露租户或文档内容。 */
     java.util.Map<IngestionStatus, Long> countsByStatus();
     Optional<Instant> oldestPending();

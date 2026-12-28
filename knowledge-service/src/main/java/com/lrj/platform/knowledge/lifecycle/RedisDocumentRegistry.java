@@ -167,6 +167,30 @@ public class RedisDocumentRegistry implements DocumentRegistry {
         return versions;
     }
 
+    /** 只扫描已授权租户的哈希，重复条目必须一致，未完整扫描绝不返回部分清单。 */
+    @Override
+    public List<DocumentInfo> inventory(String tenant,int limit) {
+        if (limit<1 || limit>10000) throw new IllegalArgumentException("INDEX_INVENTORY_LIMIT");
+        var options=org.springframework.data.redis.core.ScanOptions.scanOptions().count(128).build();
+        var docs=new java.util.TreeMap<String,DocumentInfo>();
+        var hash=redis.<String,String>opsForHash();
+        String name=key(tenant);
+        long before=hash.size(name);
+        if (before>limit) throw new IllegalStateException("INDEX_INVENTORY_LIMIT");
+        try(var scan=hash.scan(name,options)) {
+            while (scan.hasNext()) {
+                com.lrj.platform.security.RequestDeadlineContext.requireActive();
+                var pair=scan.next();
+                var doc=fromJson(pair.getValue());
+                var prior=docs.putIfAbsent(doc.docId(),doc);
+                if (docs.size()>limit || !tenant.equals(doc.tenantId()) || !pair.getKey().equals(doc.docId())
+                        || prior!=null && !prior.equals(doc)) throw new IllegalStateException("INDEX_INVENTORY_CHANGED");
+            }
+        }
+        if (before!=docs.size() || before!=hash.size(name)) throw new IllegalStateException("INDEX_INVENTORY_CHANGED");
+        return List.copyOf(docs.values());
+    }
+
     @Override
     public List<DocumentInfo> list(String tenantId) {
         List<Object> values = redis.opsForHash().values(key(tenantId));

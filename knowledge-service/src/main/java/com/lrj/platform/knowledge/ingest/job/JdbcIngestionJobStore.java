@@ -269,6 +269,14 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
     }
 
     @Override
+    public List<IngestionJob> inventory(String tenant,int limit) {
+        if (limit<1 || limit>10000) throw new IllegalArgumentException("INDEX_INVENTORY_LIMIT");
+        var rows=db.inventory(tenant,limit+1);
+        if (rows.size()>limit) throw new IllegalStateException("INDEX_INVENTORY_LIMIT");
+        return Rows.map(rows,rowMapper);
+    }
+
+    @Override
     public Map<IngestionStatus, Long> countsByStatus() {
         Map<IngestionStatus, Long> result = new EnumMap<>(IngestionStatus.class);
         db.countsByStatus().forEach(row -> result.put(IngestionStatus.valueOf(row.status), row.total));

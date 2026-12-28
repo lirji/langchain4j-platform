@@ -73,6 +73,10 @@
                ERROR_TEXT, CREATED_AT, UPDATED_AT, RETRY_COUNT, NEXT_RETRY_AT, ERROR_CODE, FAILED_STAGE, LEASE_OWNER, LEASE_UNTIL, PREPARATION_JSON
         FROM KNOWLEDGE_INGESTION_JOB WHERE DELETED=0 AND (1=0)
     </select>
+    <select id="inventory" resultType="com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreRow">
+        SELECT * FROM KNOWLEDGE_INGESTION_JOB
+        WHERE DELETED=0 AND TENANT_ID=#{tenant} ORDER BY JOB_ID LIMIT #{limit}
+    </select>
     <select id="countsByStatus" resultType="com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreRow">
         SELECT STATUS, COUNT(*) AS TOTAL FROM KNOWLEDGE_INGESTION_JOB  WHERE DELETED=0 GROUP BY STATUS
     </select>

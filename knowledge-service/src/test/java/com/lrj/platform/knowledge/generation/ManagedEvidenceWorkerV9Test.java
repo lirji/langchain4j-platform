@@ -50,11 +50,14 @@ class ManagedEvidenceWorkerV9Test {
                 "test.csv",null,1,true,source,Set.of(VECTOR,ELASTICSEARCH,AUTHORIZATION,REGISTRY),Instant.now());
         var admission=new ManagedAdmission(store,"A");
         admission.reserve(received);
+        var audit=new LegacyInventory("A",store,new InMemoryDocumentRegistry(),jobs,sources);
+        assertEquals(1,audit.inspect().unmatchedReservations());
         var initial=new ProjectionCatalog(store,"A");
         assertThrows(IllegalStateException.class,()->initial.move(route,route.transition(GenerationRoute.Gate.DRAINING),"lost",H));
         admission.reserve(received);
         assertEquals("1",store.read(ManagedAdmission.PENDING));
         jobs.createOrGet(received);
+        assertEquals(0,audit.inspect().unmatchedReservations());
         var job=jobs.claim(new IngestionJobStore.ClaimRequest("A","job",Instant.now(),Duration.ofMinutes(3),2,1))
                 .orElseThrow().leased();
         var documents=new InMemoryDocumentRegistry();

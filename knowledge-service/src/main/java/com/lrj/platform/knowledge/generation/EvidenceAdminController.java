@@ -1,6 +1,8 @@
 package com.lrj.platform.knowledge.generation;
 
 import com.lrj.platform.knowledge.DocumentSplitterFactory;
+import com.lrj.platform.knowledge.ingest.job.DocumentSourceStore;
+import com.lrj.platform.knowledge.ingest.job.IngestionJobStore;
 import com.lrj.platform.knowledge.lifecycle.*;
 import com.lrj.platform.security.TenantContext;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -20,18 +22,20 @@ import static com.lrj.platform.knowledge.generation.TableTemplateRegistry.*;
 @RestController
 @ConditionalOnExpression("${app.rag.v9.admin-enabled:false} && '${app.rag.runtime.role:combined}' == 'combined'")
 final class EvidenceAdminController {
+    private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(EvidenceAdminController.class);
+    private final LegacyInventory inventory;
+    private final java.util.concurrent.Semaphore inspection=new java.util.concurrent.Semaphore(1);
     private final CatalogStore store;
     private final String partition, source;
     private final byte[] token;
     private final Environment env;
-    private final DocumentRegistry documents;
     private final DocumentSplitterFactory splitter;
     private final DocumentParsingProperties limits;
 
     EvidenceAdminController(StringRedisTemplate redis,Environment env,DocumentRegistry documents,
-                            DocumentSplitterFactory splitter,DocumentParsingProperties limits) {
+                            DocumentSplitterFactory splitter,DocumentParsingProperties limits,
+                            IngestionJobStore jobs,DocumentSourceStore sources) {
         this.env=env;
-        this.documents=documents;
         this.splitter=splitter;
         this.limits=limits;
         partition=env.getRequiredProperty("app.rag.v9.partition");
@@ -43,6 +47,35 @@ final class EvidenceAdminController {
             throw new IllegalStateException("INDEX_ADMIN_CONFIG");
         token=key.getBytes(StandardCharsets.UTF_8);
         store=new CatalogStore.Redis(redis,env.getProperty("app.rag.v9.prefix","v9:"),partition);
+        inventory=new LegacyInventory(partition,store,documents,jobs,sources);
+    }
+
+    enum Check { STATUS, INVENTORY }
+
+    /** 管理面仅返回当前分区的脱敏汇总，盘点并发有界。 */
+    @PostMapping("/internal/knowledge/generation/inspect")
+    ResponseEntity<?> inspect(@RequestHeader(value="X-Evidence-Admin",required=false) String supplied,
+                              @RequestBody Check check) {
+        var actor=TenantContext.captureRaw();
+        if (!trusted(supplied) || !actor.hasScope("v9.generation."+check.name().toLowerCase(Locale.ROOT)))
+            return ResponseEntity.status(403).build();
+        if (!inspection.tryAcquire()) return ResponseEntity.status(429).build();
+        String subject=GenerationSpec.hash(List.of(partition,actor.userId()));
+        try {
+            Object report=check==Check.STATUS?inventory.status():inventory.inspect();
+            LOG.info("generation inspection actor={} action={} result=ok",subject,check);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(report);
+        } catch (RuntimeException failure) {
+            LOG.warn("generation inspection actor={} action={} result=unavailable",subject,check);
+            return ResponseEntity.status(503).build();
+        } finally { inspection.release(); }
+    }
+
+    private boolean trusted(String supplied) {
+        var actor=TenantContext.captureRaw();
+        return supplied!=null && MessageDigest.isEqual(token,supplied.getBytes(StandardCharsets.UTF_8))
+                && actor!=null && partition.equals(actor.tenantId()) && actor.userId()!=null && !actor.userId().isBlank()
+                && !"anonymous".equals(actor.userId()) && actor.hasScope("ingest");
     }
 
     enum Operation { SUBMIT, REVIEW, REVOKE, READ, BOOTSTRAP }
@@ -54,9 +87,7 @@ final class EvidenceAdminController {
                             @RequestBody Command request) {
         var actor=TenantContext.captureRaw();
         if (request.operation()==null || request.revision()<1) return ResponseEntity.badRequest().build();
-        if (supplied==null || !MessageDigest.isEqual(token,supplied.getBytes(StandardCharsets.UTF_8))
-                || actor==null || !partition.equals(actor.tenantId()) || "anonymous".equals(actor.userId())
-                || !actor.hasScope("ingest") || !actor.hasScope("v9.template."+request.operation().name().toLowerCase(Locale.ROOT)))
+        if (!trusted(supplied) || !actor.hasScope("v9.template."+request.operation().name().toLowerCase(Locale.ROOT)))
             return ResponseEntity.status(403).build();
         var registry=new TableTemplateRegistry(store,partition,(p,s,a)->actor.userId(),Clock.systemUTC());
         try {
@@ -78,11 +109,14 @@ final class EvidenceAdminController {
         var json=new ObjectMapper();
         var artifacts=json.readValue(env.getRequiredProperty("app.rag.v9.artifacts"),GenerationSpec.Artifacts.class);
         var approved=registry.resolve(source,artifacts.templates());
-        check(approved.revision()==request.revision() && artifacts.templates().equals(request.digest())
-                && documents.list(partition).isEmpty());
+        check(approved.revision()==request.revision() && artifacts.templates().equals(request.digest()));
         var spec=GenerationSpec.from(splitter,limits,artifacts);
         var route=new GenerationRoute(partition,"G1",1,0,0,GenerationRoute.Gate.OPEN,false,spec);
+        String existing=store.read("route");
+        if (existing==null) check(inventory.inspect().empty());
+        else check(existing.equals(json.writeValueAsString(route)) && store.read("result:bootstrap")!=null);
         var expected=new HashMap<>(approved.conditions());
+        expected.put(ManagedAdmission.PENDING,"");
         expected.put("route","");
         return store.commit(new CatalogStore.Change("bootstrap",spec.fingerprint(),expected,
                 Map.of("route",json.writeValueAsString(route)),spec.fingerprint()));

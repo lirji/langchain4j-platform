@@ -84,6 +84,9 @@ public interface IngestionJobStoreMapper {
     List<java.sql.Timestamp> readOldestPending1();
     /** 保留原readInitialize1操作的条件与影响行数契约。 */
     List<IngestionJobStoreRow> readInitialize1();
+    /** 维护预检只返回指定租户，调用侧多读一条检测截断。 */
+    List<IngestionJobStoreRow> inventory(@Param("tenant") String tenant,@Param("limit") int limit);
+
     /** 状态统计由数据库聚合，避免拉取任务明细。 */
     List<IngestionJobStoreRow> countsByStatus();
     /** 领取全局锁仅保持一个短事务，保证多个副本的额度统计与 CAS 原子。 */

@@ -1,6 +1,7 @@
 package com.lrj.platform.knowledge.generation;
 
 import com.lrj.platform.knowledge.DocumentSplitterFactory;
+import com.lrj.platform.knowledge.ingest.job.*;
 import com.lrj.platform.knowledge.lifecycle.*;
 import com.lrj.platform.security.TenantContext;
 import org.junit.jupiter.api.Test;
@@ -27,17 +28,20 @@ class EvidenceAdminV9Test {
                     .withProperty("app.rag.v9.prefix",prefix).withProperty("app.rag.registry.store","redis")
                     .withProperty("app.rag.runtime.legacy-write-enabled","false");
             var splitter=new DocumentSplitterFactory("recursive","chars",120,2,0,null,"recursive",120,0,1,95,120,0,null);
-            var api=new EvidenceAdminController(redis,env,new InMemoryDocumentRegistry(),splitter,new DocumentParsingProperties());
+            var docs=new InMemoryDocumentRegistry();
+            var api=new EvidenceAdminController(redis,env,docs,splitter,new DocumentParsingProperties(),
+                    new InMemoryIngestionJobStore(),new InMemoryDocumentSourceStore());
             var command=new Command(Operation.SUBMIT,1,null,new Definition(List.of(),List.of()),null);
             var json=new ObjectMapper();
             var submit=json.readValue(json.writeValueAsString(command),Command.class);
             assertEquals(403,api.apply(key,submit).getStatusCode().value());
             TenantContext.set(new TenantContext.Tenant("A","writer",Set.of("ingest","v9.template.submit","v9.template.review")));
             assertEquals(403,api.apply("wrong",submit).getStatusCode().value());
+            assertEquals(403,api.inspect(key,Check.INVENTORY).getStatusCode().value());
             var digest=((Submission)api.apply(key,submit).getBody()).digest();
             var approve=new Command(Operation.REVIEW,1,digest,null,Decision.APPROVE);
             assertEquals(403,api.apply(key,approve).getStatusCode().value());
-            TenantContext.set(new TenantContext.Tenant("A","reviewer",Set.of("ingest","v9.template.review","v9.template.bootstrap")));
+            TenantContext.set(new TenantContext.Tenant("A","reviewer",Set.of("ingest","v9.template.review","v9.template.bootstrap","v9.generation.inventory")));
             assertEquals(403,api.apply(key,submit).getStatusCode().value());
             assertEquals(200,api.apply(key,approve).getStatusCode().value());
             var artifacts=new GenerationSpec.Artifacts(h,h,h,h,digest,h,h,
@@ -45,11 +49,31 @@ class EvidenceAdminV9Test {
             env.setProperty("app.rag.v9.artifacts",json.writeValueAsString(artifacts));
             var bootstrap=new Command(Operation.BOOTSTRAP,1,digest,null,null);
             assertEquals(200,api.apply(key,bootstrap).getStatusCode().value());
+            assertEquals(200,api.apply(key,bootstrap).getStatusCode().value());
+            var report=(LegacyInventory.Report)api.inspect(key,Check.INVENTORY).getBody();
+            assertEquals("G1",report.status().generation());
+            assertFalse(report.empty());
+            assertEquals(403,api.inspect(key,Check.STATUS).getStatusCode().value());
+            var occupied=new InMemoryDocumentRegistry();
+            occupied.put(new DocumentInfo("prior","A","legacy","text/plain",1,1,1,java.time.Instant.now(),null));
+            assertTrue(occupied.retireVersion("A","prior",1));
+            // 独立目录只有墓碑，不能把面向用户的空结果当作首次建代资格。
+            String other=prefix+"occupied:";
+            env.setProperty("app.rag.v9.prefix",other);
+            var blocked=new EvidenceAdminController(redis,env,occupied,splitter,new DocumentParsingProperties(),
+                    new InMemoryIngestionJobStore(),new InMemoryDocumentSourceStore());
+            var otherStore=new CatalogStore.Redis(redis,other,"A");
+            var registry=new TableTemplateRegistry(otherStore,"A",(p,s,a)->a==Action.SUBMIT?"writer":"reviewer",
+                    java.time.Clock.systemUTC());
+            registry.submit("orders",1,submit.definition());
+            registry.review("orders",1,digest,Decision.APPROVE);
+            assertEquals(409,blocked.apply(key,bootstrap).getStatusCode().value());
+            assertNull(otherStore.read("route"));
             var catalog=new ProjectionCatalog(new CatalogStore.Redis(redis,prefix,"A"),"A");
             assertEquals(GenerationSpec.from(splitter,new DocumentParsingProperties(),artifacts),catalog.current().spec());
         } finally {
             TenantContext.clear();
-            redis.delete(prefix+"rag:v9:{QQ}:catalog");
+            redis.delete(List.of(prefix+"rag:v9:{QQ}:catalog",prefix+"occupied:rag:v9:{QQ}:catalog"));
             factory.destroy();
         }
     }

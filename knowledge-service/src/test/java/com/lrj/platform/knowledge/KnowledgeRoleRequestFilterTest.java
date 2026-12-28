@@ -10,6 +10,8 @@ class KnowledgeRoleRequestFilterTest {
     @Test void adminDoesNotServeBusinessTraffic() {
         var admin=new KnowledgeRoleRequestFilter(KnowledgeRuntimeProperties.Role.COMBINED,false,true);
         assertThat(admin.allows(request("POST","/internal/knowledge/evidence/templates"))).isTrue();
+        assertThat(admin.allows(request("POST","/internal/knowledge/generation/inspect"))).isTrue();
+        assertThat(admin.allows(request("GET","/internal/knowledge/generation/inspect"))).isFalse();
         for(String path:java.util.List.of("/rag/ingestions","/rag/query","/internal/knowledge/evidence/query"))
             assertThat(admin.allows(request("POST",path))).isFalse();
     }

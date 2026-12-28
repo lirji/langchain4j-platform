@@ -47,6 +47,11 @@ public interface DocumentRegistry {
         return versions;
     }
 
+    /** 维护预检必须包含墓碑，不能以面向用户的可见列表推断分区为空。 */
+    default List<DocumentInfo> inventory(String tenant,int limit) {
+        throw new UnsupportedOperationException("INDEX_INVENTORY_UNSUPPORTED");
+    }
+
     List<DocumentInfo> list(String tenantId);
 
     /** 仅供无需逐文档判权的分区使用。未启用索引时交由服务走原路径。 */
