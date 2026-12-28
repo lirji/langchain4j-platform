@@ -5,9 +5,10 @@ cd "$(dirname "$0")/.."
 unset V9_MINIO_PORT V9_MINIO_USER V9_MINIO_PASSWORD
 [[ $# == 0 || ( $# == 1 && "$1" == --with-objects ) ]] || exit 2
 objects=""
-container=$(docker run --pull never --rm -d -p 127.0.0.1::6379 redis:7-alpine redis-server --save "" --appendonly no)
+export V9_RECOVERY_PREFIX="v9-restart-$(openssl rand -hex 16):"
+container=$(docker run --pull never -d -p 127.0.0.1::6379 redis:7-alpine redis-server --save "" --appendonly yes --appendfsync always)
 cleanup() {
-    docker stop "$container" >/dev/null &
+    (docker stop "$container" >/dev/null && docker rm -v "$container" >/dev/null) &
     local stopping=$!
     if [[ -n "$objects" ]]; then docker stop "$objects" >/dev/null; fi
     wait "$stopping"
@@ -41,7 +42,7 @@ docker exec "$container" redis-cli ping | grep -q PONG
 mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am \
     '-Dtest=*V9*Test,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest' \
     -Dsurefire.failIfNoSpecifiedTests=false test
-python3 - <<'PY'
+python3 - "$container" <<'PY'
 from pathlib import Path
 from xml.etree import ElementTree
 reports = Path("knowledge-service/target/surefire-reports")
@@ -51,7 +52,34 @@ for case in ("memory", "redis"):
     if found is None or any(found.find(tag) is not None for tag in ("failure","error","skipped")):
         raise SystemExit("目录回归未通过")
 print("PASS 内存和独立 Redis 目录往返")
-import os
+import json, os, subprocess, sys, time
+suite = ElementTree.parse(reports / "TEST-com.lrj.platform.knowledge.generation.TableTemplateRegistryV9Test.xml")
+for case in ("memory", "redis", "lostReplyDoesNotDuplicateOrReplaceApproval"):
+    found = suite.find(f".//testcase[@name='{case}']")
+    if found is None or any(found.find(tag) is not None for tag in ("failure","error","skipped")):
+        raise SystemExit("模板审批回归未通过")
+
+# 只重启本次临时容器。用 Redis 的 JSON 输出比对全部目录字段，避免哈希遍历顺序影响。
+container = sys.argv[1]
+key = os.environ["V9_RECOVERY_PREFIX"] + "rag:v9:{QQ}:catalog"
+def snapshot():
+    raw = subprocess.check_output(["docker", "exec", container, "redis-cli", "--json", "HGETALL", key])
+    return json.loads(raw)
+before = snapshot()
+pin = json.loads(Path("knowledge-service/target/v9-template-pin.json").read_text())["pin"]
+if [json.loads(v) for k,v in before.items() if k.startswith("templates:job:")] != [pin]:
+    raise SystemExit("缺少任务绑定")
+for suffix in ("", ":review", ":revoked"):
+    if json.loads(before["templates:version:orders:1" + suffix])["digest"] != pin["digest"]:
+        raise SystemExit("审批审计记录与任务不一致")
+subprocess.run(["docker", "restart", container], check=True, stdout=subprocess.DEVNULL, timeout=45)
+for _ in range(40):
+    if subprocess.run(["docker","exec",container,"redis-cli","ping"], capture_output=True).stdout.strip() == b"PONG":
+        break
+    time.sleep(.25)
+if before != snapshot():
+    raise SystemExit("重启后模板或任务绑定变化")
+print("PASS Redis AOF 重启后审批、撤销、任务绑定与回执一致")
 if os.getenv("V9_MINIO_PORT"):
     suite = ElementTree.parse(reports / "TEST-com.lrj.platform.knowledge.lifecycle.EvidenceArchiveV9Test.xml")
     case = suite.find(".//testcase[@name='isolatedS3ConditionalCreation']")

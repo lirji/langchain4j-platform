@@ -20,6 +20,12 @@ final class TemplateIngestion implements AutoCloseable {
     private final CatalogStore store;
     private final String partition;
     private final TableTemplateRegistry registry;
+    /** 按当前权限复核文档和任务，返回已批准的服务端导入类型。拒绝时必须失败关闭。 */
+    interface JobAccess {
+        String requireSource(IngestionJob job);
+    }
+
+    private final JobAccess jobAccess;
     private final IngestionJobStore jobs;
     private final DocumentSourceStore sources;
     private final DocumentSplitterFactory splitter;
@@ -28,11 +34,12 @@ final class TemplateIngestion implements AutoCloseable {
     private final GenerationSpec.Artifacts artifacts;
 
     TemplateIngestion(CatalogStore store, String partition, TableTemplateRegistry.Access access,
-                      IngestionJobStore jobs, DocumentSourceStore sources, DocumentSplitterFactory splitter,
+                      JobAccess jobAccess, IngestionJobStore jobs, DocumentSourceStore sources, DocumentSplitterFactory splitter,
                       DocumentParsingProperties limits, GenerationSpec.Artifacts artifacts) {
         this.store = store;
         this.partition = partition;
         this.registry = new TableTemplateRegistry(store, partition, access, Clock.systemUTC());
+        this.jobAccess = Objects.requireNonNull(jobAccess);
         this.jobs = jobs;
         this.sources = sources;
         this.splitter = splitter;
@@ -42,12 +49,13 @@ final class TemplateIngestion implements AutoCloseable {
     }
 
     record Pin(String partition, String job, String input, String source, int revision, String digest,
-               String generation, long epoch, String profile) {}
+               String generation, long epoch, long readFence, String profile) {}
 
     /** 在一个目录脚本内核实代次和审批。重放不能把同一个任务迁到另一代。 */
-    Pin bind(String jobId, String source) {
-        var approved = registry.resolve(source, artifacts.templates());
+    Pin bind(String jobId) {
         var job = job(jobId);
+        String source = authorizedSource(job);
+        var approved = registry.resolve(source, artifacts.templates());
         var route = new ProjectionCatalog(store, partition).current();
         var pin = pin(job, source, approved.revision(), route);
         String key = field(jobId);
@@ -67,29 +75,40 @@ final class TemplateIngestion implements AutoCloseable {
     /** 只从权威任务和原件仓重开数据。调用方的工作预算负责租约与取消检查。 */
     EvidencePlan prepare(Pin pin, IngestionModelWork work) throws IOException {
         work.checkpoint();
-        var job = verify(pin);
+        var job = verify(pin).job();
         var hash = sha256();
         ChunkingPreview.Preview input;
         try (var stream = new DigestInputStream(sources.open(partition, job.source()), hash)) {
             input = parser.inspect(stream, job.displayName());
         }
         check(job.source().contentHash().equals("sha256:" + HexFormat.of().formatHex(hash.digest())));
-        var approved = registry.resolve(pin.source, pin.digest);
+        // 子进程运行期间可能撤权或停读，在进入可能调用模型的切片阶段前重新校验。
+        work.checkpoint();
+        var approved = verify(pin).approved();
         var plan = splitter.planTables(input, approved.policy(), GenerationSpec.from(splitter, limits, artifacts), work);
         work.checkpoint();
         verify(pin);
         return plan;
     }
 
-    private IngestionJob verify(Pin pin) {
+    private record Verified(IngestionJob job, TableTemplateRegistry.Approved approved) {}
+
+    private Verified verify(Pin pin) {
         check(partition.equals(pin.partition) && artifacts.templates().equals(pin.digest));
-        var approved = registry.resolve(pin.source, pin.digest);
         var job = job(pin.job);
+        check(pin.source.equals(authorizedSource(job)));
+        var approved = registry.resolve(pin.source, pin.digest);
         var route = new ProjectionCatalog(store, partition).current();
         check(route.gate() == GenerationRoute.Gate.OPEN || route.gate() == GenerationRoute.Gate.DRAINING && !route.blocked());
         check(pin.equals(pin(job, pin.source, approved.revision(), route))
                 && JSON.writeValueAsString(pin).equals(store.read(field(pin.job))));
-        return job;
+        return new Verified(job, approved);
+    }
+
+    private String authorizedSource(IngestionJob job) {
+        String source = jobAccess.requireSource(job);
+        if (source == null || source.isBlank()) throw new SecurityException("TABLE_ACCESS_DENIED");
+        return source;
     }
 
     private IngestionJob job(String id) {
@@ -107,7 +126,7 @@ final class TemplateIngestion implements AutoCloseable {
         String input = GenerationSpec.hash(List.of(job.documentId(), Long.toString(job.documentVersion()),
                 job.userId(), job.idempotencyKey(), job.displayName(), JSON.writeValueAsString(job.source())));
         return new Pin(partition, job.jobId(), input, source, revision, artifacts.templates(),
-                route.generation(), route.epoch(), spec.fingerprint());
+                route.generation(), route.epoch(), route.readFence(), spec.fingerprint());
     }
 
     private static String field(String id) { return "templates:job:" + GenerationSpec.hash(List.of(id)); }
