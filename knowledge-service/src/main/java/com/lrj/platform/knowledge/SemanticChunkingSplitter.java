@@ -139,6 +139,49 @@ public class SemanticChunkingSplitter implements DocumentSplitter {
         return actual(emit(groups, baseMeta),"semantic");
     }
 
+    /** v9 以账本句界计算相似度，只传递断点。渲染使用原文，不拼回规范化句子。 */
+    List<SourceSlice> located(String text, List<Integer> ends) {
+        var sentences = new ArrayList<String>();
+        var cuts = new ArrayList<Integer>();
+        int start = 0;
+        for (int end : ends) {
+            String sentence = text.substring(start,end).strip();
+            if (!sentence.isEmpty()) {
+                sentences.add(sentence);
+                cuts.add(end);
+            }
+            start = end;
+        }
+        if (sentences.size() < 2) return List.of(new SourceSlice(0,text.length()));
+        double[] distances;
+        try {
+            distances = adjacentDistances(sentences,java.util.Objects.requireNonNull(work));
+        } catch (com.lrj.platform.knowledge.ingest.job.IngestionResourceException
+                 | com.lrj.platform.knowledge.ingest.job.IngestionJobConflictException stopped) {
+            throw stopped;
+        } catch (RuntimeException unavailable) {
+            log.warn("Semantic windows unavailable, preserving source offsets with recursive splitting");
+            return List.of();
+        }
+        double threshold = interpolatePercentile ? linearPercentile(distances,breakpointPercentile)
+                : percentile(distances,breakpointPercentile);
+        var groups = new ArrayList<SourceSlice>();
+        start = 0;
+        for (int i = 0; i < cuts.size(); i++) {
+            if (i < distances.length && distances[i] <= threshold) continue;
+            int end = i == cuts.size()-1 ? text.length() : cuts.get(i);
+            if (minSize > 0 && !groups.isEmpty() && sizeOf(text.substring(start,end)) < minSize)
+                start = groups.removeLast().from();
+            groups.add(new SourceSlice(start,end));
+            start = end;
+        }
+        if (groups.size() > 1 && minSize > 0 && sizeOf(text.substring(0,groups.getFirst().to())) < minSize) {
+            groups.removeFirst();
+            groups.set(0,new SourceSlice(0,groups.getFirst().to()));
+        }
+        return groups;
+    }
+
     /** 把分好的语义块落成 segment：超长块 fallback 再切，metadata 注入连续 index。 */
     private List<TextSegment> emit(List<String> groups, Metadata baseMeta) {
         List<TextSegment> out = new ArrayList<>();

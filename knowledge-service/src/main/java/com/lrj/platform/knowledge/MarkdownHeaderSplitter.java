@@ -79,7 +79,7 @@ public class MarkdownHeaderSplitter implements DocumentSplitter {
         }
         List<Section> sections = new ArrayList<>();
         int preludeEnd = headings.isEmpty() ? text.length() : headingStart(headings.getFirst());
-        addSection(sections, text.substring(0, preludeEnd), null, 0, List.of());
+        addSection(sections, text.substring(0, preludeEnd), 0, null, 0, List.of());
         Deque<HeadingEntry> hierarchy = new ArrayDeque<>();
         for (int i = 0; i < headings.size(); i++) {
             Heading heading = headings.get(i);
@@ -89,10 +89,17 @@ public class MarkdownHeaderSplitter implements DocumentSplitter {
             }
             hierarchy.addLast(new HeadingEntry(heading.getLevel(), title));
             int end = i + 1 < headings.size() ? headingStart(headings.get(i + 1)) : text.length();
-            addSection(sections, text.substring(headingStart(heading), end), title, heading.getLevel(),
+            addSection(sections, text.substring(headingStart(heading), end), headingStart(heading), title, heading.getLevel(),
                     hierarchy.stream().map(HeadingEntry::title).toList());
         }
         return sections;
+    }
+
+    /** v9 合并小节保留实际空行和 CRLF。切点来自解析器，不在重复标题中查找。 */
+    List<SourceSlice> located(String text) {
+        var parts = sections(text);
+        if (minSizePerSection > 0) parts = mergeTiny(parts);
+        return parts.stream().map(s -> new SourceSlice(s.from(),s.to())).toList();
     }
 
     private static int headingStart(Heading heading) {
@@ -112,7 +119,7 @@ public class MarkdownHeaderSplitter implements DocumentSplitter {
         return title.toString().strip();
     }
 
-    private static void addSection(List<Section> sections, String text, String title, int level, List<String> path) {
+    private static void addSection(List<Section> sections, String text, int base, String title, int level, List<String> path) {
         if (text.isBlank()) return;
         // 只移除边缘空行，保留代码首行缩进和 Markdown 行末双空格等有语义的空白。
         int first = 0;
@@ -123,7 +130,7 @@ public class MarkdownHeaderSplitter implements DocumentSplitter {
         while (Character.isWhitespace(text.charAt(last))) last--;
         int end = last + 1;
         while (end < text.length() && text.charAt(end) != '\n' && text.charAt(end) != '\r') end++;
-        sections.add(new Section(text.substring(start, end), title, level, path));
+        sections.add(new Section(text.substring(start, end), title, level, path, base + start, base + end));
     }
 
     /** 合并不会越过父标题或层级；标题路径先独立解析，避免合并吞掉中间标题后污染后续路径。 */
@@ -157,14 +164,14 @@ public class MarkdownHeaderSplitter implements DocumentSplitter {
 
     private record HeadingEntry(int level, String title) { }
 
-    private record Section(String text, String title, int level, List<String> path) {
+    private record Section(String text, String title, int level, List<String> path, int from, int to) {
         boolean sameParent(Section other) {
             return level > 0 && level == other.level
                     && path.subList(0, path.size() - 1).equals(other.path.subList(0, other.path.size() - 1));
         }
 
         Section append(Section other) {
-            return new Section(text + "\n\n" + other.text, title, level, path);
+            return new Section(text + "\n\n" + other.text, title, level, path, from, other.to);
         }
     }
 }

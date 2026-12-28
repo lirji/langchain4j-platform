@@ -100,6 +100,23 @@ public class DocumentSplitterFactory {
         this.embeddingModel = embeddingModel;
     }
 
+    /** v9 离线规划入口，复用实际配置、分词器以及调用方的整文工作预算。 */
+    public EvidencePlan plan(com.lrj.platform.knowledge.lifecycle.ChunkingPreview.Preview input,
+                             java.util.Map<Integer,java.util.List<Integer>> confirmedTables,
+                             com.lrj.platform.knowledge.ingest.job.IngestionModelWork work) {
+        work.checkpoint();
+        TokenCountEstimator estimator = "tokens".equals(unit) ? new OpenAiTokenCountEstimator(tokenizerModel) : null;
+        var splitter = strategySplitter(work,estimator);
+        var heading = splitter instanceof MarkdownHeaderSplitter markdown ? markdown :
+                splitter instanceof ParentChildSplitter && "markdown-header".equals(parentStrategy)
+                        ? new MarkdownHeaderSplitter(parentSize,null,estimator,minSectionSize) : null;
+        var semantic = splitter instanceof SemanticChunkingSplitter candidate ? candidate : null;
+        String actual = java.util.Set.of("recursive","markdown-header","parent-child","semantic").contains(strategy)
+                ? strategy : "recursive-fallback";
+        return new EvidencePlanner(input,work,estimator,actual,semantic == null ? maxSize : semanticMaxSize,
+                overlap,maxChunks,parentSize,parentOverlap,heading,semantic).plan(confirmedTables);
+    }
+
     public DocumentSplitter create() {
         // 返回可复用 splitter，但每次独立文档调用新建额度；结构块内部通过显式 work 共享。
         return document -> create(new com.lrj.platform.knowledge.ingest.job.IngestionModelWork(resources,()->{})).split(document);

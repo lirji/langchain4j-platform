@@ -22,6 +22,11 @@ public final class ChunkingPreview implements AutoCloseable {
     /** 先校验跨进程账本，再生成完整原文组。表格由单独入口显式指定可信表头。 */
     public Preview inspect(InputStream source, String filename) {
         var ledger = parser.parseLedger(source,filename);
+        return fromLedger(ledger,limits.getMaxResultBytes());
+    }
+
+    /** 仅使用已复核的解析账本建立必需集合。 */
+    static Preview fromLedger(SourceLedger ledger,int byteLimit) {
         var groups = new ArrayList<Group>();
         var current = new ArrayList<Range>();
         int previous = -1;
@@ -45,7 +50,7 @@ public final class ChunkingPreview implements AutoCloseable {
             }
         }
         if (!current.isEmpty()) groups.add(new Group(current));
-        return new Preview(ledger,groups,limits.getMaxResultBytes());
+        return new Preview(ledger,groups,byteLimit);
     }
 
     private static boolean adjacent(SourceLedger ledger,int previous,int next) {
@@ -54,13 +59,20 @@ public final class ChunkingPreview implements AutoCloseable {
         int b = ledger.units().get(next).block();
         if (a+1 != b) return false;
         var blocks = ledger.document().blocks();
-        return TEXT.equals(blocks.get(a).kind()) && TEXT.equals(blocks.get(b).kind())
-                && blocks.get(a).headings().equals(blocks.get(b).headings());
+        var left = blocks.get(a);
+        var right = blocks.get(b);
+        if (!left.headings().equals(right.headings())) return false;
+        if (PAGE.equals(left.kind()) && PAGE.equals(right.kind())) {
+            Integer page = left.location().page();
+            return page != null && Integer.valueOf(page+1).equals(right.location().page());
+        }
+        return TEXT.equals(left.kind()) && TEXT.equals(right.kind())
+                && (right.headings().isEmpty() || !right.text().strip().equals(right.headings().getLast().strip()));
     }
 
-    private static boolean limitation(String raw) {
+    public static boolean limitation(String raw) {
         String text = raw.strip().toLowerCase(Locale.ROOT);
-        return text.startsWith("但") || text.startsWith("仅当") || text.startsWith("除非")
+        return text.startsWith("以下情形除外") || text.startsWith("但") || text.startsWith("仅当") || text.startsWith("除非")
                 || text.startsWith("except ") || text.endsWith("除外。") || text.endsWith("除外");
     }
 

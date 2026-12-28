@@ -18,6 +18,47 @@ public record GenerationSpec(Map<String,String> splitting, String parserDigest, 
         for (String digest : List.of(parserDigest, rulesDigest, sinksDigest)) checkDigest(digest);
     }
 
+    /** 工件摘要由受信部署清单提供，拒绝把可变别名、路径或密钥当作版本。 */
+    public record Artifacts(String parser,String ocrEngine,String languages,String rules,String templates,
+                            String enrichment,String sinks,Space space) {
+        public Artifacts {
+            for (String digest : List.of(parser,ocrEngine,languages,rules,templates,enrichment,sinks))
+                checkDigest(digest);
+            java.util.Objects.requireNonNull(space);
+        }
+    }
+
+    /** 从实际切片及解析配置生成受控规格。客户端地址、临时目录和动态并发不参与。 */
+    public static GenerationSpec from(com.lrj.platform.knowledge.DocumentSplitterFactory factory,
+                                      com.lrj.platform.knowledge.lifecycle.DocumentParsingProperties parser,
+                                      Artifacts artifacts) {
+        var ocr = parser.getOcr();
+        var configuration = new TreeMap<>(factory.processingConfiguration());
+        configuration.put("visibility","visible-only-v1");
+        configuration.put("evidence","source-v2/evidence-1");
+        configuration.put("table.templates",artifacts.templates);
+        configuration.put("enrichment",artifacts.enrichment);
+        configuration.put("parse.pages",String.valueOf(parser.getMaxPages()));
+        configuration.put("parse.chars",String.valueOf(parser.getMaxTextChars()));
+        configuration.put("parse.units",String.valueOf(parser.getMaxStructureUnits()));
+        configuration.put("parse.bytes",String.valueOf(parser.getMaxResultBytes()));
+        configuration.put("ocr.enabled",String.valueOf(ocr.isEnabled()));
+        if (ocr.isEnabled()) {
+            configuration.put("ocr.engine",artifacts.ocrEngine);
+            configuration.put("ocr.data",artifacts.languages);
+            configuration.put("ocr.languages",ocr.getLanguages());
+            configuration.put("ocr.dpi",String.valueOf(ocr.getDpi()));
+            configuration.put("ocr.pages",String.valueOf(ocr.getMaxPages()));
+            configuration.put("ocr.native",String.valueOf(ocr.getMinNativeChars()));
+            configuration.put("ocr.coverage",String.valueOf(ocr.getImageCoverage()));
+            configuration.put("ocr.confidence",String.valueOf(ocr.getMinConfidence()));
+            configuration.put("ocr.pagePixels",String.valueOf(ocr.getMaxPagePixels()));
+            configuration.put("ocr.totalPixels",String.valueOf(ocr.getMaxTotalPixels()));
+            configuration.put("ocr.maxBytes",String.valueOf(ocr.getMaxOutputBytes()));
+        }
+        return new GenerationSpec(configuration,artifacts.parser,artifacts.rules,artifacts.sinks,artifacts.space);
+    }
+
     /** 查询指令和文档指令都改变向量空间，维度相同不能推断兼容。 */
     public record Space(String provider, String modelDigest, String tokenizerDigest, String preprocessingDigest,
                         String queryInstruction, String documentInstruction, int dimension,
