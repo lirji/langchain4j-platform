@@ -204,10 +204,10 @@ class ManagedStoresV9Test {
             var active=catalog.current();
             var doc=new ProjectionCatalog.Document("managed",1,projection.revision(),active.sequence(),false);
             var candidate=new GenerationRoute("A","G2",2,0,active.sequence(),GenerationRoute.Gate.OPEN,false,route.spec());
-            String replica=GenerationSpec.hash(List.of("replica",candidate.generation(),projection.artifact()));
-            var next=new ProjectionCatalog.Projection("A","G2",candidate.spec().fingerprint(),"managed",1,
-                    doc.revision(),replica,3,3);
-            var archive=EvidenceArchive.write(next.identity(),plan,S3EvidenceObjects.writer(s3,bucket),()->{});
+            var build = new GenerationBuildService(store,"A","G2",route.spec());
+            build.create("roundtrip");
+            var projector = new SourceProjector(jobs,objects,docs,authz,registry,"policy",artifacts,
+                    splitter,limits,new IngestionResourceProperties(),model,routed,S3EvidenceObjects.writer(s3,bucket));
             var targetVectors=manager.buildStore(second);
             var targetProps=new EsRagProperties();
             targetProps.setEnabled(true);
@@ -216,25 +216,21 @@ class ManagedStoresV9Test {
             targetProps.setUris(props.getUris());
             try (var targetEs=new ElasticsearchEsGateway(targetProps)) {
                 targetEs.ensureIndex();
-                var segments=frozenCopy.segments().stream().map(segment->{
-                    var meta=segment.metadata().copy();
-                    meta.remove("v9_root");
-                    meta.remove("v9_size");
-                    meta.put("v9_artifact",replica);
-                    return dev.langchain4j.data.segment.TextSegment.from(segment.text(),meta);
-                }).toList();
-                assertEquals(1,segments.size());
-                var ids=List.of(UUID.nameUUIDFromBytes("A/managed/v1/0".getBytes(StandardCharsets.UTF_8)).toString());
-                targetVectors.addAll(ids,frozenCopy.embeddings(),segments);
                 // 超长 keyword 值只拒绝第二项，真实部分成功不能变成可见投影。
-                var valid=new EsSegmentDocument("A","managed","policy.txt",null,"0","1",text,1,Map.of("v9_artifact",replica));
-                var invalid=new EsSegmentDocument("A","invalid","x".repeat(40000),null,"0","1",text,1,Map.of("v9_artifact",replica));
+                var valid=new EsSegmentDocument("A","managed","policy.txt",null,"0","1",text,1,Map.of("v9_artifact","partial"));
+                var invalid=new EsSegmentDocument("A","invalid","x".repeat(40000),null,"0","1",text,1,Map.of("v9_artifact","partial"));
                 assertThrows(IllegalStateException.class,()->targetEs.bulkUpsert(List.of(valid,invalid)));
                 assertEquals(0,catalog.builds("G2"));
                 assertEquals(projection,catalog.visible(route.view(),"managed"));
                 assertEquals(1,targetEs.search("A",null,"退货",5).size());
-                targetVectors.addAll(ids,frozenCopy.embeddings(),segments);
-                new ElasticsearchSegmentIndexer(targetEs,targetProps).index(segments);
+                var resumed = new GenerationBuildService(new CatalogStore.Redis(redis,prefix,"A"),"A","G2",route.spec());
+                var progress = new ProjectionWorker(resumed,projector).page("worker",60000,1);
+                assertEquals(GenerationBuildService.Phase.REPLAY,progress.phase());
+                assertTrue(progress.idle());
+                assertEquals(active.sequence(),progress.applied());
+                String replica = catalog.checked(candidate,doc).artifact();
+                assertNotEquals(projection.artifact(),replica);
+                assertEquals(active,catalog.current());
                 var targetSearch=new KnowledgeQueryService(targetVectors,model,new KeywordSearchService(
                         new DocumentMirror(),new SimpleKeywordTokenizer()),5,0,false,5);
                 targetSearch.setKnowledgeAuthz(authz);
@@ -243,7 +239,7 @@ class ManagedStoresV9Test {
                         S3EvidenceObjects.reader(s3,bucket),prefix,h);
                 assertEquals(replica,targetEs.search("A",null,"退货",5).getFirst().sourceMetadata().get("v9_artifact"));
                 assertEquals(replica,targetSearch.query(text,5,0d,null,null).hits().getFirst().sourceMetadata().get("v9_artifact"));
-                catalog.register(active,candidate,doc,next.bind(archive),"copy",h);
+                assertEquals(1,catalog.builds("G2"));
                 TenantContext.set(new TenantContext.Tenant("A","reader",Set.of("chat")));
                 assertEquals(422,targetController.query(h,input).getStatusCode().value());
                 switchGeneration(store,catalog,doc,"G2",replica,authz,h);

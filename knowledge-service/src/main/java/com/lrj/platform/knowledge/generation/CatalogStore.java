@@ -13,6 +13,9 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 /** 单分区有界条件提交。服务层构造命令，调用者无法指定物理键或执行脚本。 */
 interface CatalogStore {
     String read(String field);
+
+    /** 领取、接管及到期判定均以目录所在节点时钟为准。 */
+    default long nowMillis() { return System.currentTimeMillis(); }
     String commit(Change change);
 
     /** 保持字段顺序与缺失占位，批内文档和投影取同一时刻的快照。 */
@@ -98,6 +101,13 @@ interface CatalogStore {
 
     /** 脚本仅比较字节，长整型纪元和序号不经过 Lua 浮点数转换。 */
     final class Redis implements CatalogStore {
+        private static final DefaultRedisScript<Long> NOW = new DefaultRedisScript<>("""
+                local t=redis.call('TIME')
+                return tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000)
+                """,Long.class);
+
+        public long nowMillis() { return Objects.requireNonNull(redis.execute(NOW,List.of(key))); }
+
         private static final DefaultRedisScript<String> APPLY = new DefaultRedisScript<>("""
                 local prior = redis.call('HGET',KEYS[1],ARGV[1])
                 if prior then return prior end

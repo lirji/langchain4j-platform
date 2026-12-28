@@ -47,6 +47,7 @@ public final class GenerationStores implements AutoCloseable {
     /** 客户端绑定物理代次，供同一视图的所有并行召回或写批次复用。 */
     public record Target(EmbeddingStore<TextSegment> vectors,RetrievalSource keyword,SegmentIndexer indexer) {}
     private record Slot(Binding binding,Target target,ElasticsearchEsGateway gateway) {}
+    private final boolean strictIndex;
     private final String partition;
     private final ProjectionCatalog catalog;
     private final Map<String,Slot> slots=new HashMap<>();
@@ -74,6 +75,7 @@ public final class GenerationStores implements AutoCloseable {
     GenerationStores(CatalogStore store,String partition,CollectionManager collections,EsRagProperties properties,
                      KnowledgeAuthz authz,double weight,Binding... bindings) {
         this.partition=partition;
+        strictIndex=properties.isIndexActive() && properties.isFailFast();
         catalog=new ProjectionCatalog(store,partition);
         if (authz.mode()!=AuthzMode.ENFORCE || !properties.isEnabled() || bindings.length==0 || bindings.length>8)
             throw invalid();
@@ -130,6 +132,12 @@ public final class GenerationStores implements AutoCloseable {
         if (slot==null || !partition.equals(view.partition()) || !view.profile().equals(slot.binding.profile())
                 || !view.embeddingSpace().equals(slot.binding.space()) || dimension!=slot.binding.dimension()) throw invalid();
         return slot.target;
+    }
+
+    /** 候选必须写入独立物理目标，全文写入失败不得降级为成功。 */
+    Target buildTarget(GenerationRoute.ReadView view,int dimension) {
+        if (!strictIndex || catalog.current().generation().equals(view.generation())) throw invalid();
+        return resolve(view,dimension);
     }
 
     /** 查询只接纳目录中同版本同制品的私有命中。 */

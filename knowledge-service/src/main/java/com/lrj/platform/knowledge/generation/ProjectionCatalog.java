@@ -87,9 +87,10 @@ final class ProjectionCatalog {
         String count = "builds:" + proof.next.generation();
         String key = "seal:" + proof.next.generation();
         String prior = store.read(key);
-        return store.commit(new CatalogStore.Change(op,fingerprint,
-                Map.of("route",json(proof.frozen),count,proof.builds == 0 ? "" : Long.toString(proof.builds),
-                        key,prior == null ? "" : "consumed"),Map.of(key,json(proof)),json(proof.next)));
+        var guards = new HashMap<>(Map.of("route",json(proof.frozen),count,
+                proof.builds == 0 ? "" : Long.toString(proof.builds),key,prior == null ? "" : "consumed"));
+        GenerationBuildService.guardSeal(store, proof, guards);
+        return store.commit(new CatalogStore.Change(op,fingerprint,guards,Map.of(key,json(proof)),json(proof.next)));
     }
 
     /** 冻结中出现新墓碑时，显式作废旧验收凭据。 */
@@ -192,7 +193,8 @@ final class ProjectionCatalog {
         String seal = "seal:" + target.generation();
         return store.commit(new CatalogStore.Change(op,fingerprint,Map.of("route",json(active),
                 "doc:"+doc.id,json(doc),key,prior == null ? "" : prior,
-                counter,count == 0 ? "" : Long.toString(count),seal,store.read(seal) == null ? "" : "consumed"),
+                counter,count == 0 ? "" : Long.toString(count),seal,store.read(seal) == null ? "" : "consumed",
+                GenerationBuildService.field(target.generation()),""),
                 Map.of(key,json(ready),counter,Long.toString(Math.incrementExact(count))),json(doc)));
     }
 
@@ -274,7 +276,7 @@ final class ProjectionCatalog {
     private void check(GenerationRoute route) {
         if (route == null || !partition.equals(route.partition())) throw new IllegalStateException("INDEX_VIEW_UNAVAILABLE");
     }
-    private static String projection(String generation,String id) {
+    static String projection(String generation,String id) {
         return "projection:" + generation.length() + ":" + generation + ":" + id;
     }
     private static String json(Object value) { return JSON.writeValueAsString(value); }
