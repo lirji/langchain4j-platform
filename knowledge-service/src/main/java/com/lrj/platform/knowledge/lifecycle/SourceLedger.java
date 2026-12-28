@@ -74,7 +74,7 @@ public record SourceLedger(int schema, ParsedDocument document, List<Unit> units
             previousGrid=grid.block();
             var page=doc.blocks().get(grid.block());
             if (++count>32 || !PAGE.equals(page.kind()) || !Integer.valueOf(0).equals(page.location().rotation())
-                    || (budget-=grid.x().size()+grid.y().size())<0) throw invalid();
+                    || (budget-=grid.x().size()+grid.y().size()+grid.spans().size())<0) throw invalid();
         }
         var occupied = new java.util.HashSet<Unit>();
         for (var span : merges) {

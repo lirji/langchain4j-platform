@@ -10,6 +10,10 @@ import com.lrj.platform.knowledge.lifecycle.BusinessKeyPlan;
 
 /** 单份文档的不可变证据计划。位置由切分时的区间计算，禁止用显示文本或排名寻找来源。 */
 public final class EvidencePlan {
+    /** 原件页内物理网格号及行列号均从 1 开始，合并单元格引用左上角锚点。 */
+    public record CellAddress(int table,int row,int column) {}
+    private final Map<Range,CellAddress> pdfCells;
+    public Map<Range,CellAddress> pdfCells() { return pdfCells; }
     private final SourceLedger ledger;
     private final Map<Integer,BusinessKeyPlan> tableKeys;
 
@@ -21,7 +25,8 @@ public final class EvidencePlan {
 
     /** 限定由同包规划器构造，外部输入不能直接拼装可归档证据。 */
     EvidencePlan(SourceLedger ledger,List<Chunk> chunks,List<Group> groups,List<Parent> parents,
-                 Map<Integer,BusinessKeyPlan> tableKeys) {
+                 Map<Integer,BusinessKeyPlan> tableKeys,Map<Range,CellAddress> pdfCells) {
+        this.pdfCells=Map.copyOf(pdfCells);
         this.tableKeys = Map.copyOf(tableKeys);
         this.ledger = ledger;
         this.chunks = List.copyOf(chunks);

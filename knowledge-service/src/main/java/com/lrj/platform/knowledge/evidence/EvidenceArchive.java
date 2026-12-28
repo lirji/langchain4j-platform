@@ -157,9 +157,18 @@ public final class EvidenceArchive {
                 return new Group(id,List.of());
             chars += r.to()-r.from();
             if (chars>8192) return new Group(id,List.of());
-            entries.add(new Entry(r.unit(),r.from(),r.to(),index.locate(block.location(),r),
-                    unit.row()<0 ? null : block.rows().get(unit.row()).number(),
-                    unit.column()<0 ? null : unit.column()+1,original.substring(r.from(),r.to())));
+            var location=index.locate(block.location(),r);
+            Integer row=unit.row()<0 ? null : block.rows().get(unit.row()).number();
+            Integer column=unit.column()<0 ? null : unit.column()+1;
+            var cell=plan.pdfCells().get(r);
+            if (cell!=null) {
+                row=cell.row();
+                column=cell.column();
+                location=new Location(location.page(),location.rotation(),location.sheet(),location.paragraph(),cell.table(),
+                        row,row,location.lineStart(),location.lineEnd(),location.extractionMethod(),
+                        location.nativeChars(),location.ocrChars(),location.ocrConfidence());
+            }
+            entries.add(new Entry(r.unit(),r.from(),r.to(),location,row,column,original.substring(r.from(),r.to())));
         }
         return new Group(id,entries);
     }

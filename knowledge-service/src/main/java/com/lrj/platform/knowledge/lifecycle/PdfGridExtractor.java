@@ -61,24 +61,62 @@ final class PdfGridExtractor extends PDFGraphicsStreamEngine {
             if (x.size()<2 || y.size()<2) continue;
             if (x.size()==2 && y.size()==2) continue;
             if (x.size()<3 || y.size()<2 || x.size()>257 || (long)(x.size()-1)*(y.size()-1)>8192
-                    || grids.size()>=32 || !complete(x,y) || !complete(y,x)) return new Result(List.of(),true);
-            grids.add(new PdfGrid(block,List.copyOf(x.keySet()),List.copyOf(y.keySet())));
+                    || grids.size()>=32) return new Result(List.of(),true);
+            var spans=rectangles(x,y);
+            if (spans==null) return new Result(List.of(),true);
+            grids.add(new PdfGrid(block,List.copyOf(x.keySet()),List.copyOf(y.keySet()),spans));
         }
         grids.sort(Comparator.comparingDouble((PdfGrid g)->g.y().getFirst()).thenComparingDouble(g->g.x().getFirst()));
         return new Result(List.copyOf(grids),false);
     }
 
-    private boolean complete(TreeMap<Double,List<Segment>> lines,TreeMap<Double,List<Segment>> cross) {
+    /** 缺失的内部边只允许形成完整矩形。外边不闭合、半边或 L 形结构均交回原页。 */
+    private List<PdfGrid.Span> rectangles(TreeMap<Double,List<Segment>> x,TreeMap<Double,List<Segment>> y) {
+        var vertical=walls(x,List.copyOf(y.keySet()));
+        var horizontal=walls(y,List.copyOf(x.keySet()));
+        if (vertical==null || horizontal==null) return null;
+        int width=x.size()-1, height=y.size()-1;
+        var used=new boolean[height][width];
+        var result=new ArrayList<PdfGrid.Span>();
+        for (int row=0;row<height;row++) for (int col=0;col<width;col++) {
+            if (used[row][col]) continue;
+            int bottom=row+1, right=col+1;
+            while (bottom<height && !horizontal[bottom][col]) bottom++;
+            while (right<width && !vertical[right][row]) right++;
+            for (int r=row;r<bottom;r++) for (int c=col;c<right;c++) {
+                if (used[r][c] || vertical[c][r]!=(c==col) || vertical[c+1][r]!=(c+1==right)
+                        || horizontal[r][c]!=(r==row) || horizontal[r+1][c]!=(r+1==bottom)) return null;
+                used[r][c]=true;
+            }
+            if (bottom>row+1 || right>col+1) result.add(new PdfGrid.Span(row,col,bottom,right));
+        }
+        return result;
+    }
+
+    /** 合并重复描边后逐段检查，局部缺口不能当成完整缺边。 */
+    private boolean[][] walls(TreeMap<Double,List<Segment>> lines,List<Double> cross) {
+        var walls=new boolean[lines.size()][cross.size()-1];
+        int axis=0;
         for (var parts:lines.values()) {
             parts.sort(Comparator.comparingDouble(Segment::lo));
-            double cursor=cross.firstKey();
-            for (var part:parts) {
-                if (part.lo>cursor+EPS || part.lo<cross.firstKey()-EPS || part.hi>cross.lastKey()+EPS) return false;
-                cursor=Math.max(cursor,part.hi);
+            for (int c=0;c<cross.size()-1;c++) {
+                double start=cross.get(c), end=cross.get(c+1), cursor=start;
+                if (end-start<=2*EPS) return null;
+                for (var part:parts) {
+                    if (part.hi<=start+EPS || part.lo>=end-EPS) continue;
+                    if (part.lo>cursor+EPS) return null;
+                    cursor=Math.max(cursor,part.hi);
+                    if (cursor>=end-EPS) break;
+                }
+                if (cursor>start && cursor<end-EPS) return null;
+                walls[axis][c]=cursor>=end-EPS;
+                if (!walls[axis][c] && (axis==0 || axis==lines.size()-1)) return null;
             }
-            if (cursor<cross.lastKey()-EPS) return false;
+            if (parts.getFirst().lo<cross.getFirst()-EPS || parts.stream().anyMatch(p->p.hi>cross.getLast()+EPS))
+                return null;
+            axis++;
         }
-        return true;
+        return walls;
     }
 
     private void edge(Point2D a,Point2D b) {

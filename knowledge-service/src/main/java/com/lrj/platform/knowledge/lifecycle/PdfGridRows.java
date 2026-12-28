@@ -10,6 +10,14 @@ final class PdfGridRows {
 
     static Scan scan(String text,int page,List<Box> words,List<PdfGrid> grids,
                      TablePolicy.PdfSeries series,Region origin) {
+        // 嵌套或相交的表格即使没有共享词框，也不能独立推断各自的行列。
+        for (int i=0;i<grids.size();i++) for (int j=0;j<i;j++) {
+            var a=grids.get(i);
+            var b=grids.get(j);
+            if (Math.max(a.x().getFirst(),b.x().getFirst())<Math.min(a.x().getLast(),b.x().getLast())
+                    && Math.max(a.y().getFirst(),b.y().getFirst())<Math.min(a.y().getLast(),b.y().getLast()))
+                return new Scan(List.of(),false);
+        }
         var regions = new ArrayList<Region>();
         var assigned = new HashSet<Box>();
         for (var grid:grids) {
@@ -25,13 +33,21 @@ final class PdfGridRows {
         var x=grid.x();
         var y=grid.y();
         int width=x.size()-1, height=y.size()-1;
-        if (width*height>words.size()) return null;
         boolean head=true,tail=true;
         boolean inherited=series!=null && grid.block()!=series.firstBlock();
-        if (!inherited && height<3) return null;
         if (inherited && (origin==null || !series.equals(origin.series()) || width!=origin.header().size())) return null;
+        // 表头层数只能由明确跨行的行号格给出，不能把首条报价提升为第二层表头。
+        int depth=inherited ? 0 : 1;
+        var anchors=grid.anchors();
+        for (var span:grid.spans()) if (span.row()==0 && span.column()==0 && !inherited) depth=span.endRow();
+        if (depth>4 || !inherited && height-depth<2) return null;
+        for (var span:grid.spans()) {
+            if (span.row()<depth) {
+                if (span.endRow()>depth || span.column()==0 && span.endColumn()>1) return null;
+            } else if (span.column()==0 || span.endColumn()!=span.column()+1) return null;
+        }
         Box caption=null;
-        var cells=new Box[height][width];
+        var cells=new HashMap<Integer,List<Box>>();
         for (var word:words) {
             if (series!=null && word.bottom()<=y.getFirst()) {
                 if (word.left()<x.getFirst() || word.right()>x.getLast() || y.getFirst()-word.bottom()>.06) return null;
@@ -42,14 +58,23 @@ final class PdfGridRows {
             if (word.right()<=x.getFirst() || word.left()>=x.getLast()) continue;
             if (word.bottom()<=y.getFirst()) { head=false; continue; }
             if (word.top()>=y.getLast()) { tail=false; continue; }
-            int col=slot(x,word.left(),word.right()), row=slot(y,word.top(),word.bottom());
-            if (col<0 || row<0 || !assigned.add(word)) return null;
-            var previous=cells[row][col];
-            if (previous==null) cells[row][col]=word;
+            int col=grid.column(word.left()), row=grid.row(word.top());
+            int endCol=grid.column(Math.nextDown(word.right())), endRow=grid.row(Math.nextDown(word.bottom()));
+            if (col<0 || row<0 || endCol<0 || endRow<0 || anchors[row][col]!=anchors[endRow][endCol]
+                    || !assigned.add(word)) return null;
+            var parts=cells.computeIfAbsent(anchors[row][col],unused->new ArrayList<>());
+            if (parts.isEmpty()) parts.add(word);
             else {
-                var joined=join(text,previous,word);
-                if (joined==null) return null;
-                cells[row][col]=joined;
+                var previous=parts.getLast();
+                if (word.top()>=previous.bottom()) {
+                    // 另一列的值可能位于两行文字之间。只组合渲染文本，不扩大原文引用区间。
+                    if (parts.size()>=64) return null;
+                    parts.add(word);
+                } else {
+                    var joined=join(text,previous,word);
+                    if (joined==null) return null;
+                    parts.set(parts.size()-1,joined);
+                }
             }
         }
         var rows=new ArrayList<Line>();
@@ -61,19 +86,49 @@ final class PdfGridRows {
                     : Set.of("表"+n,"表 "+n,"Table "+n)).contains(marker)) return null;
         }
         if (inherited) rows.add(origin.rows().getFirst());
-        int last=0;
-        for (int r=0;r<height;r++) {
-            for (var cell:cells[r]) if (cell==null) return null;
-            if (r>0 || inherited) {
-                var raw=value(text,cells[r][0]);
-                if (!raw.matches("[1-9][0-9]{0,8}")) return null;
-                int number=Integer.parseInt(raw);
-                if (last!=0 && number!=last+1) return null;
-                last=number;
+        else {
+            var paths=new ArrayList<List<Box>>();
+            int expanded=0;
+            for (int c=0;c<width;c++) {
+                var path=new ArrayList<Box>();
+                for (int r=0;r<depth;r++) {
+                    if (r>0 && anchors[r][c]==anchors[r-1][c]) continue;
+                    var labels=cells.get(anchors[r][c]);
+                    if (labels==null || labels.size()!=1) return null;
+                    var label=labels.getFirst();
+                    // 原标签中的路径分隔符不能伪装成物理合并关系。
+                    if (value(text,label).contains(" / ")) return null;
+                    expanded+=label.to()-label.from();
+                    if (expanded>8192) return null;
+                    path.add(label);
+                }
+                paths.add(path);
             }
-            rows.add(new Line(List.of(cells[r])));
+            rows.add(Line.from(paths));
         }
-        var names=inherited ? origin.header() : rows.getFirst().cells().stream().map(box->value(text,box)).toList();
+        var names=new ArrayList<String>();
+        for (int c=0;c<width;c++)
+            names.add(inherited ? origin.header().get(c) : rows.getFirst().text(text,c," / "));
+        // 仅共享确定为分组属性的垂直合并格，不能将金额、数量或主体键复制给其他行。
+        for (var span:grid.spans()) if (span.row()>=depth
+                && !Set.of("Category","Group","类别","分组","工厂").contains(leaf(names.get(span.column())))) return null;
+        int last=0;
+        for (int r=depth;r<height;r++) {
+            var parts=new ArrayList<List<Box>>();
+            for (int c=0;c<width;c++) {
+                var pieces=cells.get(anchors[r][c]);
+                if (pieces==null) return null;
+                if (pieces.size()>1 && !Set.of("Description","Name","描述","说明","备注","名称")
+                        .contains(leaf(names.get(c)))) return null;
+                parts.add(pieces);
+            }
+            var raw=value(text,parts.getFirst().getFirst());
+            if (!raw.matches("[1-9][0-9]{0,8}")) return null;
+            int number=Integer.parseInt(raw);
+            if (last!=0 && number!=last+1) return null;
+            last=number;
+            rows.add(Line.from(parts));
+        }
         if (!NUMBERS.contains(names.getFirst()) || names.stream().anyMatch(String::isBlank)
                 || names.stream().distinct().count()!=width) return null;
         if (series!=null && !names.equals(series.header())) return null;
@@ -84,10 +139,9 @@ final class PdfGridRows {
         return new Region(grid.block(),page,index,lane,names,edges,rows,last-rows.size()+2,last,head,tail,series,caption);
     }
 
-    private static int slot(List<Double> axis,double lo,double hi) {
-        int pos=Collections.binarySearch(axis,lo);
-        if (pos<0) pos=-pos-2;
-        return pos>=0 && pos+1<axis.size() && hi<=axis.get(pos+1) ? pos : -1;
+    static String leaf(String path) {
+        int start=path.lastIndexOf(" / ");
+        return start<0 ? path : path.substring(start+3);
     }
 
     /** 只有原文中间没有其他单元格内容时，才能用一个连续区间表示多个词。 */

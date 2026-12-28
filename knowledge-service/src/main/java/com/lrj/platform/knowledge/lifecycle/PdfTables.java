@@ -10,8 +10,17 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
     public enum RowAction { INDEPENDENT, DESCRIPTION, REVIEW }
     public record Boundary(Region left,Region right,TableContinuation.Decision decision,RowAction action) {}
     /** 来源按页、表头、数据行保存。断行时不拼数字、不改变任何原值。 */
-    public record RecordRow(List<Box> required,boolean continued) {
-        public RecordRow { required = List.copyOf(required); }
+    public record Field(List<Box> parts,boolean heading) {
+        public Field { parts=List.copyOf(parts); }
+    }
+    public record RecordRow(List<Box> required,boolean continued,List<Field> fields) {
+        public RecordRow(List<Box> required,boolean continued) {
+            this(required,continued,required.stream().map(b->new Field(List.of(b),false)).toList());
+        }
+        public RecordRow {
+            required=List.copyOf(required);
+            fields=List.copyOf(fields);
+        }
     }
     public PdfTables {
         regions = List.copyOf(regions);
@@ -98,7 +107,7 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
         var right = b.rows().get(1).cells();
         String x = ledger.document().blocks().get(a.block()).text();
         String y = ledger.document().blocks().get(b.block()).text();
-        String before = value(x,left.getLast()), after = value(y,right.getLast());
+        String before=a.rows().getLast().text(x,2," "), after=b.rows().get(1).text(y,2," ");
         boolean marked = before.endsWith("下页续") && after.startsWith("接上页")
                 || before.endsWith("[more]") && after.startsWith("[continued]");
         String key = value(x,left.get(1));
@@ -119,17 +128,22 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
         var result = new ArrayList<RecordRow>();
         for (var region : regions) {
             for (int i=skip.contains(region) ? 2 : 1; i<region.rows().size(); i++) {
-                var required = new ArrayList<>(region.rows().getFirst().cells());
-                if (region.caption()!=null) required.add(region.caption());
-                required.addAll(region.rows().get(i).cells());
+                var fields=new ArrayList<Field>();
+                append(fields,region,i);
                 var continuation = i==region.rows().size()-1 ? next.get(region) : null;
-                if (continuation!=null) {
-                    required.addAll(continuation.rows().getFirst().cells());
-                    required.addAll(continuation.rows().get(1).cells());
-                }
-                result.add(new RecordRow(required,continuation!=null));
+                if (continuation!=null) append(fields,continuation,1);
+                // 共用父标题在多个显示路径中出现，证据只保留其唯一物理来源。
+                var unique=new LinkedHashSet<Box>();
+                for (var field:fields) unique.addAll(field.parts());
+                result.add(new RecordRow(List.copyOf(unique),continuation!=null,fields));
             }
         }
         return List.copyOf(result);
+    }
+
+    private static void append(List<Field> fields,Region region,int row) {
+        for (var path:region.rows().getFirst().parts()) fields.add(new Field(path,true));
+        if (region.caption()!=null) fields.add(new Field(List.of(region.caption()),false));
+        for (var parts:region.rows().get(row).parts()) fields.add(new Field(parts,false));
     }
 }

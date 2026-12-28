@@ -54,8 +54,9 @@ final class EvidencePlanner {
 
     EvidencePlan plan(Map<Integer,List<Integer>> tables,Map<Integer,TablePolicy.Decision> decisions,TablePolicy policy) {
         var keys = new TreeMap<Integer,BusinessKeyPlan>();
+        var addresses = new HashMap<Range,CellAddress>();
         Map<Integer,List<PdfTableSlices.Slice>> pdf = decisions == null ? Map.of()
-                : PdfTableSlices.prepare(ledger,policy,work::localCheckpoint,this::measure,size,maximum);
+                : PdfTableSlices.prepare(ledger,policy,work::localCheckpoint,this::measure,size,maximum,addresses);
         // 避免表区替换拆散跨页的主规则与例外。原组含跨页依赖时保留原文路径。
         if (!pdf.isEmpty()) {
             for (var group : groups) {
@@ -109,7 +110,7 @@ final class EvidencePlanner {
         }
         if ("parent-child".equals(strategy)) joinParents();
         work.checkpoint();
-        return new EvidencePlan(ledger,chunks,groups,parents,keys);
+        return new EvidencePlan(ledger,chunks,groups,parents,keys,pdf.isEmpty() ? Map.of() : addresses);
     }
 
     /** 只合并同章节、相邻、各自完整且没有分片的父文。重复标题仍另起一组。 */

@@ -458,7 +458,7 @@ final class StructuredDocumentParser {
                         var result=PdfGridExtractor.read(page,blocks.size());
                         if (result.blocked()) warn(ParsingWarnings.PDF_GRID_UNCERTAIN,location);
                         for (var grid:result.grids()) {
-                            reserve(0,grid.x().size()+grid.y().size());
+                            reserve(0,grid.x().size()+grid.y().size()+grid.spans().size());
                             grids.add(grid);
                         }
                     }

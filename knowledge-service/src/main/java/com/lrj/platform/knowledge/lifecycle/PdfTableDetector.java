@@ -9,8 +9,25 @@ public final class PdfTableDetector {
     private static final int MAX_REGIONS = 32;
     private PdfTableDetector() {}
 
-    public record Line(List<Box> cells) {
-        public Line { cells = List.copyOf(cells); }
+    /** cells 保留每列的定位锚点，parts 保存完整的路径或分行区间。 */
+    public record Line(List<Box> cells,List<List<Box>> parts) {
+        public Line(List<Box> cells) { this(cells,cells.stream().map(List::of).toList()); }
+        public Line {
+            cells=List.copyOf(cells);
+            parts=parts.stream().map(List::copyOf).toList();
+            if (parts.size()!=cells.size()) throw new IllegalArgumentException("TABLE_SHAPE");
+            for (int c=0;c<cells.size();c++) if (!cells.get(c).equals(parts.get(c).getFirst()))
+                throw new IllegalArgumentException("TABLE_SHAPE");
+        }
+
+        static Line from(List<List<Box>> parts) {
+            return new Line(parts.stream().map(List::getFirst).toList(),parts);
+        }
+
+        String text(String source,int column,String separator) {
+            return parts.get(column).stream().map(box->value(source,box))
+                    .collect(java.util.stream.Collectors.joining(separator));
+        }
     }
 
     /** 同页区域按遇到表头的顺序编号。head/tail 表示与页边之间没有其他正文。 */
@@ -31,7 +48,7 @@ public final class PdfTableDetector {
             var row = end ? rows.getLast() : rows.get(inherited() ? 1 : 0);
             double margin = end ? 1-row.cells.getFirst().bottom() : row.cells.getFirst().top();
             boolean units = header.stream().noneMatch(value -> Set.of("price","amount","单价","金额","数量","总价")
-                    .contains(value.toLowerCase(Locale.ROOT)));
+                    .contains(PdfGridRows.leaf(value).toLowerCase(Locale.ROOT)));
             return new TableContinuation.Edge(page,lane,null,series==null ? null : String.valueOf(series.table()),
                     null,series==null ? null : series.id()+"@"+series.revision(),inherited() ? List.of() : header,edges,
                     margin,units,false,continuation || inherited(),end ? last : first);

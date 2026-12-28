@@ -11,7 +11,7 @@ final class PdfTableSlices {
     private PdfTableSlices() {}
 
     static Map<Integer,List<Slice>> prepare(SourceLedger ledger,TablePolicy policy,Runnable checkpoint,ToIntFunction<String> measure,
-                                             int limit,int maximum) {
+                                             int limit,int maximum,Map<Range,EvidencePlan.CellAddress> addresses) {
         if (!"pdf".equalsIgnoreCase(ledger.document().format())
                 || ledger.document().blocks().stream().anyMatch(b -> !ParsedDocument.PAGE.equals(b.kind())))
             return Map.of();
@@ -25,15 +25,24 @@ final class PdfTableSlices {
             if (record.required().size()>64) return Map.of();
             var ranges = new ArrayList<Range>();
             var rendered = new StringBuilder();
-            int last = -1;
-            for (var box : record.required()) {
-                int id = box.block();
-                if (ledger.units().get(id).block()!=id || rendered.length()+box.to()-box.from()+1>8192) return Map.of();
-                if (!rendered.isEmpty()) rendered.append(id==last ? '\t' : '\n');
-                rendered.append(ledger.text(id),box.from(),box.to());
+            int last=-1;
+            for (var field:record.fields()) {
+                boolean first=true;
+                for (var box:field.parts()) {
+                    int id=box.block();
+                    String separator=rendered.isEmpty() ? "" : id!=last ? "\n" :
+                            first ? "\t" : field.heading() ? " / " : " ";
+                    if (ledger.units().get(id).block()!=id
+                            || (long)rendered.length()+separator.length()+box.to()-box.from()>8192) return Map.of();
+                    rendered.append(separator).append(ledger.text(id),box.from(),box.to());
+                    first=false;
+                    last=id;
+                }
+            }
+            for (var box:record.required()) {
+                int id=box.block();
                 ranges.add(new Range(id,box.from(),box.to()));
                 occupied.computeIfAbsent(id,k -> new BitSet()).set(box.from(),box.to());
-                last=id;
             }
             var slice = new Slice(rendered.toString(),record.continued() ? "pdf-description" : "pdf-row",List.copyOf(ranges));
             if (!remaining.accept(slice,measure,limit)) return Map.of();
@@ -62,7 +71,30 @@ final class PdfTableSlices {
             out.sort(Comparator.comparingInt(slice -> slice.sources.stream().filter(r -> r.unit()==id)
                     .findFirst().orElseThrow().from()));
         }
+        indexCells(ledger,tables,addresses,checkpoint);
         return result;
+    }
+
+    /** 只登记已通过整表验证的物理范围。续表继承首页表头，不能给标题或正文虚构行列。 */
+    private static void indexCells(SourceLedger ledger,PdfTables tables,Map<Range,EvidencePlan.CellAddress> addresses,
+                                   Runnable checkpoint) {
+        var pages=ledger.grids().stream().collect(java.util.stream.Collectors.groupingBy(PdfGrid::block));
+        for (var region:tables.regions()) {
+            checkpoint.run();
+            var grids=pages.get(region.block());
+            if (grids==null) continue;
+            var grid=grids.get(region.index());
+            int width=grid.x().size()-1;
+            var anchors=grid.anchors();
+            for (var line:region.rows()) for (var parts:line.parts()) for (var box:parts) {
+                if (box.block()!=region.block()) continue;
+                int anchor=anchors[grid.row(box.top())][grid.column(box.left())];
+                var address=new EvidencePlan.CellAddress(region.index()+1,anchor/width+1,anchor%width+1);
+                var key=new Range(region.block(),box.from(),box.to());
+                var existing=addresses.putIfAbsent(key,address);
+                if (existing!=null && !existing.equals(address)) throw new IllegalStateException("TABLE_SOURCE_CONFLICT");
+            }
+        }
     }
 
     private static final class Budget {

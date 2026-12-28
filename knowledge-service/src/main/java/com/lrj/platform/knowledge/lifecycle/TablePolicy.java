@@ -71,7 +71,7 @@ public final class TablePolicy {
             if (t != null && !ids.computeIfAbsent(t.id,k -> t).equals(t)) throw invalid();
         }
         bindings = Map.copyOf(entries);
-        var fields = new ArrayList<>(List.of("table-policy/3",partition,sourceType));
+        var fields = new ArrayList<>(List.of("table-policy/4",partition,sourceType));
         for (var b : entries.values()) {
             fields.addAll(List.of(String.valueOf(b.block),b.sheet,String.valueOf(b.depth)));
             var t = b.template;
