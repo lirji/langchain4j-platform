@@ -90,6 +90,15 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
 
     @Override
     public boolean withGuard(Change change, GuardedWrite write, boolean publish) {
+        return guarded(change,write,publish,change.after());
+    }
+
+    @Override
+    public boolean retireIfCurrent(DocumentInfo observed, GuardedWrite beforeRetire) {
+        return guarded(new Change(observed,null),beforeRetire,true,observed.tombstone());
+    }
+
+    private boolean guarded(Change change, GuardedWrite write, boolean publish, DocumentInfo result) {
         var target = change.target();
         var key = new DocumentKey(target.tenantId(), target.docId());
         var docs = map.computeIfAbsent(key.tenant(), ignored -> new ConcurrentHashMap<>());
@@ -105,10 +114,10 @@ public class InMemoryDocumentRegistry implements DocumentRegistry {
             docs.compute(key.doc(), (id, current) -> {
                 if (!java.util.Objects.equals(change.before(), current))
                     throw new IllegalStateException("document changed during write");
-                if (change.after() == null) {
+                if (result == null) {
                     cleaned.computeIfAbsent(key.tenant(), ignored -> new ConcurrentHashMap<>()).remove(id);
                 }
-                return change.after();
+                return result;
             });
             return true;
         } finally {

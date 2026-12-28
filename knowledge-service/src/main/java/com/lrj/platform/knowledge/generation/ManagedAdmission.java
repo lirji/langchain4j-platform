@@ -14,7 +14,32 @@ import java.util.*;
 public final class ManagedAdmission {
     private static final ObjectMapper JSON=new ObjectMapper();
     static final String PENDING="admission:pending";
+    // 此计数仅包括有文档归属的保留。滚动升级遇到旧保留时，必须等其消费完才允许删除。
+    private static final String OWNED="writer:count";
+    private static final String FREE="free";
     private final CatalogStore store;
+
+    private static String owner(String document) {
+        return "writer:"+GenerationSpec.hash(List.of(document));
+    }
+
+    private static long parseCount(String raw) {
+        long n=raw.isEmpty()?0:Long.parseLong(raw);
+        if (n<0) throw conflict();
+        return n;
+    }
+
+    /** 删除和同一文档的版本预留只能有一个赢得 CAS，其他文档的正常写入不阻塞删除。 */
+    static void guardRetire(CatalogStore store,String id,Map<String,String> before) {
+        String key=owner(id);
+        String holder=Objects.toString(store.read(key),"");
+        String pending=Objects.toString(store.read(PENDING),"");
+        String owned=Objects.toString(store.read(OWNED),"");
+        if (!holder.isEmpty() && !FREE.equals(holder) || parseCount(pending)!=parseCount(owned)) throw conflict();
+        before.put(key,holder);
+        before.put(PENDING,pending);
+        before.put(OWNED,owned);
+    }
     private final String partition;
 
     @Autowired
@@ -44,24 +69,39 @@ public final class ManagedAdmission {
         if (!partition.equals(job.tenantId())) throw new IngestionAuthorizationException("partition unavailable");
         var route=new ProjectionCatalog(store,partition).current();
         if (route.gate()!=GenerationRoute.Gate.OPEN) throw conflict();
+        String document="doc:"+job.documentId();
+        String raw=store.read(document);
+        var current=raw==null?null:JSON.readValue(raw,ProjectionCatalog.Document.class);
+        if (current==null ? !job.newDocument() || job.documentVersion()!=1 :
+                current.deleted() || job.newDocument() || job.documentVersion()!=Math.incrementExact(current.version()))
+            throw conflict();
         String key=field(job), value=fingerprint(job,route);
         String old=store.read(key);
         if (old!=null) {
             if (!old.equals(value)) throw conflict();
             return;
         }
+        String holder=owner(job.documentId());
+        String previous=Objects.toString(store.read(holder),"");
+        if (!previous.isEmpty() && !FREE.equals(previous)) throw conflict();
+        String owned=Objects.toString(store.read(OWNED),"");
         String count=Objects.toString(store.read(PENDING),"");
-        long next=Math.incrementExact(count.isEmpty()?0:Long.parseLong(count));
+        long next=Math.incrementExact(parseCount(count));
+        long nextOwned=Math.incrementExact(parseCount(owned));
+        if (nextOwned>next) throw conflict();
         // 竞争时重读目录，禁止旧回执掩盖已消费的资格。
         String op=GenerationSpec.hash(List.of("reserve",key,value,count));
         store.commit(new CatalogStore.Change(op,value,
-                Map.of("route",JSON.writeValueAsString(route),key,"",PENDING,count),
-                Map.of(key,value,PENDING,Long.toString(next)),value));
+                Map.of("route",JSON.writeValueAsString(route),key,"",PENDING,count,document,Objects.toString(raw,""),
+                        holder,previous,OWNED,owned),
+                Map.of(key,value,PENDING,Long.toString(next),holder,key,OWNED,Long.toString(nextOwned)),value));
         require(store,job,route);
     }
 
     static void require(CatalogStore store,IngestionJob job,GenerationRoute route) {
-        if (!fingerprint(job,route).equals(store.read(field(job)))) throw conflict();
+        String raw=store.read("doc:"+job.documentId());
+        if (raw!=null && JSON.readValue(raw,ProjectionCatalog.Document.class).deleted()
+                || !fingerprint(job,route).equals(store.read(field(job)))) throw conflict();
     }
 
     /** 资格消耗和激活投影共用同一个脚本，响应丢失不会重复减计数。 */
@@ -70,6 +110,18 @@ public final class ManagedAdmission {
         require(store,job,route);
         String count=store.read(PENDING);
         if (count==null || Long.parseLong(count)<=0) throw conflict();
+        String holder=owner(job.documentId());
+        String current=store.read(holder);
+        String owned=Objects.toString(store.read(OWNED),"");
+        before.put(holder,Objects.toString(current,""));
+        before.put(OWNED,owned);
+        if (field(job).equals(current)) {
+            if (parseCount(owned)==0 || parseCount(owned)>parseCount(count)) throw conflict();
+            after.put(holder,FREE);
+            after.put(OWNED,Long.toString(parseCount(owned)-1));
+        } else if (current!=null && !FREE.equals(current) || parseCount(owned)>=parseCount(count)) {
+            throw conflict();
+        }
         before.put(field(job),fingerprint(job,route));
         before.put(PENDING,count);
         after.put(field(job),"published:"+job.jobId());

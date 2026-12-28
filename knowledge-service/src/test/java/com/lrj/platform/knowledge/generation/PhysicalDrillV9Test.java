@@ -1,0 +1,343 @@
+package com.lrj.platform.knowledge.generation;
+
+import com.lrj.platform.knowledge.*;
+import com.lrj.platform.knowledge.authz.*;
+import com.lrj.platform.knowledge.es.*;
+import com.lrj.platform.knowledge.evidence.*;
+import com.lrj.platform.knowledge.hybrid.*;
+import com.lrj.platform.knowledge.ingest.NoopContextualEnricher;
+import com.lrj.platform.knowledge.ingest.job.*;
+import com.lrj.platform.knowledge.lifecycle.*;
+import com.lrj.platform.knowledge.store.QdrantClientCollectionManager;
+import com.lrj.platform.migrations.*;
+import com.lrj.platform.protocol.knowledge.*;
+import com.lrj.platform.security.TenantContext;
+import io.qdrant.client.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import software.amazon.awssdk.auth.credentials.*;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import tools.jackson.databind.ObjectMapper;
+import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.*;
+import java.util.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.lrj.platform.knowledge.search.RetrievalRequest;
+import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
+import dev.langchain4j.store.embedding.filter.Filter;
+import static dev.langchain4j.store.embedding.filter.MetadataFilterBuilder.metadataKey;
+import static com.lrj.platform.knowledge.generation.GenerationRoute.Gate.*;
+import static com.lrj.platform.knowledge.generation.ProjectionCatalog.*;
+
+/** 真实外部存储的闭环。仅使用脚本独享的回环服务和合成原件。 */
+@EnabledIfEnvironmentVariable(named="V9_QDRANT_PORT",matches="[0-9]+")
+class PhysicalDrillV9Test {
+    private static final String TENANT="drill";
+    private static final String H="1".repeat(64);
+    private static final ObjectMapper JSON=new ObjectMapper();
+    private static final String POLICY="售后服务期限为三十天。";
+    private final List<Document> events=new ArrayList<>();
+    private final Map<String,String> live=new TreeMap<>();
+    private final List<Long> applied=new ArrayList<>();
+    private final Clock clock=Clock.systemUTC();
+    private final String bucket="physical-"+UUID.randomUUID();
+    private final String prefix=bucket+":";
+    private final IngestionResourceProperties resources=new IngestionResourceProperties();
+    private final IngestionJobProperties quota=new IngestionJobProperties();
+    private final DocumentParsingProperties parsing=new DocumentParsingProperties();
+    private final DocumentSplitterFactory splitter=new DocumentSplitterFactory("recursive","chars",120,2,0,null,"recursive",120,0,1,95,120,0,null);
+    private final KnowledgeEmbeddingConfig.HashEmbeddingModel model=new KnowledgeEmbeddingConfig.HashEmbeddingModel();
+    private JdbcIngestionJobStore jobs;
+    private CatalogStore store;
+    private ProjectionCatalog catalog;
+    private DocumentRegistry docs;
+    private S3DocumentSourceStore sources;
+    private KnowledgeAuthz auth;
+    private GenerationSpec spec;
+    private GenerationSpec.Artifacts artifacts;
+    private GenerationStores routes;
+    private SourceProjector projector;
+    private IngestionSubmissionService api;
+    private IngestionJobWorker worker;
+    private ManagedRetirement retirement;
+    private EvidenceReadController evidence;
+    private EvidenceArchive.Reader reader;
+    private StringRedisTemplate redis;
+    private S3Client s3;
+
+    private static int port(String key) { return Integer.parseInt(System.getenv(key)); }
+
+    @Test void realDeltasRollbackAndRecovery() throws Exception {
+        jobs=ManagedStoresV9Test.isolatedJobs();
+        quota.setTenantConcurrency(2);
+        var conn=new LettuceConnectionFactory("127.0.0.1",port("V9_REDIS_PORT"));
+        conn.afterPropertiesSet();
+        var previous=TenantContext.captureRaw();
+        var creds=AwsBasicCredentials.create(System.getenv("V9_MINIO_USER"),System.getenv("V9_MINIO_PASSWORD"));
+        try (var q=new QdrantClient(QdrantGrpcClient.newBuilder("127.0.0.1",port("V9_QDRANT_PORT"),false).build());
+             var client=S3Client.builder().forcePathStyle(true).region(Region.US_EAST_1)
+                     .endpointOverride(URI.create("http://127.0.0.1:"+port("V9_MINIO_PORT")))
+                     .credentialsProvider(StaticCredentialsProvider.create(creds)).build()) {
+            s3=client;
+            redis=new StringRedisTemplate(conn);
+            docs=new RedisDocumentRegistry(redis,JSON);
+            store=new CatalogStore.Redis(redis,prefix,TENANT);
+            catalog=new ProjectionCatalog(store,TENANT);
+            auth=new RealKnowledgeAuthz(new com.lrj.authz.sdk.RemoteAuthzEngine(
+                    System.getenv("V9_AUTH_URL"),System.getenv("AUTHZ_SERVER_TOKEN")));
+            retirement=new ManagedRetirement(store,TENANT,docs,jobs,auth,clock);
+            s3.createBucket(r->r.bucket(bucket));
+            sources=new S3DocumentSourceStore(s3,bucket,"sources");
+            reader=S3EvidenceObjects.reader(s3,bucket);
+            var templates=new TableTemplateRegistry(store,TENANT,(p,t,a)->
+                    a==TableTemplateRegistry.Action.SUBMIT ? "writer":"reviewer",clock);
+            String digest=templates.submit("policy",1,new TableTemplateRegistry.Definition(List.of(),List.of())).digest();
+            templates.review("policy",1,digest,TableTemplateRegistry.Decision.APPROVE);
+            artifacts=new GenerationSpec.Artifacts(H,H,H,H,digest,H,H,
+                    new GenerationSpec.Space("hash",H,H,H,"q","d",64,true,"cosine"));
+            spec=GenerationSpec.from(splitter,parsing,artifacts);
+            catalog.initialize(new GenerationRoute(TENANT,"G0",7,0,96,OPEN,false,spec),"init",H);
+            var manager=new QdrantClientCollectionManager(q,"text",Duration.ofSeconds(10),true);
+            var props=new EsRagProperties();
+            props.setEnabled(true);
+            props.setFailFast(true);
+            props.setUris("http://127.0.0.1:"+port("V9_ES_PORT"));
+            var bindings=new ArrayList<GenerationStores.Binding>();
+            for (String name:List.of("G0","G1")) {
+                String index=bucket+"-"+name.toLowerCase(Locale.ROOT);
+                manager.ensureCollection(index,64);
+                props.setIndexName(index);
+                try (var es=new ElasticsearchEsGateway(props)) { es.ensureIndex(); }
+                bindings.add(new GenerationStores.Binding(name,spec.fingerprint(),spec.space().id(),64,index,index));
+            }
+            try (var stores=new GenerationStores(store,TENANT,manager,props,auth,1.0,bindings.toArray(GenerationStores.Binding[]::new));
+                 var publisher=new ManagedEvidenceWorker(store,TENANT,"policy",artifacts,jobs,sources,splitter,parsing,
+                         docs,auth,S3EvidenceObjects.writer(s3,bucket),clock);
+                 var extractor=new DocumentTextExtractor(parsing)) {
+                routes=stores;
+                projector=new SourceProjector(jobs,sources,docs,auth,templates,"policy",artifacts,splitter,parsing,
+                        resources,model,routes,S3EvidenceObjects.writer(s3,bucket));
+                api=new IngestionSubmissionService(sources,jobs,docs,auth,clock,Set.of(IngestionSink.VECTOR,
+                        IngestionSink.ELASTICSEARCH,IngestionSink.REGISTRY,IngestionSink.AUTHORIZATION));
+                api.setAdmission(new ManagedAdmission(store,TENANT));
+                var prepare=new DefaultIngestionDocumentPreparer(sources,extractor,splitter,new NoopContextualEnricher(),model,null,clock);
+                prepare.setEvidenceWorker(publisher);
+                var sinks=new DefaultIngestionSinkProcessor((tenant,dim)->{ throw new AssertionError("legacy vector write"); },
+                        model,new NoopSegmentIndexer(),null,auth,docs);
+                sinks.setEvidenceWorker(publisher);
+                sinks.setGenerationStores(stores);
+                var snapshots=new ObjectStorageIngestionPreparedStore(new S3DocumentSourceStore(s3,bucket,"prepared"),
+                        JSON,new IngestionPreparedProperties(),Map.of("mode","managed"));
+                try (var loop=new IngestionJobWorker(jobs,prepare,sinks,new NoopIngestionTaskLifecycle(),clock,quota,snapshots)) {
+                    worker=loop;
+                    var search=new KnowledgeQueryService(manager.buildStore(bindings.getFirst().collection()),model,
+                            new KeywordSearchService(new DocumentMirror(),new SimpleKeywordTokenizer()),5,0,false,5);
+                    search.setKnowledgeAuthz(auth);
+                    search.setGenerationStores(stores);
+                    search.setDocumentRegistry(docs);
+                    evidence=new EvidenceReadController(search,auth,docs,redis,reader,prefix,H);
+                    roundTrip();
+                }
+            }
+        } finally { TenantContext.set(previous); conn.destroy(); }
+    }
+
+    private void actor(String user) {
+        TenantContext.set(new TenantContext.Tenant(TENANT,user,"owner".equals(user)
+                ? Set.of("ingest","chat") : Set.of("chat","v9.generation.shadow")));
+    }
+
+    private IngestionJob upload(String id,int version,String text) throws Exception {
+        actor("owner");
+        byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
+        var request=new IngestionSubmissionService.SubmitRequest(id+"-"+version,TENANT,"owner",Set.of("ingest"),
+                "sales","trace",id,id+".txt",null,version,"text/plain");
+        var job=api.submitStream(request,new ByteArrayInputStream(bytes),bytes.length);
+        assertTrue(worker.process(TENANT,job.jobId()));
+        var saved=jobs.find(TENANT,job.jobId()).orElseThrow();
+        assertEquals(IngestionStatus.READY,saved.status(),()->saved.sinks()+" "+saved.error());
+        var doc=new Document(id,version,TemplateIngestion.revisionOf(saved),97L+events.size(),false);
+        assertEquals(doc,new ChangeReplay(store).current(id));
+        events.add(doc);
+        live.put(id,text);
+        if (version==1) auth.grantDocumentViewer(TENANT,id,"reader");
+        return saved;
+    }
+
+    private void delete(String id,int version) {
+        actor("owner");
+        var before=docs.get(TENANT,id).orElseThrow();
+        var job=jobs.findByDocumentVersion(TENANT,id,version).orElseThrow();
+        assertTrue(retirement.retire(TENANT,id,(long)version,before.uploadedAt()));
+        assertTrue(retirement.retire(TENANT,id,(long)version,before.uploadedAt()));
+        assertTrue(docs.get(TENANT,id).isEmpty());
+        assertFalse(auth.checkDocument(TENANT,"reader",id,"view"));
+        assertEquals(IngestionStatus.DELETED,jobs.find(TENANT,job.jobId()).orElseThrow().status());
+        var tombstone=new Document(id,version,TemplateIngestion.revisionOf(job),97L+events.size(),true);
+        assertEquals(tombstone,new ChangeReplay(store).current(id));
+        events.add(tombstone);
+        live.remove(id);
+    }
+
+    private SentenceEvidence cited(String id,String query) {
+        actor("reader");
+        var result=evidence.query(H,new KnowledgeQueryRequest(query,5,0d,null,List.of(id),null,true));
+        assertEquals(200,result.getStatusCode().value());
+        var body=Objects.requireNonNull(result.getBody());
+        assertEquals(live.get(id),body.groups().getFirst().entries().getFirst().text());
+        assertEquals(204,evidence.verify(H,body.proof()).getStatusCode().value());
+        return body;
+    }
+
+    private void freeze() {
+        var active=catalog.current();
+        var drain=active.transition(DRAINING);
+        catalog.move(active,drain,"drain"+active.epoch(),H);
+        catalog.move(drain,drain.transition(FROZEN),"freeze"+active.epoch(),H);
+    }
+
+    /** 从固定文本和版本核验向量、全文、证据及权限；每个源必须实际命中。 */
+    private Seal seal(String target) throws Exception {
+        var frozen=catalog.current();
+        var next=frozen.activate(frozen,frozen.sequence(),target,spec);
+        var backend=routes.resolve(next.view(),64);
+        var inventory=new TreeMap<String,String>();
+        for (var entry:live.entrySet()) {
+            String id=entry.getKey(), text=entry.getValue();
+            var doc=new ChangeReplay(store).current(id);
+            var projection=catalog.checked(next,doc);
+            String version=Long.toString(doc.version());
+            var request=EmbeddingSearchRequest.builder().queryEmbedding(model.embed(text).content())
+                    .filter(Filter.and(metadataKey("tenantId").isEqualTo(TENANT),
+                            Filter.and(metadataKey("docId").isEqualTo(id),metadataKey("version").isEqualTo(version))))
+                    .maxResults(4).minScore(0d).build();
+            var matches=backend.vectors().search(request).matches();
+            assertEquals(1,matches.size());
+            assertEquals(text,matches.getFirst().embedded().text());
+            String artifact=matches.getFirst().embedded().metadata().getString("v9_artifact");
+            assertEquals(projection.artifact(),artifact);
+            var keywords=backend.keyword().retrieve(new RetrievalRequest(text,List.of(text),TENANT,null,10,0d,null,Set.of(id)));
+            assertEquals(1,keywords.stream().filter(hit->version.equals(hit.version())
+                    && artifact.equals(hit.sourceMetadata().get("v9_artifact")) && text.equals(hit.text())).count());
+            var selection=EvidenceArchive.read(new EvidenceArchive.Published(projection.identity(),projection.evidenceRoot()),
+                    List.of(0),reader,ignored->{},16384,128);
+            assertEquals(text,selection.groups().getFirst().entries().getFirst().text());
+            inventory.put(id,artifact);
+        }
+        var audit=MigrationAudit.verify(store,frozen,next,96,List.of(),events,inventory,
+                p->auth.checkDocument(TENANT,"reader",p.document(),"view"),clock,clock.instant().plusSeconds(60));
+        catalog.seal(audit,"seal"+next.sequence(),audit.manifest());
+        return audit;
+    }
+
+    private void roundTrip() throws Exception {
+        upload("d1",1,"售后服务期限为七天。");
+        upload("d2",1,"旧采购方式为公开招标。");
+        upload("d2",2,"旧采购方式为询价。");
+        upload("d2",3,"采购方式为竞争性谈判。");
+        var original=catalog.current();
+        assertEquals(100,original.sequence());
+        var first=cited("d1","售后服务");
+        var forward=new GenerationBuildService(store,TENANT,"G1",spec);
+        forward.create("forward");
+        // 外部已写入旧版本。登记前让活动代覆盖同文档并删除另一份文档。
+        var lease=forward.claim("early",120000);
+        var old=new ChangeReplay(store).current("d1");
+        var early=projector.prepare(old,new GenerationRoute.WriteTarget(TENANT,"G1",8,spec.fingerprint(),
+                "forward",lease.fence(),GenerationRoute.Purpose.BUILD),()->forward.checkpoint(lease));
+        upload("d1",2,"售后服务期限为十四天。");
+        delete("d2",3);
+        assertThrows(IllegalStateException.class,()->forward.advance(lease,old,null,early,projector.conditions()));
+        assertEquals(100,forward.release(lease).applied());
+        var scan=new ProjectionWorker(forward,projector);
+        assertEquals(100,scan.page("scan",120000,8).applied());
+        assertEquals(102,scan.page("delta",120000,8).applied());
+        upload("d3",1,"技术支持提供现场服务。");
+        assertEquals(103,scan.page("new",120000,8).applied());
+        actor("reader");
+        assertEquals(409,evidence.verify(H,first.proof()).getStatusCode().value());
+        var second=cited("d1","售后服务");
+        freeze();
+        var outbound=seal("G1");
+        catalog.activate(outbound,"forwardCut",outbound.manifest());
+        assertEquals(8,catalog.current().epoch());
+        assertEquals(409,evidence.verify(H,second.proof()).getStatusCode().value());
+        var third=cited("d1","售后服务");
+        var reverse=new GenerationBuildService(store,TENANT,"G0",spec);
+        applied.add(reverse.reverse("return","G1",8).applied());
+        upload("d1",3,POLICY);
+        delete("d3",1);
+        String last="付款方式为银行转账。";
+        var added=upload("d4",1,last);
+        var back=new ProjectionWorker(reverse,projector);
+        applied.add(back.page("two",120000,2).applied());
+        // 只删除本轮测试桶内新建的合成原件。重建失败后必须保留原水位和可读活动代。
+        sources.delete(TENANT,added.source());
+        var failure=assertThrows(IllegalStateException.class,()->back.page("lost",120000,1));
+        assertEquals("INDEX_BUILD_SOURCE",failure.getMessage());
+        var broken=reverse.status();
+        assertEquals(105,broken.applied());
+        assertEquals("lost",broken.owner());
+        reverse.release(broken);
+        freeze();
+        assertThrows(IllegalStateException.class,()->seal("G0"));
+        assertEquals("G1",catalog.current().generation());
+        cited("d1","售后服务");
+        byte[] bytes=last.getBytes(StandardCharsets.UTF_8);
+        var restored=sources.put(new DocumentSourceStore.PutSource(TENANT,"d4",1,"text/plain",bytes.length,
+                added.source().contentHash(),new ByteArrayInputStream(bytes)));
+        assertEquals(added.source(),restored);
+        var resumed=new GenerationBuildService(new CatalogStore.Redis(redis,prefix,TENANT),TENANT,"G0",spec);
+        assertEquals(105,resumed.reverse("return","G1",8).applied());
+        applied.add(new ProjectionWorker(resumed,projector).page("recover",120000,1).applied());
+        var obsolete=seal("G0");
+        delete("d4",1);
+        assertThrows(IllegalStateException.class,()->catalog.activate(obsolete,"obsolete",obsolete.manifest()));
+        catalog.unseal(catalog.current(),obsolete,"invalidate",obsolete.manifest());
+        applied.add(new ProjectionWorker(resumed,projector).page("retired",120000,1).applied());
+        assertEquals(List.of(103L,105L,106L,107L),applied);
+        var rollback=seal("G0");
+        String result=catalog.activate(rollback,"rollback",rollback.manifest());
+        catalog=new ProjectionCatalog(new CatalogStore.Redis(redis,prefix,TENANT),TENANT);
+        assertEquals(result,catalog.activate(rollback,"rollback",rollback.manifest()));
+        var current=catalog.current();
+        assertEquals(9,current.epoch());
+        assertEquals(107,current.sequence());
+        assertEquals("G0",current.generation());
+        assertThrows(GenerationStores.StaleView.class,()->routes.verify(original.view()));
+        actor("reader");
+        assertEquals(409,evidence.verify(H,third.proof()).getStatusCode().value());
+        assertEquals(Map.of("d1",POLICY),live);
+        var accepted=cited("d1","售后服务");
+        for (String id:List.of("d2","d3","d4")) {
+            assertNull(catalog.visible(current.view(),id));
+            var hidden=evidence.query(H,new KnowledgeQueryRequest("服务",5,0d,null,List.of(id),null,true));
+            assertEquals(422,hidden.getStatusCode().value());
+        }
+        auth.revokeDocumentViewer(TENANT,"d1","reader");
+        assertEquals(409,evidence.verify(H,accepted.proof()).getStatusCode().value());
+        auth.grantDocumentViewer(TENANT,"d1","reader");
+        cited("d1","售后服务");
+        var report=new LegacyInventory(TENANT,store,docs,jobs,sources).inspect();
+        assertEquals(1,report.live());
+        assertEquals(3,report.tombstones());
+        assertEquals(0,report.unsettled());
+        assertEquals(0,report.inconsistent());
+        assertEquals(0,report.unmatchedReservations());
+        assertEquals(0,report.brokenSources());
+        assertEquals("0",store.read(ManagedRetirement.PENDING));
+        if (Boolean.getBoolean("v9.export.synthetic"))
+            JSON.writeValue(java.nio.file.Path.of("target","v9-physical.json").toFile(),
+                    Map.of("applied",applied,"epoch",current.epoch(),"sequence",current.sequence(),
+                            "target",current.generation(),"live",report.live(),"deleted",report.tombstones(),
+                            "tasks",report.tasks(),"version",catalog.visible(current.view(),"d1").version(),
+                            "production","HOLD"));
+    }
+}

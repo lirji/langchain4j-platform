@@ -31,6 +31,18 @@ class GenerationComparisonV9Test {
         assertThrows(IllegalStateException.class,()->new GenerationComparison.Sample(List.of(1f),"doc",List.of()));
     }
 
+    @Test void reversePauseRetainsPendingWithoutForwardLabels() {
+        var registry=new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
+        try {
+            var metrics=new GenerationMetrics(registry,Clock.systemUTC(),true);
+            metrics.paused(2);
+            assertEquals(2d,registry.get("rag.generation.pending").tag("direction","reverse").gauge().value());
+            assertNull(registry.find("rag.generation.lag").tag("direction","forward").gauge());
+            metrics.clear();
+            assertEquals(0d,registry.get("rag.generation.pending").gauge().value());
+        } finally { registry.close(); }
+    }
+
     @Test void actualPrometheusNamesAndStallResetWithoutSensitiveLabels() {
         var clock=mock(Clock.class);
         when(clock.millis()).thenReturn(1000L);

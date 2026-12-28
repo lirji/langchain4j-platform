@@ -88,6 +88,13 @@ public class DocumentService {
     private com.lrj.platform.knowledge.ingest.job.IngestionResourceProperties resources = new com.lrj.platform.knowledge.ingest.job.IngestionResourceProperties();
 
     private IngestionJobStore ingestionJobs;
+    private com.lrj.platform.knowledge.generation.ManagedRetirement managedRetirement;
+
+    /** 代次模式下删除必须推进同一条变更日志，不能执行旧的整文档物理删除。 */
+    @Autowired(required = false)
+    public void setManagedRetirement(com.lrj.platform.knowledge.generation.ManagedRetirement retirement) {
+        this.managedRetirement=retirement;
+    }
 
     /** 查询角色不装配任务存储，启用入库的角色复用与 worker 相同的任务库。 */
     @Autowired(required = false)
@@ -495,6 +502,21 @@ public class DocumentService {
 
     private boolean deleteExclusive(String docId, boolean shared, Integer expectedVersion, Instant expectedUploadedAt) {
         String tenantId = partition(shared);
+        if (managedRetirement!=null) {
+            if (shared) return false;
+            boolean retired;
+            try {
+                retired=managedRetirement.retire(tenantId,docId,
+                        expectedVersion==null ? null : expectedVersion.longValue(),expectedUploadedAt);
+            } catch (com.lrj.platform.knowledge.generation.ManagedRetirement.StaleDocument stale) {
+                throw new ResponseStatusException(HttpStatus.PRECONDITION_FAILED, "文档已更新，请刷新列表后重新确认。");
+            }
+            if (retired) {
+                audit.record(AuditEventType.DOCUMENT_DELETED,Map.of("docId",docId,"managed",true));
+                invalidateSemanticCache();
+            }
+            return retired;
+        }
         Optional<DocumentInfo> info = registry.get(tenantId, docId);
         if (info.isEmpty()) {
             return false;

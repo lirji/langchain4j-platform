@@ -7,6 +7,8 @@ tests:
         values: '300 315 330 345 360 375 0'
       - series: 'rag_generation_pending{instance="worker",direction="forward"}'
         values: '1x40 0'
+      - series: 'rag_generation_pending{instance="return",direction="reverse"}'
+        values: '1x40 0'
       - series: 'rag_projection_stage_seconds_count{instance="worker",purpose="rebuild",sink="page",outcome="failed"}'
         values: '0 1 2 3 3x45'
     alert_rule_test:
@@ -25,6 +27,8 @@ tests:
         alertname: NexusGenerationPending
         exp_alerts:
           - exp_labels: {instance: worker, direction: forward, severity: warning}
+            exp_annotations: {summary: "写入保留持续未清，封存前核对任务和外部结果", description: "核对未完成任务与目标索引写入结果，完成对账前暂停封存。"}
+          - exp_labels: {instance: return, direction: reverse, severity: warning}
             exp_annotations: {summary: "写入保留持续未清，封存前核对任务和外部结果", description: "核对未完成任务与目标索引写入结果，完成对账前暂停封存。"}
       - eval_time: 10m15s
         alertname: NexusGenerationPending

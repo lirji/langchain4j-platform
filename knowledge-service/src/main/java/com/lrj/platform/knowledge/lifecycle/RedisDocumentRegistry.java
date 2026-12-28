@@ -235,13 +235,22 @@ public class RedisDocumentRegistry implements DocumentRegistry {
     /** 空串代表不存在的字段，合法文档始终是非空 JSON。占用与提交都核对原始快照。 */
     @Override
     public boolean withGuard(Change change, GuardedWrite write, boolean publish) {
+        return guarded(change,write,publish,change.after());
+    }
+
+    @Override
+    public boolean retireIfCurrent(DocumentInfo observed, GuardedWrite beforeRetire) {
+        return guarded(new Change(observed,null),beforeRetire,true,observed.tombstone());
+    }
+
+    private boolean guarded(Change change, GuardedWrite write, boolean publish, DocumentInfo result) {
         String tenant = change.target().tenantId();
         String doc = change.target().docId();
         String guard = writeGuardKey(tenant, doc);
         Object json = redis.opsForHash().get(key(tenant), doc);
         if (json == null ? change.before() != null : !fromJson(json.toString()).equals(change.before())) return false;
         String raw = json == null ? "" : json.toString();
-        String replacement = change.after() == null ? "" : toJson(change.after());
+        String replacement = result == null ? "" : toJson(result);
         String token = UUID.randomUUID().toString();
         var keys = List.of(key(tenant), guard);
         if (!Long.valueOf(1).equals(redis.execute(CLAIM, keys, doc, raw, token, WRITE_LEASE_SECONDS))) return false;

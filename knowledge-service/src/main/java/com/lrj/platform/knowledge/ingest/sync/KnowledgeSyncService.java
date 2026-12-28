@@ -15,6 +15,14 @@ import static com.lrj.platform.protocol.knowledge.KnowledgeSourceFeed.*;
 /** 按来源串行消费有界增量页；检查点以入库READY为准，源故障不会清空或删除现有知识。 */
 public final class KnowledgeSyncService {
     private final KnowledgeSyncStore store;
+    private com.lrj.platform.knowledge.generation.ManagedRetirement retirement;
+
+    /** 受管增量删除与交互式删除走同一墓碑和撤权协议。 */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setManagedRetirement(com.lrj.platform.knowledge.generation.ManagedRetirement value) {
+        retirement=value;
+    }
+
     private final HttpKnowledgeSource client;
     private final IngestionSubmissionService submissions;
     private final DocumentRegistry registry;
@@ -129,6 +137,11 @@ public final class KnowledgeSyncService {
     /** 先检查编辑权再原子退役；重试看到墓碑后只重放撤权，不能重新开放文档。 */
     private void retire(KnowledgeSyncProperties.Source source, Planned item) {
         if (item.documentVersion() == 0) return;
+        if (retirement!=null) {
+            if (!retirement.retire(source.tenantId(),item.documentId(),(long)item.documentVersion(),null))
+                throw new SyncFailure("INGESTION_FORBIDDEN");
+            return;
+        }
         var visible = registry.get(source.tenantId(), item.documentId());
         if (visible.isPresent() && !authorization.checkDocument(source.tenantId(), source.userId(), item.documentId(), "edit"))
             throw new SyncFailure("INGESTION_FORBIDDEN");

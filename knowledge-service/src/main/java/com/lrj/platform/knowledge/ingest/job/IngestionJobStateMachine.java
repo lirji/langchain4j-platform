@@ -41,6 +41,18 @@ public final class IngestionJobStateMachine {
                 update(job, sink, IngestionSinkState.FAILED), normalized, now);
     }
 
+    /** 已有版本先在受管目录永久隐藏，登记撤权尚未完成的状态供后续核对。 */
+    public static IngestionJob beginRetirement(IngestionJob job, Instant now) {
+        requireStatus(job, IngestionStatus.READY);
+        return copy(job, IngestionStatus.DELETING, job.sinks(), null, now);
+    }
+
+    /** 仅在注册表墓碑和授权清理均已确认后推进；保留来源与原始准备快照。 */
+    public static IngestionJob finishRetirement(IngestionJob job, Instant now) {
+        requireStatus(job, IngestionStatus.DELETING);
+        return copy(job, IngestionStatus.DELETED, job.sinks(), null, now);
+    }
+
     public static IngestionJob retry(IngestionJob job, Instant now) {
         if (job.status() != IngestionStatus.PARTIAL && job.status() != IngestionStatus.FAILED
                 && job.status() != IngestionStatus.MANUAL_REVIEW) {

@@ -95,6 +95,7 @@ final class ProjectionCatalog {
                 proof.builds == 0 ? "" : Long.toString(proof.builds),key,prior == null ? "" : "consumed"));
         guards.put("freeze-id",proof.freezeId);
         guards.put(GenerationCleanup.field(proof.next.generation()),"");
+        ManagedRetirement.requireSettled(store,guards);
         GenerationBuildService.guardSeal(store, proof, guards);
         return store.commit(new CatalogStore.Change(op,fingerprint,guards,Map.of(key,json(proof)),json(proof.next),proof.expiresAt));
     }
@@ -164,8 +165,9 @@ final class ProjectionCatalog {
         String decision=GenerationSpec.hash(List.of("resume-read/1",operator,json(proof)));
         String next=json(paused.resumeRead());
         String pending=store.read(ManagedAdmission.PENDING);
-        var change=new CatalogStore.Change(op,decision,Map.of("route",json(paused),
-                ManagedAdmission.PENDING,pending==null?"":"0"),Map.of("route",next),next,proof.expiresAt());
+        var guard=new HashMap<>(Map.of("route",json(paused),ManagedAdmission.PENDING,pending==null?"":"0"));
+        guard.put(ManagedRetirement.PENDING,store.read(ManagedRetirement.PENDING)==null?"":"0");
+        var change=new CatalogStore.Change(op,decision,guard,Map.of("route",next),next,proof.expiresAt());
         String saved=store.read(change.receipt());
         if (saved!=null) return change.resolve(saved);
         if (!paused.equals(current()) || store.nowMillis()>=proof.expiresAt() || !recheck.test(proof))
@@ -182,6 +184,18 @@ final class ProjectionCatalog {
     /** 将任务资格、模板审批、截止时间与投影登记合并为一个目录提交。 */
     String publish(GenerationRoute expected,Document old,Document next,Projection ready,String op,String fingerprint,
                    Map<String,String> guards,long expiresAt,com.lrj.platform.knowledge.ingest.job.IngestionJob job) {
+        return publish(expected,old,next,ready,op,fingerprint,guards,expiresAt,job,null);
+    }
+
+    /** 墓碑、增量与未决撤权凭据必须共用一次目录提交，失败时不可留下单独的待办。 */
+    void retire(GenerationRoute expected,Document old,ManagedRetirement.Intent intent) {
+        String key=GenerationSpec.hash(List.of("retire/1",partition,json(intent)));
+        publish(expected,old,intent.tombstone(),null,key,key,Map.of(),0,null,intent);
+    }
+
+    private String publish(GenerationRoute expected,Document old,Document next,Projection ready,String op,
+                   String fingerprint,Map<String,String> guards,long expiresAt,
+                   com.lrj.platform.knowledge.ingest.job.IngestionJob job,ManagedRetirement.Intent retirement) {
         check(expected);
         long sequence = Math.incrementExact(expected.sequence());
         if (next.sequence != sequence || old != null && (!old.id.equals(next.id) || old.deleted
@@ -208,6 +222,7 @@ final class ProjectionCatalog {
         after.put("delta:" + sequence,json(next));
         after.put("route",json(new GenerationRoute(partition,expected.generation(),expected.epoch(),
                 expected.readFence(),sequence,expected.gate(),expected.blocked(),expected.spec())));
+        if (retirement!=null) ManagedRetirement.stage(store,retirement,before,after);
         if (job!=null) ManagedAdmission.consume(store,job,expected,before,after);
         guards.forEach((key,value) -> {
             if (before.putIfAbsent(key,value)!=null) throw new IllegalArgumentException("INDEX_GUARD_CONFLICT");

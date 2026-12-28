@@ -14,11 +14,15 @@ final class GenerationMetrics {
     private String cursor;
     private long applied = -1;
 
-    GenerationMetrics(MeterRegistry registry, Clock clock) {
+    GenerationMetrics(MeterRegistry registry, Clock clock) { this(registry,clock,false); }
+
+    /** 方向由受信部署配置决定，不允许任务或租户标识进入标签。 */
+    GenerationMetrics(MeterRegistry registry, Clock clock,boolean reverse) {
+        String direction=reverse ? "reverse" : "forward";
         this.registry = registry;
         this.clock = clock;
-        Gauge.builder("rag.generation.lag",this,m -> m.lag).tag("direction","forward").register(registry);
-        Gauge.builder("rag.generation.pending",this,m -> m.pending).tag("direction","forward").register(registry);
+        Gauge.builder("rag.generation.lag",this,m -> m.lag).tag("direction",direction).register(registry);
+        Gauge.builder("rag.generation.pending",this,m -> m.pending).tag("direction",direction).register(registry);
         Gauge.builder("rag.generation.scanning",this,m -> m.scanning).register(registry);
         Gauge.builder("rag.generation.stalled.seconds",this,GenerationMetrics::stalled).register(registry);
     }
@@ -41,7 +45,10 @@ final class GenerationMetrics {
         cursor=job.cursor();
     }
 
-    void clear() { lag=0; pending=0; scanning=0; since=0; }
+    void clear() { paused(0); }
+
+    /** 暂停或封签时没有正在执行的页，未完成的写入和撤权仍需报警。 */
+    void paused(long reservations) { lag=0; pending=reservations; scanning=0; since=0; }
 
     void record(Outcome outcome, long nanos) {
         registry.timer("rag.projection.stage","purpose","rebuild","sink","page",

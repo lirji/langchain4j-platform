@@ -33,8 +33,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class ManagedStoresV9Test {
     private static int port(String key) { return Integer.parseInt(System.getenv(key)); }
 
-    @Test @EnabledIfEnvironmentVariable(named="V9_QDRANT_PORT",matches="[0-9]+")
-    void submitIndexRetrieveAndRevoke() throws Exception {
+    /** 只初始化脚本生成的本轮临时库，不依赖测试类执行顺序。 */
+    static JdbcIngestionJobStore isolatedJobs() {
         String url=System.getenv("MP_INGEST_TEST_DB_URL");
         assertTrue(url.startsWith("jdbc:mysql://127.0.0.1:") && url.contains("/lc4j_mp_it_"));
         assertTrue(System.getenv("V9_AUTH_URL").matches("http://127[.]0[.]0[.]1:[0-9]+"));
@@ -44,6 +44,12 @@ class ManagedStoresV9Test {
         // 隔离库由脚本按次生成，其他准入测试可能已绑定不同配额。
         var jdbc = new org.springframework.jdbc.core.JdbcTemplate(db);
         jdbc.update("UPDATE KNOWLEDGE_INGESTION_ADMISSION SET GLOBAL_LIMIT=NULL,TENANT_LIMIT=NULL WHERE GUARD_ID=1");
+        return jobs;
+    }
+
+    @Test @EnabledIfEnvironmentVariable(named="V9_QDRANT_PORT",matches="[0-9]+")
+    void submitIndexRetrieveAndRevoke() throws Exception {
+        var jobs=isolatedJobs();
         var quota = new IngestionJobProperties();
         quota.setTenantConcurrency(2);
         var authz=new RealKnowledgeAuthz(new com.lrj.authz.sdk.RemoteAuthzEngine(

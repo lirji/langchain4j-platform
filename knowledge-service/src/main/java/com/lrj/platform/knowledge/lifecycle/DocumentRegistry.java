@@ -59,6 +59,11 @@ public interface DocumentRegistry {
         return Optional.empty();
     }
 
+    /** 受管退役在同一份快照的写保护内先提交目录墓碑，再保留注册表墓碑。 */
+    default boolean retireIfCurrent(DocumentInfo observed, GuardedWrite beforeRetire) {
+        throw new UnsupportedOperationException("registry does not support guarded retirement");
+    }
+
     /** 仅移除本次读取到的版本，期间若有其他写入获胜，返回空。 */
     default Optional<DocumentInfo> remove(String tenantId, String docId) {
         return get(tenantId, docId).filter(info -> removeIfCurrent(info, check -> { }));

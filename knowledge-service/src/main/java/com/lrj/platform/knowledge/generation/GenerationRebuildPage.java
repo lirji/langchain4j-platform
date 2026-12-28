@@ -39,7 +39,7 @@ final class GenerationRebuildPage implements Runnable {
     @org.springframework.beans.factory.annotation.Autowired
     void observe(io.micrometer.core.instrument.MeterRegistry registry,
                  io.micrometer.observation.ObservationRegistry observations) {
-        metrics=new GenerationMetrics(registry,Clock.systemUTC());
+        metrics=new GenerationMetrics(registry,Clock.systemUTC(),reverse);
         this.observations=observations;
     }
 
@@ -93,9 +93,12 @@ final class GenerationRebuildPage implements Runnable {
     private GenerationMetrics.Outcome execute() {
         var active = new ProjectionCatalog(store,partition).current();
         String seal = store.read("seal:"+target);
-        if (!sourceGeneration.equals(active.generation()) || epoch!=active.epoch() || active.blocked()
-                || seal!=null && !"consumed".equals(seal)) {
+        if (!sourceGeneration.equals(active.generation()) || epoch!=active.epoch()) {
             if (metrics!=null) metrics.clear();
+            return GenerationMetrics.Outcome.IDLE;
+        }
+        if (active.blocked() || seal!=null && !"consumed".equals(seal)) {
+            if (metrics!=null) metrics.paused(pending());
             return GenerationMetrics.Outcome.IDLE;
         }
         // 退役目标只能由显式反向配置处理，避免旧正向部署接管或取消回放。
@@ -136,7 +139,16 @@ final class GenerationRebuildPage implements Runnable {
     }
 
     private void sample(GenerationBuildService.Job job) {
-        if (metrics!=null) metrics.sample(job,service.route(job).sequence(),
-                Long.parseLong(java.util.Objects.toString(store.read(ManagedAdmission.PENDING),"0")));
+        if (metrics!=null) metrics.sample(job,service.route(job).sequence(),pending());
+    }
+
+    private long pending() {
+        return Math.addExact(pending(ManagedAdmission.PENDING),pending(ManagedRetirement.PENDING));
+    }
+
+    private long pending(String field) {
+        long n=Long.parseLong(java.util.Objects.toString(store.read(field),"0"));
+        require(n>=0);
+        return n;
     }
 }
