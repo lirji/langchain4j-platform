@@ -16,21 +16,27 @@ public final class TableFragmenter {
     /** 同一表统一使用业务键或物理定位。声明键失效时不得降级发布。 */
     public static Result split(Row header, List<Row> data, List<Integer> declared, int limit, int maxChunks,
                                ToIntFunction<String> measure, Runnable checkpoint) {
+        return split(header,data,declared,limit,maxChunks,measure,checkpoint,16*1024*1024);
+    }
+
+    static Result split(Row header, List<Row> data, List<Integer> declared, int limit, int maxChunks,
+                        ToIntFunction<String> measure, Runnable checkpoint, int maxBytes) {
         var plan = BusinessKeyPlan.select(header,data,declared,checkpoint);
         if (plan.mode() == BusinessKeyPlan.Mode.REVIEW) throw new IllegalStateException(plan.reason());
         try {
-            return render(header,data,plan,limit,maxChunks,measure,checkpoint);
+            return render(header,data,plan,limit,maxChunks,measure,checkpoint,maxBytes);
         } catch (PrefixTooLong failure) {
             if (plan.mode() != BusinessKeyPlan.Mode.INFERRED) throw failure;
             return render(header,data,new BusinessKeyPlan(BusinessKeyPlan.Mode.LOCATOR,List.of(),
-                    "TABLE_KEY_OVER_BUDGET"),limit,maxChunks,measure,checkpoint);
+                    "TABLE_KEY_OVER_BUDGET"),limit,maxChunks,measure,checkpoint,maxBytes);
         }
     }
 
     private static Result render(Row header, List<Row> data, BusinessKeyPlan plan, int limit, int maxChunks,
-                                 ToIntFunction<String> measure, Runnable checkpoint) {
+                                 ToIntFunction<String> measure, Runnable checkpoint, int maxBytes) {
         var out = new ArrayList<Fragment>();
         var keys = plan.columns();
+        long remaining = maxBytes;
         int previous = header.number();
         for (Row row : data) {
             checkpoint.run();
@@ -42,7 +48,7 @@ public final class TableFragmenter {
                     + csv(keys.stream().map(row.cells()::get).toList()) + "\n";
             if (keys.size() == row.cells().size()) {
                 if (measure.applyAsInt(context) > limit) throw new PrefixTooLong();
-                append(out,new Fragment(row.number(),0,0,0,context),maxChunks);
+                remaining = append(remaining,out,new Fragment(row.number(),0,0,0,context),maxChunks);
                 continue;
             }
             for (int i = 0; i < row.cells().size(); i++) {
@@ -57,7 +63,7 @@ public final class TableFragmenter {
                     cuts.add(matcher.end());
                     if ((cuts.size() & 4095) == 0) checkpoint.run();
                 }
-                if (value.isEmpty()) append(out,new Fragment(row.number(),i+1,0,0,prefix),maxChunks);
+                if (value.isEmpty()) remaining = append(remaining,out,new Fragment(row.number(),i+1,0,0,prefix),maxChunks);
                 int start = 0;
                 while (start < cuts.size()-1) {
                     checkpoint.run();
@@ -75,7 +81,7 @@ public final class TableFragmenter {
                     }
                     if (best == start) throw new PrefixTooLong();
                     int from = cuts.get(start), to = cuts.get(best);
-                    append(out,new Fragment(row.number(),i+1,from,to,
+                    remaining = append(remaining,out,new Fragment(row.number(),i+1,from,to,
                             prefix + csv(List.of(value.substring(from,to)))),maxChunks);
                     start = best;
                 }
@@ -88,9 +94,11 @@ public final class TableFragmenter {
         return measure.applyAsInt(prefix + csv(List.of(value.substring(from,to)))) <= limit;
     }
 
-    private static void append(List<Fragment> out,Fragment fragment,int maxChunks) {
-        if (out.size() >= maxChunks) throw new DocumentParsingException(DocumentParsingError.STRUCTURE_LIMIT,null);
+    private static long append(long remaining,List<Fragment> out,Fragment fragment,int maxChunks) {
+        remaining -= fragment.rendered().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        if (remaining < 0 || out.size() >= maxChunks) throw new DocumentParsingException(DocumentParsingError.STRUCTURE_LIMIT,null);
         out.add(fragment);
+        return remaining;
     }
 
     private static final class PrefixTooLong extends IllegalStateException {

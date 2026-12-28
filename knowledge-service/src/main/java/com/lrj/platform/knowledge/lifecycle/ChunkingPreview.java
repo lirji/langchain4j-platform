@@ -1,0 +1,101 @@
+package com.lrj.platform.knowledge.lifecycle;
+
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.ToIntFunction;
+import static com.lrj.platform.knowledge.lifecycle.ParsedDocument.*;
+import static com.lrj.platform.knowledge.lifecycle.SourceLedger.Range;
+
+/** 隔离解析与证据预览。没有发布、模型调用或访问在线目录的能力。 */
+public final class ChunkingPreview implements AutoCloseable {
+    private final ForkedDocumentParser parser;
+    private final DocumentParsingProperties limits;
+
+    /** 同一实例共享子进程准入额度，调用方负责关闭。 */
+    public ChunkingPreview(DocumentParsingProperties limits) {
+        this.limits = limits;
+        this.parser = new ForkedDocumentParser(limits);
+    }
+
+    /** 先校验跨进程账本，再生成完整原文组。表格由单独入口显式指定可信表头。 */
+    public Preview inspect(InputStream source, String filename) {
+        var ledger = parser.parseLedger(source,filename);
+        var groups = new ArrayList<Group>();
+        var current = new ArrayList<Range>();
+        int previous = -1;
+        for (int id = 0; id < ledger.units().size(); id++) {
+            var unit = ledger.units().get(id);
+            if (unit.row() >= 0) continue;
+            var block = ledger.document().blocks().get(unit.block());
+            String text = ledger.text(id);
+            int from = 0;
+            for (int end : unit.ends()) {
+                String raw = text.substring(from,end);
+                // 只对同段或紧邻同章节的明确限制词求闭包，绝不跨表或代码块。
+                boolean joined = previous >= 0 && adjacent(ledger,previous,id) && limitation(raw);
+                if (!joined && !current.isEmpty()) {
+                    groups.add(new Group(current));
+                    current.clear();
+                }
+                current.add(new Range(id,from,end));
+                previous = CODE.equals(block.kind()) ? -1 : id;
+                from = end;
+            }
+        }
+        if (!current.isEmpty()) groups.add(new Group(current));
+        return new Preview(ledger,groups,limits.getMaxResultBytes());
+    }
+
+    private static boolean adjacent(SourceLedger ledger,int previous,int next) {
+        if (previous == next) return true;
+        int a = ledger.units().get(previous).block();
+        int b = ledger.units().get(next).block();
+        if (a+1 != b) return false;
+        var blocks = ledger.document().blocks();
+        return TEXT.equals(blocks.get(a).kind()) && TEXT.equals(blocks.get(b).kind())
+                && blocks.get(a).headings().equals(blocks.get(b).headings());
+    }
+
+    private static boolean limitation(String raw) {
+        String text = raw.strip().toLowerCase(Locale.ROOT);
+        return text.startsWith("但") || text.startsWith("仅当") || text.startsWith("除非")
+                || text.startsWith("except ") || text.endsWith("除外。") || text.endsWith("除外");
+    }
+
+    public record Group(List<Range> required) {
+        public Group { required = List.copyOf(required); }
+    }
+
+    public record Preview(SourceLedger ledger, List<Group> groups, int byteLimit) {
+        public Preview { groups = List.copyOf(groups); }
+
+        /** 命中任意一句时同时返回规则和例外。放不下则整组不可用。 */
+        public List<Range> resolve(int unit,int offset,int maxChars) {
+            for (Group group : groups) {
+                if (group.required.stream().noneMatch(r -> r.unit() == unit && r.from() <= offset && offset < r.to()))
+                    continue;
+                if (group.required.size() > 64) return List.of();
+                long length = group.required.size()-1;
+                for (var range : group.required) length += range.to()-range.from();
+                if (length > Math.min(8192,maxChars)) return List.of();
+                return group.required;
+            }
+            return List.of();
+        }
+
+        /** 仅对调用者确认为单表且首行为表头的块执行，不自动丢弃首个数据行。 */
+        public TableFragmenter.Result table(int block,List<Integer> declared,int size,int count,
+                                            ToIntFunction<String> measure,Runnable checkpoint) {
+            var source = ledger.document().blocks().get(block);
+            if (!TABLE.equals(source.kind()) || source.rows().size() < 2 || size < 1 || count < 1)
+                throw new IllegalArgumentException("TABLE_SHAPE");
+            var rows = source.rows();
+            return TableFragmenter.split(rows.getFirst(),rows.subList(1,rows.size()),declared,
+                    size,Math.min(count,20_000),measure,checkpoint,byteLimit);
+        }
+    }
+
+    @Override public void close() { parser.close(); }
+}
