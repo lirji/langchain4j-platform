@@ -50,10 +50,17 @@ class KnowledgeTenantCollationMigrationTest {
 
         var result = SchemaMigrationRunner.migrate(source, SchemaName.KNOWLEDGE_INGESTION);
         assertTrue(result.success());
-        assertEquals("13", result.targetVersion());
-        assertEquals(3, result.migrationsExecuted());
+        assertEquals("14", result.targetVersion());
+        assertEquals(4, result.migrationsExecuted());
         try (Connection connection = source.getConnection()) {
             assertEquals(42, joinedGrant(connection));
+            // V14 请求锁只有固定摘要参与主键，不把旧租户列和外部原文拼接成索引。
+            var columns=new java.util.TreeMap<Short,String>();
+            try (var keys=connection.getMetaData().getPrimaryKeys(connection.getCatalog(),null,
+                    "KNOWLEDGE_INGESTION_REQUEST_FENCE")) {
+                while (keys.next()) columns.put(keys.getShort("KEY_SEQ"),keys.getString("COLUMN_NAME"));
+            }
+            assertEquals(java.util.List.of("TENANT_DIGEST","REQUEST_DIGEST"),java.util.List.copyOf(columns.values()));
             assertEquals(expected, collation(connection, "KNOWLEDGE_INGESTION_JOB"));
             assertEquals(expected, collation(connection, "KNOWLEDGE_INGESTION_TENANT_TURN"));
             assertEquals(expected, collation(connection, "KNOWLEDGE_INGESTION_CONTENT_GUARD"));
