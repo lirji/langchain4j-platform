@@ -132,6 +132,7 @@ const activeAsstId = ref<number | null>(null)
 let seq = 0
 
 const message = ref('')
+const extractDraft = ref('')
 // 每个浏览器会话生成唯一 chatId：避免多标签/多次会话共享服务端对话记忆（写死 'default' 会串上下文）。
 // 用户仍可在「参数」里手动改写以复用某会话；「清空对话」会换成新的 chatId 开启全新会话。
 function newChatId(): string {
@@ -341,7 +342,7 @@ const canSend = computed(() => activeGate.value.allowed && !working.value && mes
 async function consult(id: string, text: string, repeat = false) {
   if (!id || working.value || !text || text.length > 4000) return
   if (
-    !(await ask('将本条问题发送给已发布的智能体，不携带会话历史。可能产生费用并调用已配置工具，确认继续？', '发送给智能体'))
+    !(await ask(`将本条问题发送给已发布的智能体「${id}」，不携带会话历史。可能产生费用并调用已配置工具，确认继续？`, '发送给智能体'))
   )
     return
   const { signal } = agentRequest.fresh()
@@ -423,6 +424,8 @@ type Thread = {
   id: string
   mode: string
   draft: string
+  extractDraft: string
+  agent: string
   category: string
   items: ChatMsg[]
 }
@@ -451,7 +454,7 @@ function showThreads() {
 }
 function stash() {
   const prev = archive.value.find((t) => t.key === threadKey)
-  if (!messages.value.length && !message.value.trim() && !prev) return
+  if (!messages.value.length && !message.value.trim() && !extractDraft.value.trim() && !prev) return
   const t = {
     key: threadKey,
     title: prev?.title || messages.value.find((m) => m.role === 'user')?.text.slice(0, 36) || '未发送草稿',
@@ -460,6 +463,8 @@ function stash() {
     id: chatId.value,
     mode: modeId.value,
     draft: message.value,
+    extractDraft: extractDraft.value,
+    agent: agentId.value,
     category: category.value,
     // 在途评价保留原消息引用，回执到达时同步更新已归档或已恢复的会话。
     items: messages.value.map((m) => m.pending ? m : {
@@ -482,7 +487,9 @@ function resume(t?: Thread) {
     seq = Math.max(seq, ...t.items.map((m) => m.id))
     if (availableModes.value.some((m) => m.id === t.mode)) chooseMode(t.mode)
     sessionEpoch.value++
-    extractSeed.value = ''
+    extractDraft.value = t.extractDraft
+    agentPanel.value = false
+    agentId.value = t.agent
     scrollToBottom(true)
   } else {
     threadKey = Symbol()
@@ -541,7 +548,9 @@ function clearAll(): void {
   messages.value = []
   readingEarlier.value = false
   activeAsstId.value = null
-  extractSeed.value = ''
+  extractDraft.value = ''
+  agentPanel.value = false
+  agentId.value = ''
   // 清空即开新会话：换 chatId，服务端对话记忆随之隔离（旧会话不再被带入）。
   // sessionEpoch 保证即使 chatId 碰巧相同（测试 stub UUID）也会重置工具面板。
   chatId.value = newChatId()
@@ -553,9 +562,18 @@ function applyStarter(text: string): void {
   void nextTick(() => document.querySelector<HTMLTextAreaElement>('.chat__textarea')?.focus())
 }
 
-const extractSeed = ref('')
-function extractFrom(text: string): void {
-  extractSeed.value = text
+async function extractFrom(text: string, event: MouseEvent) {
+  const before = extractDraft.value
+  const source = threadKey
+  if (before.trim() && before !== text) {
+    const accepted = await ask('用这条回答替换待抽取文本？已编辑的草稿会被覆盖。', '替换工单草稿', {
+      trigger: event.currentTarget,
+    })
+    if (!accepted || source !== threadKey || before !== extractDraft.value) return
+  }
+  // 重复点击同一条回答也要重新打开工具，仅带入文本，由用户核对后另行提交。
+  extractDraft.value = text
+  await tools.value?.openExtraction()
 }
 
 const extractCap = computed(() => catalog.capabilityById('chat.extract'))
@@ -861,7 +879,7 @@ onUnmounted(() => run.abort())
               type="button"
               class="msg__act"
               title="把本条消息送入结构化抽取"
-              @click="extractFrom(m.text)"
+              @click="extractFrom(m.text, $event)"
             >
               抽取工单
             </button>
@@ -883,7 +901,7 @@ onUnmounted(() => run.abort())
         :mem-get-cap="memGetCap"
         :mem-clear-cap="memClearCap"
         :cache-cap="cacheCap"
-        :extract-seed="extractSeed"
+        v-model:extract-text="extractDraft"
       />
       <button
         type="button"

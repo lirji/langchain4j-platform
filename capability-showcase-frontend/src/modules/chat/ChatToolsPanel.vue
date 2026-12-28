@@ -3,7 +3,7 @@
  * 对话工作台侧工具：抽取工单 / 长期画像 / 清语义缓存。
  * 留在会话里执行，不再把用户丢进通用 CapabilityRunner。
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useDeleteConfirmation } from '../../composables/useDeleteConfirmation'
 import { useAbortable } from '../../composables/useAbortable'
 import { useSessionStore } from '../../stores/session'
@@ -24,7 +24,6 @@ const props = defineProps<{
   memGetCap?: Capability
   memClearCap?: Capability
   cacheCap?: Capability
-  extractSeed?: string
   open?: boolean
   focusExtract?: boolean
   focusTool?: 'extract' | 'profile' | 'cache'
@@ -59,23 +58,45 @@ watch(
     }
   },
 )
-watch(
-  () => props.extractSeed,
-  (text) => {
-    if (text) {
-      extractText.value = text
-      showTools.value = true
-      showExtract.value = true
-    }
-  },
-)
 
-const extractText = ref('')
+const extractText = defineModel<string>('extractText', { default: '' })
+const extractField = ref<HTMLTextAreaElement>()
+const extractErrorId = useId()
+const extractButton = ref<HTMLButtonElement>()
+function revealSubmit() {
+  extractButton.value?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
+function onSubmitFocus() {
+  const button = extractButton.value
+  // 键盘的默认滚动可能晚于 focus，等该帧完成布局。指针按下时不要移动点击目标。
+  if (button?.matches(':focus-visible')) {
+    requestAnimationFrame(() => {
+      if (button === document.activeElement) revealSubmit()
+    })
+  }
+}
+async function openExtraction() {
+  showTools.value = true
+  showExtract.value = true
+  await nextTick()
+  extractField.value?.focus({ preventScroll: true })
+  extractField.value?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
+
 const extractType = ref('ticket')
 const extractBusy = ref(false)
 const extractError = ref<string | null>(null)
 const extractRaw = ref<unknown>(null)
 const extractAbort = useAbortable()
+
+// 结果只属于提交时的文本。切换会话或编辑原文后，旧请求即使晚到也不再接收。
+function resetExtraction() {
+  extractAbort.abort()
+  extractRaw.value = null
+  extractError.value = null
+  extractBusy.value = false
+}
+watch(extractText, resetExtraction, { flush: 'sync' })
 
 const extractValues = computed<FormValues>(() => {
   const v: FormValues = { text: extractText.value }
@@ -103,6 +124,8 @@ const ticket = computed(() => parseTicket(extractRaw.value))
 async function runExtract(): Promise<void> {
   const cap = props.extractCap
   if (!cap || !canExtract.value) return
+  const trigger = extractButton.value
+  trigger?.focus({ preventScroll: true })
   const controller = extractAbort.fresh()
   extractBusy.value = true
   extractError.value = null
@@ -110,12 +133,18 @@ async function runExtract(): Promise<void> {
   try {
     const res = await runCapability(cap, extractValues.value, session.runContext(controller.signal))
     if (controller.signal.aborted) return
-    extractRaw.value = res.data ?? null
+    if (res.data == null || res.data === '') extractError.value = '未返回抽取结果，请核对原文后重试。'
+    else extractRaw.value = res.data
   } catch (e) {
     if (isAbortError(e) || controller.signal.aborted) return
     extractError.value = humanizeError(e, cap)
   } finally {
-    if (!controller.signal.aborted) extractBusy.value = false
+    if (!controller.signal.aborted) {
+      extractBusy.value = false
+      await nextTick()
+      // 只有用户还在等本次操作时才露出结果，切到其他输入框后保持阅读位置。
+      if (!controller.signal.aborted && trigger === document.activeElement) revealSubmit()
+    }
   }
 }
 
@@ -219,14 +248,11 @@ watch(
   () => {
     memSeq += 1
     memAbort.abort()
-    extractAbort.abort()
+    resetExtraction()
     cacheAbort.abort()
     memProfile.value = null
     memError.value = null
     memBusy.value = false
-    extractRaw.value = null
-    extractError.value = null
-    extractBusy.value = false
     cacheNote.value = null
     cacheError.value = null
     cacheBusy.value = false
@@ -240,7 +266,7 @@ async function openMemory() {
   await governance.value?.refresh()
   governance.value?.$el.scrollIntoView?.({ block: 'nearest' })
 }
-defineExpose({ openMemory })
+defineExpose({ openMemory, openExtraction })
 </script>
 
 <template>
@@ -274,18 +300,34 @@ defineExpose({ openMemory })
           <label class="chat__tool-field">
             待抽取文本
             <textarea
+              ref="extractField"
               v-model="extractText"
+              :aria-invalid="extractErrors.text && extractText ? true : undefined"
+              :aria-describedby="extractErrors.text && extractText ? extractErrorId : undefined"
               class="form-control"
               rows="3"
               placeholder="从对话气泡点「抽取工单」，或在此粘贴文本"
               aria-label="待抽取文本"
             />
           </label>
-          <p v-if="extractErrors.text" class="chat__tool-err" role="alert">{{ extractErrors.text }}</p>
+          <p v-if="extractErrors.text && extractText" :id="extractErrorId" class="chat__tool-err" role="alert">{{ extractErrors.text }}</p>
           <div class="chat__memory-actions">
-            <button type="button" class="btn btn--sm btn--primary" :disabled="!canExtract" @click="runExtract">
+            <button
+              ref="extractButton"
+              type="button"
+              class="btn btn--sm btn--primary chat__extract-submit"
+              :disabled="!extractBusy && !canExtract"
+              :aria-disabled="extractBusy || undefined"
+              @focus="onSubmitFocus"
+              @click="runExtract"
+            >
               {{ extractBusy ? '抽取中…' : '抽取工单' }}
             </button>
+            <small role="status" class="chat__tool-hint">
+              <template v-if="extractBusy">正在抽取工单…</template>
+              <template v-else-if="ticket">已抽取，请核对下方工单。</template>
+              <template v-else-if="extractRaw != null">未识别到工单字段，请核对下方原始结果。</template>
+            </small>
           </div>
           <InfoNote v-if="extractError" tone="danger" role="alert">{{ extractError }}</InfoNote>
           <div v-if="ticket" class="chat__ticket" data-ticket="true">
@@ -376,7 +418,8 @@ defineExpose({ openMemory })
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-2) 0;
+  padding: var(--space-2) var(--space-1);
+  scroll-padding-block: var(--space-1);
 }
 .chat__tool {
   min-width: 0;
@@ -407,6 +450,7 @@ defineExpose({ openMemory })
 }
 .chat__memory-actions {
   display: flex;
+  align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
 }
@@ -442,7 +486,18 @@ defineExpose({ openMemory })
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
+.chat__tool-field textarea {
+  scroll-margin-block: var(--space-2);
+}
+/* 让焦点环、操作和下一行反馈在嵌套滚动区域同时可见。 */
+.chat__extract-submit {
+  scroll-margin-block: var(--space-2) min(var(--field-lines), 20dvh);
+}
+.chat__extract-submit[aria-disabled='true'] {
+  cursor: progress;
+}
 .chat__ticket {
+  overflow-wrap: anywhere;
   padding: var(--space-3);
   background: var(--surface-2);
   border: 1px solid var(--border);
