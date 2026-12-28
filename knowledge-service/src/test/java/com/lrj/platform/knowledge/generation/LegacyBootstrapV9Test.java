@@ -81,6 +81,29 @@ class LegacyBootstrapV9Test {
         assertNull(store.read("route"));
     }
 
+    @Test void acceptOnlyCurrentLiveG0AndRecheckAfterRetirement() throws Exception {
+        var job = add("doc");
+        var removed = add("gone");
+        assertTrue(docs.retireVersion("A","gone",3));
+        when(removed.status()).thenReturn(IngestionStatus.DELETED);
+        var plan = service().preview();
+        assertEquals(1,plan.tombstones());
+        var valid = new ProjectionCatalog.Projection("A","G0",spec.fingerprint(),"doc",3,
+                TemplateIngestion.revisionOf(job),hash,3,3);
+        var tombstone = new ProjectionCatalog.Projection("A","G0",spec.fingerprint(),"gone",3,
+                TemplateIngestion.revisionOf(removed),hash,3,3);
+        assertThrows(IllegalStateException.class, () -> service().register(plan.digest(),valid));
+        service().stage(plan.digest(),"op","owner");
+        assertEquals("BOOTSTRAP",inventory.status().gate());
+        assertThrows(IllegalStateException.class, () -> service().register(plan.digest(),tombstone));
+        service().register(plan.digest(),valid);
+        service().register(plan.digest(),valid);
+        assertTrue(docs.retireVersion("A","doc",3));
+        when(job.status()).thenReturn(IngestionStatus.DELETED);
+        assertThrows(IllegalStateException.class, () -> service().register(plan.digest(),valid));
+        assertNull(store.read("route"));
+    }
+
     @Test void rejectMissingAuthorizationPendingWorkOrUnconfirmedDeletion() throws Exception {
         var job = add("doc");
         when(job.sinks()).thenReturn(Map.of());

@@ -62,7 +62,7 @@ def inspect(action, digest=None):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="代次状态与存量接管，默认只读，永不执行切换或删除")
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="代次状态与存量接管，默认只读，永不执行切换或删除")
     parser.add_argument("action", choices=["status", "inventory", "bootstrap"])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", metavar="DIGEST", help="仅登记已批准的 G0 候选清单")
