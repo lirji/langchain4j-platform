@@ -52,4 +52,22 @@
         </if>
         CREATED_AT ASC, GRAPH_ID ASC
     </select>
+    <insert id="addGenerationEdges">
+        INSERT INTO RAG_GRAPH_GENERATION_EDGE
+            (EDGE_ID, TENANT_ID, GENERATION_ID, PROFILE_DIGEST, SOURCE_KEY, SUBJECT_KEY, RELATION_KEY, OBJECT_KEY)
+        VALUES
+        <foreach collection="edges" item="edge" separator=",">
+            (#{edge.edgeId}, #{tenant}, #{generation}, #{profile}, #{edge.sourceKey},
+             #{edge.subjectKey}, #{edge.relationKey}, #{edge.objectKey})
+        </foreach>
+        ON DUPLICATE KEY UPDATE EDGE_ID=VALUES(EDGE_ID)
+    </insert>
+    <select id="generationEdges" resultType="com.lrj.platform.knowledge.graph.mapper.GraphEdgeRow">
+        SELECT EDGE_ID, SOURCE_KEY, SUBJECT_KEY, RELATION_KEY, OBJECT_KEY
+        FROM RAG_GRAPH_GENERATION_EDGE
+        WHERE DELETED=0 AND TENANT_ID=#{tenant} AND GENERATION_ID=#{generation} AND PROFILE_DIGEST=#{profile}
+          AND SOURCE_KEY IN
+          <foreach collection="sources" item="source" open="(" separator="," close=")">#{source}</foreach>
+        ORDER BY EDGE_ID LIMIT #{limit}
+    </select>
 </mapper>

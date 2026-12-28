@@ -43,7 +43,7 @@ done
 docker exec "$container" redis-cli ping | grep -q PONG
 if [[ "${V9_STORES_ONLY:-}" == --stores-only ]]; then
     test -n "${V9_QDRANT_PORT:-}" && test -n "${V9_AUTH_URL:-}" || exit 2
-    mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am -Dtest=ManagedStoresV9Test,PhysicalDrillV9Test -Dsurefire.failIfNoSpecifiedTests=false test
+    mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am -Dtest=ManagedStoresV9Test,PhysicalDrillV9Test,GenerationGraphV9Test -Dsurefire.failIfNoSpecifiedTests=false test
     exit 0
 fi
 marker=$(mktemp)

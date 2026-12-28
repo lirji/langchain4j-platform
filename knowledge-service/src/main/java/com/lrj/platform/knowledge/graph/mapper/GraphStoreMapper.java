@@ -5,6 +5,15 @@ import org.apache.ibatis.annotations.Param;
 
 /** 类型化持久化入口；SQL在同名XML，调用者不能传入SQL文本。 */
 public interface GraphStoreMapper {
+    /** 不可变边幂等写入，冲突时不能覆盖已有归属或复活删除记录。 */
+    int addGenerationEdges(@Param("tenant") String tenant,@Param("generation") String generation,
+                           @Param("profile") String profile,@Param("edges") List<GraphEdgeRow> edges);
+
+    /** 只按当前授权来源集合读取并设置硬上限，不扫描其他版本、代次或旧图表。 */
+    List<GraphEdgeRow> generationEdges(@Param("tenant") String tenant,@Param("generation") String generation,
+                                      @Param("profile") String profile,@Param("sources") List<String> sources,
+                                      @Param("limit") int limit);
+
     /** 保留原readInit1操作的条件与影响行数契约。 */
     List<GraphStoreRow> readInit1();
     /** 保留原writeAdd2操作的条件与影响行数契约。 */
