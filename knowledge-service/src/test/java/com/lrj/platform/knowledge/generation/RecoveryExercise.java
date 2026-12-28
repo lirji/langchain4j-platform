@@ -32,7 +32,7 @@ record RecoveryExercise(String tenant,CatalogStore.Redis store,StringRedisTempla
         return new Backup(backup.checkpoint(),s3.getObjectAsBytes(b->b.bucket(bucket).key(key)).asByteArray());
     }
 
-    void exercise(Backup stale,SentenceEvidence old,String text,BiPredicate<Document,Projection> readable) throws Exception {
+    void exercise(Backup stale,List<com.lrj.authz.protocol.Relationship> grants,SentenceEvidence old,String text,BiPredicate<Document,Projection> readable) throws Exception {
         long start=System.nanoTime();
         var current=catalog.current();
         var stopped=current.transition(GenerationRoute.Gate.SUSPENDED);
@@ -116,6 +116,7 @@ record RecoveryExercise(String tenant,CatalogStore.Redis store,StringRedisTempla
             runtime.verify(cited.proof(),()->{});
         }
         long elapsed=TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start);
+        if (grants!=null) ColdDrillSnapshot.save(this,stale,fresh,grants,recovered);
         if (Boolean.getBoolean("v9.export.synthetic"))
             new ObjectMapper().writeValue(java.nio.file.Path.of("target","v9-recovery.json").toFile(),Map.of(
                     "stale",obsolete.status().sequence(),"sequence",recovered.sequence(),"epoch",recovered.epoch(),

@@ -45,6 +45,7 @@ CASES = {
 STORES = {
     "ManagedStoresV9Test.submitIndexRetrieveAndRevoke": ("shadow",),
     "PhysicalDrillV9Test.realDeltasRollbackAndRecovery": ("physical", "hybrid", "recovery", "emergency"),
+    "ColdRestoreDrillIT.restoreAfterSourceShutdown": ("cold",),
     "PhysicalGcV9Test.exactDeletionAndLostReplies": ("cleanup",),
     "GenerationGraphV9Test.mysqlEvidence": ("graph",),
     "ManagedWithdrawalV9Test.mysqlRedisRecovery": ("withdrawal",),
@@ -81,6 +82,8 @@ def check(marker, stores_only=False):
         if stores_only:
             print("PASS 真实存储专项用例无跳过，导出均来自本轮")
             return
+        for scenario in ("F04", "F05", "F11", "F12"):
+            matrix[scenario].append("ColdRestoreDrillIT.restoreAfterSourceShutdown")
         matrix["F03"].append("ManagedStoresV9Test.submitIndexRetrieveAndRevoke")
         for scenario in ("F05", "F06", "F07", "F08", "F09", "F11", "F12", "F14"):
             matrix[scenario].append("PhysicalDrillV9Test.realDeltasRollbackAndRecovery")
@@ -118,12 +121,12 @@ def check(marker, stores_only=False):
     report = {"scope": "isolated-component-drill", "production": "HOLD", "cases": matrix}
     if os.getenv("V9_QDRANT_PORT"):
         # 只为本次真实存储演练签出文件清单，防止上轮残留或单独重跑覆盖。
-        report["schema"] = "isolated-component-drill/4"
+        report["schema"] = "isolated-component-drill/5"
         exports = {}
         for name in ("synthetic-selection", "table-results", "pdf-selection", "grid-selection",
                      "spans-selection", "template-pin", "stream", "roundtrip", "inventory",
                      "bootstrap", "rebuild", "shadow", "rollback", "physical", "hybrid",
-                     "recovery", "graph", "cleanup", "emergency", "withdrawal", "paging", "held"):
+                     "recovery", "graph", "cleanup", "emergency", "withdrawal", "paging", "held", "cold"):
             path = exported(target, name, marker)
             exports[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         report["exports"] = exports

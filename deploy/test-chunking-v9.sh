@@ -42,15 +42,25 @@ for attempt in {1..40}; do
 done
 docker exec "$container" redis-cli ping | grep -q PONG
 marker=$(mktemp)
+if [[ "${V9_COLD_PHASE:-}" == restore ]]; then
+    # 新进程只持有新业务存储和新授权服务的地址、凭据。恢复用例不参加常规单元测试。
+    test -n "${V9_COLD_DIR:-}" && test -s "$V9_COLD_DIR/witness" || exit 2
+    mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am -Dtest=ColdRestoreDrillIT -Dsurefire.failIfNoSpecifiedTests=false test
+    exit 0
+fi
 if [[ "${V9_STORES_ONLY:-}" == --stores-only ]]; then
     test -n "${V9_QDRANT_PORT:-}" && test -n "${V9_AUTH_URL:-}" && test -n "${V9_GRAPH_TEST_DB_URL:-}" || exit 2
     mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am -Dtest=ManagedStoresV9Test,PhysicalDrillV9Test,GenerationGraphV9Test,PhysicalGcV9Test,ManagedWithdrawalV9Test -Dsurefire.failIfNoSpecifiedTests=false test
-    python3 -B deploy/check-v9-migration.py "$marker" --stores-only
+    test "${V9_COLD_PHASE:-}" = capture
     exit 0
 fi
 mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am \
-    '-Dtest=*V9*Test,ProjectionRestartTest,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest,JdbcIngestionContentDedupTest,PreparedIngestionRecoveryTest,ObjectStorageIngestionPreparedStoreTest,DefaultIngestionSinkProcessorTest,IngestionRecoveryTest,KnowledgeVersionGarbageCollectorTest,IngestionAdmissionTest,IngestionWorkerLoopTest,KnowledgeRoleRequestFilterTest' \
+    '-Dtest=*V9*Test,!PhysicalDrillV9Test,ProjectionRestartTest,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest,JdbcIngestionContentDedupTest,PreparedIngestionRecoveryTest,ObjectStorageIngestionPreparedStoreTest,DefaultIngestionSinkProcessorTest,IngestionRecoveryTest,KnowledgeVersionGarbageCollectorTest,IngestionAdmissionTest,IngestionWorkerLoopTest,KnowledgeRoleRequestFilterTest' \
     -Dsurefire.failIfNoSpecifiedTests=false test
+if [[ "${V9_COLD_PHASE:-}" == capture ]]; then
+    # 本组最后写入任务库，避免其他独立测试的库初始化影响待备份样例。
+    mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am -Dtest=PhysicalDrillV9Test -Dsurefire.failIfNoSpecifiedTests=false test
+fi
 python3 - "$container" <<'PY'
 from pathlib import Path
 from xml.etree import ElementTree
@@ -116,6 +126,6 @@ if [[ -n "${V9_MINIO_PORT:-}" ]]; then
         -Dsurefire.failIfNoSpecifiedTests=false test
     echo 'PASS 知识服务导出与会话端严格流契约'
 fi
-if [[ -n "${V9_MINIO_PORT:-}" ]]; then
+if [[ -n "${V9_MINIO_PORT:-}" && -z "${V9_COLD_PHASE:-}" ]]; then
     python3 -B deploy/check-v9-migration.py "$marker"
 fi

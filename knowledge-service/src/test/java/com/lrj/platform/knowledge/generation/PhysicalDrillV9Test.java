@@ -249,6 +249,12 @@ class PhysicalDrillV9Test {
 
     private void assertPhysical(GenerationStores.Target backend,Document doc,Projection projection,String text)
             throws Exception {
+        verifyStores(backend,doc,projection,text,model,reader);
+    }
+
+    /** 恢复前后分别重查物理索引与逐句证据。 */
+    static void verifyStores(GenerationStores.Target backend,Document doc,Projection projection,String text,
+                             KnowledgeEmbeddingConfig.HashEmbeddingModel model,EvidenceArchive.Reader reader) throws Exception {
         String id=doc.id();
         String version=Long.toString(doc.version());
         var request=EmbeddingSearchRequest.builder().queryEmbedding(model.embed(text).content())
@@ -402,6 +408,8 @@ class PhysicalDrillV9Test {
         shadow(resumed,com.lrj.platform.knowledge.search.FusionStrategy.WEIGHTED_MAX);
         var obsolete=seal("G0");
         var beforeDelete=recovery.snapshot();
+        var beforeGrants="capture".equals(System.getenv("V9_COLD_PHASE"))
+                ? ColdDrillSnapshot.relations(ColdDrillSnapshot.engine()) : null;
         delete("d4",1);
         assertThrows(IllegalStateException.class,()->catalog.activate(obsolete,"obsolete",obsolete.manifest()));
         catalog.unseal(catalog.current(),obsolete,"invalidate",obsolete.manifest());
@@ -456,7 +464,7 @@ class PhysicalDrillV9Test {
         assertEquals("0",store.read(ManagedRetirement.PENDING));
         long returnedVersion=catalog.visible(current.view(),"d1").version();
         var activeTarget=routes.resolve(current.view(),64);
-        recovery.exercise(beforeDelete,accepted,POLICY,(doc,item)->{
+        recovery.exercise(beforeDelete,beforeGrants,accepted,POLICY,(doc,item)->{
             if (!live.containsKey(doc.id()) || item==null) return false;
             try { assertPhysical(activeTarget,doc,item,live.get(doc.id())); return true; }
             catch (Exception problem) { throw new IllegalStateException(problem); }
