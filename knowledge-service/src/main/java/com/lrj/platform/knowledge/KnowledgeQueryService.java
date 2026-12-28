@@ -1,6 +1,8 @@
 package com.lrj.platform.knowledge;
 
 import com.lrj.platform.security.RequestDeadlineContext;
+import com.lrj.platform.knowledge.generation.GenerationRoute.ReadView;
+import com.lrj.platform.knowledge.generation.GenerationStores;
 import com.lrj.platform.knowledge.hybrid.KeywordSearchService;
 import com.lrj.platform.knowledge.graph.GraphSearchService;
 import com.lrj.platform.knowledge.query.NoopQueryExpander;
@@ -126,6 +128,19 @@ public class KnowledgeQueryService implements AutoCloseable {
     private RagAuthzProperties authzProps = new RagAuthzProperties();
     // split query role 使用 Registry 作为版本可见性提交点；null 保持旧 combined/单测兼容。
     private DocumentRegistry documentRegistry;
+    private GenerationStores generations;
+
+    /** 只有显式启用多代路由才替换原始检索源。 */
+    @Autowired(required=false)
+    public void setGenerationStores(GenerationStores stores) { this.generations=stores; }
+
+    private ReadView readView() {
+        if (generations==null) return null;
+        if (knowledgeAuthz.mode()!=AuthzMode.ENFORCE || documentRegistry==null)
+            throw new IllegalStateException("INDEX_ACCESS_CONFIG");
+        return generations.capture(TenantContext.current().tenantId());
+    }
+
     private ObservationRegistry observations = ObservationRegistry.NOOP;
 
     @Autowired(required = false)
@@ -360,15 +375,22 @@ public class KnowledgeQueryService implements AutoCloseable {
         }
         var empty = new QueryResult(text, TenantContext.current().tenantId(), List.of());
         if (!scope.contains(entry)) return empty;
-        var first = stage("entry", () -> query(text, 1, floor, category, List.of(entry)));
+        var view=readView();
+        var first = stage("entry", () -> queryAt(text, 1, floor, category, List.of(entry),view));
         if (first.hits().isEmpty()) return empty;
         Hit anchor = first.hits().getFirst();
         var targets = LINK.matcher(anchor.text()).results().map(m -> m.group(1))
                 .filter(id -> !id.equals(entry) && scope.contains(id)).distinct().limit(8).toList();
         if (targets.isEmpty()) return empty;
         // 第一跳仅提供实体关系，第二跳复用完整的版本、租户和读授权管线。
-        var next = stage("linked", () -> query(text, limit - 1, floor, category, targets));
+        var next = stage("linked", () -> queryAt(text, limit - 1, floor, category, targets,view));
         if (next.hits().isEmpty()) return empty;
+        // 两跳之间文档也可能换版或撤权，第二跳成功不能替第一跳背书。
+        if (view!=null) {
+            if (generations.published(view,List.of(anchor)).isEmpty() || !knowledgeAuthz.checkDocument(view.partition(),TenantContext.current().userId(),
+                    anchor.docId(),"view") || !filterCommittedVersions(view.partition(),List.of(anchor)).contains(anchor)) return empty;
+            generations.verify(view);
+        }
         var hits = new ArrayList<Hit>();
         hits.add(withoutLinks(anchor));
         next.hits().stream().map(KnowledgeQueryService::withoutLinks).forEach(hits::add);
@@ -382,6 +404,11 @@ public class KnowledgeQueryService implements AutoCloseable {
 
     /** 集合只收窄当前租户的候选范围，仍经版本与文档授权校验。 */
     public QueryResult query(String query, Integer topK, Double minScore, String category, List<String> documentIds) {
+        return queryAt(query,topK,minScore,category,documentIds,readView());
+    }
+
+    private QueryResult queryAt(String query,Integer topK,Double minScore,String category,List<String> documentIds,ReadView view) {
+        if (view!=null) generations.verify(view);
         if (documentIds != null && (documentIds.size() > 500 || documentIds.stream()
                 .anyMatch(id -> id == null || !id.matches("[a-zA-Z0-9._:-]{1,128}")))) {
             throw new IllegalArgumentException("invalid documentIds");
@@ -418,32 +445,43 @@ public class KnowledgeQueryService implements AutoCloseable {
         }
 
         // 公共库开启且调用方不是公共分区本身时，把公共租户带下去，各源据此并入公共命中。
-        String reqPublicTenant = (publicKbEnabled && publicKbTenantId != null
+        String reqPublicTenant = (view==null && publicKbEnabled && publicKbTenantId != null
                 && !publicKbTenantId.equals(tenantId)) ? publicKbTenantId : null;
         RetrievalRequest request = new RetrievalRequest(
                 query, List.copyOf(variants), tenantId, category, poolLimit, floor, scope == null ? reqPublicTenant : null, scope);
 
         // 并发召回，但按向量 → 关键词 → ES/额外源 → 图谱归位，保持融合代表字段与同分顺序。
         List<RetrievalSource> sources = new ArrayList<>();
-        sources.add(vectorSource);
-        if (keywordSource.enabled()) {
-            sources.add(keywordSource);
-        }
-        for (RetrievalSource extra : extraSources) {
-            // 不支持文档前置过滤的召回源不参与集合检索。
-            if ((scope == null || extra.supportsDocumentScope()) && extra.enabled()) {
-                sources.add(extra);
+        if (view!=null) {
+            // 物理客户端随请求传入并行任务，禁止任一召回分支重读活动指针或落到旧镜像。
+            var target=generations.resolve(view,embeddingModel.dimension());
+            sources.add(new VectorRetrievalSource((tenant,dimension)->{
+                if (!view.partition().equals(tenant)) throw new GenerationStores.Denied();
+                return generations.resolve(view,dimension).vectors();
+            },embeddingModel,vectorWeight,()->observations));
+            if (target.keyword().enabled()) sources.add(target.keyword());
+        } else {
+            sources.add(vectorSource);
+            if (keywordSource.enabled()) {
+                sources.add(keywordSource);
             }
-        }
-        if ((scope == null || graphSource.supportsDocumentScope()) && graphSource.enabled()) {
-            sources.add(graphSource);
+            for (RetrievalSource extra : extraSources) {
+                // 不支持文档前置过滤的召回源不参与集合检索。
+                if ((scope == null || extra.supportsDocumentScope()) && extra.enabled()) {
+                    sources.add(extra);
+                }
+            }
+            if ((scope == null || graphSource.supportsDocumentScope()) && graphSource.enabled()) {
+                sources.add(graphSource);
+            }
         }
 
         var groups = stage("retrieve", () -> retrievalExecutor.retrieve(sources, request, observations));
         var fused = stage("fusion", () -> fusion.fuse(groups, fusionStrategy, rrfK).stream()
                 .filter(hit -> scope == null || (!hit.shared() && hit.docId() != null && scope.contains(hit.docId())))
                 .collect(java.util.stream.Collectors.toCollection(ArrayList::new)));
-        var committed = stage("versions", () -> filterCommittedVersions(tenantId, fused));
+        var eligible=view==null?fused:stage("generation",()->generations.published(view,fused));
+        var committed = stage("versions", () -> filterCommittedVersions(tenantId, eligible));
         // 细粒度读授权过滤（融合后、重排前；关闭时直通）。
         RequestDeadlineContext.requireActive();
         var candidates = stage("authorize", () -> filterReadable(tenantId, userId, committed));
@@ -458,6 +496,14 @@ public class KnowledgeQueryService implements AutoCloseable {
             hits = List.copyOf(ordered);
         }
         RequestDeadlineContext.requireActive();
+        if (view!=null) {
+            // 重排期间可能发生撤权、删除或替换。最终结果必须仍属本次授权候选。
+            if (!candidates.containsAll(hits) || generations.published(view,hits).size()!=hits.size()
+                    || filterCommittedVersions(tenantId,hits).size()!=hits.size()
+                    || filterReadable(tenantId,userId,hits).size()!=hits.size())
+                throw new GenerationStores.Denied();
+            generations.verify(view);
+        }
         log.info("knowledge query tenant={} topK={} minScore={} category={} strategy={} simple={} variants={} -> {} hits",
                 tenantId, limit, floor, category, fusionStrategy, simple, variants.size(), hits.size());
         return new QueryResult(query, tenantId, hits);

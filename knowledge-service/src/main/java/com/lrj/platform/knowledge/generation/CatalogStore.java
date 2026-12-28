@@ -15,6 +15,12 @@ interface CatalogStore {
     String read(String field);
     String commit(Change change);
 
+    /** 保持字段顺序与缺失占位，批内文档和投影取同一时刻的快照。 */
+    default List<String> readAll(List<String> fields) { throw new UnsupportedOperationException(); }
+
+    /** 按请求键核对未决与已发布保留。没有可靠盘点能力时禁止断言排空。 */
+    default Map<String,String> reservations() { throw new UnsupportedOperationException(); }
+
     /** 冻结盘点不能用增量数量代替文档全集，未实现扫描的适配器拒绝验收。 */
     default java.util.Set<String> documents() { throw new UnsupportedOperationException(); }
 
@@ -61,9 +67,19 @@ interface CatalogStore {
     /** 同一契约供无外部依赖的单元测试使用。 */
     final class Memory implements CatalogStore {
         private final Map<String,String> state = new HashMap<>();
+        public synchronized Map<String,String> reservations() {
+            var result=new HashMap<String,String>();
+            state.forEach((field,value)->{
+                if (field.startsWith("admission:") && !field.equals(ManagedAdmission.PENDING)) result.put(field,value);
+            });
+            return Map.copyOf(result);
+        }
         public synchronized java.util.Set<String> documents() {
             return state.keySet().stream().filter(k -> k.startsWith("doc:")).map(k -> k.substring(4))
                     .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        }
+        public synchronized List<String> readAll(List<String> fields) {
+            return fields.stream().map(state::get).toList();
         }
         public synchronized String read(String field) { return state.get(field); }
         public synchronized String commit(Change change) {
@@ -109,6 +125,21 @@ interface CatalogStore {
             this.key = prefix + "rag:v9:{" + Base64.getUrlEncoder().withoutPadding()
                     .encodeToString(partition.getBytes(StandardCharsets.UTF_8)) + "}:catalog";
         }
+        public Map<String,String> reservations() {
+            var options=org.springframework.data.redis.core.ScanOptions.scanOptions().match("admission:*").count(128).build();
+            var result=new HashMap<String,String>();
+            try (var cursor=redis.<String,String>opsForHash().scan(key,options)) {
+                while (cursor.hasNext()) {
+                    com.lrj.platform.security.RequestDeadlineContext.requireActive();
+                    var pair=cursor.next();
+                    if (pair.getKey().equals(ManagedAdmission.PENDING)) continue;
+                    var previous=result.putIfAbsent(pair.getKey(),pair.getValue());
+                    if (previous!=null && !previous.equals(pair.getValue()) || result.size()>1000)
+                        throw new IllegalStateException("INDEX_ADMISSION_AUDIT");
+                }
+            }
+            return Map.copyOf(result);
+        }
         public java.util.Set<String> documents() {
             var options=org.springframework.data.redis.core.ScanOptions.scanOptions().match("doc:*").count(256).build();
             var ids=new java.util.HashSet<String>();
@@ -119,6 +150,10 @@ interface CatalogStore {
                 }
             }
             return java.util.Set.copyOf(ids);
+        }
+        public List<String> readAll(List<String> fields) {
+            if (fields.isEmpty() || fields.size()>129) throw new IllegalArgumentException("INDEX_BATCH_LIMIT");
+            return redis.<String,String>opsForHash().multiGet(key,fields);
         }
         public String read(String field) { return (String)redis.opsForHash().get(key,field); }
         public String commit(Change change) {

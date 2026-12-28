@@ -3,6 +3,7 @@ package com.lrj.platform.knowledge.controller;
 import com.lrj.platform.knowledge.ingest.job.IngestionJobNotFoundException;
 import com.lrj.platform.knowledge.store.DimensionMismatchException;
 import org.junit.jupiter.api.Test;
+import com.lrj.platform.knowledge.generation.GenerationStores;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -70,8 +71,19 @@ class KnowledgeExceptionHandlerTest {
                 .andExpect(jsonPath("$.message").value("request deadline exceeded"));
     }
 
+    @Test void generationFailuresHaveStableHttpSemantics() throws Exception {
+        mvc.perform(get("/t/stale")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("index_view_stale"));
+        mvc.perform(get("/t/no-access")).andExpect(status().isForbidden());
+        mvc.perform(get("/t/unavailable")).andExpect(status().isServiceUnavailable());
+    }
+
     @RestController
     static class ThrowingController {
+        @GetMapping("/t/stale") String stale() { throw new GenerationStores.StaleView(); }
+        @GetMapping("/t/no-access") String denied() { throw new GenerationStores.Denied(); }
+        @GetMapping("/t/unavailable") String unavailable() { throw new GenerationStores.Unavailable(); }
+
         @GetMapping("/t/expired")
         String expired() {
             throw com.lrj.platform.security.RequestDeadlineContext.exceeded();

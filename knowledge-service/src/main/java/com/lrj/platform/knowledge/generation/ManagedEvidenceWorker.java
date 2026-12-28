@@ -119,6 +119,17 @@ public final class ManagedEvidenceWorker implements AutoCloseable {
         return new PreparedIngestionDocument(info,segments,vectors);
     }
 
+    /** 新代次不能冒领旧快照，写入前先固定原任务所在的物理代次。 */
+    public GenerationRoute.ReadView writeView(IngestionJob job,Runnable checkpoint) {
+        lease(job,checkpoint);
+        var pin=ingestion.bind(job.jobId());
+        var view=catalog.current().view();
+        if (!pin.generation().equals(view.generation()) || pin.epoch()!=view.epoch()
+                || pin.readFence()!=view.readFence() || !pin.profile().equals(view.profile())) throw lost();
+        ManagedAdmission.require(store,job,catalog.current());
+        return view;
+    }
+
     /** 每个 sink 前复核原始任务，禁止 v8 和 v9 快照相互代用。 */
     public PreparedIngestionDocument derived(IngestionJob job,PreparedIngestionDocument prepared,Runnable checkpoint) {
         lease(job,checkpoint);

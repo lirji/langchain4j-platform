@@ -6,6 +6,7 @@ import com.lrj.platform.knowledge.ingest.job.IngestionJobConflictException;
 import com.lrj.platform.knowledge.store.DimensionMismatchException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.lrj.platform.knowledge.generation.GenerationStores;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -99,6 +100,16 @@ public class KnowledgeExceptionHandler extends ResponseEntityExceptionHandler {
                 ex.collection(), ex.existingDimension(), ex.incomingDimension());
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(Map.of("error", "dimension_mismatch", "message", ex.getMessage()));
+    }
+
+    /** 受管检索区分权限拒绝、视图冲突和未就绪，响应不包含物理目标。 */
+    @ExceptionHandler({GenerationStores.Denied.class,GenerationStores.StaleView.class,GenerationStores.Unavailable.class})
+    public ResponseEntity<Map<String,Object>> onGeneration(RuntimeException failure) {
+        if (failure instanceof GenerationStores.Denied)
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error","index_access_denied"));
+        if (failure instanceof GenerationStores.StaleView)
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error","index_view_stale"));
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error","index_unavailable"));
     }
 
     /** 兜底：记录完整堆栈供排障，返回结构化 500（不外泄内部异常细节给前端）。 */

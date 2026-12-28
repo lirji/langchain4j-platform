@@ -1,6 +1,7 @@
 package com.lrj.platform.knowledge.ingest.job;
 
 import com.lrj.platform.knowledge.authz.KnowledgeAuthz;
+import com.lrj.platform.knowledge.generation.GenerationStores;
 import com.lrj.platform.knowledge.es.SegmentIndexer;
 import com.lrj.platform.knowledge.graph.GraphIngestor;
 import com.lrj.platform.knowledge.lifecycle.DocumentRegistry;
@@ -27,6 +28,12 @@ public class DefaultIngestionSinkProcessor implements IngestionSinkProcessor {
     private final DocumentRegistry registry;
     private final IngestionBatcher batcher;
     private com.lrj.platform.knowledge.generation.ManagedEvidenceWorker evidence;
+
+    private GenerationStores generations;
+
+    /** 受管写入与查询复用同一份物理目标白名单。 */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setGenerationStores(GenerationStores stores) { this.generations=stores; }
 
     /** 仅在明确开启的受管工作进程中注入，旧部署保持原处理路径。 */
     @org.springframework.beans.factory.annotation.Autowired(required=false)
@@ -78,6 +85,7 @@ public class DefaultIngestionSinkProcessor implements IngestionSinkProcessor {
         }
         if (evidence==null && prepared.segments().getFirst().metadata().getString("v9_artifact")!=null)
             throw new IllegalStateException("INDEX_WORKER_MISMATCH");
+        if (generations!=null && evidence==null) throw new IllegalStateException("INDEX_WORKER_MISMATCH");
         var derived=evidence==null ? prepared : evidence.derived(job,prepared,checkpoint);
         var current = registry.get(job.tenantId(), job.documentId()).orElse(null);
         // 注册表是最后一个阶段。提交响应丢失后，只允许确认同一快照，不能重写已发布的片段。
@@ -118,19 +126,25 @@ public class DefaultIngestionSinkProcessor implements IngestionSinkProcessor {
         switch (sink) {
             case VECTOR, ELASTICSEARCH, GRAPH -> {
                 List<IngestionBatcher.Batch> batches = batcher.sinkBatches(prepared);
-                EmbeddingStore<TextSegment> store = sink == IngestionSink.VECTOR
-                        ? storeRouter.forTenant(job.tenantId(), prepared.embeddings().getFirst().dimension()) : null;
+                int dimension=prepared.embeddings().getFirst().dimension();
+                var view=generations==null?null:evidence.writeView(job,checkpoint);
+                var target=view==null?null:generations.resolve(view,dimension);
+                EmbeddingStore<TextSegment> store = sink!=IngestionSink.VECTOR?null:
+                        target==null?storeRouter.forTenant(job.tenantId(),dimension):target.vectors();
+                var indexer=target==null?segmentIndexer:target.indexer();
                 for (var batch : batches) {
                     checkpoint.run();
+                    if (view!=null) generations.verify(view);
                     List<TextSegment> segments = prepared.segments().subList(batch.from(), batch.to());
                     if (sink == IngestionSink.VECTOR) {
                         store.addAll(vectorIds(job, batch), prepared.embeddings().subList(batch.from(), batch.to()), segments);
                     } else if (sink == IngestionSink.ELASTICSEARCH) {
-                        segmentIndexer.index(segments);
+                        indexer.index(segments);
                     } else if (graphIngestor != null) {
                         graphIngestor.ingestSynchronously(segments, checkpoint);
                     }
                     checkpoint.run();
+                    if (view!=null) generations.verify(view);
                 }
             }
             case AUTHORIZATION -> {

@@ -204,22 +204,50 @@ final class ProjectionCatalog {
         return result;
     }
 
-    /** 已知读视图被替换，与目录不可访问分开返回，调用方不得重试旧回执。 */
-    static final class StaleView extends IllegalStateException {
-        StaleView() { super("INDEX_VIEW_UNAVAILABLE"); }
+    /** 合并同文档多片，单次 HMGET 同读路由、最多 64 份登记和对应投影。 */
+    Map<String,Projection> visibleBatch(ReadView view,List<String> ids) {
+        if (!partition.equals(view.partition())) throw new GenerationStores.StaleView();
+        var result=new HashMap<String,Projection>();
+        for (int offset=0;offset<ids.size();offset+=64) {
+            com.lrj.platform.security.RequestDeadlineContext.requireActive();
+            var batch=ids.subList(offset,Math.min(ids.size(),offset+64));
+            var fields=new java.util.ArrayList<String>();
+            fields.add("route");
+            for (var id:batch) {
+                fields.add("doc:"+id);
+                fields.add(projection(view.generation(),id));
+            }
+            var values=store.readAll(fields);
+            if (values.size()!=fields.size()) throw new IllegalStateException("INDEX_VIEW_UNAVAILABLE");
+            var route=parse(values.getFirst(),GenerationRoute.class);
+            if (!view.equals(route.view())) throw new GenerationStores.StaleView();
+            int i=1;
+            for (var id:batch) {
+                var raw=values.get(i++);
+                var projected=values.get(i++);
+                if (raw==null) continue;
+                var doc=parse(raw,Document.class);
+                if (!doc.id().equals(id)) throw new IllegalStateException("INDEX_DOCUMENT_CONFLICT");
+                if (doc.deleted()) continue;
+                var item=parse(projected,Projection.class);
+                item.verify(route,doc);
+                result.put(id,item);
+            }
+        }
+        return Map.copyOf(result);
     }
 
     /** 读取前后核实版本与纪元，外层还须复核用户权限。 */
     Projection visible(ReadView view,String id) {
         var route = current();
-        if (!route.view().equals(view)) throw new StaleView();
+        if (!route.view().equals(view)) throw new GenerationStores.StaleView();
         String snapshot = store.read("doc:"+id);
         if (snapshot == null) return null;
         var doc = parse(snapshot,Document.class);
         if (doc.deleted) return null;
         var result = checked(route,doc);
         if (!id.equals(doc.id) || !snapshot.equals(store.read("doc:"+id)) || !current().view().equals(view))
-            throw new StaleView();
+            throw new GenerationStores.StaleView();
         return result;
     }
 

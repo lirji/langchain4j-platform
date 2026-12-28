@@ -84,7 +84,7 @@ final class EvidenceReadController {
             var selected=runtime(catalog).select(view,hits,RequestDeadlineContext::requireActive);
             if (selected.groups().isEmpty()) return ResponseEntity.status(422).build();
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(selected);
-        } catch (SecurityException | ProjectionCatalog.StaleView stale) { return ResponseEntity.status(409).build(); }
+        } catch (SecurityException | GenerationStores.StaleView stale) { return ResponseEntity.status(409).build(); }
         catch (IllegalArgumentException bad) { return ResponseEntity.badRequest().build(); }
         catch (IOException | RuntimeException unavailable) { return ResponseEntity.status(503).build(); }
     }
@@ -97,7 +97,7 @@ final class EvidenceReadController {
         try {
             runtime(catalog()).verify(proof,RequestDeadlineContext::requireActive);
             return ResponseEntity.noContent().build();
-        } catch (SecurityException | ProjectionCatalog.StaleView stale) { return ResponseEntity.status(409).header("X-Error","EVIDENCE_STALE").build(); }
+        } catch (SecurityException | GenerationStores.StaleView stale) { return ResponseEntity.status(409).header("X-Error","EVIDENCE_STALE").build(); }
         catch (RuntimeException unavailable) { return ResponseEntity.status(503).build(); }
     }
 }
