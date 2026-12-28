@@ -126,6 +126,20 @@ class PublishedEvidenceV9Test {
             assertEquals(1,evidence.groups().size());
             assertEquals(2,evidence.groups().getFirst().entries().size());
             assertFalse(evidence.toString().contains(evidence.receipt()));
+            if (System.getenv("V9_AUTH_URL")!=null) {
+                String url=System.getenv("V9_AUTH_URL");
+                assertTrue(url.matches("http://127[.]0[.]0[.]1:[0-9]+"));
+                var remote=new RealKnowledgeAuthz(new com.lrj.authz.sdk.RemoteAuthzEngine(
+                        url,System.getenv("AUTHZ_SERVER_TOKEN")),AuthzMode.ENFORCE);
+                var managed=new VerifiedEvidenceQuery(catalog,remote,reader,new LocalReceipts());
+                assertThrows(SecurityException.class,()->managed.select(view,List.of(hit),()->{}));
+                remote.grantDocumentViewer("A","policy","alice");
+                var granted=managed.select(view,List.of(hit),()->{}).proof();
+                managed.verify(granted,()->{});
+                remote.revokeDocumentViewer("A","policy","alice");
+                assertThrows(SecurityException.class,()->managed.verify(granted,()->{}));
+                assertThrows(SecurityException.class,()->managed.select(view,List.of(hit),()->{}));
+            }
             var proof = evidence.proof();
             query.verify(proof,()->{});
             assertThrows(SecurityException.class, () -> query.verify(
