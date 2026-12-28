@@ -69,7 +69,7 @@ public final class EvidenceArchive {
         if (count < 1 || count > 20_000) throw invalid();
         var output = new Output(identity.scope(),writer,checkpoint);
         var pages = new ArrayList<Ref>();
-        var boundaries = new HashMap<Integer,BitSet>();
+        var boundaries = new HashMap<Integer,UnitIndex>();
         for (int start=0; start<count; start+=WIDTH) {
             checkpoint.run();
             var packs = new ArrayList<Ref>();
@@ -108,8 +108,36 @@ public final class EvidenceArchive {
         return new Published(identity,root);
     }
 
+    /** 每个物理单元只扫描一次。CRLF 视作一个换行，区间末尾的换行仍归前行。 */
+    private static final class UnitIndex {
+        private final BitSet valid;
+        private final int[] starts;
+        UnitIndex(String source) {
+            valid = SourceLedger.boundaries(source);
+            var offsets = new java.util.ArrayList<Integer>();
+            offsets.add(0);
+            for (int i=0; i<source.length(); i++) {
+                char ch = source.charAt(i);
+                if (ch=='\r' && i+1<source.length() && source.charAt(i+1)=='\n') i++;
+                if (ch=='\r' || ch=='\n') offsets.add(i+1);
+            }
+            starts = offsets.stream().mapToInt(Integer::intValue).toArray();
+        }
+        int line(int offset) {
+            int found = Arrays.binarySearch(starts,offset);
+            return found < 0 ? -found-2 : found;
+        }
+        Location locate(Location base,SourceLedger.Range range) {
+            if (base.lineStart()==null) return base;
+            return new Location(base.page(),base.rotation(),base.sheet(),base.paragraph(),base.table(),
+                    base.rowStart(),base.rowEnd(),Math.addExact(base.lineStart(),line(range.from())),
+                    Math.addExact(base.lineStart(),line(range.to()-1)),base.extractionMethod(),
+                    base.nativeChars(),base.ocrChars(),base.ocrConfidence());
+        }
+    }
+
     /** 超长原句只登记不可用标志，不截成误导性证据。 */
-    private static Group group(EvidencePlan plan,int id,Map<Integer,BitSet> boundaries) throws IOException {
+    private static Group group(EvidencePlan plan,int id,Map<Integer,UnitIndex> boundaries) throws IOException {
         var ranges = plan.groups().get(id).required();
         if (ranges.size()>64) return new Group(id,List.of());
         var entries = new ArrayList<Entry>();
@@ -117,7 +145,8 @@ public final class EvidenceArchive {
         long chars = ranges.size()-1;
         for (var r : ranges) {
             String original = ledger.text(r.unit());
-            var valid = boundaries.computeIfAbsent(r.unit(),ignored -> SourceLedger.boundaries(original));
+            var index = boundaries.computeIfAbsent(r.unit(),ignored -> new UnitIndex(original));
+            var valid = index.valid;
             if (r.from()<0 || r.to()<=r.from() || r.to()>original.length() || !valid.get(r.from()) || !valid.get(r.to()))
                 throw invalid();
             var unit = ledger.units().get(r.unit());
@@ -126,7 +155,7 @@ public final class EvidenceArchive {
                 return new Group(id,List.of());
             chars += r.to()-r.from();
             if (chars>8192) return new Group(id,List.of());
-            entries.add(new Entry(r.unit(),r.from(),r.to(),block.location(),
+            entries.add(new Entry(r.unit(),r.from(),r.to(),index.locate(block.location(),r),
                     unit.row()<0 ? null : block.rows().get(unit.row()).number(),
                     unit.column()<0 ? null : unit.column()+1,original.substring(r.from(),r.to())));
         }

@@ -57,6 +57,21 @@ class EvidenceArchiveV9Test {
         assertEquals(8,calls.get());
     }
 
+    @Test void codeLocationsUseRealLinesNotWholeBlock() throws Exception {
+        var location = new ParsedDocument.Location(null,null,null,null,null,null,null,12,14);
+        var block = new ParsedDocument.Block(ParsedDocument.CODE,"alpha\r\nbeta\ngamma",location,List.of(),List.of());
+        var input = preview(new ParsedDocument(1,"md",List.of(block),List.of()));
+        var plan = factory("recursive",30,MODEL).plan(input,Map.of(),work());
+        var published = EvidenceArchive.write(id,plan,writer,()->{});
+        var result = EvidenceArchive.read(published,List.of(0),reader,guard,100,10);
+        assertEquals(3,result.groups().size());
+        for (int i=0; i<3; i++) {
+            var actual = result.groups().get(i).entries().getFirst().location();
+            assertEquals(12+i,actual.lineStart());
+            assertEquals(12+i,actual.lineEnd());
+        }
+    }
+
     @Test void unverifiedOcrIsNotExactEvidence() throws Exception {
         var location = new ParsedDocument.Location(1,0,null,null,null,null,null,null,null)
                 .withExtraction(PdfPageOcr.OCR,0,3,82.0);
