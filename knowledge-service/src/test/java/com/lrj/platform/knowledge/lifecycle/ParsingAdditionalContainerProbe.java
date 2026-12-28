@@ -23,7 +23,7 @@ public final class ParsingAdditionalContainerProbe {
                 if(sample.id().startsWith("html")) require(!parsed.text().contains("UNEXECUTED_SCRIPT_MARKER"),"script text leaked",sample.id());
                 if(sample.id().startsWith("xls")) require(parsed.blocks().stream().allMatch(b->ParsedDocument.TABLE.equals(b.kind())
                         && "旧版表".equals(b.location().sheet())),"spreadsheet structure missing",sample.id());
-                else if(!sample.id().startsWith("txt")) require(parsed.warnings().stream().anyMatch(w->ParsingWarnings.STRUCTURE_UNAVAILABLE.equals(w.code())),"fallback warning missing",sample.id());
+                else if(!sample.id().startsWith("ppt") && !sample.id().startsWith("txt")) require(parsed.warnings().stream().anyMatch(w->ParsingWarnings.STRUCTURE_UNAVAILABLE.equals(w.code())),"fallback warning missing",sample.id());
                 long elapsed=(System.nanoTime()-started)/1_000_000;
                 reports.add(java.util.Map.of("case",sample.id(),"format",parsed.format(),"bytes",sample.bytes().length,
                         "chars",parsed.text().length(),"elapsedMs",elapsed,"markers",sample.expected().size(),

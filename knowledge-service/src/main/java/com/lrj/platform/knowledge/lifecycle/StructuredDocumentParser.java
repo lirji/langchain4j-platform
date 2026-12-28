@@ -4,6 +4,11 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.poi.sl.usermodel.GroupShape;
+import org.apache.poi.sl.usermodel.SlideShowFactory;
+import org.apache.poi.sl.usermodel.Shape;
+import org.apache.poi.sl.usermodel.TableShape;
+import org.apache.poi.sl.usermodel.TextShape;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
@@ -48,8 +53,14 @@ final class StructuredDocumentParser {
             else if (type.contains("spreadsheetml")) { format = "xlsx"; spreadsheet(input); }
             // WorkbookFactory 同时支持 OLE/OOXML；旧 XLS 也必须保留表头、格式化值与行列来源。
             else if ("application/vnd.ms-excel".equals(type)) { format = "xls"; spreadsheet(input); }
-            else if ("text/csv".equals(type) || (type.startsWith("text/") && suffix.endsWith(".csv"))) {
-                format = "csv"; csvFile(input);
+            else if ("application/vnd.ms-powerpoint".equals(type)
+                    || "application/vnd.openxmlformats-officedocument.presentationml.presentation".equals(type)) {
+                format = type.endsWith("presentation") ? "pptx" : "ppt";
+                slides(input);
+            } else if ("text/tab-separated-values".equals(type) || (type.startsWith("text/") && suffix.endsWith(".tsv"))) {
+                format = "tsv"; delimited(input, '\t');
+            } else if ("text/csv".equals(type) || (type.startsWith("text/") && suffix.endsWith(".csv"))) {
+                format = "csv"; delimited(input, ',');
             } else if (type.startsWith("text/") && (suffix.endsWith(".md") || suffix.endsWith(".markdown"))) {
                 format = "markdown"; markdown(readText(input));
             } else if ("text/plain".equals(type)) {
@@ -99,10 +110,66 @@ final class StructuredDocumentParser {
         }
     }
 
-    private void csvFile(Path path) throws Exception {
+    /** 只取可见页内形状，页码始终对应原幻灯片序号。演讲者备注和附件不作为正文。 */
+    private void slides(Path path) throws Exception {
+        try (var deck = SlideShowFactory.create(path.toFile(), null, true)) {
+            if (deck.getSlides().size() > limits.getMaxPages()) fail(DocumentParsingError.PAGE_LIMIT);
+            warn(ParsingWarnings.SLIDE_AUXILIARY, Location.none());
+            int page = 0;
+            for (var slide : deck.getSlides()) {
+                Location loc = new Location(++page,null,null,null,null,null,null,null,null);
+                if (slide.isHidden()) {
+                    warn(ParsingWarnings.SLIDE_HIDDEN, loc);
+                    continue;
+                }
+                var text = new StringBuilder();
+                int before = blocks.size();
+                slideShapes(slide.getShapes(), loc, text, new int[1], 0);
+                flushSlide(text, loc);
+                if (before == blocks.size()) warn(ParsingWarnings.SLIDE_EMPTY, loc);
+            }
+        }
+    }
+
+    /** 组合形状递归有界，遇到表格先提交前文，保持原始形状顺序。 */
+    private void slideShapes(List<? extends Shape<?,?>> shapes, Location loc, StringBuilder text,
+                             int[] table, int depth) {
+        if (depth > 32) fail(DocumentParsingError.STRUCTURE_LIMIT);
+        for (var shape : shapes) {
+            reserve(0, 1);
+            if (shape instanceof GroupShape<?,?> group) {
+                slideShapes(group.getShapes(), loc, text, table, depth + 1);
+            } else if (shape instanceof TableShape<?,?> grid) {
+                flushSlide(text, loc);
+                var rows = new ArrayList<Row>();
+                for (int r = 0; r < grid.getNumberOfRows(); r++) {
+                    var cells = new ArrayList<String>();
+                    for (int c = 0; c < grid.getNumberOfColumns(); c++) {
+                        var cell = grid.getCell(r,c);
+                        cells.add(cell == null ? "" : cell.getText());
+                    }
+                    addRow(rows, new Row(r + 1, cells));
+                }
+                addTable(rows,new Location(loc.page(),null,null,null,++table[0],null,null,null,null),List.of());
+            } else if (shape instanceof TextShape<?,?> box && !box.getText().isBlank()) {
+                if (!text.isEmpty()) text.append('\n');
+                text.append(box.getText());
+                if (chars + text.length() > limits.getMaxTextChars()) fail(DocumentParsingError.TEXT_LIMIT);
+            }
+        }
+    }
+
+    private void flushSlide(StringBuilder text, Location loc) {
+        if (!text.isEmpty()) {
+            add(new Block(PAGE, text.toString(), loc, List.of(), List.of()));
+            text.setLength(0);
+        }
+    }
+
+    private void delimited(Path path, char delimiter) throws Exception {
         List<Row> rows = new ArrayList<>();
         try (var source = Files.newInputStream(path); var reader = new AutoDetectReader(source);
-             var parser = CSVFormat.RFC4180.builder().setIgnoreEmptyLines(false).get().parse(reader)) {
+             var parser = CSVFormat.RFC4180.builder().setDelimiter(delimiter).setIgnoreEmptyLines(false).get().parse(reader)) {
             for (var record : parser) {
                 List<String> cells = new ArrayList<>();
                 for (String cell : record) cells.add(cell);

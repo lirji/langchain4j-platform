@@ -6,13 +6,13 @@ import com.lrj.platform.knowledge.lifecycle.DocumentInfo;
 import com.lrj.platform.knowledge.lifecycle.DocumentTextExtractor;
 import com.lrj.platform.knowledge.observability.ChunkMetrics;
 import dev.langchain4j.data.document.Document;
-import dev.langchain4j.data.embedding.Embedding;
-import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.io.InputStream;
 import java.time.Clock;
-import java.util.List;
 import java.util.Objects;
 
 /**
@@ -30,6 +30,26 @@ public class DefaultIngestionDocumentPreparer implements IngestionDocumentPrepar
     private final Clock clock;
     private final IngestionResourceProperties resources;
     private final IngestionBatcher batcher;
+    private ObservationRegistry registry = ObservationRegistry.NOOP;
+
+    /** 离线解析无需指标后端。容器内采用统一注册表，标签只允许固定阶段和结果。 */
+    @Autowired(required = false)
+    public void setObservations(ObservationRegistry registry) {
+        this.registry = registry;
+    }
+
+    private <T> T stage(String name, java.util.concurrent.Callable<T> task) throws Exception {
+        var observation = Observation.createNotStarted("rag.ingestion.stage", registry)
+                .lowCardinalityKeyValue("stage", name).start();
+        boolean done = false;
+        try (var scope = observation.openScope()) {
+            T result = task.call();
+            done = true;
+            return result;
+        } finally {
+            observation.lowCardinalityKeyValue("outcome", done ? "success" : "failure").stop();
+        }
+    }
 
     public DefaultIngestionDocumentPreparer(
             DocumentSourceStore sources,
@@ -65,6 +85,10 @@ public class DefaultIngestionDocumentPreparer implements IngestionDocumentPrepar
     /** 整文预检查和批次检查同时执行；预算截止不能被任务心跳无限延长。 */
     @Override
     public PreparedIngestionDocument prepare(IngestionJob job, Runnable leaseCheckpoint) throws Exception {
+        return stage("prepare", () -> prepareWithinBudget(job, leaseCheckpoint));
+    }
+
+    private PreparedIngestionDocument prepareWithinBudget(IngestionJob job, Runnable leaseCheckpoint) throws Exception {
         long deadline = System.nanoTime() + resources.getPreparationTimeout().toNanos();
         Runnable checkpoint = () -> {
             leaseCheckpoint.run();
@@ -75,7 +99,7 @@ public class DefaultIngestionDocumentPreparer implements IngestionDocumentPrepar
             checkpoint.run();
             com.lrj.platform.knowledge.lifecycle.ParsedDocument parsed;
             try (InputStream input = sources.open(job.tenantId(), job.source())) {
-                parsed = textExtractor.parse(input, job.displayName());
+                parsed = stage("parse", () -> textExtractor.parse(input, job.displayName()));
             }
             String text = parsed.text();
             checkpoint.run();
@@ -90,17 +114,17 @@ public class DefaultIngestionDocumentPreparer implements IngestionDocumentPrepar
                 document.metadata().put("category", job.category());
             }
 
-            List<TextSegment> segments = splitterFactory.split(parsed, document.metadata(),work);
+            var chunks = stage("split", () -> splitterFactory.split(parsed, document.metadata(),work));
             // 在可选上下文模型调用前预检查原文，避免明显超限文档先产生额外计费调用。
-            batcher.embeddingBatches(embeddingModel,segments);
+            batcher.embeddingBatches(embeddingModel,chunks);
             checkpoint.run();
-            segments = contextualEnricher.enrich(text, segments, work);
+            var segments = stage("enrich", () -> contextualEnricher.enrich(text, chunks, work));
             work.validateMetadata(segments);
             checkpoint.run();
             if (chunkMetrics != null) {
                 chunkMetrics.record(splitterFactory.strategy(), 1, segments);
             }
-            List<Embedding> embeddings = work.embed(embeddingModel,segments,IngestionModelWork.Stage.FINAL_EMBEDDING);
+            var embeddings = stage("embed", () -> work.embed(embeddingModel,segments,IngestionModelWork.Stage.FINAL_EMBEDDING));
             DocumentInfo info = new DocumentInfo(
                     job.documentId(),
                     job.tenantId(),

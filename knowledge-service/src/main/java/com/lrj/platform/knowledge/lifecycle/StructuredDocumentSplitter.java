@@ -47,8 +47,16 @@ public final class StructuredDocumentSplitter {
                 if (size(block.text()) <= maxSize) add(out,block.text(),metadata);
                 else {
                     int part = 0;
+                    Integer line = block.location().lineStart();
                     for (String fragment : fragments("",block.text())) {
                         var values = metadata.copy(); values.put("source_code_fragment",Integer.toString(++part));
+                        if (line != null) {
+                            int endLine = line + (int) fragment.lines().count() - 1;
+                            values.put("source_line_start",line.toString());
+                            values.put("source_line_end",Integer.toString(endLine));
+                            values.put(SOURCE_LOCATION,"line_start=" + line + ";line_end=" + endLine);
+                            line = endLine + (fragment.endsWith("\n") || fragment.endsWith("\r") ? 1 : 0);
+                        }
                         add(out,fragment,values);
                     }
                 }
@@ -136,14 +144,38 @@ public final class StructuredDocumentSplitter {
     private List<String> fragments(String prefix, String text) {
         List<String> result = new ArrayList<>(); int start = 0;
         while (start < text.length()) {
-            int low = start + 1, high = text.length(), best = start;
-            while (low <= high) {
+            // 字符预算直接定位；Token 模式指数扩窗，避免逐片反复编码大半篇剩余文档。
+            int available = text.length() - start;
+            int best = start + Math.min(available, Math.max(0, maxSize - prefix.length()));
+            int low = start + 1, high = start + Math.min(available, maxSize);
+            if (estimator != null) {
+                best = start;
+                while (high < text.length() && size(prefix + text.substring(start, high)) <= maxSize) {
+                    best = high;
+                    low = high + 1;
+                    high = (int) Math.min(text.length(), start + 2L * (high - start));
+                }
+            }
+            while (estimator != null && low <= high) {
                 int end = (low + high) >>> 1;
                 if (size(prefix + text.substring(start,end)) <= maxSize) { best = end; low = end + 1; }
                 else high = end - 1;
             }
             if (best < text.length() && best > start && Character.isHighSurrogate(text.charAt(best - 1))) best--;
+            if (best > start + 1 && best < text.length() && text.charAt(best-1) == '\r' && text.charAt(best) == '\n') best--;
             if (best == start) fail();
+            // 在可用区间后半段优先保留完整行，其次选句末。没有合适边界时按硬预算切分。
+            if (best < text.length()) {
+                int lower = start + (best - start) / 2;
+                int candidate = -1;
+                for (int i = best - 1; i >= lower; i--) {
+                    char current = text.charAt(i);
+                    if (current == '\n') { candidate = i + 1; break; }
+                    if (candidate < 0 && "。！？；!?;".indexOf(current) >= 0) candidate = i + 1;
+                }
+                // Token 数并非严格单调，换到语义边界后需要重新验证。
+                if (candidate > start && candidate < best && size(prefix + text.substring(start,candidate)) <= maxSize) best = candidate;
+            }
             result.add(prefix + text.substring(start,best)); start = best;
             if (result.size() > maxChunks) fail();
         }

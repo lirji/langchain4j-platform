@@ -31,7 +31,16 @@ class StructuredIngestionTest {
                 source,Set.of(IngestionSink.VECTOR),Instant.now());
         var preparer=new DefaultIngestionDocumentPreparer(sources,new DocumentTextExtractor(),StructuredDocumentParsingTest.factory("chars"),
                 new NoopContextualEnricher(),new KnowledgeEmbeddingConfig.HashEmbeddingModel(),null,Clock.systemUTC());
+        var registry = io.micrometer.observation.ObservationRegistry.create();
+        var meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        registry.observationConfig().observationHandler(
+                new io.micrometer.core.instrument.observation.DefaultMeterObservationHandler(meters));
+        preparer.setObservations(registry);
         var prepared=preparer.prepare(job);
+        for (String stage : java.util.List.of("prepare","parse","split","enrich","embed")) {
+            assertThat(meters.get("rag.ingestion.stage").tags("stage",stage,"outcome","success").timer().count()).isOne();
+        }
+        assertThat(registry.getCurrentObservation()).isNull();
         assertThat(prepared.segments()).allSatisfy(chunk -> {
             assertThat(chunk.text()).contains("编号","00123");
             assertThat(chunk.metadata().getString("tenantId")).isEqualTo("acme");

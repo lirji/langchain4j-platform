@@ -26,6 +26,12 @@ class AdditionalDocumentParsingTest {
             assertContent(sample,parsed);
             var chunks=factory().split(parsed,Metadata.from("tenantId","fixture"));
             assertThat(chunks).allSatisfy(s->assertThat(s.metadata().getString("tenantId")).isEqualTo("fixture"));
+            if (sample.id().startsWith("ppt")) {
+                assertThat(chunks).anySatisfy(c -> {
+                    assertThat(c.text()).contains("SLIDE_TWO").doesNotContain("SLIDE_ONE");
+                    assertThat(c.metadata().getString("source_page")).isEqualTo("2");
+                });
+            }
             String joined=String.join("\n",chunks.stream().map(s->s.text()).toList());
             for(String marker:sample.expected()) assertThat(joined).contains(marker);
         }
@@ -81,7 +87,7 @@ class AdditionalDocumentParsingTest {
         for(String marker:sample.expected()) assertThat(parsed.text()).as(sample.id()).contains(marker);
         if(sample.id().startsWith("ppt")) assertThat(parsed.text().indexOf("SLIDE_ONE")).isLessThan(parsed.text().indexOf("SLIDE_TWO"));
         if(sample.id().startsWith("html")) assertThat(parsed.text()).doesNotContain("UNEXECUTED_SCRIPT_MARKER");
-        if(!sample.id().startsWith("xls") && !sample.id().startsWith("txt"))
+        if(!sample.id().startsWith("ppt") && !sample.id().startsWith("xls") && !sample.id().startsWith("txt"))
             assertThat(parsed.warnings()).extracting(ParsedDocument.Warning::code).contains(ParsingWarnings.STRUCTURE_UNAVAILABLE);
     }
     private static DocumentSplitterFactory factory() {

@@ -157,7 +157,7 @@ final class ForkedDocumentParser implements AutoCloseable {
         args.add(Boolean.toString(structured));
         // 只传用于文本格式消歧的已知后缀，不把外部文件名带入进程参数/路径。
         String suffix = filename == null ? "" : filename.toLowerCase(java.util.Locale.ROOT);
-        args.add(suffix.endsWith(".csv") ? ".csv" : suffix.endsWith(".md") || suffix.endsWith(".markdown") ? ".md" : "");
+        args.add(suffix.endsWith(".tsv") ? ".tsv" : suffix.endsWith(".csv") ? ".csv" : suffix.endsWith(".md") || suffix.endsWith(".markdown") ? ".md" : "");
         args.add(Integer.toString(limits.getMaxStructureUnits()));
         if (limits.getOcr().isEnabled()) {
             new tools.jackson.databind.ObjectMapper().writeValue(directory.resolve(ParsingProcessMain.OCR_POLICY).toFile(),limits.getOcr().snapshot());

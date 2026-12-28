@@ -191,4 +191,51 @@ class StructuredDocumentParsingTest {
     static DocumentSplitterFactory factory(String unit) {
         return new DocumentSplitterFactory("recursive",unit,300,50,0,"gpt-4o-mini","recursive",1200,0,1,95,1000,0,null);
     }
+
+    @Test void forkedTsvRetainsLeadingZerosQuotedTabsAndSourceRows() {
+        String input = "编号\t说明\t备注\n001\t\"a\tb\"\t\n";
+        var limits = new DocumentParsingProperties();
+        limits.setTempRoot(root.resolve("tsv"));
+        try (var extractor = new DocumentTextExtractor(limits)) {
+            var parsed = extractor.parse(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)), "记录.TSV");
+            assertThat(parsed.format()).isEqualTo("tsv");
+            assertThat(parsed.blocks().getFirst().rows().getLast().cells()).containsExactly("001","a\tb","");
+            var chunk = factory("chars").split(parsed, IDENTITY).getFirst();
+            assertThat(chunk.text()).contains("编号","001");
+            assertThat(chunk.metadata().getString("source_row_start")).isEqualTo("2");
+        }
+    }
+
+    @Test void longCodePrefersLineBoundaryWithoutLosingIndentation() {
+        String first = "a".repeat(230) + "\n";
+        String code = first + "    " + "😀".repeat(100);
+        var block = new ParsedDocument.Block(ParsedDocument.CODE,code,new ParsedDocument.Location(null,null,null,null,null,null,null,8,9),List.of(),List.of());
+        var chunks = factory("chars").split(new ParsedDocument(1,"markdown",List.of(block),List.of()),IDENTITY);
+        assertThat(chunks.getFirst().text()).isEqualTo(first);
+        assertThat(chunks.getFirst().metadata().getString("source_line_end")).isEqualTo("8");
+        assertThat(chunks.getLast().metadata().getString("source_line_start")).isEqualTo("9");
+        assertThat(String.join("", chunks.stream().map(c -> c.text()).toList())).isEqualTo(code);
+    }
+
+    @Test void slideTableRetainsPageRowAndExcludesHiddenSlide() throws Exception {
+        try (var deck = new org.apache.poi.xslf.usermodel.XMLSlideShow(); var bytes = new ByteArrayOutputStream()) {
+            var hidden = deck.createSlide();
+            hidden.createTextBox().setText("OLD_PRICE");
+            hidden.setHidden(true);
+            var table = deck.createSlide().createTable(2,2);
+            table.getCell(0,0).setText("编号");
+            table.getCell(0,1).setText("现价");
+            table.getCell(1,0).setText("001");
+            table.getCell(1,1).setText("100.00");
+            deck.write(bytes);
+            var parsed = parse(bytes.toByteArray(),"prices.pptx");
+            assertThat(parsed.text()).doesNotContain("OLD_PRICE");
+            var chunks = factory("chars").split(parsed,IDENTITY);
+            assertThat(chunks).hasSize(1);
+            var hit = chunks.getFirst();
+            assertThat(hit.text()).contains("编号","现价","001","100.00");
+            assertThat(SourceProvenance.publicMetadata(hit.metadata().toMap()))
+                    .containsEntry("source_page","2").containsEntry("source_table","1").containsEntry("source_row_start","2");
+        }
+    }
 }

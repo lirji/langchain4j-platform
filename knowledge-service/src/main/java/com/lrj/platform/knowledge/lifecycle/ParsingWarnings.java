@@ -17,5 +17,8 @@ public final class ParsingWarnings {
     public static final String WORD_REVISIONS = "WORD_TRACKED_CHANGES_NOT_RESOLVED";
     public static final String WORD_LIST_LABELS = "WORD_LIST_LABELS_NOT_RENDERED";
     public static final String STRUCTURE_UNAVAILABLE = "FORMAT_STRUCTURE_NOT_AVAILABLE";
+    public static final String SLIDE_AUXILIARY = "SLIDE_NOTES_MEDIA_AND_MASTER_NOT_INDEXED";
+    public static final String SLIDE_HIDDEN = "HIDDEN_SLIDE_SKIPPED";
+    public static final String SLIDE_EMPTY = "SLIDE_WITHOUT_TEXT";
     private ParsingWarnings() { }
 }
