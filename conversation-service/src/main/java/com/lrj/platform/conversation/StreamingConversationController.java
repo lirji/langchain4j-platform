@@ -76,6 +76,9 @@ public class StreamingConversationController {
         this.style = style;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private SentenceChat sentenceChat;
+
     @PostMapping("/chat/stream")
     public SseEmitter chatStream(@RequestParam(value = "chatId", defaultValue = "default") String chatId,
                                  @RequestBody Map<String, String> body) {
@@ -95,6 +98,8 @@ public class StreamingConversationController {
             return emitter;
         }
         String effective = decision.message();
+        if (SentenceChat.requested(body,sentenceChat))
+            return sentenceChat.stream(effective,body.get("category"),createEmitter());
         // per-request 类目（可空）：与 /chat 对称，非空时把检索限定到该 metadata.category 的文档。
         String category = body.get("category");
         String memoryKey = ConversationMemoryKey.of(tenant.tenantId(), tenant.userId(), chatId);

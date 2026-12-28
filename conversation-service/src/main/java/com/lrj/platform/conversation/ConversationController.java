@@ -87,6 +87,9 @@ public class ConversationController {
                 });
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private SentenceChat sentenceChat;
+
     @PostMapping("/chat")
     public Map<String, Object> chat(@RequestParam(value = "chatId", defaultValue = "default") String chatId,
                                     @RequestBody Map<String, String> body) {
@@ -104,6 +107,8 @@ public class ConversationController {
                     "userId", tenant.userId());
         }
         String effective = decision.message();
+        if (SentenceChat.requested(body,sentenceChat))
+            return sentenceChat.answer(effective,body.get("category"),chatId);
         // per-request 类目（可空）：body 带 category 时把 RAG 检索限定到该 metadata.category 的文档
         // （对齐单体 /chat/category）；不带则回退配置默认 app.conversation.rag.category。
         String category = body.get("category");

@@ -32,7 +32,7 @@ final class VerifiedCitationStream {
 
     record Citation(String id, String document, long version, SentenceEvidence.Range range) {}
     private record Item(Citation citation, String text) {}
-    private record Rendered(String body, List<Citation> citations) {}
+    record Rendered(String body, List<Citation> citations) {}
 
     VerifiedCitationStream(SentenceEvidence evidence, ConversationGuardrail guardrail,
                            Consumer<SentenceEvidence.Proof> verify, Runnable checkpoint) {
@@ -64,6 +64,14 @@ final class VerifiedCitationStream {
                 emitter.completeWithError(disconnected);
             }
         }
+    }
+
+    /** 同步回答复用同一条目选择、预算及发送前权限检查。 */
+    Rendered sync(Selector selector,Budget budget) {
+        if (!started.compareAndSet(false,true)) throw new IllegalStateException("EVIDENCE_STREAM_CLOSED");
+        var rendered=collect(selector,budget);
+        authorize();
+        return rendered;
     }
 
     private void authorize() {
