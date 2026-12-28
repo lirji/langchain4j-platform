@@ -21,6 +21,33 @@ public class IngestionWorkerLoop implements AutoCloseable {
     private final Semaphore slots;
     private final Duration shutdownTimeout;
     private volatile boolean closed;
+    private Runnable rebuild;
+    private ThreadPoolExecutor background;
+
+    /** 仅专用重建副本装配。单线程零队列，调度线程永不代跑；下一次轮询从持久状态继续。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void enableRebuild(@org.springframework.beans.factory.annotation.Qualifier("generationRebuildPage") Runnable task) {
+        rebuild = task;
+        background = new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new SynchronousQueue<>(),
+                Thread.ofPlatform().daemon().inheritInheritableThreadLocals(false).name("knowledge-rebuild-",0).factory(),
+                new ThreadPoolExecutor.AbortPolicy());
+    }
+
+    private void scheduleRebuild() {
+        if (closed || background == null) return;
+        try {
+            background.execute(IngestionExecutionContext.wrap(() -> {
+                if (closed) return;
+                try { rebuild.run(); }
+                catch (RuntimeException failure) {
+                    log.warn("knowledge rebuild page stopped type={}",failure.getClass().getSimpleName());
+                    if (meters != null) meters.counter("knowledge.rebuild.page.failed").increment();
+                }
+            }));
+        } catch (RejectedExecutionException busy) {
+            if (meters != null) meters.counter("knowledge.rebuild.page.busy").increment();
+        }
+    }
     private io.micrometer.core.instrument.MeterRegistry meters;
 
     public IngestionWorkerLoop(IngestionJobStore store, IngestionJobWorker worker,
@@ -80,6 +107,7 @@ public class IngestionWorkerLoop implements AutoCloseable {
                     break;
                 }
             }
+            scheduleRebuild();
         } catch (RuntimeException failure) { log.error("knowledge ingestion worker poll failed",failure); }
     }
 
@@ -87,8 +115,10 @@ public class IngestionWorkerLoop implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
+        if (background != null) background.shutdownNow();
         executor.shutdown();
         try {
+            if (background != null) background.awaitTermination(shutdownTimeout.toMillis(),TimeUnit.MILLISECONDS);
             if (!executor.awaitTermination(shutdownTimeout.toMillis(),TimeUnit.MILLISECONDS)) executor.shutdownNow();
         } catch (InterruptedException failure) {
             executor.shutdownNow(); Thread.currentThread().interrupt();

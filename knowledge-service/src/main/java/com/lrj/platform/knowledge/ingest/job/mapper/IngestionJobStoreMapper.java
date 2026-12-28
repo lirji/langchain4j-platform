@@ -92,6 +92,9 @@ public interface IngestionJobStoreMapper {
     /** 领取全局锁仅保持一个短事务，保证多个副本的额度统计与 CAS 原子。 */
     IngestionAdmissionRow lockAdmission();
     int bindAdmissionPolicy(@Param("globalLimit") int globalLimit, @Param("tenantLimit") int tenantLimit);
+    int acquireBuild(@Param("tenant") String tenant, @Param("owner") String owner,
+                     @Param("globalLimit") int globalLimit, @Param("tenantLimit") int tenantLimit);
+    int releaseBuild(@Param("owner") String owner);
     long countActive(@Param("now") java.sql.Timestamp now);
     List<IngestionJobStoreRow> nextFair(@Param("tenantId") String tenantId, @Param("jobId") String jobId,
                                      @Param("now") java.sql.Timestamp now, @Param("tenantLimit") int tenantLimit);

@@ -69,9 +69,15 @@ final class GenerationBuildService {
 
     /** 只接管从未登记或封存的新目标，取消后不能复用同名物理代次。 */
     Job create(String run) {
+        var current = catalog.current();
+        return create(run,current.generation(),current.epoch());
+    }
+
+    Job create(String run, String source, long epoch) {
         require(run.matches("[A-Za-z0-9_-]{1,64}"));
         var route = catalog.current();
-        require(route.gate() == OPEN && !route.generation().equals(target));
+        require(route.gate() == OPEN && !route.generation().equals(target)
+                && route.epoch()==epoch && route.generation().equals(source));
         if (store.read(key) != null) {
             Job existing = status();
             require(existing.run.equals(run) && matches(existing,route));
@@ -79,7 +85,7 @@ final class GenerationBuildService {
         }
         Job initial = new Job(run,route.generation(),route.epoch(),route.readFence(),route.spec().fingerprint(),
                 target,spec.fingerprint(),route.sequence(),"",route.sequence(),Phase.SCAN,"",0,0);
-        write(null,initial,route,Map.of("builds:"+target,""),Map.of(),0);
+        write(null,initial,route,Map.of("builds:"+target,"","retired:"+target,""),Map.of(),0);
         return status();
     }
 

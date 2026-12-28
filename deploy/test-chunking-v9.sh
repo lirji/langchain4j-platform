@@ -48,7 +48,7 @@ if [[ "${V9_STORES_ONLY:-}" == --stores-only ]]; then
 fi
 marker=$(mktemp)
 mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am \
-    '-Dtest=*V9*Test,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest,JdbcIngestionContentDedupTest,PreparedIngestionRecoveryTest,ObjectStorageIngestionPreparedStoreTest,DefaultIngestionSinkProcessorTest,IngestionRecoveryTest,KnowledgeVersionGarbageCollectorTest,IngestionAdmissionTest,KnowledgeRoleRequestFilterTest' \
+    '-Dtest=*V9*Test,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest,JdbcIngestionContentDedupTest,PreparedIngestionRecoveryTest,ObjectStorageIngestionPreparedStoreTest,DefaultIngestionSinkProcessorTest,IngestionRecoveryTest,KnowledgeVersionGarbageCollectorTest,IngestionAdmissionTest,IngestionWorkerLoopTest,KnowledgeRoleRequestFilterTest' \
     -Dsurefire.failIfNoSpecifiedTests=false test
 python3 - "$container" <<'PY'
 from pathlib import Path

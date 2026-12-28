@@ -63,6 +63,33 @@ class IngestionAdmissionTest {
         assertThatThrownBy(()->store.save(original,original.revision())).isInstanceOf(IngestionJobConflictException.class);
     }
 
+    @Test void backgroundPageSharesQuotaAndPreservesOnlineCapacity() {
+        var stores = stores();
+        var first = stores.getFirst();
+        var limits = new IngestionJobProperties();
+        limits.setGlobalConcurrency(3);
+        limits.setTenantConcurrency(2);
+        first.createOrGet(job("quota-a","first"));
+        var claimed = first.claim(next(Instant.now(),3,2)).orElseThrow().leased();
+        assertThat(first.acquireBuild("quota-a",limits)).isEmpty();
+        first.save(IngestionJobStateMachine.preparationFailed(claimed,"test",Instant.now())
+                .withExecution(IngestionExecution.EMPTY),claimed.revision());
+        var token = first.acquireBuild("quota-a",limits).orElseThrow();
+        try {
+            assertThat(stores.getLast().acquireBuild("quota-a",limits)).isEmpty();
+            assertThat(first.releaseBuild("stale")).isFalse();
+            first.createOrGet(job("quota-a","second"));
+            first.createOrGet(job("quota-a","third"));
+            assertThat(first.claim(next(Instant.now(),3,2))).isPresent();
+            assertThat(first.claim(next(Instant.now(),3,2))).isEmpty();
+            first.createOrGet(job("quota-b","fourth"));
+            assertThat(first.claim(next(Instant.now(),3,2))).isPresent();
+            first.createOrGet(job("quota-b","fifth"));
+            assertThat(first.claim(next(Instant.now(),3,2))).isEmpty();
+        } finally { assertThat(first.releaseBuild(token)).isTrue(); }
+        assertThat(first.claim(next(Instant.now(),3,2))).isPresent();
+    }
+
     @Test void inconsistentReplicaPolicyFailsClosed() {
         var stores=stores(); var first=stores.getFirst(); first.createOrGet(job("t","one"));
         first.claim(next(NOW,4,1));

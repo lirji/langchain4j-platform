@@ -41,6 +41,11 @@ class ManagedStoresV9Test {
         var db=new DriverManagerDataSource(url,System.getenv("MP_TEST_DB_USER"),System.getenv("MP_TEST_DB_PASSWORD"));
         SchemaMigrationRunner.migrate(db,SchemaName.KNOWLEDGE_INGESTION);
         var jobs=new JdbcIngestionJobStore(db,new ObjectMapper());
+        // 隔离库由脚本按次生成，其他准入测试可能已绑定不同配额。
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(db);
+        jdbc.update("UPDATE KNOWLEDGE_INGESTION_ADMISSION SET GLOBAL_LIMIT=NULL,TENANT_LIMIT=NULL WHERE GUARD_ID=1");
+        var quota = new IngestionJobProperties();
+        quota.setTenantConcurrency(2);
         var authz=new RealKnowledgeAuthz(new com.lrj.authz.sdk.RemoteAuthzEngine(
                 System.getenv("V9_AUTH_URL"),System.getenv("AUTHZ_SERVER_TOKEN")),AuthzMode.ENFORCE);
         var conn=new LettuceConnectionFactory("127.0.0.1",port("V9_REDIS_PORT"));
@@ -109,7 +114,7 @@ class ManagedStoresV9Test {
                 sinks.setEvidenceWorker(evidence);
                 sinks.setGenerationStores(routed);
                 try(var worker=new IngestionJobWorker(jobs,prepare,sinks,new NoopIngestionTaskLifecycle(),
-                        clock,new IngestionJobProperties(),snapshots)) {
+                        clock,quota,snapshots)) {
                     assertTrue(worker.process("A",job.jobId()));
                 }
             }
@@ -204,10 +209,15 @@ class ManagedStoresV9Test {
             var active=catalog.current();
             var doc=new ProjectionCatalog.Document("managed",1,projection.revision(),active.sequence(),false);
             var candidate=new GenerationRoute("A","G2",2,0,active.sequence(),GenerationRoute.Gate.OPEN,false,route.spec());
-            var build = new GenerationBuildService(store,"A","G2",route.spec());
-            build.create("roundtrip");
-            var projector = new SourceProjector(jobs,objects,docs,authz,registry,"policy",artifacts,
-                    splitter,limits,new IngestionResourceProperties(),model,routed,S3EvidenceObjects.writer(s3,bucket));
+            env.setProperty("app.rag.v9.prefix",prefix);
+            env.setProperty("app.rag.v9.bucket",bucket);
+            env.setProperty("app.rag.v9.rebuild.run","roundtrip");
+            env.setProperty("app.rag.v9.rebuild.epoch","1");
+            env.setProperty("app.rag.v9.rebuild.source","G1");
+            env.setProperty("app.rag.v9.rebuild.target","G2");
+            env.setProperty("app.rag.v9.rebuild.profile",route.spec().fingerprint());
+            var background = new GenerationRebuildPage(redis,jobs,quota,objects,splitter,limits,docs,authz,
+                    new IngestionResourceProperties(),model,routed,s3,env);
             var targetVectors=manager.buildStore(second);
             var targetProps=new EsRagProperties();
             targetProps.setEnabled(true);
@@ -224,7 +234,15 @@ class ManagedStoresV9Test {
                 assertEquals(projection,catalog.visible(route.view(),"managed"));
                 assertEquals(1,targetEs.search("A",null,"退货",5).size());
                 var resumed = new GenerationBuildService(new CatalogStore.Redis(redis,prefix,"A"),"A","G2",route.spec());
-                var progress = new ProjectionWorker(resumed,projector).page("worker",60000,1);
+                var occupied = jobs.acquireBuild("A",quota).orElseThrow();
+                try {
+                    background.run();
+                    assertEquals(0,resumed.status().fence());
+                } finally { assertTrue(jobs.releaseBuild(occupied)); }
+                background.run();
+                var progress = resumed.status();
+                background.run();
+                assertEquals(progress,resumed.status());
                 assertEquals(GenerationBuildService.Phase.REPLAY,progress.phase());
                 assertTrue(progress.idle());
                 assertEquals(active.sequence(),progress.applied());
@@ -243,6 +261,8 @@ class ManagedStoresV9Test {
                 TenantContext.set(new TenantContext.Tenant("A","reader",Set.of("chat")));
                 assertEquals(422,targetController.query(h,input).getStatusCode().value());
                 switchGeneration(store,catalog,doc,"G2",replica,authz,h);
+                assertThrows(IllegalStateException.class,() ->
+                        new GenerationBuildService(store,"A","G1",route.spec()).create("reuse"));
                 assertEquals(409,controller.verify(h,result.proof()).getStatusCode().value());
                 assertEquals(replica,search.query(text,5,0d,null,null).hits().getFirst().sourceMetadata().get("v9_artifact"));
                 var secondRead=Objects.requireNonNull(controller.query(h,input).getBody());

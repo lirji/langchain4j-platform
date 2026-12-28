@@ -18,6 +18,34 @@ import static org.awaitility.Awaitility.await;
 class IngestionWorkerLoopTest {
     @AfterEach void clear() { TenantContext.clear(); MDC.clear(); }
 
+    @Test void saturatedRebuildCannotQueueOrBlockOnlineWorker() throws Exception {
+        var store = new InMemoryIngestionJobStore();
+        var started = new CountDownLatch(1);
+        var interrupted = new CountDownLatch(1);
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var limits = new IngestionJobProperties();
+        var clock = Clock.systemUTC();
+        try (var worker = new IngestionJobWorker(store,PreparedIngestionFixtures::prepared,
+                (job,document,sink) -> {},new NoopIngestionTaskLifecycle(),clock,limits);
+             var loop = new IngestionWorkerLoop(store,worker,new IngestionReconciler(store,clock,limits),2,limits)) {
+            loop.enableRebuild(() -> {
+                attempts.incrementAndGet();
+                started.countDown();
+                try { new CountDownLatch(1).await(10,TimeUnit.SECONDS); }
+                catch (InterruptedException stop) { interrupted.countDown(); Thread.currentThread().interrupt(); }
+            });
+            loop.poll();
+            assertThat(started.await(3,TimeUnit.SECONDS)).isTrue();
+            store.createOrGet(IngestionAdmissionTest.job("online","one"));
+            await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
+                loop.poll();
+                assertThat(store.find("online","one").orElseThrow().status()).isEqualTo(IngestionStatus.READY);
+            });
+            assertThat(attempts.get()).isOne();
+        }
+        assertThat(interrupted.getCount()).isZero();
+    }
+
     @Test void slowTenantDoesNotBlockSmallTaskAndSaturationLeavesJobsDurable() throws Exception {
         var store=new InMemoryIngestionJobStore();
         store.createOrGet(IngestionAdmissionTest.job("a-big","one"));

@@ -50,8 +50,8 @@ class KnowledgeTenantCollationMigrationTest {
 
         var result = SchemaMigrationRunner.migrate(source, SchemaName.KNOWLEDGE_INGESTION);
         assertTrue(result.success());
-        assertEquals("12", result.targetVersion());
-        assertEquals(2, result.migrationsExecuted());
+        assertEquals("13", result.targetVersion());
+        assertEquals(3, result.migrationsExecuted());
         try (Connection connection = source.getConnection()) {
             assertEquals(42, joinedGrant(connection));
             assertEquals(expected, collation(connection, "KNOWLEDGE_INGESTION_JOB"));

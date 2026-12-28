@@ -106,9 +106,13 @@ final class ProjectionCatalog {
     String activate(Seal proof,String op,String fingerprint) {
         check(proof.frozen);
         String key = "seal:" + proof.next.generation();
+        // 首个活动代可能没有候选构建计数。退役时单独留痕，禁止被当作空目标重建。
+        String retired = "retired:"+proof.frozen.generation();
         return store.commit(new CatalogStore.Change(op,fingerprint,
-                Map.of("route",json(proof.frozen),key,json(proof)),
-                Map.of("route",json(proof.next),key,"consumed"),json(proof.next)));
+                Map.of("route",json(proof.frozen),key,json(proof),retired,
+                        java.util.Objects.toString(store.read(retired),"")),
+                Map.of("route",json(proof.next),key,"consumed",retired,Long.toString(proof.frozen.epoch())),
+                json(proof.next)));
     }
 
     /** 已复验的门状态或指针更新。对完整旧值比较，冻结后删除会使旧批准失效。 */

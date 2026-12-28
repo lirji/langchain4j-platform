@@ -210,6 +210,25 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
     }
 
     /** 全局守卫序列化额度检查/租约写入；CAS 冲突使整个事务回滚，不消耗公平轮次。 */
+    /** 与在线领取共用短事务。默认单租户额度为一时不启动重建。 */
+    public Optional<String> acquireBuild(String tenant, IngestionJobProperties limits) {
+        if (tenant == null || tenant.isBlank()) throw new IllegalArgumentException("INDEX_BUILD_TENANT");
+        return admission.execute(status -> {
+            var guard = db.lockAdmission();
+            if (guard == null || !java.util.Objects.equals(guard.globalLimit,limits.getGlobalConcurrency())
+                    || !java.util.Objects.equals(guard.tenantLimit,limits.getTenantConcurrency()))
+                return Optional.empty();
+            String token = java.util.UUID.randomUUID().toString();
+            if (db.countActive(Timestamp.from(Instant.now())) >= guard.globalLimit - 1) return Optional.empty();
+            return db.acquireBuild(tenant,token,guard.globalLimit,guard.tenantLimit)==1 ? Optional.of(token) : Optional.empty();
+        });
+    }
+
+    /** 已过期的执行者不得归还其他副本的新令牌。 */
+    public boolean releaseBuild(String token) {
+        return Boolean.TRUE.equals(admission.execute(status -> db.releaseBuild(token)==1));
+    }
+
     @Override
     public Optional<Claim> claim(ClaimRequest request) {
         return admission.execute(status -> {
