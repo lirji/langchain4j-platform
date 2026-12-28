@@ -73,6 +73,7 @@ class PhysicalDrillV9Test {
     private EvidenceArchive.Reader reader;
     private StringRedisTemplate redis;
     private S3Client s3;
+    private RecoveryExercise recovery;
 
     private static int port(String key) { return Integer.parseInt(System.getenv(key)); }
 
@@ -163,6 +164,8 @@ class PhysicalDrillV9Test {
                     search.setGenerationStores(stores);
                     search.setDocumentRegistry(docs);
                     evidence=new EvidenceReadController(search,auth,docs,redis,reader,prefix,H);
+                    recovery=new RecoveryExercise(TENANT,(CatalogStore.Redis)store,redis,catalog,jobs,docs,sources,
+                            auth,reader,s3,bucket,prefix,manager,props,bindings,model);
                     roundTrip();
                 }
             }
@@ -233,28 +236,34 @@ class PhysicalDrillV9Test {
             String id=entry.getKey(), text=entry.getValue();
             var doc=new ChangeReplay(store).current(id);
             var projection=catalog.checked(next,doc);
-            String version=Long.toString(doc.version());
-            var request=EmbeddingSearchRequest.builder().queryEmbedding(model.embed(text).content())
-                    .filter(Filter.and(metadataKey("tenantId").isEqualTo(TENANT),
-                            Filter.and(metadataKey("docId").isEqualTo(id),metadataKey("version").isEqualTo(version))))
-                    .maxResults(4).minScore(0d).build();
-            var matches=backend.vectors().search(request).matches();
-            assertEquals(1,matches.size());
-            assertEquals(text,matches.getFirst().embedded().text());
-            String artifact=matches.getFirst().embedded().metadata().getString("v9_artifact");
-            assertEquals(projection.artifact(),artifact);
-            var keywords=backend.keyword().retrieve(new RetrievalRequest(text,List.of(text),TENANT,null,10,0d,null,Set.of(id)));
-            assertEquals(1,keywords.stream().filter(hit->version.equals(hit.version())
-                    && artifact.equals(hit.sourceMetadata().get("v9_artifact")) && text.equals(hit.text())).count());
-            var selection=EvidenceArchive.read(new EvidenceArchive.Published(projection.identity(),projection.evidenceRoot()),
-                    List.of(0),reader,ignored->{},16384,128);
-            assertEquals(text,selection.groups().getFirst().entries().getFirst().text());
-            inventory.put(id,artifact);
+            assertPhysical(backend,doc,projection,text);
+            inventory.put(id,projection.artifact());
         }
         var audit=MigrationAudit.verify(store,frozen,next,96,List.of(),events,inventory,
                 p->auth.checkDocument(TENANT,"reader",p.document(),"view"),clock,clock.instant().plusSeconds(60));
         catalog.seal(audit,"seal"+next.sequence(),audit.manifest());
         return audit;
+    }
+
+    private void assertPhysical(GenerationStores.Target backend,Document doc,Projection projection,String text)
+            throws Exception {
+        String id=doc.id();
+        String version=Long.toString(doc.version());
+        var request=EmbeddingSearchRequest.builder().queryEmbedding(model.embed(text).content())
+                .filter(Filter.and(metadataKey("tenantId").isEqualTo(TENANT),
+                        Filter.and(metadataKey("docId").isEqualTo(id),metadataKey("version").isEqualTo(version))))
+                .maxResults(4).minScore(0d).build();
+        var matches=backend.vectors().search(request).matches();
+        assertEquals(1,matches.size());
+        assertEquals(text,matches.getFirst().embedded().text());
+        String artifact=matches.getFirst().embedded().metadata().getString("v9_artifact");
+        assertEquals(projection.artifact(),artifact);
+        var keywords=backend.keyword().retrieve(new RetrievalRequest(text,List.of(text),TENANT,null,10,0d,null,Set.of(id)));
+        assertEquals(1,keywords.stream().filter(hit->version.equals(hit.version())
+                && artifact.equals(hit.sourceMetadata().get("v9_artifact")) && text.equals(hit.text())).count());
+        var selection=EvidenceArchive.read(new EvidenceArchive.Published(projection.identity(),projection.evidenceRoot()),
+                List.of(0),reader,ignored->{},16384,128);
+        assertEquals(text,selection.groups().getFirst().entries().getFirst().text());
     }
 
     /** 固定检索真值来自原始输入。两路都走真实存储并执行原业务融合，不能复用任一路返回的排名。 */
@@ -381,6 +390,7 @@ class PhysicalDrillV9Test {
         applied.add(new ProjectionWorker(resumed,projector).page("recover",120000,1).applied());
         shadow(resumed,com.lrj.platform.knowledge.search.FusionStrategy.WEIGHTED_MAX);
         var obsolete=seal("G0");
+        var beforeDelete=recovery.snapshot();
         delete("d4",1);
         assertThrows(IllegalStateException.class,()->catalog.activate(obsolete,"obsolete",obsolete.manifest()));
         catalog.unseal(catalog.current(),obsolete,"invalidate",obsolete.manifest());
@@ -425,6 +435,14 @@ class PhysicalDrillV9Test {
         assertEquals(0,report.unmatchedReservations());
         assertEquals(0,report.brokenSources());
         assertEquals("0",store.read(ManagedRetirement.PENDING));
+        long returnedVersion=catalog.visible(current.view(),"d1").version();
+        var activeTarget=routes.resolve(current.view(),64);
+        recovery.exercise(beforeDelete,accepted,POLICY,(doc,item)->{
+            if (!live.containsKey(doc.id()) || item==null) return false;
+            try { assertPhysical(activeTarget,doc,item,live.get(doc.id())); return true; }
+            catch (Exception problem) { throw new IllegalStateException(problem); }
+        });
+        assertThrows(IllegalStateException.class,()->catalog.visible(current.view(),"d1"));
         var timeline=new ArrayList<Map<String,Object>>();
         for (var doc:events) {
             var actual=new ChangeReplay(store).next(doc.sequence()-1).event();
@@ -436,7 +454,7 @@ class PhysicalDrillV9Test {
             JSON.writeValue(java.nio.file.Path.of("target","v9-physical.json").toFile(),
                     Map.of("applied",applied,"epoch",current.epoch(),"sequence",current.sequence(),
                             "target",current.generation(),"live",report.live(),"deleted",report.tombstones(),
-                            "tasks",report.tasks(),"version",catalog.visible(current.view(),"d1").version(),
+                            "tasks",report.tasks(),"version",returnedVersion,
                             "production","HOLD","events",timeline));
         }
     }

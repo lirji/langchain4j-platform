@@ -128,12 +128,32 @@ interface CatalogStore {
         private final String key;
 
         Redis(StringRedisTemplate redis,String prefix,String partition) {
+            this(redis,prefix,partition,"");
+        }
+
+        private Redis(StringRedisTemplate redis,String prefix,String partition,String suffix) {
             if (!prefix.matches("[a-zA-Z0-9:_-]{0,128}") || partition.isBlank() || partition.length()>128
                     || !StandardCharsets.UTF_8.newEncoder().canEncode(partition))
                 throw new IllegalArgumentException("invalid partition");
             this.redis = redis;
             this.key = prefix + "rag:v9:{" + Base64.getUrlEncoder().withoutPadding()
-                    .encodeToString(partition.getBytes(StandardCharsets.UTF_8)) + "}:catalog";
+                    .encodeToString(partition.getBytes(StandardCharsets.UTF_8)) + "}:catalog"+suffix;
+        }
+
+        /** 只导出专用目录键。演练有体积上限，避免把大租户备份装进应用堆。 */
+        byte[] snapshot() {
+            Long size=redis.execute(new DefaultRedisScript<>("return redis.call('MEMORY','USAGE',KEYS[1])",Long.class),List.of(key));
+            if (size==null || size<=0 || size>GenerationRecovery.MAX_BYTES)
+                throw new IllegalStateException("INDEX_RECOVERY_SIZE");
+            return Objects.requireNonNull(redis.dump(key));
+        }
+
+        /** 随机后缀永远无法由正常路由构造。RESTORE 禁用替换，原目录和其他演练均不可覆盖。 */
+        static Redis isolate(StringRedisTemplate redis,GenerationRecovery.Backup image) {
+            var restored=new Redis(redis,"recovery:",image.checkpoint().source().partition(),
+                    ":isolated:"+java.util.UUID.randomUUID());
+            redis.restore(restored.key,image.bytes(),0,java.util.concurrent.TimeUnit.MILLISECONDS,false);
+            return restored;
         }
         public Map<String,String> reservations() {
             var options=org.springframework.data.redis.core.ScanOptions.scanOptions().match("admission:*").count(128).build();

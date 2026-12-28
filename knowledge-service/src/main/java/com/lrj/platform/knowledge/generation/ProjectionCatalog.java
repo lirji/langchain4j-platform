@@ -159,6 +159,12 @@ final class ProjectionCatalog {
     }
 
     String resume(ReadApproval proof,String operator,String op,java.util.function.Predicate<ReadApproval> recheck) {
+        return resume(proof,operator,op,recheck,null);
+    }
+
+    /** 隔离恢复必须另行验证外部水位，普通恢复操作没有该资格。 */
+    String resume(ReadApproval proof,String operator,String op,java.util.function.Predicate<ReadApproval> recheck,
+                  String recovery) {
         var paused=proof.suspended();
         check(paused);
         if (operator.isBlank() || operator.equals(proof.reviewer())) throw new IllegalStateException("INDEX_READ_REVIEW_REQUIRED");
@@ -167,7 +173,16 @@ final class ProjectionCatalog {
         String pending=store.read(ManagedAdmission.PENDING);
         var guard=new HashMap<>(Map.of("route",json(paused),ManagedAdmission.PENDING,pending==null?"":"0"));
         guard.put(ManagedRetirement.PENDING,store.read(ManagedRetirement.PENDING)==null?"":"0");
-        var change=new CatalogStore.Change(op,decision,guard,Map.of("route",next),next,proof.expiresAt());
+        var changes=new HashMap<>(Map.of("route",next));
+        String hold=store.read(GenerationRecovery.HOLD);
+        if (recovery!=null) {
+            GenerationSpec.checkDigest(recovery);
+            guard.put(GenerationRecovery.HOLD,recovery);
+            changes.put(GenerationRecovery.HOLD,"released");
+        } else {
+            guard.put(GenerationRecovery.HOLD,hold==null?"":"released");
+        }
+        var change=new CatalogStore.Change(op,decision,guard,changes,next,proof.expiresAt());
         String saved=store.read(change.receipt());
         if (saved!=null) return change.resolve(saved);
         if (!paused.equals(current()) || store.nowMillis()>=proof.expiresAt() || !recheck.test(proof))

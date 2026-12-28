@@ -69,13 +69,13 @@ final class LegacyInventory {
     Report inspect() { return verified().report(); }
 
     record Verified(Report report,Map<String,DocumentInfo> documents,Map<String,IngestionJob> jobs,
-                    boolean reserved) {}
+                    boolean reserved,String contentManifest) {}
 
     /** 直接交付本次核验过的清单，避免盘点后再查一次取到不同版本。 */
     Verified verified() {
         RequestDeadlineContext.requireActive();
         var frozen=snapshot();
-        var fields=new ArrayList<>(List.of("inventory/1",tenant,JSON.writeValueAsString(frozen.status)));
+        var fields=new ArrayList<String>();
         var current=new HashMap<String,IngestionJob>();
         int unsettled=0, inconsistent=0, verified=0, broken=0, tombstones=0;
         long remaining=BYTES;
@@ -128,9 +128,14 @@ final class LegacyInventory {
         boolean empty=frozen.reservations.isEmpty() && frozen.docs.isEmpty() && frozen.tasks.isEmpty() && status.pending()==0
                 && status.generation().isEmpty() && store.read(LegacyBootstrap.MARKER)==null && store.documents().isEmpty();
         if (!frozen.equals(snapshot())) throw invalid();
+        // 灾备提升纪元后，仍需独立核对业务输入。原始盘点的摘要格式保持不变。
+        var inputs=new ArrayList<>(List.of("recovery-content/1",tenant));
+        inputs.addAll(fields);
+        fields.addAll(0,List.of("inventory/1",tenant,JSON.writeValueAsString(frozen.status)));
         var report=new Report(status,frozen.docs.size()-tombstones,tombstones,frozen.tasks.size(),unsettled,inconsistent,
                 verified,broken,unmatched,GenerationSpec.hash(fields),empty);
-        return new Verified(report,Map.copyOf(frozen.docs),Map.copyOf(current),!frozen.reservations.isEmpty());
+        return new Verified(report,Map.copyOf(frozen.docs),Map.copyOf(current),!frozen.reservations.isEmpty(),
+                GenerationSpec.hash(inputs));
     }
 
     private boolean verifySource(DocumentSourceRef source) {
