@@ -52,7 +52,8 @@ final class EvidencePlanner {
         if (size <= 0 || overlap < 0 || overlap >= size) throw invalid();
     }
 
-    EvidencePlan plan(Map<Integer,List<Integer>> tables) {
+    EvidencePlan plan(Map<Integer,List<Integer>> tables,Map<Integer,TablePolicy.Decision> decisions) {
+        var keys = new TreeMap<Integer,BusinessKeyPlan>();
         int id = 0;
         int tableCount = 0;
         for (int b=0; b<ledger.document().blocks().size(); b++) {
@@ -60,8 +61,8 @@ final class EvidencePlanner {
             var block = ledger.document().blocks().get(b);
             if (TABLE.equals(block.kind())) {
                 // 只处理已绑定表头的表区。没有明确表头时不得默默吃掉第一行。
-                if (!tables.containsKey(b)) throw new IllegalArgumentException("TABLE_HEADER_UNCONFIRMED");
-                id = table(block,id,tables.get(b));
+                if (decisions == null && !tables.containsKey(b)) throw new IllegalArgumentException("TABLE_HEADER_UNCONFIRMED");
+                id = table(block,id,tables.get(b),decisions == null ? null : decisions.get(b),keys,b);
                 tableCount++;
             } else {
                 if (CODE.equals(block.kind()) && block.text().isBlank()) throw invalid();
@@ -69,7 +70,7 @@ final class EvidencePlanner {
                 id++;
             }
         }
-        if (tables.size() != tableCount || id != coverage.length || chunks.isEmpty()) throw invalid();
+        if ((decisions == null ? tables : decisions).size() != tableCount || id != coverage.length || chunks.isEmpty()) throw invalid();
         for (int i=0; i<id; i++) {
             work.localCheckpoint();
             String original = ledger.text(i);
@@ -87,7 +88,7 @@ final class EvidencePlanner {
         }
         if ("parent-child".equals(strategy)) joinParents();
         work.checkpoint();
-        return new EvidencePlan(ledger,chunks,groups,parents);
+        return new EvidencePlan(ledger,chunks,groups,parents,keys);
     }
 
     /** 只合并同章节、相邻、各自完整且没有分片的父文。重复标题仍另起一组。 */
@@ -213,11 +214,15 @@ final class EvidencePlanner {
         return result;
     }
 
-    private int table(Block block,int start,List<Integer> declared) {
+    private int table(Block block,int start,List<Integer> declared,TablePolicy.Decision decision,
+                      Map<Integer,BusinessKeyPlan> keys,int index) {
         var rows = block.rows();
-        if (rows.size() < 2) throw invalid();
-        var result = TableFragmenter.split(rows.getFirst(),rows.subList(1,rows.size()),declared,
-                size,maximum-chunks.size(),this::measure,work::localCheckpoint);
+        if (decision == null && rows.size() < 2) throw invalid();
+        var result = decision == null ? TableFragmenter.split(rows.getFirst(),rows.subList(1,rows.size()),declared,
+                size,maximum-chunks.size(),this::measure,work::localCheckpoint)
+                : TableFragmenter.split(decision,size,maximum-chunks.size(),this::measure,work::localCheckpoint,
+                        16*1024*1024-bytes);
+        keys.put(index,result.key());
         var units = new HashMap<Integer,Integer>();
         int next = start;
         for (var row : rows) {
@@ -232,7 +237,13 @@ final class EvidencePlanner {
             var headings = new ArrayList<Integer>(result.key().columns());
             if (f.column() > 0) headings.add(f.column()-1);
             headings.sort(Integer::compare);
-            for (int col : headings) full(sources,start+col);
+            // 合并格只引用锚点一次，生成的路径分隔符不属于原文。
+            var headers = new TreeSet<Integer>();
+            for (int col : headings) {
+                if (decision == null) headers.add(col);
+                else headers.addAll(decision.region().columns().get(col).sources());
+            }
+            for (int offset : headers) full(sources,start+offset);
             for (int col : headings) {
                 if (col == f.column()-1) {
                     if (f.to() > f.from()) sources.add(new Range(row+col,f.from(),f.to()));
@@ -244,7 +255,7 @@ final class EvidencePlanner {
                 int cell = row + Math.max(0,f.column()-1);
                 refs.add(cells.computeIfAbsent(cell,ignored -> {
                     var required = new ArrayList<Range>();
-                    for (int col : headings) full(required,start+col);
+                    for (int offset : headers) full(required,start+offset);
                     for (int col : headings) full(required,row+col);
                     groups.add(new Group(required));
                     return groups.size()-1;

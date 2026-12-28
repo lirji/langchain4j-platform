@@ -6,7 +6,14 @@ import java.util.List;
 import static com.lrj.platform.knowledge.lifecycle.ParsedDocument.*;
 
 /** v2 外层使用物理坐标回指未改写的 v1 单元，避免在协议中重复整份文本。 */
-public record SourceLedger(int schema, ParsedDocument document, List<Unit> units, List<Box> boxes) {
+public record SourceLedger(int schema, ParsedDocument document, List<Unit> units, List<Box> boxes,
+                           List<Merge> merges) {
+    /** 已验证的表头合并范围。行列均从零起，末端包含在范围内。 */
+    public record Merge(int block,int firstRow,int lastRow,int firstCol,int lastCol) {}
+
+    public SourceLedger(int schema,ParsedDocument document,List<Unit> units,List<Box> boxes) {
+        this(schema,document,units,boxes,List.of());
+    }
     public record Unit(int block, int row, int column, List<Integer> ends) {
         public Unit { ends = List.copyOf(ends); }
     }
@@ -24,12 +31,38 @@ public record SourceLedger(int schema, ParsedDocument document, List<Unit> units
         if (schema != 2) throw invalid();
         units = List.copyOf(units);
         boxes = List.copyOf(boxes);
+        merges = merges == null ? List.of() : List.copyOf(merges);
     }
 
     /** 按块和行列顺序编号，空单元保留身份但不伪造可引用文字。 */
     static SourceLedger build(ParsedDocument doc, List<Box> boxes, DocumentParsingProperties limits) {
+        return build(doc,boxes,List.of(),limits);
+    }
+
+    /** 双端复核几何边界，覆盖格必须为空，禁止覆盖真实值或重叠传播。 */
+    static SourceLedger build(ParsedDocument doc,List<Box> boxes,List<Merge> merges,DocumentParsingProperties limits) {
         doc.validate(limits);
-        int remaining = limits.getMaxStructureUnits() - boxes.size();
+        int budget = limits.getMaxStructureUnits();
+        var occupied = new java.util.HashSet<Unit>();
+        for (var span : merges) {
+            if (span.block < 0 || span.block >= doc.blocks().size()) throw invalid();
+            var block = doc.blocks().get(span.block);
+            var rows = block.rows();
+            if (!TABLE.equals(block.kind()) || span.firstRow < 0 || span.firstRow > span.lastRow
+                    || span.lastRow >= Math.min(4,rows.size()) || span.firstCol < 0 || span.firstCol > span.lastCol
+                    || span.firstCol == span.lastCol && span.firstRow == span.lastRow) throw invalid();
+            for (int r=span.firstRow; r<=span.lastRow; r++) {
+                var row = rows.get(r);
+                if (span.lastCol >= row.cells().size()
+                        || row.number()-rows.get(span.firstRow).number() != r-span.firstRow) throw invalid();
+                for (int c=span.firstCol; c<=span.lastCol; c++) {
+                    boolean anchor = r == span.firstRow && c == span.firstCol;
+                    if (--budget < 0 || anchor == row.cells().get(c).isBlank()
+                            || !occupied.add(new Unit(span.block,r,c,List.of()))) throw invalid();
+                }
+            }
+        }
+        int remaining = budget - boxes.size();
         if (remaining < 0) throw invalid();
         var units = new ArrayList<Unit>();
         for (int b = 0; b < doc.blocks().size(); b++) {
@@ -65,7 +98,7 @@ public record SourceLedger(int schema, ParsedDocument document, List<Unit> units
             lastBlock = box.block;
             lastEnd = box.to;
         }
-        return new SourceLedger(2,doc,units,boxes);
+        return new SourceLedger(2,doc,units,boxes,merges);
     }
 
     /** 取原始抽取文本，行号由对应 Row 提供，禁止对展平 CSV 反查。 */

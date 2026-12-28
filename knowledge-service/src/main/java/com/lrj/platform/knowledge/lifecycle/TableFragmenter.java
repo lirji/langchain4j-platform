@@ -21,12 +21,26 @@ public final class TableFragmenter {
 
     static Result split(Row header, List<Row> data, List<Integer> declared, int limit, int maxChunks,
                         ToIntFunction<String> measure, Runnable checkpoint, int maxBytes) {
+        if (!data.isEmpty() && data.getFirst().number() <= header.number()) throw new IllegalArgumentException("TABLE_SHAPE");
         var plan = BusinessKeyPlan.select(header,data,declared,checkpoint);
+        return split(header,data,plan,plan.mode() == BusinessKeyPlan.Mode.INFERRED,limit,maxChunks,measure,checkpoint,maxBytes);
+    }
+
+    /** 只接受同一次服务端判定，不能在装箱时重新推断或缩短键。 */
+    public static Result split(TablePolicy.Decision decision,int limit,int maxChunks,
+                               ToIntFunction<String> measure,Runnable checkpoint,int maxBytes) {
+        var region = decision.region();
+        return split(region.header(),region.data(),decision.plan(),decision.allowLocator(),
+                limit,maxChunks,measure,checkpoint,maxBytes);
+    }
+
+    private static Result split(Row header,List<Row> data,BusinessKeyPlan plan,boolean allowLocator,
+                                int limit,int maxChunks,ToIntFunction<String> measure,Runnable checkpoint,int maxBytes) {
         if (plan.mode() == BusinessKeyPlan.Mode.REVIEW) throw new IllegalStateException(plan.reason());
         try {
             return render(header,data,plan,limit,maxChunks,measure,checkpoint,maxBytes);
         } catch (PrefixTooLong failure) {
-            if (plan.mode() != BusinessKeyPlan.Mode.INFERRED) throw failure;
+            if (!allowLocator || plan.columns().isEmpty()) throw failure;
             return render(header,data,new BusinessKeyPlan(BusinessKeyPlan.Mode.LOCATOR,List.of(),
                     "TABLE_KEY_OVER_BUDGET"),limit,maxChunks,measure,checkpoint,maxBytes);
         }
@@ -37,7 +51,7 @@ public final class TableFragmenter {
         var out = new ArrayList<Fragment>();
         var keys = plan.columns();
         long remaining = maxBytes;
-        int previous = header.number();
+        int previous = 0;
         for (Row row : data) {
             checkpoint.run();
             if (row.number() <= previous || row.cells().size() != header.cells().size() || row.cells().isEmpty())

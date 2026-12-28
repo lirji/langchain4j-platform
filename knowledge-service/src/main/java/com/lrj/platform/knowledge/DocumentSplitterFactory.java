@@ -104,6 +104,29 @@ public class DocumentSplitterFactory {
     public EvidencePlan plan(com.lrj.platform.knowledge.lifecycle.ChunkingPreview.Preview input,
                              java.util.Map<Integer,java.util.List<Integer>> confirmedTables,
                              com.lrj.platform.knowledge.ingest.job.IngestionModelWork work) {
+        return planner(input,work).plan(confirmedTables,null);
+    }
+
+    /** 使用受控表格策略，先核对代次，再做整份文档的表区判定。 */
+    public EvidencePlan planTables(com.lrj.platform.knowledge.lifecycle.ChunkingPreview.Preview input,
+                                   com.lrj.platform.knowledge.lifecycle.TablePolicy policy,
+                                   com.lrj.platform.knowledge.generation.GenerationSpec spec,
+                                   com.lrj.platform.knowledge.ingest.job.IngestionModelWork work) {
+        if (!policy.digest().equals(spec.splitting().get("table.templates"))
+                || !spec.splitting().entrySet().containsAll(processingConfiguration().entrySet()))
+            throw new IllegalArgumentException("TABLE_PROFILE_MISMATCH");
+        var planner = planner(input,work);
+        var decisions = policy.inspect(input.ledger(),work::localCheckpoint);
+        // 必需模板失败时在处理正文和调用语义模型前拒绝整份文档。
+        for (var decision : decisions.values()) {
+            if (decision.plan().mode() == com.lrj.platform.knowledge.lifecycle.BusinessKeyPlan.Mode.REVIEW)
+                throw new IllegalStateException(decision.plan().reason());
+        }
+        return planner.plan(java.util.Map.of(),decisions);
+    }
+
+    private EvidencePlanner planner(com.lrj.platform.knowledge.lifecycle.ChunkingPreview.Preview input,
+                                    com.lrj.platform.knowledge.ingest.job.IngestionModelWork work) {
         work.checkpoint();
         TokenCountEstimator estimator = "tokens".equals(unit) ? new OpenAiTokenCountEstimator(tokenizerModel) : null;
         var splitter = strategySplitter(work,estimator);
@@ -114,7 +137,7 @@ public class DocumentSplitterFactory {
         String actual = java.util.Set.of("recursive","markdown-header","parent-child","semantic").contains(strategy)
                 ? strategy : "recursive-fallback";
         return new EvidencePlanner(input,work,estimator,actual,semantic == null ? maxSize : semanticMaxSize,
-                overlap,maxChunks,parentSize,parentOverlap,heading,semantic).plan(confirmedTables);
+                overlap,maxChunks,parentSize,parentOverlap,heading,semantic);
     }
 
     public DocumentSplitter create() {

@@ -26,6 +26,10 @@ public record BusinessKeyPlan(Mode mode, List<Integer> columns, String reason) {
         if (!explicit) {
             if (data.size() < 20) return reject(false,"KEY_TOO_FEW_ROWS");
             var names = header.cells().stream().map(BusinessKeyPlan::name).toList();
+            if (names.stream().filter(n -> SUBJECTS.contains(n) || QUALIFIERS.contains(n)).count() > 12)
+                return reject(false,"KEY_SEARCH_LIMIT");
+            if (names.stream().anyMatch(Set.of("单价","数量","金额","总价")::contains))
+                return reject(false,"KEY_UNIT_MISSING");
             for (String subject : SUBJECTS) {
                 if (!names.contains(subject)) continue;
                 if (!columns.isEmpty() || names.indexOf(subject) != names.lastIndexOf(subject))
@@ -47,7 +51,7 @@ public record BusinessKeyPlan(Mode mode, List<Integer> columns, String reason) {
         var seen = new HashSet<List<String>>();
         for (Row row : data) {
             checkpoint.run();
-            if (row.cells().size() != header.cells().size() || row.cells().stream().anyMatch(
+            if (row.cells().equals(header.cells()) || row.cells().size() != header.cells().size() || row.cells().stream().anyMatch(
                     value -> Set.of("合计","小计","总计","备注").contains(value.strip())))
                 return reject(explicit,"KEY_AMBIGUOUS");
             var tuple = columns.stream().map(row.cells()::get).toList();
@@ -57,7 +61,7 @@ public record BusinessKeyPlan(Mode mode, List<Integer> columns, String reason) {
         return new BusinessKeyPlan(explicit ? Mode.DECLARED : Mode.INFERRED,columns,"OK");
     }
 
-    private static String name(String text) {
+    static String name(String text) {
         String normalized = Normalizer.normalize(text.strip(), Normalizer.Form.NFKC);
         return ALIASES.getOrDefault(normalized,normalized);
     }

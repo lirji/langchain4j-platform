@@ -5,16 +5,24 @@ import com.lrj.platform.knowledge.lifecycle.SourceLedger.Range;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import com.lrj.platform.knowledge.lifecycle.BusinessKeyPlan;
 
 /** 单份文档的不可变证据计划。位置由切分时的区间计算，禁止用显示文本或排名寻找来源。 */
 public final class EvidencePlan {
     private final SourceLedger ledger;
+    private final Map<Integer,BusinessKeyPlan> tableKeys;
+
+    /** 记录实际装箱后的最终方案，不含任何业务键值。 */
+    public Map<Integer,BusinessKeyPlan> tableKeys() { return tableKeys; }
     private final List<Chunk> chunks;
     private final List<Group> groups;
     private final List<Parent> parents;
 
     /** 限定由同包规划器构造，外部输入不能直接拼装可归档证据。 */
-    EvidencePlan(SourceLedger ledger,List<Chunk> chunks,List<Group> groups,List<Parent> parents) {
+    EvidencePlan(SourceLedger ledger,List<Chunk> chunks,List<Group> groups,List<Parent> parents,
+                 Map<Integer,BusinessKeyPlan> tableKeys) {
+        this.tableKeys = Map.copyOf(tableKeys);
         this.ledger = ledger;
         this.chunks = List.copyOf(chunks);
         this.groups = List.copyOf(groups);

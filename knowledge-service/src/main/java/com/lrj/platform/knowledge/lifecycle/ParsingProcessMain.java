@@ -45,7 +45,7 @@ public final class ParsingProcessMain {
                 var parser = new StructuredDocumentParser(properties, ledger);
                 var parsed = parser.parse(directory.resolve(INPUT), args[5]);
                 if (ledger) ParsedDocumentCodec.writeLedger(directory.resolve(OUTPUT),
-                        SourceLedger.build(parsed,parser.boxes(),properties));
+                        SourceLedger.build(parsed,parser.boxes(),parser.merges(),properties));
                 else ParsedDocumentCodec.write(directory.resolve(OUTPUT), parsed);
             } else {
                 String text = new DocumentTextExtractor(properties).extract(input, "isolated-document");

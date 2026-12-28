@@ -51,6 +51,10 @@ final class StructuredDocumentParser {
         this.geometry = geometry;
     }
 
+    private final List<SourceLedger.Merge> merges = new ArrayList<>();
+
+    List<SourceLedger.Merge> merges() { return List.copyOf(merges); }
+
     List<SourceLedger.Box> boxes() { return List.copyOf(boxes); }
 
     ParsedDocument parse(Path input, String filename) {
@@ -242,6 +246,35 @@ final class StructuredDocumentParser {
                 if (hidden) warn(ParsingWarnings.HIDDEN_CONTENT, location);
                 if (formulaExcluded) warn(ParsingWarnings.FORMULA_EXCLUDED, location);
                 if (formula) warn(ParsingWarnings.FORMULA_CACHE, location);
+                int block = blocks.size();
+                // 只导出可见且确有来源的前四行几何，绝不在解析阶段填充数据。
+                if (geometry && !rows.isEmpty()) {
+                    int base = rows.getFirst().number()-1;
+                    if (sheet.getNumMergedRegions() > limits.getMaxStructureUnits()) fail(DocumentParsingError.STRUCTURE_LIMIT);
+                    int[] widths = new int[Math.min(4,rows.size())];
+                    for (var m : sheet.getMergedRegions()) {
+                        int first = m.getFirstRow()-base, last = m.getLastRow()-base;
+                        if (first < 0 || last < first || last >= widths.length
+                                || rows.get(first).number() != m.getFirstRow()+1
+                                || rows.get(last).number() != m.getLastRow()+1) continue;
+                        var cells = rows.get(first).cells();
+                        if (m.getFirstColumn() < 0 || m.getFirstColumn() >= cells.size()) continue;
+                        for (int r=first; r<=last; r++) widths[r] = Math.max(widths[r],m.getLastColumn()+1);
+                        reserve(0,1);
+                        if (!hidden && !cells.get(m.getFirstColumn()).isBlank())
+                            merges.add(new SourceLedger.Merge(block,first,last,m.getFirstColumn(),m.getLastColumn()));
+                    }
+                    // POI 可省略末尾的合并空格。每行只扩展一次，不复制锚点值。
+                    for (int r=0; r<widths.length; r++) {
+                        var row = rows.get(r);
+                        int missing = widths[r]-row.cells().size();
+                        if (missing <= 0) continue;
+                        reserve(0,missing);
+                        var padded = new ArrayList<>(row.cells());
+                        padded.addAll(java.util.Collections.nCopies(missing,""));
+                        rows.set(r,new Row(row.number(),padded));
+                    }
+                }
                 addTable(rows, location, List.of());
             }
         }

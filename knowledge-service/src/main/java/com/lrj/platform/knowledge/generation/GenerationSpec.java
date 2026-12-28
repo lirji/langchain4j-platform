@@ -92,7 +92,8 @@ public record GenerationSpec(Map<String,String> splitting, String parserDigest, 
         if (digest == null || !digest.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("invalid digest");
     }
 
-    static String hash(List<String> fields) {
+    /** 使用与代次身份一致的带长度编码，避免字段拼接歧义。 */
+    public static String hash(List<String> fields) {
         try {
             var md = MessageDigest.getInstance("SHA-256");
             for (String value : fields) {
