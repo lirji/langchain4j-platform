@@ -54,6 +54,7 @@ class ManagedStoresV9Test {
         String bucket="managed-"+UUID.randomUUID(), prefix=bucket+":", h="1".repeat(64);
         props.setIndexName(bucket);
         var creds=AwsBasicCredentials.create(System.getenv("V9_MINIO_USER"),System.getenv("V9_MINIO_PASSWORD"));
+        GenerationStores routed=null;
         try (var es=new ElasticsearchEsGateway(props);
              var q=new QdrantClient(QdrantGrpcClient.newBuilder("127.0.0.1",port("V9_QDRANT_PORT"),false).build());
              var s3=S3Client.builder().forcePathStyle(true).region(Region.US_EAST_1)
@@ -80,6 +81,13 @@ class ManagedStoresV9Test {
                     GenerationSpec.from(splitter,limits,artifacts));
             var catalog=new ProjectionCatalog(store,"A");
             catalog.initialize(route,"init",h);
+            String second=bucket+"-g2";
+            manager.ensureCollection(second,64);
+            var bindings=List.of(new GenerationStores.Binding("G1",route.spec().fingerprint(),
+                    route.spec().space().id(),64,bucket,bucket),new GenerationStores.Binding("G2",route.spec().fingerprint(),
+                    route.spec().space().id(),64,second,second));
+            routed=new GenerationStores(redis,manager,props,authz,"A",prefix,
+                    new ObjectMapper().writeValueAsString(bindings),new ObjectMapper().writeValueAsString(artifacts),1.0);
             var api=new IngestionSubmissionService(objects,jobs,docs,authz,clock,Set.of(IngestionSink.VECTOR,
                     IngestionSink.ELASTICSEARCH,IngestionSink.REGISTRY,IngestionSink.AUTHORIZATION));
             api.setAdmission(new ManagedAdmission(store,"A"));
@@ -96,9 +104,10 @@ class ManagedStoresV9Test {
                 var prepare=new DefaultIngestionDocumentPreparer(objects,extractor,splitter,
                         new NoopContextualEnricher(),model,null,clock);
                 prepare.setEvidenceWorker(evidence);
-                var sinks=new DefaultIngestionSinkProcessor((tenant,dim)->vectors,model,
+                var sinks=new DefaultIngestionSinkProcessor((tenant,dim)->{ throw new AssertionError("legacy vector write"); },model,
                         new ElasticsearchSegmentIndexer(es,props),null,authz,docs);
                 sinks.setEvidenceWorker(evidence);
+                sinks.setGenerationStores(routed);
                 try(var worker=new IngestionJobWorker(jobs,prepare,sinks,new NoopIngestionTaskLifecycle(),
                         clock,new IngestionJobProperties(),snapshots)) {
                     assertTrue(worker.process("A",job.jobId()));
@@ -106,6 +115,14 @@ class ManagedStoresV9Test {
             }
             var saved=jobs.find("A",job.jobId()).orElseThrow();
             assertEquals(IngestionStatus.READY,saved.status(),()->saved.sinks()+" "+saved.error());
+            var audit=new LegacyInventory("A",store,docs,jobs,objects);
+            var report=audit.inspect();
+            assertEquals(1,report.verifiedSources());
+            assertEquals(0,report.inconsistent());
+            assertEquals(0,report.status().pending());
+            assertEquals(report,audit.inspect());
+            if (Boolean.getBoolean("v9.export.synthetic"))
+                new ObjectMapper().writeValue(java.nio.file.Path.of("target","v9-inventory.json").toFile(),report);
             assertEquals(job.jobId(),api.submitStream(request,new ByteArrayInputStream(bytes),bytes.length).jobId());
             var projection=catalog.visible(route.view(),"managed");
             assertEquals(projection.artifact(),es.search("A",null,"退货",5).getFirst().sourceMetadata().get("v9_artifact"));
@@ -113,6 +130,7 @@ class ManagedStoresV9Test {
             var search=new KnowledgeQueryService(vectors,model,new KeywordSearchService(
                     new DocumentMirror(),new SimpleKeywordTokenizer()),5,0,false,5);
             search.setKnowledgeAuthz(authz);
+            search.setGenerationStores(routed);
             search.setDocumentRegistry(docs);
             var controller=new EvidenceReadController(search,authz,docs,redis,S3EvidenceObjects.reader(s3,bucket),prefix,h);
             TenantContext.set(new TenantContext.Tenant("A","reader",Set.of("chat")));
@@ -145,8 +163,6 @@ class ManagedStoresV9Test {
             var next=new ProjectionCatalog.Projection("A","G2",candidate.spec().fingerprint(),"managed",1,
                     doc.revision(),replica,3,3);
             var archive=EvidenceArchive.write(next.identity(),plan,S3EvidenceObjects.writer(s3,bucket),()->{});
-            String second=bucket+"-g2";
-            manager.ensureCollection(second,64);
             var targetVectors=manager.buildStore(second);
             var targetProps=new EsRagProperties();
             targetProps.setEnabled(true);
@@ -187,11 +203,13 @@ class ManagedStoresV9Test {
                 assertEquals(422,targetController.query(h,input).getStatusCode().value());
                 switchGeneration(store,catalog,doc,"G2",replica,authz,h);
                 assertEquals(409,controller.verify(h,result.proof()).getStatusCode().value());
-                assertEquals(422,controller.query(h,input).getStatusCode().value());
-                var secondRead=Objects.requireNonNull(targetController.query(h,input).getBody());
+                assertEquals(replica,search.query(text,5,0d,null,null).hits().getFirst().sourceMetadata().get("v9_artifact"));
+                var secondRead=Objects.requireNonNull(controller.query(h,input).getBody());
                 assertEquals(text,secondRead.groups().getFirst().entries().getFirst().text());
                 switchGeneration(store,catalog,doc,"G1",projection.artifact(),authz,h);
-                assertEquals(409,targetController.verify(h,secondRead.proof()).getStatusCode().value());
+                assertEquals(409,controller.verify(h,secondRead.proof()).getStatusCode().value());
+                assertEquals(projection.artifact(),search.query(text,5,0d,null,null).hits().getFirst().sourceMetadata().get("v9_artifact"));
+                assertEquals(422,targetController.query(h,input).getStatusCode().value());
                 assertEquals(409,controller.verify(h,result.proof()).getStatusCode().value());
                 assertEquals(3,catalog.current().epoch());
                 assertEquals(1,catalog.current().sequence());
@@ -204,6 +222,7 @@ class ManagedStoresV9Test {
             assertEquals(409,controller.verify(h,result.proof()).getStatusCode().value());
             assertEquals(422,controller.query(h,input).getStatusCode().value());
         } finally {
+            if (routed!=null) routed.close();
             TenantContext.clear();
             conn.destroy();
         }

@@ -41,4 +41,5 @@ export MP_INGEST_TEST_DB_URL="jdbc:mysql://127.0.0.1:$port/$MYSQL_DATABASE?useSS
 export MP_TEST_DB_USER="$MYSQL_USER" MP_TEST_DB_PASSWORD="$MYSQL_PASSWORD"
 bash deploy/test-v9-iam.sh --with-objects
 if [[ -n "$V9_STORES_ONLY" ]]; then echo "PASS 存储专项"; exit 0; fi
+python3 -B deploy/test-generation-cli.py
 echo "PASS 隔离 MySQL、Qdrant、Elasticsearch、Redis、MinIO 和授权服务迁移回归"
