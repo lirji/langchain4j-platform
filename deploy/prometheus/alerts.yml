@@ -102,17 +102,23 @@ groups:
       - alert: NexusGenerationStalled
         expr: rag_generation_stalled_seconds > 300
         for: 1m
-        labels: {severity: warning}
+        labels:
+          severity: warning
         annotations:
           summary: "重建未推进，检查租户额度、原件、租约与连续日志"
+          description: "核对最后成功的检查点与租约到期时间，确认源文档可读后再恢复重建。"
       - alert: NexusGenerationPending
         expr: rag_generation_pending{direction="forward"} > 0
         for: 10m
-        labels: {severity: warning}
+        labels:
+          severity: warning
         annotations:
           summary: "写入保留持续未清，封存前核对任务和外部结果"
+          description: "核对未完成任务与目标索引写入结果，完成对账前暂停封存。"
       - alert: NexusGenerationFailures
         expr: increase(rag_projection_stage_seconds_count{purpose="rebuild",outcome="failed"}[10m]) >= 3
-        labels: {severity: warning}
+        labels:
+          severity: warning
         annotations:
           summary: "重建页反复失败，检查写入与目录冲突"
+          description: "按失败阶段检查目标服务与索引代次绑定，排除冲突后从最近成功页重试。"

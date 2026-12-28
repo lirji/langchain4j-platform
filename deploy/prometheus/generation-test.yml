@@ -1,0 +1,39 @@
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'rag_generation_stalled_seconds{instance="worker"}'
+        values: '300 315 330 345 360 375 0'
+      - series: 'rag_generation_pending{instance="worker",direction="forward"}'
+        values: '1x40 0'
+      - series: 'rag_projection_stage_seconds_count{instance="worker",purpose="rebuild",sink="page",outcome="failed"}'
+        values: '0 1 2 3 3x45'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: NexusGenerationStalled
+        exp_alerts: []
+      - eval_time: 1m15s
+        alertname: NexusGenerationStalled
+        exp_alerts:
+          - exp_labels: {instance: worker, severity: warning}
+            exp_annotations: {summary: "重建未推进，检查租户额度、原件、租约与连续日志", description: "核对最后成功的检查点与租约到期时间，确认源文档可读后再恢复重建。"}
+      - eval_time: 1m30s
+        alertname: NexusGenerationStalled
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: NexusGenerationPending
+        exp_alerts:
+          - exp_labels: {instance: worker, direction: forward, severity: warning}
+            exp_annotations: {summary: "写入保留持续未清，封存前核对任务和外部结果", description: "核对未完成任务与目标索引写入结果，完成对账前暂停封存。"}
+      - eval_time: 10m15s
+        alertname: NexusGenerationPending
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: NexusGenerationFailures
+        exp_alerts:
+          - exp_labels: {instance: worker, purpose: rebuild, sink: page, outcome: failed, severity: warning}
+            exp_annotations: {summary: "重建页反复失败，检查写入与目录冲突", description: "按失败阶段检查目标服务与索引代次绑定，排除冲突后从最近成功页重试。"}
+      - eval_time: 11m
+        alertname: NexusGenerationFailures
+        exp_alerts: []
