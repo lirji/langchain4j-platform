@@ -48,7 +48,7 @@ if [[ "${V9_STORES_ONLY:-}" == --stores-only ]]; then
 fi
 marker=$(mktemp)
 mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am \
-    '-Dtest=*V9*Test,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest,JdbcIngestionContentDedupTest,PreparedIngestionRecoveryTest,ObjectStorageIngestionPreparedStoreTest,DefaultIngestionSinkProcessorTest,IngestionRecoveryTest,KnowledgeVersionGarbageCollectorTest,IngestionAdmissionTest,IngestionWorkerLoopTest,KnowledgeRoleRequestFilterTest' \
+    '-Dtest=*V9*Test,ProjectionRestartTest,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest,JdbcIngestionContentDedupTest,PreparedIngestionRecoveryTest,ObjectStorageIngestionPreparedStoreTest,DefaultIngestionSinkProcessorTest,IngestionRecoveryTest,KnowledgeVersionGarbageCollectorTest,IngestionAdmissionTest,IngestionWorkerLoopTest,KnowledgeRoleRequestFilterTest' \
     -Dsurefire.failIfNoSpecifiedTests=false test
 python3 - "$container" <<'PY'
 from pathlib import Path
@@ -100,6 +100,14 @@ if os.getenv("V9_MINIO_PORT"):
     print("PASS 独立 MinIO 条件写入、重放、Redis 登记和逐句回读")
 PY
 
+# 容器重启后宿主随机端口可能改变。第二个 JVM 不沿用旧连接或内存状态。
+V9_REDIS_PORT=$(docker port "$container" 6379/tcp | cut -d: -f2)
+[[ "$V9_REDIS_PORT" =~ ^[0-9]+$ ]]
+mvn -B -pl knowledge-service -am -Dtest=ProjectionRestartTest -Dv9.restart.resume=true \
+    -Dsurefire.failIfNoSpecifiedTests=false test
+grep -Eq 'errors="0"[^>]*skipped="0"[^>]*failures="0"' \
+    knowledge-service/target/surefire-reports/TEST-com.lrj.platform.knowledge.generation.ProjectionRestartTest.xml
+echo "PASS Redis AOF 重启和新 JVM 接续扫描、租约与删除增量"
 if [[ -n "${V9_MINIO_PORT:-}" ]]; then
     # 将真实归档映射出的合成样例交给会话端，回执已在导出前替换为占位符。
     mvn -B -pl conversation-service -am -Dtest=VerifiedCitationStreamV9Test,SentenceChatV9Test \
