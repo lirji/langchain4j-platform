@@ -54,6 +54,16 @@ class ManagedStoresV9Test {
         quota.setTenantConcurrency(2);
         var authz=new RealKnowledgeAuthz(new com.lrj.authz.sdk.RemoteAuthzEngine(
                 System.getenv("V9_AUTH_URL"),System.getenv("AUTHZ_SERVER_TOKEN")),AuthzMode.ENFORCE);
+        // 实际 IAM 中先建立带下划线的局部编号，另一种拆分不得读、分享或清除该关系。
+        authz.onDocumentCreated("unit","a_manual","staff","sales");
+        assertTrue(authz.checkDocument("unit","staff","a_manual","edit"));
+        assertThrows(IllegalArgumentException.class,()->authz.checkDocument("unit_a","staff","manual","view"));
+        assertThrows(IllegalArgumentException.class,()->authz.grantDocumentViewer("unit_a","manual","unrelated"));
+        assertThrows(IllegalArgumentException.class,()->authz.onDocumentDeleted("unit_a","manual"));
+        assertFalse(authz.checkDocument("unit","unrelated","a_manual","view"));
+        assertEquals(Set.of("a_manual"),authz.filterReadable("unit","staff",Set.of("a_manual")));
+        authz.onDocumentDeleted("unit","a_manual");
+        assertFalse(authz.checkDocument("unit","staff","a_manual","edit"));
         var conn=new LettuceConnectionFactory("127.0.0.1",port("V9_REDIS_PORT"));
         conn.afterPropertiesSet();
         var redis=new StringRedisTemplate(conn);

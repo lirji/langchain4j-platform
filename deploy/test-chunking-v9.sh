@@ -50,12 +50,12 @@ if [[ "${V9_COLD_PHASE:-}" == restore ]]; then
 fi
 if [[ "${V9_STORES_ONLY:-}" == --stores-only ]]; then
     test -n "${V9_QDRANT_PORT:-}" && test -n "${V9_AUTH_URL:-}" && test -n "${V9_GRAPH_TEST_DB_URL:-}" || exit 2
-    mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am -Dtest=ManagedStoresV9Test,PhysicalDrillV9Test,GenerationGraphV9Test,PhysicalGcV9Test,ManagedWithdrawalV9Test -Dsurefire.failIfNoSpecifiedTests=false test
+    mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am -Dtest=KnowledgeAuthzIntegrationTest,ManagedStoresV9Test,PhysicalDrillV9Test,GenerationGraphV9Test,PhysicalGcV9Test,ManagedWithdrawalV9Test -Dsurefire.failIfNoSpecifiedTests=false test
     test "${V9_COLD_PHASE:-}" = capture
     exit 0
 fi
 mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am \
-    '-Dtest=*V9*Test,!PhysicalDrillV9Test,ProjectionRestartTest,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest,JdbcIngestionContentDedupTest,PreparedIngestionRecoveryTest,ObjectStorageIngestionPreparedStoreTest,DefaultIngestionSinkProcessorTest,IngestionRecoveryTest,KnowledgeVersionGarbageCollectorTest,IngestionAdmissionTest,IngestionWorkerLoopTest,KnowledgeRoleRequestFilterTest' \
+    '-Dtest=*V9*Test,!PhysicalDrillV9Test,KnowledgeResourceIdsTest,CheckAccessShareTest,KnowledgeAuthzIntegrationTest,ProjectionRestartTest,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest,JdbcIngestionContentDedupTest,PreparedIngestionRecoveryTest,ObjectStorageIngestionPreparedStoreTest,DefaultIngestionSinkProcessorTest,IngestionRecoveryTest,KnowledgeVersionGarbageCollectorTest,IngestionAdmissionTest,IngestionWorkerLoopTest,KnowledgeRoleRequestFilterTest' \
     -Dsurefire.failIfNoSpecifiedTests=false test
 if [[ "${V9_COLD_PHASE:-}" == capture ]]; then
     # 本组最后写入任务库，避免其他独立测试的库初始化影响待备份样例。

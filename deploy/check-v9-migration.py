@@ -43,6 +43,10 @@ CASES = {
 
 
 STORES = {
+    "KnowledgeAuthzIntegrationTest.uploadWithoutHomeDepartmentIsDenied": (),
+    "KnowledgeAuthzIntegrationTest.perUserVisibility_ownerSees_othersDont_untilGranted": (),
+    "KnowledgeAuthzIntegrationTest.documentApiAuthz_getAndDelete_enforced": (),
+    "KnowledgeAuthzIntegrationTest.listAndOverwrite_enforced": (),
     "ManagedStoresV9Test.submitIndexRetrieveAndRevoke": ("shadow",),
     "PhysicalDrillV9Test.realDeltasRollbackAndRecovery": ("physical", "hybrid", "recovery", "emergency"),
     "ColdRestoreDrillIT.restoreAfterSourceShutdown": ("cold",),

@@ -130,6 +130,15 @@ class KnowledgeRuntimeBoundaryConfigTest {
         return config.knowledgeRuntimeBoundaryValidator(runtime, source, ingestion, environment);
     }
 
+    @Test void managedPartitionMustHaveAnUnambiguousAuthorizationPrefix() {
+        var env=new MockEnvironment().withProperty("app.rag.v9.enabled","true")
+                .withProperty("app.rag.registry.store","redis").withProperty("app.rag.v9.partition","unit_a");
+        var runtime=new KnowledgeRuntimeProperties();
+        runtime.setLegacyWriteEnabled(false);
+        var check=config.knowledgeRuntimeBoundaryValidator(runtime,new DocumentSourceProperties(),new IngestionJobProperties(),env);
+        assertThatThrownBy(check::afterPropertiesSet).hasMessage("KNOWLEDGE_AUTHZ_TENANT_INVALID");
+    }
+
     @Test void managedModeRejectsLegacyWriterAndProduction() {
         var env=new MockEnvironment().withProperty("app.rag.v9.enabled","true")
                 .withProperty("app.rag.registry.store","redis");

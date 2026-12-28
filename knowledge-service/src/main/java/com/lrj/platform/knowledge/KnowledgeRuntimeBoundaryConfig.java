@@ -39,6 +39,8 @@ public class KnowledgeRuntimeBoundaryConfig {
                 throw new IllegalStateException("v9 inventory requires durable stores");
             // 物理索引和模型放行前只允许隔离环境。阻止宽松绑定角色与条件装配不一致。
             if (admin || managed) {
+                String partition = environment.getProperty("app.rag.v9.partition");
+                if (partition != null) com.lrj.platform.knowledge.authz.KnowledgeResourceIds.requireTenant(partition);
                 String role=runtime.getRole().name().toLowerCase(java.util.Locale.ROOT).replace('_','-');
                 if (runtime.isProduction() || runtime.isLegacyWriteEnabled()
                         || !role.equals(environment.getProperty("app.rag.runtime.role","combined"))

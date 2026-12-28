@@ -41,14 +41,27 @@ import static org.mockito.Mockito.mock;
  */
 class KnowledgeAuthzIntegrationTest {
 
-    private static final String SERVER_URL = System.getProperty("authz.server.url", "http://localhost:8200");
+    private static final boolean DRILL = Boolean.getBoolean("v9.export.synthetic")
+            && "capture".equals(System.getenv("V9_COLD_PHASE"));
+    private static final String SERVER_URL = DRILL ? System.getenv("V9_AUTH_URL")
+            : System.getProperty("authz.server.url", "http://localhost:8200");
     private static final String TENANT = "itg";
 
     private final EmbeddingStore<TextSegment> store = new InMemoryEmbeddingStore<>();
     private final EmbeddingModel model = new KnowledgeEmbeddingConfig.HashEmbeddingModel();
     private final DocumentMirror mirror = new DocumentMirror();
     private final DocumentRegistry registry = new InMemoryDocumentRegistry();
-    private final RealKnowledgeAuthz authz = new RealKnowledgeAuthz(new RemoteAuthzEngine(SERVER_URL));
+    private final RealKnowledgeAuthz authz = new RealKnowledgeAuthz(engine());
+
+    /** 临时服务凭据只发给演练脚本的回环端点，不转给显式配置的常规测试地址。 */
+    private static RemoteAuthzEngine engine() {
+        if (!DRILL) return new RemoteAuthzEngine(SERVER_URL);
+        assertThat(SERVER_URL).matches("http://127[.]0[.]0[.]1:[0-9]+");
+        String token = System.getenv("AUTHZ_SERVER_TOKEN");
+        if (token == null || token.isBlank()) throw new IllegalStateException("缺少演练服务身份");
+        return new RemoteAuthzEngine(SERVER_URL,token);
+    }
+
     private final DocumentService documents = new DocumentService(
             store, model, mirror, splitterFactory(), registry, mock(AuditLogger.class));
     private final KeywordSearchService keywordSearch = new KeywordSearchService(mirror, new SimpleKeywordTokenizer());
@@ -57,7 +70,8 @@ class KnowledgeAuthzIntegrationTest {
 
     @BeforeEach
     void wireAndRequireServer() {
-        Assumptions.assumeTrue(serverUp(), "auth-platform-server(" + SERVER_URL + ") 未启动，跳过集成测试");
+        if (DRILL) assertThat(serverUp()).as("隔离授权服务必须可用").isTrue();
+        else Assumptions.assumeTrue(serverUp(), "auth-platform-server(" + SERVER_URL + ") 未启动，跳过集成测试");
         documents.setKnowledgeAuthz(authz);
         queries.setKnowledgeAuthz(authz);
     }

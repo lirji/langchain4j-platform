@@ -25,7 +25,7 @@ import java.util.Set;
  *   <li>读: checkBulk/check(view/edit) 过滤候选。首期用 {@link Consistency#fullyConsistent()} 保证多副本下
  *       刚授权/撤权立即生效 —— 不依赖单进程 ZedToken 水位 (副本 A 写、副本 B 读不到, 多副本不可靠)。</li>
  * </ul>
- * SpiceDB 对象 id 用 &lt;tenantId&gt;_&lt;id&gt; 消歧 (docId 仅 16hex 且含 tenant 派生, 跨租户理论可撞)。
+ * SpiceDB 对象 id 用 &lt;tenantId&gt;_&lt;id&gt; 消歧，受理任务可使用自定义文档编号。
  *
  * <p>{@link AuthzMode}:
  * <ul>
@@ -120,10 +120,11 @@ public class RealKnowledgeAuthz implements KnowledgeAuthz {
 
     @Override
     public boolean checkDocument(String tenantId, String userId, String docId, String permission) {
+        // 本地非法身份不能被当成依赖错误，尤其不能进入 shadow 的故障放行分支。
+        ResourceRef resource = ResourceRef.of("document", key(tenantId, docId));
         boolean allowed;
         try {
-            allowed = engine.check(SubjectRef.user(userId), permission,
-                    ResourceRef.of("document", key(tenantId, docId)), Consistency.fullyConsistent());
+            allowed = engine.check(SubjectRef.user(userId), permission, resource, Consistency.fullyConsistent());
         } catch (RuntimeException e) {
             return onDependencyError("single", permission, e);
         }
@@ -143,16 +144,15 @@ public class RealKnowledgeAuthz implements KnowledgeAuthz {
             return docIds;
         }
         List<String> ordered = new ArrayList<>(docIds);
+        // 一次验证整批身份，再发出任意判权请求。复用同一组资源，避免响应对错文档。
+        var requested = ordered.stream().map(d -> ResourceRef.of("document", key(tenantId, d))).toList();
         Map<ResourceRef, Boolean> allowed = new LinkedHashMap<>();
         long startNanos = System.nanoTime();
         try {
             // 首期强一致：多副本下刚写入的授权/撤权立即可见，避免单进程水位在多实例间失效。
             // 候选池有界(KnowledgeQueryService 封顶)，但仍按 bulkSize 分批, 防单请求过大打爆 SpiceDB。
             for (int i = 0; i < ordered.size(); i += bulkSize) {
-                List<String> chunk = ordered.subList(i, Math.min(i + bulkSize, ordered.size()));
-                List<ResourceRef> resources = chunk.stream()
-                        .map(d -> ResourceRef.of("document", key(tenantId, d)))
-                        .toList();
+                List<ResourceRef> resources = requested.subList(i, Math.min(i + bulkSize, requested.size()));
                 allowed.putAll(engine.checkBulk(SubjectRef.user(userId), "view", resources, Consistency.fullyConsistent()));
             }
         } catch (RuntimeException e) {
@@ -164,8 +164,9 @@ public class RealKnowledgeAuthz implements KnowledgeAuthz {
         }
         recordCheckBulkLatency(startNanos);
         Set<String> readable = new LinkedHashSet<>();
-        for (String d : ordered) {
-            boolean ok = Boolean.TRUE.equals(allowed.get(ResourceRef.of("document", key(tenantId, d))));
+        for (int i = 0; i < ordered.size(); i++) {
+            String d = ordered.get(i);
+            boolean ok = Boolean.TRUE.equals(allowed.get(requested.get(i)));
             record("filter", "view", ok);
             if (ok) {
                 readable.add(d);

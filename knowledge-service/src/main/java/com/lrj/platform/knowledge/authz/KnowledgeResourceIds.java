@@ -28,7 +28,20 @@ public final class KnowledgeResourceIds {
         return tenantId;
     }
 
+    /**
+     * v1 以第一个下划线分隔租户和资源。与 Casdoor 组织前缀约定一致，禁止在租户中使用分隔符。
+     * 局部文档编号可含下划线。拒绝不确定的历史归属，不尝试改名、截断、大小写归一或双查。
+     */
+    public static void requireTenant(String tenantId) {
+        if (tenantId == null || tenantId.isBlank() || tenantId.indexOf('_') >= 0
+                || !tenantId.equals(tenantId.strip())) {
+            throw new IllegalArgumentException("KNOWLEDGE_AUTHZ_TENANT_INVALID");
+        }
+    }
+
     private static String join(String tenantId, String id) {
+        requireTenant(tenantId);
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("KNOWLEDGE_AUTHZ_RESOURCE_INVALID");
         return tenantId + "_" + id;
     }
 }

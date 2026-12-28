@@ -107,6 +107,17 @@ class CheckAccessShareTest {
     }
 
     @Test
+    void shareAndRevocationCannotApplyAnApprovalToAnotherDocument() {
+        TenantContext.set(new TenantContext.Tenant(TID, "alice", Set.of()));
+        when(Cfg.engine.check(any(), eq("share"), any(), any())).thenReturn(true);
+        assertThatThrownBy(() -> access.shareDocument(TID + "_d1", "d2", "bob"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> access.unshareDocument("neighbor_d1", "d1", "bob"))
+                .isInstanceOf(IllegalArgumentException.class);
+        Mockito.verifyNoInteractions(Cfg.knowledgeAuthz);
+    }
+
+    @Test
     void share_passesCorrectSubjectResourceAndFullyConsistent() {
         TenantContext.set(new TenantContext.Tenant(TID, "alice", Set.of()));
         when(Cfg.engine.check(any(), eq("share"), any(), any())).thenReturn(true);

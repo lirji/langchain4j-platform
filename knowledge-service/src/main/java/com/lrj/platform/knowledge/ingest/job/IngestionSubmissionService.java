@@ -2,6 +2,7 @@ package com.lrj.platform.knowledge.ingest.job;
 
 import com.lrj.platform.knowledge.authz.AuthzMode;
 import com.lrj.platform.knowledge.authz.KnowledgeAuthz;
+import com.lrj.platform.knowledge.authz.KnowledgeResourceIds;
 import com.lrj.platform.knowledge.lifecycle.DocumentInfo;
 import com.lrj.platform.knowledge.lifecycle.DocumentRegistry;
 
@@ -80,6 +81,8 @@ public class IngestionSubmissionService {
     private IngestionJob submitStream(SubmitRequest command, java.io.InputStream input, long declaredSize,
                                       boolean deduplicateContent) throws IOException {
         validate(command);
+        // 在读取请求体、写原件和保留写资格之前拒绝无法无歧义授权的租户。
+        if (authorization.enabled()) KnowledgeResourceIds.requireTenant(command.tenantId());
         var existing = jobs.findByIdempotency(command.tenantId(), command.idempotencyKey());
         if (existing.isPresent()) requireOwner(existing.get(), command.userId());
         DocumentInfo registered = registry.get(command.tenantId(), command.documentId()).orElse(null);
@@ -193,6 +196,7 @@ public class IngestionSubmissionService {
         if (!scopes.contains("ingest")) {
             throw new IngestionAuthorizationException("ingest scope required");
         }
+        if (authorization.enabled()) KnowledgeResourceIds.requireTenant(tenantId);
         IngestionJob job = get(tenantId, userId, jobId);
         if (registry.get(tenantId, job.documentId()).isPresent()
                 && !authorization.checkDocument(tenantId, userId, job.documentId(), "edit")) {

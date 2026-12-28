@@ -18,6 +18,7 @@ import com.lrj.platform.knowledge.ingest.job.KnowledgeVersionGarbageCollector;
 import com.lrj.platform.knowledge.store.SingleEmbeddingStoreRouter;
 import com.lrj.platform.knowledge.PublicKb;
 import com.lrj.platform.knowledge.authz.KnowledgeAuthz;
+import com.lrj.platform.knowledge.authz.KnowledgeResourceIds;
 import com.lrj.platform.knowledge.authz.NoopKnowledgeAuthz;
 import com.lrj.platform.security.TenantContext;
 import dev.langchain4j.data.document.Document;
@@ -255,6 +256,7 @@ public class DocumentService {
             throw new IllegalArgumentException("text is empty");
         }
         String tenantId = shared ? PublicKb.TENANT_ID : TenantContext.current().tenantId();
+        if (!shared && knowledgeAuthz.enabled()) KnowledgeResourceIds.requireTenant(tenantId);
         String docId = computeDocId(tenantId, displayName);
 
         if (!activeWrites.add(docId)) throw new ResponseStatusException(HttpStatus.CONFLICT, "document write in progress");
