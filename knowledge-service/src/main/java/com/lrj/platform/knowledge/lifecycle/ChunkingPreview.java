@@ -68,8 +68,28 @@ public final class ChunkingPreview implements AutoCloseable {
         public Group { required = List.copyOf(required); }
     }
 
+    public record Link(int fromPage, int toPage, TableContinuation.Decision decision) {}
+
     public record Preview(SourceLedger ledger, List<Group> groups, int byteLimit) {
         public Preview { groups = List.copyOf(groups); }
+
+        /** 只报告连续性，不改写来源。每次连接均核对链首，空页重置候选。 */
+        public List<Link> links() {
+            var byBlock = ledger.boxes().stream().collect(java.util.stream.Collectors.groupingBy(SourceLedger.Box::block));
+            var result = new ArrayList<Link>();
+            PdfTableDetector.Region first = null, previous = null;
+            for (int i = 0; i < ledger.document().blocks().size(); i++) {
+                var region = PdfTableDetector.detect(ledger,i,byBlock.getOrDefault(i,List.of())).orElse(null);
+                if (previous != null && region != null) {
+                    var decision = TableContinuation.resolve(first.edge(true),List.of(previous.edge(true)),
+                            List.of(region.edge(false))).getFirst();
+                    result.add(new Link(previous.page(),region.page(),decision));
+                    if (decision.outcome() != TableContinuation.Outcome.JOIN) first = region;
+                } else first = region;
+                previous = region;
+            }
+            return List.copyOf(result);
+        }
 
         /** 命中任意一句时同时返回规则和例外。放不下则整组不可用。 */
         public List<Range> resolve(int unit,int offset,int maxChars) {
