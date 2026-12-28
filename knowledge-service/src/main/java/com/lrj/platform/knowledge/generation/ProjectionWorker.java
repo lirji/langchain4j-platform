@@ -14,6 +14,8 @@ final class ProjectionWorker {
     private final GenerationBuildService service;
     private final Projector projector;
     private final ChangeReplay changes;
+    // 调度器每个副本一个后台线程。只缓存标识，版本、模板与授权始终逐项重取。
+    private volatile ProjectionWindow window;
 
     ProjectionWorker(GenerationBuildService service, Projector projector) {
         this.service = service;
@@ -26,13 +28,19 @@ final class ProjectionWorker {
         require(limit > 0 && limit <= 64);
         Job job = service.claim(owner,leaseMillis);
         if (job.phase() == Phase.SCAN) {
-            String cursor = job.cursor();
-            var ids = service.store().documents().stream().filter(id -> id.compareTo(cursor)>0)
-                    .sorted().limit(limit+1).toList();
-            for (String id : ids.subList(0,Math.min(limit,ids.size())))
-                job = process(job,changes.current(id),null);
-            if (ids.size() <= limit) job = service.scanned(job);
+            var snapshot=window;
+            if (snapshot==null || !snapshot.contains(job)) {
+                var lease=job;
+                snapshot=ProjectionWindow.scan(service.store(),lease,()->service.checkpoint(lease));
+                window=snapshot;
+            }
+            for (String id:snapshot.page(job,limit)) job=process(job,changes.current(id),null);
+            if (snapshot.complete(job.cursor())) {
+                job=service.scanned(job);
+                window=null;
+            }
         } else {
+            window=null;
             long high = service.route(job).sequence();
             for (int i=0; i<limit && job.applied()<high; i++) {
                 var step = changes.next(job.applied());

@@ -85,6 +85,11 @@ def check(marker, stores_only=False):
             matrix[scenario].append("PhysicalDrillV9Test.realDeltasRollbackAndRecovery")
         for scenario in ("F04", "F05", "F09", "F14"):
             matrix[scenario].append("GenerationGraphV9Test.mysqlEvidence")
+        matrix["F07"].extend(["ProjectionWindowV9Test.redisBoundedScan",
+                               "ProjectionWindowV9Test.overlappingBatchesAndDifferentRunsCannotSkipAKey",
+                               "ProjectionWindowV9Test.cancelledAndInterruptedScansPublishNothing",
+                               "ProjectionResumeV9Test.scanOnceAcrossPagesAndCatchNewTailByDelta",
+                               "ProjectionResumeV9Test.postBaselineChangesNeedTheirOwnDeltasEvenBeforeFirstScan"])
         matrix["F10"].append("PhysicalGcV9Test.exactDeletionAndLostReplies")
         matrix["F10"].append("GenerationGcV9Test.revocationBetweenScanAndDeleteLeavesEveryItemIntact")
         matrix["F06"].append("EmergencyRebuildV9Test.revocationAfterExternalWritePreventsPublication")
@@ -109,7 +114,7 @@ def check(marker, stores_only=False):
         for name in ("synthetic-selection", "table-results", "pdf-selection", "grid-selection",
                      "spans-selection", "template-pin", "stream", "roundtrip", "inventory",
                      "bootstrap", "rebuild", "shadow", "rollback", "physical", "hybrid",
-                     "recovery", "graph", "cleanup", "emergency", "withdrawal"):
+                     "recovery", "graph", "cleanup", "emergency", "withdrawal", "paging"):
             path = exported(target, name, marker)
             exports[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         report["exports"] = exports

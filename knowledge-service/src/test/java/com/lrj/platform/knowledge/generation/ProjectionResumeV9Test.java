@@ -97,6 +97,51 @@ class ProjectionResumeV9Test {
                             "phase",end.phase(),"released",end.idle()));
     }
 
+    @Test void postBaselineChangesNeedTheirOwnDeltasEvenBeforeFirstScan() {
+        var memory=spy(new CatalogStore.Memory());
+        init(memory);
+        var old=publish("older",null,false);
+        var job=service().create("finite");
+        for (int i=0;i<129;i++) publish("new"+i,null,false);
+        publish("older",old,true);
+        var window=ProjectionWindow.scan(memory,job,()->{});
+        assertTrue(window.page(job,10).isEmpty());
+        assertTrue(window.complete(job.cursor()));
+        doAnswer(call->{
+            List<String> fields=call.getArgument(0);
+            return fields.stream().map(field->field.equals("delta:109")?null:memory.read(field)).toList();
+        }).when(memory).readAll(anyList());
+        var error=assertThrows(IllegalStateException.class,()->worker().page("scan",10000,1));
+        assertEquals("INDEX_DELTA_GAP",error.getMessage());
+        assertEquals(Phase.SCAN,service().status().phase());
+        assertEquals(job.base(),service().status().applied());
+        assertEquals(0,calls.get());
+    }
+
+    @Test void scanOnceAcrossPagesAndCatchNewTailByDelta() {
+        var memory=spy(new CatalogStore.Memory());
+        init(memory);
+        for (int i=0;i<33;i++) publish("d"+(100+i),null,false);
+        var start=service().create("scan");
+        var worker=worker();
+        var first=worker.page("one",10000,2);
+        assertEquals("d101",first.cursor());
+        var late=publish("z",null,false);
+        var beforeCursor=publish("a",null,false);
+        var state=first;
+        for (int i=1;i<17;i++) state=worker.page("next",10000,2);
+        assertEquals(Phase.REPLAY,state.phase());
+        assertEquals(start.base(),state.applied());
+        assertEquals("d132",state.cursor());
+        assertEquals(33,calls.get());
+        verify(memory,times(1)).documents();
+        var done=worker.page("changes",10000,2);
+        assertEquals(beforeCursor.sequence(),done.applied());
+        assertEquals(35,calls.get());
+        assertEquals(project(late,"G1"),service().existing(done,late));
+        assertEquals(project(beforeCursor,"G1"),service().existing(done,beforeCursor));
+    }
+
     @Test void cancellationAndLeaseTakeoverFenceLateWorkers() {
         var memory = spy(new CatalogStore.Memory());
         init(memory);

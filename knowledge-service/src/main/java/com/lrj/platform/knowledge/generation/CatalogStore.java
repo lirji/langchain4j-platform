@@ -27,6 +27,11 @@ interface CatalogStore {
     /** 冻结盘点不能用增量数量代替文档全集，未实现扫描的适配器拒绝验收。 */
     default java.util.Set<String> documents() { throw new UnsupportedOperationException(); }
 
+    /** 无序遍历可能重复，调用方只在迭代成功结束后使用结果。 */
+    default void visitDocuments(java.util.function.BiConsumer<String,String> visitor) {
+        documents().forEach(id->visitor.accept(id,read("doc:"+id)));
+    }
+
 
     /** 空字符串代表字段尚不存在，写入值永远非空。回执与所有变动一起落下。 */
     record Change(String operation,String fingerprint,Map<String,String> expected,Map<String,String> updates,
@@ -171,15 +176,24 @@ interface CatalogStore {
             return Map.copyOf(result);
         }
         public java.util.Set<String> documents() {
-            var options=org.springframework.data.redis.core.ScanOptions.scanOptions().match("doc:*").count(256).build();
             var ids=new java.util.HashSet<String>();
+            visitDocuments((id,raw)->{
+                ids.add(id);
+                if (ids.size()>100_000) throw new IllegalStateException("INDEX_AUDIT_LIMIT");
+            });
+            return java.util.Set.copyOf(ids);
+        }
+
+        /** 让构建窗口直接核对 HSCAN 返回的文档序号，不为每行单独发起读取。 */
+        public void visitDocuments(java.util.function.BiConsumer<String,String> visitor) {
+            var options=org.springframework.data.redis.core.ScanOptions.scanOptions().match("doc:*").count(256).build();
             try (var cursor=redis.<String,String>opsForHash().scan(key,options)) {
                 while (cursor.hasNext()) {
-                    ids.add(cursor.next().getKey().substring(4));
-                    if (ids.size()>100_000) throw new IllegalStateException("INDEX_AUDIT_LIMIT");
+                    com.lrj.platform.security.RequestDeadlineContext.requireActive();
+                    var entry=cursor.next();
+                    visitor.accept(entry.getKey().substring(4),entry.getValue());
                 }
             }
-            return java.util.Set.copyOf(ids);
         }
         public List<String> readAll(List<String> fields) {
             if (fields.isEmpty() || fields.size()>129) throw new IllegalArgumentException("INDEX_BATCH_LIMIT");
