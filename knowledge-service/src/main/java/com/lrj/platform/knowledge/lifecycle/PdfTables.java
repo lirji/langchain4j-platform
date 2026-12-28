@@ -54,7 +54,7 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
                 tails.clear();
                 continue;
             }
-            var previous=tails.get("grid/0");
+            var previous=tails.getOrDefault("grid/0",tails.get("unruled/0"));
             var scan = PdfTableDetector.detect(ledger,i,byBlock.getOrDefault(i,List.of()),grids.getOrDefault(i,List.of()),
                     binding,previous==null ? null : origins.getOrDefault(previous,previous));
             if (binding!=null && scan.regions().size()==1 && binding.firstBlock()==i) verified++;
@@ -125,10 +125,15 @@ public record PdfTables(List<Region> regions,List<Boundary> boundaries,Set<Integ
             next.put(link.left,link.right);
             skip.add(link.right);
         }
+        var nested=new IdentityHashMap<Region,Integer>();
+        for (var child:regions) if (child.parent()!=null)
+            nested.put(child.parent().outer(),child.parent().row());
         var result = new ArrayList<RecordRow>();
         for (var region : regions) {
             for (int i=skip.contains(region) ? 2 : 1; i<region.rows().size(); i++) {
                 var fields=new ArrayList<Field>();
+                if (nested.getOrDefault(region,-1)==i) continue;
+                if (region.parent()!=null) append(fields,region.parent().outer(),region.parent().row());
                 append(fields,region,i);
                 var continuation = i==region.rows().size()-1 ? next.get(region) : null;
                 if (continuation!=null) append(fields,continuation,1);

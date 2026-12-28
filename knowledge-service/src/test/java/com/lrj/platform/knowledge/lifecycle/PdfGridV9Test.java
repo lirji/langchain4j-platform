@@ -108,13 +108,15 @@ class PdfGridV9Test {
                     int top=p==0?210:738;
                     int[] y=p==0?new int[]{210,150,90,30}:p==1?new int[]{738,400,40}:new int[]{738,650};
                     int center=160+(fault.equals("drift")?p*8:0);
+                    if (!fault.startsWith("unruled")) {
                     for (int v:new int[]{40,center,310,540}) {
                         s.moveTo(v,y[0]);s.lineTo(v,y[y.length-1]);
                     }
                     for (int v:y) { s.moveTo(40,v);s.lineTo(540,v); }
                     s.stroke();
+                    }
                     String label=p==0?"Table 7":"Table 7 (continued)";
-                    if (p==2 && fault.equals("wrong")) label="Table 8 (continued)";
+                    if (p==2 && fault.endsWith("wrong")) label="Table 8 (continued)";
                     if (p!=2 || !fault.equals("missing")) write(s,font,50,top+12,label);
                     if (p==0) {
                         write(s,font,50,180,"No");
@@ -124,9 +126,9 @@ class PdfGridV9Test {
                     for (int r=0;r<(p==2?1:2);r++) {
                         int n=1+p*2+r;
                         int baseline=p==0?115-r*60:p==1?704-r*620:700;
-                        write(s,font,50,baseline,String.valueOf(p==2 && fault.equals("skip")?9:n));
+                        write(s,font,50,baseline,String.valueOf(p==2 && fault.endsWith("skip")?9:n));
                         write(s,font,180,baseline,"steel valve");
-                        write(s,font,430,baseline,String.valueOf(n*100));
+                        write(s,font,fault.startsWith("unruled") ? (fault.endsWith("drift") && p==2 ? 366 : 350) : 430,baseline,String.valueOf(n*100));
                     }
                 }
             }
@@ -139,6 +141,22 @@ class PdfGridV9Test {
     private static TablePolicy policy(String unit) {
         var binding=new TablePolicy.PdfSeries(0,2,"quote",1,7,List.of("No","Description","Price("+unit+")"));
         return new TablePolicy("org","native",List.of(),List.of(binding));
+    }
+
+    @Test void unruledSeriesRequiresExactAnchorsAndMarkers() throws Exception {
+        var input=series("unruled");
+        var tables=PdfTables.inspect(input.ledger(),policy("USD"),()->{});
+        assertEquals(5,tables.records().size());
+        var plan=plan(input,160,policy("USD"));
+        assertEquals(5,plan.chunks().size());
+        assertTrue(plan.chunks().getLast().text().contains("Price(USD)"));
+        assertTrue(plan.chunks().getLast().sources().stream().anyMatch(r -> r.unit()==0));
+        assertTrue(plan.chunks().getLast().sources().stream().anyMatch(r -> r.unit()==2));
+        assertThrows(IllegalStateException.class,()->PdfTables.inspect(input.ledger(),policy("CNY"),()->{}));
+        for (String fault:List.of("wrong","skip","drift")) {
+            var broken=series("unruled-"+fault);
+            assertThrows(IllegalStateException.class,()->PdfTables.inspect(broken.ledger(),policy("USD"),()->{}),fault);
+        }
     }
 
     @Test void unprintedHeadersRequireBoundSeriesAndKeepFirstPageSource() throws Exception {

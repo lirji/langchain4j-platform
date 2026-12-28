@@ -10,13 +10,13 @@ final class PdfGridRows {
 
     static Scan scan(String text,int page,List<Box> words,List<PdfGrid> grids,
                      TablePolicy.PdfSeries series,Region origin) {
-        // 嵌套或相交的表格即使没有共享词框，也不能独立推断各自的行列。
+        // 交叠网格只允许完全包在一个描述格内、且能独立验证的单层子表。
         for (int i=0;i<grids.size();i++) for (int j=0;j<i;j++) {
             var a=grids.get(i);
             var b=grids.get(j);
             if (Math.max(a.x().getFirst(),b.x().getFirst())<Math.min(a.x().getLast(),b.x().getLast())
                     && Math.max(a.y().getFirst(),b.y().getFirst())<Math.min(a.y().getLast(),b.y().getLast()))
-                return new Scan(List.of(),false);
+                return grids.size()==2 && series==null ? nested(text,page,words,b,a) : new Scan(List.of(),false);
         }
         var regions = new ArrayList<Region>();
         var assigned = new HashSet<Box>();
@@ -26,6 +26,34 @@ final class PdfGridRows {
             regions.add(region);
         }
         return new Scan(regions,false);
+    }
+
+    private static Scan nested(String text,int page,List<Box> words,PdfGrid outer,PdfGrid inner) {
+        var empty=new Scan(List.of(),false);
+        double l=inner.x().getFirst(), r=inner.x().getLast(), t=inner.y().getFirst(), b=inner.y().getLast();
+        int row=outer.row(t), col=outer.column(l);
+        if (row<1 || col<1 || outer.row(b)!=row || outer.column(r)!=col
+                || outer.x().get(col)>=l || outer.y().get(row)>=t) return empty;
+        var outside=new ArrayList<Box>();
+        var inside=new ArrayList<Box>();
+        for (var word:words) {
+            if (word.left()>=l && word.right()<=r && word.top()>=t && word.bottom()<=b) inside.add(word);
+            else if (word.right()<=l || word.left()>=r || word.bottom()<=t || word.top()>=b) outside.add(word);
+            else return empty;
+        }
+        var assigned=new HashSet<Box>();
+        var a=extract(outer,page,text,outside,assigned,0,null,null);
+        var child=extract(inner,page,text,inside,assigned,1,null,null);
+        if (a==null || child==null || !Set.of("Description","描述","说明","备注").contains(leaf(a.header().get(col))))
+            return empty;
+        int depth=outer.y().size()-a.rows().size();
+        if (row<depth || outer.spans().stream().anyMatch(s -> s.row()<=row && row<s.endRow()
+                && s.column()<=col && col<s.endColumn())) return empty;
+        // 子表不能单独跨页。外表标签与每个子行共同组成必需集合。
+        var parent=new Region(a.block(),page,0,"outer",a.header(),a.edges(),a.rows(),a.first(),a.last(),false,false);
+        var nested=new Region(child.block(),page,1,"inner",child.header(),child.edges(),child.rows(),child.first(),
+                child.last(),false,false,null,null,new Parent(parent,row-depth+1));
+        return new Scan(List.of(parent,nested),false);
     }
 
     private static Region extract(PdfGrid grid,int page,String text,List<Box> words,Set<Box> assigned,int index,

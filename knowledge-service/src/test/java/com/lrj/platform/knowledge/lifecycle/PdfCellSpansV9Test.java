@@ -37,10 +37,18 @@ class PdfCellSpansV9Test {
                 }
                 if (multi) { s.moveTo(40,660);s.lineTo(560,660); }
                 s.stroke();
-                if (mode.equals("nested")) {
+                if (mode.startsWith("nested")) {
                     for (int x:new int[]{240,300,360}) { s.moveTo(x,425);s.lineTo(x,470); }
                     for (int y:new int[]{425,440,455,470}) { s.moveTo(240,y);s.lineTo(360,y); }
                     s.stroke();
+                    if (!mode.equals("nested")) {
+                        write(s,font,245,458,"No");
+                        write(s,font,305,458,"Part");
+                        write(s,font,245,443,"1");
+                        write(s,font,305,443,"A");
+                        write(s,font,245,428,mode.equals("nested-bad")?"3":"2");
+                        write(s,font,305,428,"B");
+                    }
                 }
                 write(s,font,50,570,"No");
                 write(s,font,110,570,mode.equals("price")?"Amount":"Category");
@@ -86,8 +94,23 @@ class PdfCellSpansV9Test {
         assertFalse(plan.chunks().getLast().text().contains("125.00"));
     }
 
+    @Test void nestedRowsCarryParentIdentityAndDistinctCellCoordinates() throws Exception {
+        var input=fixture("nested-valid");
+        var tables=input.pdfTables(()->{});
+        assertEquals(2,tables.regions().size());
+        var plan=plan(input,240);
+        assertEquals(3,plan.chunks().size());
+        for (var child:List.of("A","B")) {
+            var row=plan.chunks().stream().filter(c -> c.text().endsWith("\t"+child)).findFirst().orElseThrow();
+            assertTrue(row.text().contains("Valve") && row.text().contains("Red") && row.text().contains("90.00"));
+            assertFalse(row.text().contains("125.00"));
+            assertEquals(Set.of(1,2),row.sources().stream().map(r -> plan.pdfCells().get(r).table())
+                    .collect(java.util.stream.Collectors.toSet()));
+        }
+    }
+
     @Test void invalidSpansDoNotInventMissingValues() throws Exception {
-        for (var mode:List.of("price","conflict","numeric","ell","nested")) {
+        for (var mode:List.of("price","conflict","numeric","ell","nested","nested-bad")) {
             var input=fixture(mode);
             assertTrue(input.pdfTables(()->{}).regions().isEmpty(),mode);
             assertEquals(input.ledger().text(0),plan(input,240).chunks().getFirst().text());
