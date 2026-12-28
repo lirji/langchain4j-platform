@@ -204,17 +204,22 @@ final class ProjectionCatalog {
         return result;
     }
 
+    /** 已知读视图被替换，与目录不可访问分开返回，调用方不得重试旧回执。 */
+    static final class StaleView extends IllegalStateException {
+        StaleView() { super("INDEX_VIEW_UNAVAILABLE"); }
+    }
+
     /** 读取前后核实版本与纪元，外层还须复核用户权限。 */
     Projection visible(ReadView view,String id) {
         var route = current();
-        if (!route.view().equals(view)) throw new IllegalStateException("INDEX_VIEW_UNAVAILABLE");
+        if (!route.view().equals(view)) throw new StaleView();
         String snapshot = store.read("doc:"+id);
         if (snapshot == null) return null;
         var doc = parse(snapshot,Document.class);
         if (doc.deleted) return null;
         var result = checked(route,doc);
         if (!id.equals(doc.id) || !snapshot.equals(store.read("doc:"+id)) || !current().view().equals(view))
-            throw new IllegalStateException("INDEX_VIEW_UNAVAILABLE");
+            throw new StaleView();
         return result;
     }
 

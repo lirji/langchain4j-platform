@@ -124,12 +124,103 @@ class ManagedStoresV9Test {
             var result=Objects.requireNonNull(response.getBody());
             assertEquals(text,result.groups().getFirst().entries().getFirst().text());
             assertEquals(204,controller.verify(h,result.proof()).getStatusCode().value());
+            // 第二套物理索引从已校验的原件和绑定快照重建。不给读者授权写入权，也不重发所有者关系。
+            TenantContext.set(new TenantContext.Tenant("A","owner",Set.of("ingest")));
+            assertTrue(authz.checkDocument("A","owner","managed","edit"));
+            var frozenCopy=snapshots.load(saved,saved.preparation());
+            EvidencePlan plan;
+            try (var parser=new ChunkingPreview(limits);var original=objects.open("A",saved.source())) {
+                var raw=original.readNBytes(bytes.length+1);
+                assertArrayEquals(bytes,raw);
+                var policy=registry.resolve("policy",digest).policy();
+                plan=splitter.planTables(parser.inspect(new ByteArrayInputStream(raw),saved.displayName()),
+                        policy,route.spec(),new IngestionModelWork(new IngestionResourceProperties(),()->{}));
+            }
+            assertEquals(frozenCopy.segments().stream().map(segment->segment.text()).toList(),
+                    plan.chunks().stream().map(chunk->chunk.text()).toList());
+            var active=catalog.current();
+            var doc=new ProjectionCatalog.Document("managed",1,projection.revision(),active.sequence(),false);
+            var candidate=new GenerationRoute("A","G2",2,0,active.sequence(),GenerationRoute.Gate.OPEN,false,route.spec());
+            String replica=GenerationSpec.hash(List.of("replica",candidate.generation(),projection.artifact()));
+            var next=new ProjectionCatalog.Projection("A","G2",candidate.spec().fingerprint(),"managed",1,
+                    doc.revision(),replica,3,3);
+            var archive=EvidenceArchive.write(next.identity(),plan,S3EvidenceObjects.writer(s3,bucket),()->{});
+            String second=bucket+"-g2";
+            manager.ensureCollection(second,64);
+            var targetVectors=manager.buildStore(second);
+            var targetProps=new EsRagProperties();
+            targetProps.setEnabled(true);
+            targetProps.setFailFast(true);
+            targetProps.setIndexName(second);
+            targetProps.setUris(props.getUris());
+            try (var targetEs=new ElasticsearchEsGateway(targetProps)) {
+                targetEs.ensureIndex();
+                var segments=frozenCopy.segments().stream().map(segment->{
+                    var meta=segment.metadata().copy();
+                    meta.remove("v9_root");
+                    meta.remove("v9_size");
+                    meta.put("v9_artifact",replica);
+                    return dev.langchain4j.data.segment.TextSegment.from(segment.text(),meta);
+                }).toList();
+                assertEquals(1,segments.size());
+                var ids=List.of(UUID.nameUUIDFromBytes("A/managed/v1/0".getBytes(StandardCharsets.UTF_8)).toString());
+                targetVectors.addAll(ids,frozenCopy.embeddings(),segments);
+                // 超长 keyword 值只拒绝第二项，真实部分成功不能变成可见投影。
+                var valid=new EsSegmentDocument("A","managed","policy.txt",null,"0","1",text,1,Map.of("v9_artifact",replica));
+                var invalid=new EsSegmentDocument("A","invalid","x".repeat(40000),null,"0","1",text,1,Map.of("v9_artifact",replica));
+                assertThrows(IllegalStateException.class,()->targetEs.bulkUpsert(List.of(valid,invalid)));
+                assertEquals(0,catalog.builds("G2"));
+                assertEquals(projection,catalog.visible(route.view(),"managed"));
+                assertEquals(1,targetEs.search("A",null,"退货",5).size());
+                targetVectors.addAll(ids,frozenCopy.embeddings(),segments);
+                new ElasticsearchSegmentIndexer(targetEs,targetProps).index(segments);
+                var targetSearch=new KnowledgeQueryService(targetVectors,model,new KeywordSearchService(
+                        new DocumentMirror(),new SimpleKeywordTokenizer()),5,0,false,5);
+                targetSearch.setKnowledgeAuthz(authz);
+                targetSearch.setDocumentRegistry(docs);
+                var targetController=new EvidenceReadController(targetSearch,authz,docs,redis,
+                        S3EvidenceObjects.reader(s3,bucket),prefix,h);
+                assertEquals(replica,targetEs.search("A",null,"退货",5).getFirst().sourceMetadata().get("v9_artifact"));
+                assertEquals(replica,targetSearch.query(text,5,0d,null,null).hits().getFirst().sourceMetadata().get("v9_artifact"));
+                catalog.register(active,candidate,doc,next.bind(archive),"copy",h);
+                TenantContext.set(new TenantContext.Tenant("A","reader",Set.of("chat")));
+                assertEquals(422,targetController.query(h,input).getStatusCode().value());
+                switchGeneration(store,catalog,doc,"G2",replica,authz,h);
+                assertEquals(409,controller.verify(h,result.proof()).getStatusCode().value());
+                assertEquals(422,controller.query(h,input).getStatusCode().value());
+                var secondRead=Objects.requireNonNull(targetController.query(h,input).getBody());
+                assertEquals(text,secondRead.groups().getFirst().entries().getFirst().text());
+                switchGeneration(store,catalog,doc,"G1",projection.artifact(),authz,h);
+                assertEquals(409,targetController.verify(h,secondRead.proof()).getStatusCode().value());
+                assertEquals(409,controller.verify(h,result.proof()).getStatusCode().value());
+                assertEquals(3,catalog.current().epoch());
+                assertEquals(1,catalog.current().sequence());
+                assertEquals(saved.revision(),jobs.find("A",job.jobId()).orElseThrow().revision());
+            }
+            var restored=Objects.requireNonNull(controller.query(h,input).getBody());
+            assertEquals(204,controller.verify(h,restored.proof()).getStatusCode().value());
             authz.revokeDocumentViewer("A","managed","reader");
+            assertEquals(409,controller.verify(h,restored.proof()).getStatusCode().value());
             assertEquals(409,controller.verify(h,result.proof()).getStatusCode().value());
             assertEquals(422,controller.query(h,input).getStatusCode().value());
         } finally {
             TenantContext.clear();
             conn.destroy();
         }
+    }
+
+    private void switchGeneration(CatalogStore store,ProjectionCatalog catalog,ProjectionCatalog.Document doc,
+                                  String target,String artifact,KnowledgeAuthz authz,String digest) {
+        var active=catalog.current();
+        var draining=active.transition(GenerationRoute.Gate.DRAINING);
+        var frozen=draining.transition(GenerationRoute.Gate.FROZEN);
+        catalog.move(active,draining,"drain"+target,digest);
+        catalog.move(draining,frozen,"freeze"+target,digest);
+        var next=frozen.activate(frozen,doc.sequence(),target,frozen.spec());
+        var proof=MigrationAudit.verify(store,frozen,next,0,List.of(),List.of(doc),Map.of(doc.id(),artifact),
+                item->authz.checkDocument("A","reader",item.document(),"view"),
+                Clock.systemUTC(),Instant.now().plusSeconds(60));
+        catalog.seal(proof,"seal"+target,digest);
+        catalog.activate(proof,"activate"+target,digest);
     }
 }
