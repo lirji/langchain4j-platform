@@ -91,3 +91,11 @@ if os.getenv("V9_MINIO_PORT"):
         raise SystemExit("目录与证据联合回归未通过")
     print("PASS 独立 MinIO 条件写入、重放、Redis 登记和逐句回读")
 PY
+
+if [[ -n "${V9_MINIO_PORT:-}" ]]; then
+    # 将真实归档映射出的合成样例交给会话端，回执已在导出前替换为占位符。
+    mvn -B -pl conversation-service -am -Dtest=VerifiedCitationStreamV9Test \
+        -Dv9.stream.fixture="$PWD/knowledge-service/target/v9-stream.json" \
+        -Dsurefire.failIfNoSpecifiedTests=false test
+    echo 'PASS 知识服务导出与会话端严格流契约'
+fi
