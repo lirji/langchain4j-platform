@@ -57,6 +57,7 @@ final class VerifiedCitationStream {
         } catch (IOException disconnected) {
             emitter.completeWithError(disconnected);
         } catch (RuntimeException rejected) {
+            if (rejected instanceof java.util.concurrent.CancellationException || Thread.currentThread().isInterrupted()) return;
             try {
                 emitter.send(SseEmitter.event().name("error").data("EVIDENCE_UNAVAILABLE"));
                 emitter.complete();

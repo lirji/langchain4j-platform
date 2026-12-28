@@ -81,11 +81,11 @@ final class SentenceChat {
         }
     }
 
-    private VerifiedCitationStream query(String message,String category) {
+    private VerifiedCitationStream query(String message,String category,Runnable checkpoint) {
         var input=new KnowledgeQueryRequest(message,null,null,category,null,null,true);
         var evidence=post("query",input,SentenceEvidence.class);
         if (evidence.groups().isEmpty()) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"EVIDENCE_EMPTY");
-        return new VerifiedCitationStream(evidence,guard,proof -> post("verify",proof,Void.class),this::check);
+        return new VerifiedCitationStream(evidence,guard,proof -> post("verify",proof,Void.class),checkpoint);
     }
 
     /** 预算包含问题和提示。严格分支拒绝裁剪证据。 */
@@ -116,7 +116,7 @@ final class SentenceChat {
         acquire();
         try {
             var tenant=TenantContext.current();
-            var selected=query(message,category).sync(selector(message),remaining(message));
+            var selected=query(message,category,this::check).sync(selector(message),remaining(message));
             return Map.of("reply",selected.body(),"citations",selected.citations(),"chatId",chatId,
                     "tenantId",tenant.tenantId(),"userId",tenant.userId());
         } catch (IllegalArgumentException invalid) {
@@ -128,7 +128,11 @@ final class SentenceChat {
     SseEmitter stream(String message,String category,SseEmitter emitter) {
         acquire();
         try {
-            var verified=query(message,category);
+            var cancelled=new java.util.concurrent.atomic.AtomicBoolean();
+            var verified=query(message,category,()->{
+                if (cancelled.get()) throw new java.util.concurrent.CancellationException();
+                check();
+            });
             var tenant=TenantContext.current();
             var trace=MDC.getCopyOfContextMap();
             var deadline=RequestDeadlineContext.captureRaw();
@@ -145,9 +149,11 @@ final class SentenceChat {
                     slots.release();
                 }
             });
-            emitter.onCompletion(thread::interrupt);
-            emitter.onError(ignored -> thread.interrupt());
-            emitter.onTimeout(thread::interrupt);
+            // 部分供应商会吞掉中断标记。保留独立取消位，确保迟到响应无法发送。
+            Runnable cancel=()->{ cancelled.set(true); thread.interrupt(); };
+            emitter.onCompletion(cancel);
+            emitter.onError(ignored -> cancel.run());
+            emitter.onTimeout(cancel);
             thread.start();
             return emitter;
         } catch (RuntimeException failure) {

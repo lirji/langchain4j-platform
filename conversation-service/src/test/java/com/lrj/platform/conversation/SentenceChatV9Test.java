@@ -69,6 +69,34 @@ class SentenceChatV9Test {
         server.verify();
     }
 
+    @Test void disconnectBeforeModelReturnsSuppressesLateFrames() throws Exception {
+        query();
+        var entered=new java.util.concurrent.CountDownLatch(1);
+        var runner=new java.util.concurrent.atomic.AtomicReference<Thread>();
+        var cancel=new java.util.concurrent.atomic.AtomicReference<Runnable>();
+        var sent=new java.util.concurrent.atomic.AtomicInteger();
+        var emitter=new org.springframework.web.servlet.mvc.method.annotation.SseEmitter() {
+            @Override public void onTimeout(Runnable callback) { cancel.set(callback); }
+            @Override public void send(SseEventBuilder event) { sent.incrementAndGet(); }
+        };
+        doAnswer(call->{
+            runner.set(Thread.currentThread());
+            entered.countDown();
+            try { new java.util.concurrent.CountDownLatch(1).await(5,java.util.concurrent.TimeUnit.SECONDS); }
+            catch (InterruptedException ignored) { /* 模拟下游清除中断后仍返回结果 */ }
+            var id=Pattern.compile("t[a-p]{32}-e1").matcher((String)call.getArgument(0));
+            assertTrue(id.find());
+            return id.group();
+        }).when(model).chat(anyString());
+        chat.stream("退货",null,emitter);
+        assertTrue(entered.await(5,java.util.concurrent.TimeUnit.SECONDS));
+        cancel.get().run();
+        runner.get().join(3000);
+        assertFalse(runner.get().isAlive());
+        assertEquals(0,sent.get());
+        server.verify();
+    }
+
     @Test void explicitModeAndSecureOriginRequired() {
         assertFalse(SentenceChat.requested(Map.of(),null));
         assertTrue(SentenceChat.requested(Map.of("evidenceMode","SENTENCE_V1"),chat));
