@@ -477,11 +477,11 @@ public class KnowledgeQueryService implements AutoCloseable {
         }
 
         var groups = stage("retrieve", () -> retrievalExecutor.retrieve(sources, request, observations));
-        var fused = stage("fusion", () -> fusion.fuse(groups, fusionStrategy, rrfK).stream()
+        var current=view==null?groups:stage("generation",()->generations.publishedSources(view,groups));
+        var fused = stage("fusion", () -> fusion.fuse(current, fusionStrategy, rrfK).stream()
                 .filter(hit -> scope == null || (!hit.shared() && hit.docId() != null && scope.contains(hit.docId())))
                 .collect(java.util.stream.Collectors.toCollection(ArrayList::new)));
-        var eligible=view==null?fused:stage("generation",()->generations.published(view,fused));
-        var committed = stage("versions", () -> filterCommittedVersions(tenantId, eligible));
+        var committed = stage("versions", () -> filterCommittedVersions(tenantId, fused));
         // 细粒度读授权过滤（融合后、重排前；关闭时直通）。
         RequestDeadlineContext.requireActive();
         var candidates = stage("authorize", () -> filterReadable(tenantId, userId, committed));

@@ -31,6 +31,21 @@ class GenerationComparisonV9Test {
         assertThrows(IllegalStateException.class,()->new GenerationComparison.Sample(List.of(1f),"doc",List.of()));
     }
 
+    @Test void hybridApprovalCoversQueryAndFusionAndRejectsPublicScope() {
+        var manifest=fixture(1);
+        var strategy=com.lrj.platform.knowledge.search.FusionStrategy.RRF;
+        var plan=new GenerationComparison.HybridPlan(manifest,List.of("合计"),strategy,60,8);
+        assertNotEquals(manifest.digest(),plan.digest());
+        assertNotEquals(plan.digest(),new GenerationComparison.HybridPlan(manifest,List.of("数量"),strategy,60,8).digest());
+        assertNotEquals(plan.digest(),new GenerationComparison.HybridPlan(manifest,List.of("合计"),strategy,61,8).digest());
+        assertNotEquals(plan.digest(),new GenerationComparison.HybridPlan(manifest,List.of("合计"),strategy,60,9).digest());
+        assertThrows(IllegalStateException.class,()->new GenerationComparison.HybridPlan(manifest,List.of(),strategy,60,3));
+        assertThrows(IllegalStateException.class,()->new GenerationComparison.HybridPlan(manifest,List.of(" "),strategy,60,3));
+        assertThrows(IllegalStateException.class,()->new GenerationComparison.HybridPlan(manifest,List.of("合计"),strategy,60,65));
+        assertThrows(IllegalStateException.class,()->new GenerationComparison.Manifest("__public__","actor","run","G0","G1",
+                1,2,"left","right",manifest.scope(),manifest.samples()));
+    }
+
     @Test void reversePauseRetainsPendingWithoutForwardLabels() {
         var registry=new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         try {

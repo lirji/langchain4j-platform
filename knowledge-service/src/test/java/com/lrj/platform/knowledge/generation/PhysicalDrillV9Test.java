@@ -46,6 +46,8 @@ class PhysicalDrillV9Test {
     private final List<Document> events=new ArrayList<>();
     private final Map<String,String> live=new TreeMap<>();
     private final List<Long> applied=new ArrayList<>();
+    private final List<Map<String,Object>> hybrid=new ArrayList<>();
+    private final Map<String,GenerationRoute> untouched=new TreeMap<>();
     private final Clock clock=Clock.systemUTC();
     private final String bucket="physical-"+UUID.randomUUID();
     private final String prefix=bucket+":";
@@ -104,6 +106,12 @@ class PhysicalDrillV9Test {
                     new GenerationSpec.Space("hash",H,H,H,"q","d",64,true,"cosine"));
             spec=GenerationSpec.from(splitter,parsing,artifacts);
             catalog.initialize(new GenerationRoute(TENANT,"G0",7,0,96,OPEN,false,spec),"init",H);
+            for (String other:List.of("neighbor",PublicKb.TENANT_ID)) {
+                var isolated=new ProjectionCatalog(new CatalogStore.Redis(redis,prefix,other),other);
+                var route=new GenerationRoute(other,"own",3,2,0,OPEN,false,spec);
+                isolated.initialize(route,"init",H);
+                untouched.put(other,route);
+            }
             var manager=new QdrantClientCollectionManager(q,"text",Duration.ofSeconds(10),true);
             var props=new EsRagProperties();
             props.setEnabled(true);
@@ -114,7 +122,19 @@ class PhysicalDrillV9Test {
                 String index=bucket+"-"+name.toLowerCase(Locale.ROOT);
                 manager.ensureCollection(index,64);
                 props.setIndexName(index);
-                try (var es=new ElasticsearchEsGateway(props)) { es.ensureIndex(); }
+                try (var es=new ElasticsearchEsGateway(props)) {
+                    es.ensureIndex();
+                    // 故意把邻租户和公共库的同编号反例放入本轮专用测试索引，查证两路都实际下推分区。
+                    for (String other:untouched.keySet()) {
+                        String text="隔离反例"+other+"售后服务期限为三十天。";
+                        var meta=new dev.langchain4j.data.document.Metadata().put("tenantId",other).put("docId","d1")
+                                .put("index","0").put("version","3").put("v9_artifact",H);
+                        manager.buildStore(index).add(model.embed(text).content(),
+                                dev.langchain4j.data.segment.TextSegment.from(text,meta));
+                        es.bulkUpsert(List.of(new EsSegmentDocument(other,"d1","other",null,"0","3",text,
+                                clock.millis(),Map.of("v9_artifact",H))));
+                    }
+                }
                 bindings.add(new GenerationStores.Binding(name,spec.fingerprint(),spec.space().id(),64,index,index));
             }
             try (var stores=new GenerationStores(store,TENANT,manager,props,auth,1.0,bindings.toArray(GenerationStores.Binding[]::new));
@@ -237,6 +257,59 @@ class PhysicalDrillV9Test {
         return audit;
     }
 
+    /** 固定检索真值来自原始输入。两路都走真实存储并执行原业务融合，不能复用任一路返回的排名。 */
+    private void shadow(GenerationBuildService build,com.lrj.platform.knowledge.search.FusionStrategy strategy) throws Exception {
+        actor("reader");
+        var state=build.status();
+        var route=catalog.current();
+        var scope=new TreeMap<String,Document>();
+        var samples=new ArrayList<GenerationComparison.Sample>();
+        var queries=new ArrayList<String>();
+        live.forEach((id,text)->{
+            var vector=new ArrayList<Float>();
+            for (float value:model.embed(text).content().vector()) vector.add(value);
+            var line=new ParsedDocument.Location(null,null,null,null,null,null,null,1,1);
+            var gold=new EvidenceArchive.Entry(0,0,text.length(),line,null,null,text);
+            scope.put(id,new ChangeReplay(store).current(id));
+            samples.add(new GenerationComparison.Sample(vector,id,List.of(gold)));
+            queries.add(text);
+        });
+        var manifest=new GenerationComparison.Manifest(TENANT,"reader",state.run(),state.source(),state.target(),
+                state.epoch(),state.applied(),state.sourceProfile(),state.profile(),scope,samples);
+        var plan=new GenerationComparison.HybridPlan(manifest,queries,strategy,60,8);
+        var meters=new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        try {
+            var comparison=new GenerationComparison(build,routes,auth,docs,reader,meters,plan.digest(),clock);
+            var until=clock.instant().plusSeconds(60);
+            assertThrows(IllegalStateException.class,()->comparison.shadow(manifest,until));
+            var report=comparison.shadow(plan,until);
+            assertEquals(1d,report.candidate().evidenceRecall3());
+            assertEquals(1d,report.active().documentMrr());
+            assertEquals(1d,report.candidate().evidenceMrr());
+            assertEquals(report.active(),report.candidate());
+            assertEquals(0,report.regressions());
+            assertEquals(0,report.missing());
+            assertEquals("HOLD",report.productionDecision());
+            var coverage=new TreeMap<String,Integer>();
+            for (String side:List.of("active","candidate")) {
+                for (String channel:List.of("vector","es")) {
+                    var count=meters.get("rag.generation.shadow.source").tags("side",side,
+                            "source",channel,"outcome","gold").counter().count();
+                    assertEquals((double)samples.size(),count);
+                    coverage.put(side+"_"+channel,(int)count);
+                }
+            }
+            assertEquals(state,build.status());
+            assertEquals(route,catalog.current());
+            if (route.sequence()==103) {
+                auth.revokeDocumentViewer(TENANT,"d1","reader");
+                assertThrows(IllegalStateException.class,()->comparison.shadow(plan,until));
+                auth.grantDocumentViewer(TENANT,"d1","reader");
+            }
+            hybrid.add(Map.of("sequence",route.sequence(),"strategy",strategy.name(),"coverage",coverage,"result",report));
+        } finally { meters.close(); }
+    }
+
     private void roundTrip() throws Exception {
         upload("d1",1,"售后服务期限为七天。");
         upload("d2",1,"旧采购方式为公开招标。");
@@ -244,6 +317,7 @@ class PhysicalDrillV9Test {
         upload("d2",3,"采购方式为竞争性谈判。");
         var original=catalog.current();
         assertEquals(100,original.sequence());
+        auth.grantDocumentViewer(TENANT,"d1","earlier");
         var first=cited("d1","售后服务");
         var forward=new GenerationBuildService(store,TENANT,"G1",spec);
         forward.create("forward");
@@ -258,15 +332,23 @@ class PhysicalDrillV9Test {
         assertEquals(100,forward.release(lease).applied());
         var scan=new ProjectionWorker(forward,projector);
         assertEquals(100,scan.page("scan",120000,8).applied());
+        var outOfOrder=forward.claim("skip",120000);
+        var later=new ChangeReplay(store).current("d2");
+        assertThrows(IllegalStateException.class,()->forward.advance(outOfOrder,later,later,null,projector.conditions()));
+        assertEquals(100,forward.release(outOfOrder).applied());
         assertEquals(102,scan.page("delta",120000,8).applied());
         upload("d3",1,"技术支持提供现场服务。");
         assertEquals(103,scan.page("new",120000,8).applied());
         actor("reader");
         assertEquals(409,evidence.verify(H,first.proof()).getStatusCode().value());
+        auth.revokeDocumentViewer(TENANT,"d1","earlier");
+        shadow(forward,com.lrj.platform.knowledge.search.FusionStrategy.RRF);
         var second=cited("d1","售后服务");
         freeze();
         var outbound=seal("G1");
-        catalog.activate(outbound,"forwardCut",outbound.manifest());
+        String activated=catalog.activate(outbound,"forwardCut",outbound.manifest());
+        catalog=new ProjectionCatalog(new CatalogStore.Redis(redis,prefix,TENANT),TENANT);
+        assertEquals(activated,catalog.activate(outbound,"forwardCut",outbound.manifest()));
         assertEquals(8,catalog.current().epoch());
         assertEquals(409,evidence.verify(H,second.proof()).getStatusCode().value());
         var third=cited("d1","售后服务");
@@ -297,12 +379,14 @@ class PhysicalDrillV9Test {
         var resumed=new GenerationBuildService(new CatalogStore.Redis(redis,prefix,TENANT),TENANT,"G0",spec);
         assertEquals(105,resumed.reverse("return","G1",8).applied());
         applied.add(new ProjectionWorker(resumed,projector).page("recover",120000,1).applied());
+        shadow(resumed,com.lrj.platform.knowledge.search.FusionStrategy.WEIGHTED_MAX);
         var obsolete=seal("G0");
         delete("d4",1);
         assertThrows(IllegalStateException.class,()->catalog.activate(obsolete,"obsolete",obsolete.manifest()));
         catalog.unseal(catalog.current(),obsolete,"invalidate",obsolete.manifest());
         applied.add(new ProjectionWorker(resumed,projector).page("retired",120000,1).applied());
         assertEquals(List.of(103L,105L,106L,107L),applied);
+        shadow(resumed,com.lrj.platform.knowledge.search.FusionStrategy.RRF);
         var rollback=seal("G0");
         String result=catalog.activate(rollback,"rollback",rollback.manifest());
         catalog=new ProjectionCatalog(new CatalogStore.Redis(redis,prefix,TENANT),TENANT);
@@ -312,6 +396,14 @@ class PhysicalDrillV9Test {
         assertEquals(107,current.sequence());
         assertEquals("G0",current.generation());
         assertThrows(GenerationStores.StaleView.class,()->routes.verify(original.view()));
+        assertThrows(IllegalStateException.class,()->forward.checkpoint(lease));
+        assertThrows(IllegalStateException.class,()->reverse.checkpoint(broken));
+        untouched.forEach((name,route)->assertEquals(route,new ProjectionCatalog(
+                new CatalogStore.Redis(redis,prefix,name),name).current()));
+        assertFalse(auth.checkDocument(TENANT,"earlier","d1","view"));
+        actor("earlier");
+        assertEquals(422,evidence.query(H,new KnowledgeQueryRequest("服务",5,0d,null,List.of("d1"),null,true))
+                .getStatusCode().value());
         actor("reader");
         assertEquals(409,evidence.verify(H,third.proof()).getStatusCode().value());
         assertEquals(Map.of("d1",POLICY),live);
@@ -333,11 +425,19 @@ class PhysicalDrillV9Test {
         assertEquals(0,report.unmatchedReservations());
         assertEquals(0,report.brokenSources());
         assertEquals("0",store.read(ManagedRetirement.PENDING));
-        if (Boolean.getBoolean("v9.export.synthetic"))
+        var timeline=new ArrayList<Map<String,Object>>();
+        for (var doc:events) {
+            var actual=new ChangeReplay(store).next(doc.sequence()-1).event();
+            assertEquals(doc,actual);
+            timeline.add(Map.of("id",actual.id(),"version",actual.version(),"sequence",actual.sequence(),"deleted",actual.deleted()));
+        }
+        if (Boolean.getBoolean("v9.export.synthetic")) {
+            JSON.writeValue(java.nio.file.Path.of("target","v9-hybrid.json").toFile(),hybrid);
             JSON.writeValue(java.nio.file.Path.of("target","v9-physical.json").toFile(),
                     Map.of("applied",applied,"epoch",current.epoch(),"sequence",current.sequence(),
                             "target",current.generation(),"live",report.live(),"deleted",report.tombstones(),
                             "tasks",report.tasks(),"version",catalog.visible(current.view(),"d1").version(),
-                            "production","HOLD"));
+                            "production","HOLD","events",timeline));
+        }
     }
 }

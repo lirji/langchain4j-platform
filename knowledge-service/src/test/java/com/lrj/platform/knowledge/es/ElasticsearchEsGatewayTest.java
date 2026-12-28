@@ -17,6 +17,22 @@ class ElasticsearchEsGatewayTest {
 
     private static final ObjectMapper M = new ObjectMapper();
 
+    @Test void strictSearchRejectsPartialCrossScopeAndMalformedResults() {
+        String json="""
+                {"timed_out":false,"_shards":{"total":2,"successful":2,"failed":0},
+                 "hits":{"hits":[{"_index":"private","_score":0.4,
+                  "_source":{"tenantId":"A","docId":"doc","version":"2","index":"0","text":"abc"}}]}}
+                """;
+        var approved=java.util.Map.of("doc","2");
+        ElasticsearchEsGateway.verifyComplete(M.readTree(json),"A","private",1,approved);
+        for (var other:java.util.List.of(json.replace("false","true"),json.replace("successful","missing"),
+                json.replace("total","unknown"),json.replace("failed","unknown"),json.replace("hits","partial"),
+                json.replace("private","other"),json.replace("A","B"),json.replace("0.4","null"),
+                json.replace("\"2\"","\"1\""),json.replace("docId","otherId")))
+            assertThrows(IllegalStateException.class,()->ElasticsearchEsGateway.verifyComplete(
+                    M.readTree(other),"A","private",1,approved));
+    }
+
     private static JsonNode filters(ObjectNode body) {
         return body.path("query").path("bool").path("filter");
     }

@@ -263,12 +263,40 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
     public List<EsSearchHit> search(String tenantId, String category, String queryText, int limit,
                                     java.util.Set<String> documentIds) {
         if (documentIds != null && documentIds.isEmpty()) return List.of();
-        ObjectNode body = buildSearchBody(mapper, tenantId, category, queryText, limit, documentIds);
+        return executeSearch(buildSearchBody(mapper,tenantId,category,queryText,limit,documentIds),tenantId,limit,null);
+    }
+
+    /** 为每个文档分别绑定版本，防止旧版占满 topK 或交叉匹配其他文档的合法版本。 */
+    @Override
+    public List<EsSearchHit> searchStrict(String tenantId,String query,int limit,java.util.Map<String,String> versions) {
+        var fixed=java.util.Map.copyOf(versions);
+        if (fixed.isEmpty() || fixed.size()>64 || limit<1 || limit>64 || query.isBlank()
+                || com.lrj.platform.knowledge.PublicKb.isPublic(tenantId))
+            throw new IllegalArgumentException("INDEX_STRICT_SEARCH_INVALID");
+        var body=buildSearchBody(mapper,tenantId,null,query,limit,fixed.keySet());
+        var clauses=mapper.createArrayNode();
+        new java.util.TreeMap<>(fixed).forEach((id,version)->{
+            if (id.isBlank() || !version.matches("[1-9][0-9]{0,18}")) throw new IllegalArgumentException("INDEX_STRICT_SEARCH_INVALID");
+            var pair=mapper.createArrayNode();
+            pair.add(mapper.createObjectNode().set("term",mapper.createObjectNode().put("docId",id)));
+            pair.add(mapper.createObjectNode().set("term",mapper.createObjectNode().put("version",version)));
+            clauses.add(mapper.createObjectNode().set("bool",mapper.createObjectNode().set("filter",pair)));
+        });
+        var scope=mapper.createObjectNode().put("minimum_should_match",1);
+        scope.set("should",clauses);
+        ((ArrayNode)body.path("query").path("bool").path("filter")).add(mapper.createObjectNode().set("bool",scope));
+        return executeSearch(body,tenantId,limit,fixed);
+    }
+
+    /** 历史在线召回保留 404 降级行为。验收路径严格检查分片、范围和身份，不能把后端异常当成无命中。 */
+    private List<EsSearchHit> executeSearch(ObjectNode body,String tenantId,int limit,java.util.Map<String,String> versions) {
         try {
             Request req = new Request("POST", "/" + index + "/_search");
+            if (versions!=null) req.addParameter("allow_partial_search_results","false");
             req.setJsonEntity(mapper.writeValueAsString(body));
             Response resp = client.performRequest(req);
             JsonNode root = mapper.readTree(resp.getEntity().getContent());
+            if (versions!=null) verifyComplete(root,tenantId,index,limit,versions);
             List<EsSearchHit> out = new ArrayList<>();
             for (JsonNode hit : root.path("hits").path("hits")) {
                 JsonNode src = hit.path("_source");
@@ -279,12 +307,35 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
             }
             return out;
         } catch (ResponseException e) {
-            if (e.getResponse().getStatusLine().getStatusCode() == 404) {
+            if (versions==null && e.getResponse().getStatusLine().getStatusCode() == 404) {
                 return List.of();
             }
             throw new UncheckedIOException(new IOException("ES search failed", e));
         } catch (IOException | tools.jackson.core.JacksonException e) {
             throw transportFailure(e);
+        }
+    }
+
+    static void verifyComplete(JsonNode root,String tenant,String index,int limit,java.util.Map<String,String> versions) {
+        var shards=root.path("_shards");
+        var hits=root.path("hits").path("hits");
+        if (!root.path("timed_out").isBoolean() || root.path("timed_out").asBoolean()
+                || root.has("terminated_early") && (!root.path("terminated_early").isBoolean() || root.path("terminated_early").asBoolean())
+                || !shards.path("total").isIntegralNumber() || shards.path("total").asLong()<=0
+                || !shards.path("successful").equals(shards.path("total"))
+                || !shards.path("failed").isIntegralNumber() || shards.path("failed").asLong()!=0
+                || !hits.isArray() || hits.size()>limit)
+            throw new IllegalStateException("INDEX_STRICT_SEARCH_PARTIAL");
+        for (var hit:hits) {
+            var src=hit.path("_source");
+            var doc=src.path("docId").asString("");
+            if (!index.equals(hit.path("_index").asString("")) || !tenant.equals(src.path("tenantId").asString(""))
+                    || !src.path("docId").isString() || !versions.containsKey(doc) || !src.path("version").isString()
+                    || !versions.get(doc).equals(src.path("version").asString(""))
+                    || !src.path("index").isString() || !src.path("text").isString()
+                    || !hit.path("_score").isNumber() || !Double.isFinite(hit.path("_score").asDouble())
+                    || hit.path("_score").asDouble()<0)
+                throw new IllegalStateException("INDEX_STRICT_SEARCH_MISMATCH");
         }
     }
 

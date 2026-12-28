@@ -44,6 +44,7 @@ CASES = {
 
 def check(marker):
     evidence = {}
+    matrix = {scenario: list(rows) for scenario, rows in CASES.items()}
     for module in ("knowledge-service", "conversation-service"):
         for path in Path(module, "target/surefire-reports").glob("TEST-*.xml"):
             if path.stat().st_mtime_ns < marker.stat().st_mtime_ns:
@@ -53,19 +54,25 @@ def check(marker):
                 evidence.setdefault(key, []).append(
                     not any(test.find(tag) is not None for tag in ("skipped", "error", "failure")))
     if os.getenv("V9_QDRANT_PORT"):
-        CASES["F03"].append("ManagedStoresV9Test.submitIndexRetrieveAndRevoke")
-    for scenario, cases in CASES.items():
+        matrix["F03"].append("ManagedStoresV9Test.submitIndexRetrieveAndRevoke")
+        for scenario in ("F05", "F06", "F07", "F08", "F09", "F11", "F14"):
+            matrix[scenario].append("PhysicalDrillV9Test.realDeltasRollbackAndRecovery")
+        matrix["F01"].append("ManagedRetirementV9Test.concurrentVersionBlocksRetirementAndDuplicateReservation")
+        matrix["F05"].append("ManagedRetirementV9Test.failedRevocationBlocksSealingAndCannotBeStolen")
+        matrix["F08"].append("ManagedRetirementV9Test.lostCatalogReplyIsRecoveredWithoutSecondEvent")
+    for scenario, cases in matrix.items():
         for case in cases:
             if evidence.get(case) != [True]:
                 raise SystemExit(f"{scenario} missing or unsuccessful {case}")
     target = Path("knowledge-service/target")
-    report = {"scope": "isolated-component-drill", "production": "HOLD", "cases": CASES}
+    report = {"scope": "isolated-component-drill", "production": "HOLD", "cases": matrix}
     if os.getenv("V9_QDRANT_PORT"):
         # 只为本次真实存储演练签出文件清单，防止上轮残留或单独重跑覆盖。
+        report["schema"] = "isolated-component-drill/2"
         exports = {}
         for name in ("synthetic-selection", "table-results", "pdf-selection", "grid-selection",
                      "spans-selection", "template-pin", "stream", "roundtrip", "inventory",
-                     "bootstrap", "rebuild", "shadow", "rollback"):
+                     "bootstrap", "rebuild", "shadow", "rollback", "physical", "hybrid"):
             path = target / f"v9-{name}.json"
             if path.is_symlink() or not path.is_file() or path.stat().st_mtime_ns < marker.stat().st_mtime_ns:
                 raise SystemExit(f"stale or missing export {path.name}")

@@ -16,6 +16,19 @@ class HybridFusionServiceTest {
 
     private final HybridFusionService fusion = new HybridFusionService();
 
+    @Test void sameVersionDifferentArtifactsNeverShareScoresOrText() {
+        var vector=new RetrievalHit("v","d#v1#0",0.1d,"d","title",null,"0","1","current","vector",false,
+                java.util.Map.of("v9_artifact","a".repeat(64)));
+        var keyword=new RetrievalHit("e","d#v1#0",1d,"d","title",null,"0","1","stale","es",false,
+                java.util.Map.of("v9_artifact","b".repeat(64)));
+        for (var strategy:FusionStrategy.values()) {
+            var hits=fusion.fuse(List.of(List.of(vector),List.of(keyword)),strategy,60);
+            assertThat(hits).hasSize(2);
+            assertThat(hits).extracting(Hit::source).containsExactlyInAnyOrder("vector","es");
+            assertThat(hits).extracting(Hit::text).containsExactlyInAnyOrder("current","stale");
+        }
+    }
+
     private static RetrievalHit hit(String source, String mergeKey, double score) {
         return hit(source, mergeKey, score, false);
     }

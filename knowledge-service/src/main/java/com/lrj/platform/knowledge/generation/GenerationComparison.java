@@ -1,6 +1,8 @@
 package com.lrj.platform.knowledge.generation;
 
+import com.lrj.platform.knowledge.PublicKb;
 import com.lrj.platform.knowledge.authz.*;
+import com.lrj.platform.knowledge.search.*;
 import com.lrj.platform.knowledge.evidence.EvidenceArchive;
 import com.lrj.platform.knowledge.lifecycle.DocumentRegistry;
 import com.lrj.platform.security.RequestDeadlineContext;
@@ -46,13 +48,23 @@ final class GenerationComparison {
         Manifest {
             scope = Collections.unmodifiableMap(new TreeMap<>(scope));
             samples = List.copyOf(samples);
-            check(!partition.isBlank() && !"public".equals(partition) && !actor.isBlank() && !source.equals(target) && !scope.isEmpty()
+            check(!partition.isBlank() && !"public".equals(partition) && !PublicKb.isPublic(partition) && !actor.isBlank() && !source.equals(target) && !scope.isEmpty()
                     && scope.size()<=64 && !samples.isEmpty() && samples.size()<=100 && new HashSet<>(samples).size()==samples.size());
             for (var entry:scope.entrySet()) check(entry.getKey().equals(entry.getValue().id()) && !entry.getValue().deleted());
             for (var sample:samples) check(scope.containsKey(sample.gold()));
         }
         String digest() { return GenerationSpec.hash(List.of("shadow/1",JSON.writeValueAsString(this))); }
     }
+    /** 混排另行批准，固定逐样本查询、两侧一致的截断深度及融合参数。回执中不包含查询。 */
+    record HybridPlan(Manifest manifest,List<String> queries,FusionStrategy strategy,int rrfK,int depth) {
+        HybridPlan {
+            queries=List.copyOf(queries);
+            check(queries.size()==manifest.samples().size() && queries.stream().allMatch(q -> !q.isBlank() && q.length()<=4096)
+                    && strategy!=null && rrfK>0 && rrfK<=1000 && depth>=3 && depth<=64);
+        }
+        String digest() { return GenerationSpec.hash(List.of("hybrid-shadow/1",JSON.writeValueAsString(this))); }
+    }
+
     record Score(int documentRank, int evidenceRank) {}
     record Summary(double documentRecall3, double evidenceRecall3, double documentMrr, double evidenceMrr) {}
     record Report(String manifest, String receipt, int cases, Summary active, Summary candidate,
@@ -101,10 +113,18 @@ final class GenerationComparison {
 
     /** 双侧使用同一向量、过滤条件和 topK。结果只用于核验，禁止流入用户回答或记忆。 */
     Report shadow(Manifest plan, Instant deadline) throws IOException {
+        return compare(plan,null,deadline);
+    }
+
+    Report shadow(HybridPlan hybrid,Instant deadline) throws IOException {
+        return compare(hybrid.manifest,hybrid,deadline);
+    }
+
+    private Report compare(Manifest plan,HybridPlan hybrid,Instant deadline) throws IOException {
         long start=System.nanoTime();
         String outcome="invalid";
         try {
-            check(approval.equals(plan.digest()));
+            check(approval.equals(hybrid==null ? plan.digest() : hybrid.digest()));
             var job=build.status();
             var active=catalog.current();
             var candidate=new GenerationRoute(plan.partition,job.target(),Math.incrementExact(active.epoch()),
@@ -117,8 +137,9 @@ final class GenerationComparison {
             var right=new ArrayList<Score>();
             int worse=0, missing=0;
             for (var sample:plan.samples) {
-                var a=score(plan,sample,active,guard,trace);
-                var b=score(plan,sample,candidate,guard,trace);
+                var query=hybrid==null ? null : hybrid.queries.get(left.size());
+                var a=score(plan,sample,active,guard,trace,hybrid,query);
+                var b=score(plan,sample,candidate,guard,trace,hybrid,query);
                 left.add(a);
                 right.add(b);
                 if (b.documentRank>a.documentRank || b.evidenceRank>a.evidenceRank) worse++;
@@ -137,7 +158,8 @@ final class GenerationComparison {
         }
     }
 
-    private Score score(Manifest plan, Sample sample, GenerationRoute route, Runnable guard, List<String> trace) throws IOException {
+    private Score score(Manifest plan, Sample sample, GenerationRoute route, Runnable guard, List<String> trace,
+                        HybridPlan hybrid,String query) throws IOException {
         guard.run();
         var vector=new float[sample.vector.size()];
         check(vector.length==route.spec().space().dimension());
@@ -145,26 +167,66 @@ final class GenerationComparison {
         var view=new GenerationRoute.ReadView(route.partition(),route.generation(),route.epoch(),route.readFence(),
                 route.spec().fingerprint(),route.spec().space().id());
         var target=stores.resolve(view,vector.length);
-        var request=EmbeddingSearchRequest.builder().queryEmbedding(Embedding.from(vector)).maxResults(3).minScore(0d)
+        int depth=hybrid==null ? 3 : hybrid.depth;
+        var versions=new TreeMap<String,String>();
+        var allowed=new TreeMap<String,ProjectionCatalog.Projection>();
+        // 两侧均在 topK 之前固定版本。旧物理片段可能尚在回滚保护期，不能挤掉已发布的片段。
+        for (var doc:plan.scope.values()) {
+            versions.put(doc.id(),Long.toString(doc.version()));
+            var item=catalog.checked(route,doc);
+            check(item.evidenceRoot()!=null);
+            allowed.put(doc.id(),item);
+        }
+        var request=EmbeddingSearchRequest.builder().queryEmbedding(Embedding.from(vector)).maxResults(depth).minScore(0d)
                 .filter(Filter.and(metadataKey("tenantId").isEqualTo(plan.partition),
-                        metadataKey("docId").isIn(List.copyOf(plan.scope.keySet())))).build();
+                        Filter.and(metadataKey("docId").isIn(List.copyOf(versions.keySet())),
+                                metadataKey("v9_artifact").isIn(allowed.values().stream()
+                                        .map(ProjectionCatalog.Projection::artifact).distinct().toList())))).build();
+        guard.run();
         var matches=target.vectors().search(request).matches();
-        check(matches.size()<=3);
+        guard.run();
+        check(matches.size()<=depth);
         trace.add(route.generation());
-        trace.add(Integer.toString(matches.size()));
-        int rank=0, document=4, evidence=4;
+        var vectors=new ArrayList<RetrievalHit>();
         for (var match:matches) {
+            var segment=match.embedded();
+            var meta=segment.metadata();
+            check(plan.partition.equals(meta.getString("tenantId")));
+            vectors.add(new RetrievalHit(match.embeddingId(),Segments.key(segment,match.embeddingId()),match.score(),
+                    meta.getString("docId"),meta.getString("displayName"),meta.getString("category"),
+                    meta.getString("index"),meta.getString("version"),segment.text(),"vector",false,
+                    com.lrj.platform.knowledge.lifecycle.SourceProvenance.retrievalMetadata(meta.toMap())));
+        }
+        var groups=new ArrayList<List<RetrievalHit>>();
+        groups.add(verified(vectors,"vector",allowed,versions,trace));
+        if (hybrid!=null) {
+            check(target.keyword() instanceof EsKeywordRetrievalSource);
+            var keyword=(EsKeywordRetrievalSource)target.keyword();
+            var es=keyword.retrieveStrict(new RetrievalRequest(query,List.of(query),plan.partition,null,depth,0d,null,
+                    versions.keySet()),versions);
+            guard.run();
+            check(es.size()<=depth);
+            groups.add(verified(es,"es",allowed,versions,trace));
+            for (int i=0;i<groups.size();i++) {
+                var group=groups.get(i);
+                String outcome=group.isEmpty() ? "empty" : group.stream().anyMatch(h->sample.gold.equals(h.docId())) ?
+                        "gold" : "other";
+                metrics.counter("rag.generation.shadow.source","side",route.generation().equals(plan.source) ?
+                        "active":"candidate","source",i==0 ? "vector":"es","outcome",outcome).increment();
+            }
+        }
+        var ranked=new HybridFusionService().fuse(groups,hybrid==null ? FusionStrategy.WEIGHTED_MAX : hybrid.strategy,
+                hybrid==null ? 60 : hybrid.rrfK);
+        int rank=0, document=4, evidence=4;
+        for (var hit:ranked.stream().limit(3).toList()) {
             guard.run();
             rank++;
-            var meta=match.embedded().metadata();
-            var doc=plan.scope.get(meta.getString("docId"));
-            check(doc!=null && plan.partition.equals(meta.getString("tenantId"))
-                    && Long.toString(doc.version()).equals(meta.getString("version")));
-            var item=catalog.checked(route,doc);
-            check(item.artifact().equals(meta.getString("v9_artifact")) && item.evidenceRoot()!=null);
-            trace.add(GenerationSpec.hash(List.of(JSON.writeValueAsString(item),meta.getString("index"))));
+            var doc=plan.scope.get(hit.docId());
+            var item=allowed.get(doc.id());
+            check(item.equals(catalog.checked(route,doc)));
+            trace.add(GenerationSpec.hash(List.of(JSON.writeValueAsString(item),hit.index(),hit.source())));
             var published=new EvidenceArchive.Published(item.identity(),item.evidenceRoot());
-            var selection=EvidenceArchive.read(published,List.of(Integer.parseInt(meta.getString("index"))),
+            var selection=EvidenceArchive.read(published,List.of(Integer.parseInt(hit.index())),
                     reader,ignored -> guard.run(),16384,128);
             check(!selection.partial() && !selection.groups().isEmpty());
             if (doc.id().equals(sample.gold)) {
@@ -175,6 +237,25 @@ final class GenerationComparison {
         }
         guard.run();
         return new Score(document,evidence);
+    }
+
+    /** 同一源若返回重复身份、越界版本或错制品，整次验收无效，不能取最高分掩盖不一致。 */
+    private static List<RetrievalHit> verified(List<RetrievalHit> hits,String source,
+            Map<String,ProjectionCatalog.Projection> allowed,Map<String,String> versions,List<String> trace) {
+        var seen=new HashSet<String>();
+        trace.add(source);
+        trace.add(Integer.toString(hits.size()));
+        for (var hit:hits) {
+            check(!hit.shared() && source.equals(hit.source()) && hit.docId()!=null && allowed.containsKey(hit.docId())
+                    && versions.get(hit.docId()).equals(hit.version()) && Double.isFinite(hit.score())
+                    && hit.index()!=null && hit.index().matches("0|[1-9][0-9]{0,8}")
+                    && (hit.docId()+"#v"+hit.version()+"#"+hit.index()).equals(hit.mergeKey())
+                    && seen.add(hit.mergeKey()));
+            var artifact=allowed.get(hit.docId()).artifact();
+            check(artifact.equals(hit.sourceMetadata().get("v9_artifact")));
+            trace.add(GenerationSpec.hash(List.of(artifact,hit.mergeKey(),Double.toHexString(hit.score()))));
+        }
+        return List.copyOf(hits);
     }
 
     private static Summary summary(List<Score> scores) {

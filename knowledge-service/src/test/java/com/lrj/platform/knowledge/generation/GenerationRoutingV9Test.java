@@ -104,6 +104,13 @@ class GenerationRoutingV9Test {
         try(var router=new GenerationStores(counted,"A",manager,props,authz,1,binding)) {
             assertEquals(hits.subList(0,65),router.published(router.capture("A"),hits));
             assertEquals(List.of(129,3),sizes);
+            sizes.clear();
+            var raw=hits.stream().map(h->new com.lrj.platform.knowledge.search.RetrievalHit(h.id(),h.id(),
+                    h.score(),h.docId(),h.displayName(),h.category(),h.index(),h.version(),h.text(),h.source(),
+                    h.shared(),h.sourceMetadata())).toList();
+            var groups=router.publishedSources(router.capture("A"),List.of(raw,List.of(raw.getLast())));
+            assertEquals(List.of(raw.subList(0,65),List.of()),groups);
+            assertEquals(List.of(129,3),sizes);
         }
     }
 

@@ -25,6 +25,12 @@ public interface EsGateway {
     /** 全文检索：text 字段 match，tenantId(+category) filter，返回带 BM25 分的命中（相关性降序）。 */
     List<EsSearchHit> search(String tenantId, String category, String queryText, int limit);
 
+    /** 隔离对照专用。只接受指定文档及版本，后端不能证明响应完整时必须报错。 */
+    default List<EsSearchHit> searchStrict(String tenantId,String query,int limit,
+                                           java.util.Map<String,String> versions) {
+        throw new UnsupportedOperationException("INDEX_STRICT_SEARCH_UNAVAILABLE");
+    }
+
     /** 老实现不能以全库结果代替集合查询。 */
     default List<EsSearchHit> search(String tenantId, String category, String queryText, int limit,
                                      java.util.Set<String> documentIds) {

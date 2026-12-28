@@ -13,6 +13,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
+import com.lrj.platform.knowledge.search.RetrievalHit;
 import java.util.*;
 
 /** 专用分区的物理索引白名单。每次请求只选一次目标，不从请求或 Redis 拼接物理名称。 */
@@ -149,6 +150,21 @@ public final class GenerationStores implements AutoCloseable {
         return resolve(view,dimension);
     }
 
+    /** 在融合计分前批量过滤历史版本和其他制品，避免残留向量占用当前结果的 RRF 名次。 */
+    public List<List<RetrievalHit>> publishedSources(GenerationRoute.ReadView view,List<List<RetrievalHit>> groups) {
+        var ids=groups.stream().flatMap(List::stream).filter(h->!h.shared() && h.docId()!=null)
+                .map(RetrievalHit::docId).distinct().toList();
+        var visible=catalog.visibleBatch(view,ids);
+        var result=groups.stream().map(group->group.stream().filter(hit->!hit.shared() && hit.docId()!=null
+                && matches(visible.get(hit.docId()),hit.version(),hit.sourceMetadata().get("v9_artifact"))).toList()).toList();
+        verify(view);
+        return result;
+    }
+
+    private boolean matches(ProjectionCatalog.Projection item,String version,String artifact) {
+        return item!=null && item.artifact().equals(artifact) && Long.toString(item.version()).equals(version);
+    }
+
     /** 查询只接纳目录中同版本同制品的私有命中。 */
     public List<Hit> published(GenerationRoute.ReadView view,List<Hit> hits) {
         var ids=hits.stream().filter(hit->!hit.shared() && hit.docId()!=null)
@@ -156,9 +172,7 @@ public final class GenerationStores implements AutoCloseable {
         var visible=catalog.visibleBatch(view,ids);
         var accepted=hits.stream().filter(hit->{
             if (hit.shared() || hit.docId()==null) return false;
-            var item=visible.get(hit.docId());
-            return item!=null && item.artifact().equals(hit.sourceMetadata().get("v9_artifact"))
-                    && Long.toString(item.version()).equals(hit.version());
+            return matches(visible.get(hit.docId()),hit.version(),hit.sourceMetadata().get("v9_artifact"));
         }).toList();
         verify(view);
         return accepted;

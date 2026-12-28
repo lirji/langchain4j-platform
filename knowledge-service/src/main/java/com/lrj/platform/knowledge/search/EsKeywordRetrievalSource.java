@@ -46,6 +46,17 @@ public class EsKeywordRetrievalSource implements RetrievalSource {
         return props.isQueryActive();
     }
 
+    /** 内部验收只查询已授权的私有版本。异常透传，禁止静默降级为单路。 */
+    public List<RetrievalHit> retrieveStrict(RetrievalRequest request,java.util.Map<String,String> versions) {
+        RequestDeadlineContext.requireActive();
+        if (!enabled() || request.publicTenantId()!=null || request.category()!=null || versions.isEmpty()
+                || !versions.keySet().equals(request.documentIds()))
+            throw new IllegalStateException("INDEX_STRICT_SOURCE_UNAVAILABLE");
+        var hits=gateway.searchStrict(request.tenantId(),request.query(),request.limit(),versions);
+        RequestDeadlineContext.requireActive();
+        return normalized(hits,List.of());
+    }
+
     @Override
     public List<RetrievalHit> retrieve(RetrievalRequest request) {
         int limit = Math.max(1, request.limit());
@@ -69,6 +80,10 @@ public class EsKeywordRetrievalSource implements RetrievalSource {
             log.warn("ES search failed, degrade to no ES hits: {}", e.toString());
             return List.of();
         }
+        return normalized(tenantHits,publicHits);
+    }
+
+    private List<RetrievalHit> normalized(List<EsSearchHit> tenantHits,List<EsSearchHit> publicHits) {
         if (tenantHits.isEmpty() && publicHits.isEmpty()) {
             return List.of();
         }

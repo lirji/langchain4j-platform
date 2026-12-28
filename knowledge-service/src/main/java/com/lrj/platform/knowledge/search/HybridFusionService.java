@@ -32,10 +32,10 @@ public class HybridFusionService {
     }
 
     /** 同一请求内公共与租户分区的正文、分数和授权标识不能相互覆盖。 */
-    private record FusionKey(boolean shared, String docId, String version, String key) {}
+    private record FusionKey(boolean shared, String docId, String version, String key, String artifact) {}
 
     private static FusionKey partitionKey(RetrievalHit hit) {
-        return new FusionKey(hit.shared(), hit.docId(), hit.version(), hit.mergeKey());
+        return new FusionKey(hit.shared(), hit.docId(), hit.version(), hit.mergeKey(),hit.sourceMetadata().get("v9_artifact"));
     }
 
     private List<Hit> fuseWeightedMax(List<List<RetrievalHit>> orderedGroups) {
