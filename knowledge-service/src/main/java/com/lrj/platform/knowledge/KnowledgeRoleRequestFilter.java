@@ -80,7 +80,9 @@ public class KnowledgeRoleRequestFilter extends OncePerRequestFilter {
         if (!"POST".equals(method)) {
             return false;
         }
-        return "/rag/query".equals(path)
+        return "/internal/knowledge/evidence/verify".equals(path)
+                || "/internal/knowledge/evidence/query".equals(path)
+                || "/rag/query".equals(path)
                 || "/knowledge/query".equals(path)
                 || "/rag/graph/query".equals(path)
                 || "/rag/image-search".equals(path);

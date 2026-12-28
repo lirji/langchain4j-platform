@@ -8,6 +8,10 @@ import com.lrj.platform.knowledge.ingest.job.IngestionResourceProperties;
 import com.lrj.platform.knowledge.lifecycle.ChunkingPreview;
 import com.lrj.platform.knowledge.lifecycle.DocumentParsingProperties;
 import org.junit.jupiter.api.Test;
+import com.lrj.platform.knowledge.KnowledgeQueryService;
+import com.lrj.platform.protocol.knowledge.KnowledgeQueryRequest;
+import com.lrj.platform.knowledge.lifecycle.InMemoryDocumentRegistry;
+import com.lrj.platform.knowledge.lifecycle.DocumentInfo;
 import com.lrj.platform.knowledge.authz.*;
 import com.lrj.platform.protocol.knowledge.SentenceEvidence;
 import com.lrj.platform.security.TenantContext;
@@ -136,7 +140,31 @@ class PublishedEvidenceV9Test {
                 remote.grantDocumentViewer("A","policy","alice");
                 var granted=managed.select(view,List.of(hit),()->{}).proof();
                 managed.verify(granted,()->{});
-                remote.revokeDocumentViewer("A","policy","alice");
+                if (redis!=null) {
+                    var search=org.mockito.Mockito.mock(KnowledgeQueryService.class);
+                    var h=new KnowledgeQueryService.Hit("k",1d,"policy","example",null,"0","1","x","vector",false,
+                            Map.of("v9_artifact",identity.artifact()));
+                    org.mockito.Mockito.when(search.query("退货",null,null,null,null))
+                            .thenReturn(new KnowledgeQueryService.QueryResult("退货","A",List.of(h)));
+                    var documents=new InMemoryDocumentRegistry();
+                    documents.put(new DocumentInfo("policy","A","test","text/plain",12,2,1,java.time.Instant.now(),null));
+                    var secret="s".repeat(40);
+                    var api=new EvidenceReadController(search,remote,documents,redis,reader,prefix,secret);
+                    var request=new KnowledgeQueryRequest("退货",null,null,null,null,null,true);
+                    assertEquals(403,api.query(secret,request).getStatusCode().value());
+                    var previous=TenantContext.current();
+                    try {
+                        TenantContext.set(new TenantContext.Tenant("A","alice",Set.of("chat")));
+                        assertEquals(403,api.query("invalid",request).getStatusCode().value());
+                        var reply=api.query(secret,request);
+                        assertEquals(200,reply.getStatusCode().value());
+                        var rpcProof=Objects.requireNonNull(reply.getBody()).proof();
+                        assertEquals(403,api.verify(null,rpcProof).getStatusCode().value());
+                        assertEquals(204,api.verify(secret,rpcProof).getStatusCode().value());
+                        remote.revokeDocumentViewer("A","policy","alice");
+                        assertEquals(409,api.verify(secret,rpcProof).getStatusCode().value());
+                    } finally { TenantContext.set(previous); }
+                } else remote.revokeDocumentViewer("A","policy","alice");
                 assertThrows(SecurityException.class,()->managed.verify(granted,()->{}));
                 assertThrows(SecurityException.class,()->managed.select(view,List.of(hit),()->{}));
             }
@@ -170,7 +198,7 @@ class PublishedEvidenceV9Test {
                             Map.of("evidence",safe,"proof",safe.proof()));
                 }
                 var saved = receipts.lookup(owner,evidence.receipt());
-                for (int i=1;i<32;i++) receipts.issue(owner,saved);
+                for (long i=redis.opsForZSet().zCard(base+"live");i<32;i++) receipts.issue(owner,saved);
                 assertThrows(IllegalStateException.class, () -> receipts.issue(owner,saved));
                 redis.expire(key,java.time.Duration.ZERO);
                 assertThrows(SecurityException.class, () -> query.verify(proof,()->{}));

@@ -14,12 +14,19 @@ final class VerifiedEvidenceQuery {
     private final KnowledgeAuthz authz;
     private final EvidenceArchive.Reader reader;
     private final EvidenceReceipts receipts;
+    private final java.util.function.Predicate<EvidenceArchive.Identity> committed;
 
     record Hit(EvidenceArchive.Identity identity, int chunk) {}
     private record Caller(String tenant, String user, String owner, String subject) {}
 
     VerifiedEvidenceQuery(ProjectionCatalog catalog, KnowledgeAuthz authz, EvidenceArchive.Reader reader,
                           EvidenceReceipts receipts) {
+        this(catalog,authz,reader,receipts,ignored -> true);
+    }
+
+    VerifiedEvidenceQuery(ProjectionCatalog catalog, KnowledgeAuthz authz, EvidenceArchive.Reader reader,
+                          EvidenceReceipts receipts, java.util.function.Predicate<EvidenceArchive.Identity> committed) {
+        this.committed = committed;
         this.catalog = catalog;
         this.authz = authz;
         this.reader = reader;
@@ -97,7 +104,7 @@ final class VerifiedEvidenceQuery {
 
     private boolean allowed(Caller caller, EvidenceArchive.Identity identity) {
         return caller.equals(caller()) && identity.partition().equals(caller.tenant)
-                && authz.checkDocument(caller.tenant, caller.user, identity.document(), "view");
+                && committed.test(identity) && authz.checkDocument(caller.tenant, caller.user, identity.document(), "view");
     }
 
     private Caller caller() {

@@ -25,6 +25,9 @@ public final class SourceProvenance {
     /** 父块随同一文档版本的子块保存，只在授权后按请求选择，绝不放行任意扩展字段。 */
     public static Map<String,String> retrievalMetadata(Map<String,?> values) {
         var result = new LinkedHashMap<>(publicMetadata(values));
+        // 仅在内部检索和已发布投影之间比较，公开响应仍由 publicMetadata 过滤。
+        if (values != null && values.get("v9_artifact") instanceof String artifact && artifact.matches("[a-f0-9]{64}"))
+            result.put("v9_artifact",artifact);
         if (values != null && values.get("parent_id") instanceof String id
                 && values.get("parent_text") instanceof String body && !body.isBlank() && body.length() <= 8192) {
             result.put("parent_id",id);
