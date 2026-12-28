@@ -1,0 +1,94 @@
+package com.lrj.platform.knowledge.generation;
+
+import com.lrj.platform.knowledge.ingest.job.*;
+import com.lrj.platform.knowledge.lifecycle.*;
+import java.io.ByteArrayInputStream;
+import java.time.Instant;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class LegacyBootstrapV9Test {
+    private final String hash = "1".repeat(64);
+    private final GenerationSpec spec = new GenerationSpec(Map.of("policy","test"),hash,hash,hash,
+            new GenerationSpec.Space("local",hash,hash,hash,"q","d",16,true,"cosine"));
+    private final CatalogStore store = spy(new CatalogStore.Memory());
+    private final InMemoryDocumentRegistry docs = new InMemoryDocumentRegistry();
+    private final IngestionJobStore jobs = mock(IngestionJobStore.class);
+    private final DocumentSourceStore sources = mock(DocumentSourceStore.class);
+    private final LegacyInventory inventory = new LegacyInventory("A",store,docs,jobs,sources);
+    private final List<IngestionJob> tasks = new ArrayList<>();
+
+    LegacyBootstrap service() { return new LegacyBootstrap(store,inventory,"A",spec,Map.of()); }
+
+    IngestionJob add(String id) throws Exception {
+        docs.put(new DocumentInfo(id,"A","a","text/plain",1,1,3,Instant.now(),null));
+        var job = mock(IngestionJob.class);
+        var ref = new DocumentSourceRef("s","A/"+id,
+                "sha256:4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a","text/plain",1);
+        when(job.tenantId()).thenReturn("A");
+        when(job.jobId()).thenReturn(id);
+        when(job.idempotencyKey()).thenReturn(id);
+        when(job.userId()).thenReturn("owner");
+        when(job.documentId()).thenReturn(id);
+        when(job.documentVersion()).thenReturn(3L);
+        when(job.displayName()).thenReturn("a");
+        when(job.source()).thenReturn(ref);
+        when(job.status()).thenReturn(IngestionStatus.READY);
+        when(job.requiredSinks()).thenReturn(Set.of(IngestionSink.REGISTRY,IngestionSink.AUTHORIZATION));
+        when(job.sinks()).thenReturn(Map.of(IngestionSink.REGISTRY,IngestionSinkState.SUCCEEDED,
+                IngestionSink.AUTHORIZATION,IngestionSinkState.SUCCEEDED));
+        when(sources.open("A",ref)).thenAnswer(call -> new ByteArrayInputStream(new byte[]{1}));
+        tasks.add(job);
+        when(jobs.inventory(eq("A"),anyInt())).thenReturn(tasks);
+        return job;
+    }
+
+    @Test void resumeAfterLostReplyAndProtectEmptyInitialization() throws Exception {
+        for (int i=0; i<21; i++) add("doc"+i);
+        var plan = service().preview();
+        assertNull(store.read(LegacyBootstrap.MARKER));
+        doAnswer(call -> {
+            call.callRealMethod();
+            throw new IllegalStateException("lost reply");
+        }).doCallRealMethod().when(store).commit(any());
+        assertThrows(IllegalStateException.class, () -> service().stage(plan.digest(),"op","owner"));
+        assertNotNull(store.read(LegacyBootstrap.MARKER));
+        assertThrows(IllegalStateException.class, () -> service().stage(plan.digest(),"op","another"));
+        var result = service().stage(plan.digest(),"op","owner");
+        assertEquals("STAGED",result.state());
+        assertEquals(result, service().stage(plan.digest(),"op","owner"));
+        assertEquals(21,result.live());
+        var route = new GenerationRoute("A","G1",1,0,0,GenerationRoute.Gate.OPEN,false,spec);
+        assertThrows(IllegalStateException.class, () -> new ProjectionCatalog(store,"A").initialize(route,"init",hash));
+        assertNull(store.read("route"));
+        assertTrue(store.documents().isEmpty());
+    }
+
+    @Test void deletionDuringStageBlocksRegistrationAndApprovalReplay() throws Exception {
+        var job = add("doc");
+        var plan = service().preview();
+        doAnswer(call -> {
+            var result = call.callRealMethod();
+            assertTrue(docs.retireVersion("A","doc",3));
+            when(job.status()).thenReturn(IngestionStatus.DELETED);
+            return result;
+        }).when(store).commit(any());
+        assertThrows(IllegalStateException.class, () -> service().stage(plan.digest(),"op","owner"));
+        assertThrows(IllegalStateException.class, () -> service().stage(plan.digest(),"op","owner"));
+        assertEquals(1,service().preview().tombstones());
+        assertNull(store.read("route"));
+    }
+
+    @Test void rejectMissingAuthorizationPendingWorkOrUnconfirmedDeletion() throws Exception {
+        var job = add("doc");
+        when(job.sinks()).thenReturn(Map.of());
+        assertThrows(IllegalStateException.class, service()::preview);
+        when(job.status()).thenReturn(IngestionStatus.PROCESSING);
+        assertThrows(IllegalStateException.class, service()::preview);
+        docs.retireVersion("A","doc",3);
+        tasks.clear();
+        assertThrows(IllegalStateException.class, service()::preview);
+    }
+}

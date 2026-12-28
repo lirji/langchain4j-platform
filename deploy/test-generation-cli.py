@@ -7,15 +7,26 @@ import subprocess
 import threading
 
 report = json.loads(Path("knowledge-service/target/v9-inventory.json").read_text())
+preview, staged = json.loads(Path("knowledge-service/target/v9-bootstrap.json").read_text())
 calls = []
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
-        assert self.path == "/internal/knowledge/generation/inspect"
+
         assert self.headers["X-Internal-Token"] == "test-auth-token"
         assert self.headers["X-Evidence-Admin"] == "test-admin-token"
         action = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if isinstance(action, dict):
+            assert self.path == "/internal/knowledge/generation/bootstrap"
+            assert set(action) == {"apply", "digest"}
+            assert action["apply"] is (action["digest"] is not None)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(staged if action["apply"] else preview).encode())
+            calls.append(action)
+            return
+        assert self.path == "/internal/knowledge/generation/inspect"
         calls.append(action)
         code = 403 if len(calls) == 4 else 200
         self.send_response(code)
@@ -48,7 +59,18 @@ with HTTPServer(("127.0.0.1", 0), Handler) as server:
         run("inventory", 3)
         run("activate", 2)
         assert calls == ["STATUS", "INVENTORY", "INVENTORY", "INVENTORY"]
+        for args, code in [
+            ([], 0), (["--dry-run"], 0), (["--apply", staged["digest"]], 0),
+            (["--apply", "0"*64], 1), (["--apply", "bad"], 2),
+            (["--apply", staged["digest"], "--dry-run"], 2)
+        ]:
+            result = subprocess.run(["deploy/knowledge-generation", "bootstrap", *args],
+                                    env=env, capture_output=True, timeout=10, text=True)
+            assert result.returncode == code, result.stderr
+            if code == 0:
+                assert json.loads(result.stdout) == (staged if "--apply" in args else preview)
+        assert len(calls) == 8
     finally:
         server.shutdown()
         thread.join()
-print("PASS 管理端只读协议、原件缺口、拒绝访问与禁用写入")
+print("PASS 管理端只读协议、原件缺口、拒绝访问、候选登记与禁用切换")

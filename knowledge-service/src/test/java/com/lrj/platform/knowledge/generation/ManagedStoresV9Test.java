@@ -156,6 +156,51 @@ class ManagedStoresV9Test {
             }
             assertEquals(frozenCopy.segments().stream().map(segment->segment.text()).toList(),
                     plan.chunks().stream().map(chunk->chunk.text()).toList());
+            // 复用真实 MySQL、登记和 S3 原件，在独立的无路由目录模拟待接管分区。
+            String legacyPrefix = prefix + "legacy:";
+            var legacy = new CatalogStore.Redis(redis, legacyPrefix, "A");
+            var templates = new TableTemplateRegistry(legacy, "A", (p,t,a) ->
+                    a == TableTemplateRegistry.Action.SUBMIT ? "writer" : "reviewer", clock);
+            templates.submit("policy", 1, new TableTemplateRegistry.Definition(List.of(), List.of()));
+            templates.review("policy", 1, digest, TableTemplateRegistry.Decision.APPROVE);
+            var env = new org.springframework.mock.env.MockEnvironment()
+                    .withProperty("app.rag.v9.partition", "A").withProperty("app.rag.v9.source-type", "policy")
+                    .withProperty("app.rag.v9.admin-token", h).withProperty("app.rag.v9.prefix", legacyPrefix)
+                    .withProperty("app.rag.v9.artifacts", new ObjectMapper().writeValueAsString(artifacts))
+                    .withProperty("app.rag.registry.store", "redis")
+                    .withProperty("app.rag.runtime.legacy-write-enabled", "false");
+            var admin = new EvidenceAdminController(redis, env, docs, splitter, limits, jobs, objects);
+            var preview = new EvidenceAdminController.StageRequest(false, null);
+            var prior = TenantContext.captureRaw();
+            assertEquals(403, admin.stage(h, preview).getStatusCode().value());
+            TenantContext.set(new TenantContext.Tenant("A", "maintainer",
+                    Set.of("ingest", "v9.generation.inventory", "v9.generation.bootstrap")));
+            try {
+                var dry = (LegacyBootstrap.Plan) admin.stage(h, preview).getBody();
+                assertNotNull(dry);
+                assertNull(legacy.read(LegacyBootstrap.MARKER));
+                var apply = new EvidenceAdminController.StageRequest(true, dry.digest());
+                assertEquals(403, admin.stage(h, apply).getStatusCode().value());
+                env.setProperty("app.rag.v9.bootstrap-ticket", "integration");
+                env.setProperty("app.rag.v9.bootstrap-approved-digest", dry.digest());
+                var staged = (LegacyBootstrap.Plan) admin.stage(h, apply).getBody();
+                assertNotNull(staged);
+                assertEquals("STAGED", staged.state());
+                assertEquals(staged, admin.stage(h, apply).getBody());
+                var builder = new LegacyBootstrap(legacy, new LegacyInventory("A",legacy,docs,jobs,objects),
+                        "A", route.spec(), templates.resolve("policy", digest).conditions());
+                var initial = new ProjectionCatalog.Projection("A","G0",route.spec().fingerprint(),"managed",1,
+                        projection.revision(),GenerationSpec.hash(List.of("G0",dry.digest())),3,3);
+                var proof = EvidenceArchive.write(initial.identity(), plan, S3EvidenceObjects.writer(s3,bucket), ()->{});
+                builder.register(staged.digest(), initial.bind(proof));
+                assertNull(legacy.read("route"));
+                assertTrue(legacy.documents().isEmpty());
+                if (Boolean.getBoolean("v9.export.synthetic"))
+                    new ObjectMapper().writeValue(java.nio.file.Path.of("target","v9-bootstrap.json").toFile(),
+                            List.of(dry, staged));
+            } finally {
+                TenantContext.set(prior);
+            }
             var active=catalog.current();
             var doc=new ProjectionCatalog.Document("managed",1,projection.revision(),active.sequence(),false);
             var candidate=new GenerationRoute("A","G2",2,0,active.sequence(),GenerationRoute.Gate.OPEN,false,route.spec());

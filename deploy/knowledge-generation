@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""专用管理实例只读检查。连接与身份来自本机受控环境，不接受调用方提供分区和物理目标。"""
+"""专用管理实例盘点与候选登记。连接与身份来自本机受控环境，不接受调用方提供分区和物理目标。"""
 import argparse
 import http.client
 import json
 import os
+import re
 import sys
 from urllib.parse import urlsplit
 
 
-def inspect(action):
+def inspect(action, digest=None):
     origin = urlsplit(os.environ["V9_ADMIN_ORIGIN"])
     if (origin.scheme not in ("https", "http") or not origin.hostname or origin.username is not None
             or origin.query or origin.fragment or origin.path not in ("", "/")
@@ -17,7 +18,10 @@ def inspect(action):
     connection = http.client.HTTPSConnection if origin.scheme == "https" else http.client.HTTPConnection
     client = connection(origin.hostname, origin.port, timeout=60)
     try:
-        client.request("POST", "/internal/knowledge/generation/inspect", json.dumps(action.upper()), {
+        stage = action == "bootstrap"
+        path = "bootstrap" if stage else "inspect"
+        body = {"apply": digest is not None, "digest": digest} if stage else action.upper()
+        client.request("POST", "/internal/knowledge/generation/" + path, json.dumps(body), {
             "Content-Type": "application/json",
             "X-Internal-Token": os.environ["V9_INTERNAL_TOKEN"],
             "X-Evidence-Admin": os.environ["V9_ADMIN_TOKEN"],
@@ -30,6 +34,16 @@ def inspect(action):
         if len(payload) > 65536:
             raise ValueError()
         data = json.loads(payload)
+        if stage:
+            if (set(data) != {"digest", "manifest", "profile", "live", "tombstones", "state"}
+                    or any(not re.fullmatch("[0-9a-f]{64}", data[k]) for k in ("digest", "manifest", "profile"))
+                    or any(type(data[k]) is not int or data[k] < 0 for k in ("live", "tombstones"))
+                    or not 1 <= data["live"] + data["tombstones"] <= 1000
+                    or data["state"] != ("STAGED" if digest else "PREVIEW")
+                    or digest and data["digest"] != digest):
+                raise ValueError()
+            print(json.dumps(data, sort_keys=True))
+            return 0
         status = data if action == "status" else data["status"]
         if set(status) != {"generation", "epoch", "sequence", "readFence", "profile", "gate", "pending"}:
             raise ValueError()
@@ -48,11 +62,16 @@ def inspect(action):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="只读代次状态与存量接管预检，永不执行切换或删除")
-    parser.add_argument("action", choices=["status", "inventory"])
-    parser.add_argument("--dry-run", action="store_true", help="兼容显式只读标志，默认即只读")
+    parser = argparse.ArgumentParser(description="代次状态与存量接管，默认只读，永不执行切换或删除")
+    parser.add_argument("action", choices=["status", "inventory", "bootstrap"])
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", metavar="DIGEST", help="仅登记已批准的 G0 候选清单")
+    mode.add_argument("--dry-run", action="store_true", help="兼容显式只读标志，默认即只读")
     arguments = parser.parse_args()
+    if arguments.apply is not None and (arguments.action != "bootstrap"
+                                        or not re.fullmatch("[0-9a-f]{64}", arguments.apply)):
+        parser.error("仅 bootstrap 接受 --apply 和已批准的清单摘要")
     try:
-        sys.exit(inspect(arguments.action))
+        sys.exit(inspect(arguments.action, arguments.apply))
     except (KeyError, TypeError, ValueError, OSError, http.client.HTTPException):
-        sys.exit("预检失败，请检查管理实例、身份与响应格式")
+        sys.exit("请求未确认，请核对管理实例和身份，写入结果未知时仅按原摘要重试")

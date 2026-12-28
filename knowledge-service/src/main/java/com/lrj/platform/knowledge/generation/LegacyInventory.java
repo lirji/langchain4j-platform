@@ -36,6 +36,14 @@ final class LegacyInventory {
     private record Snapshot(Status status,Map<String,DocumentInfo> docs,Map<String,IngestionJob> tasks,Map<String,String> reservations) {}
 
     Status status() {
+        var status = routingStatus();
+        if (status.generation().isEmpty() && store.read(LegacyBootstrap.MARKER) != null)
+            return new Status("",0,0,0,"","BOOTSTRAP",status.pending());
+        return status;
+    }
+
+    // 候选进度不属于原始存量输入，不能因自身写入导致批准摘要漂移。
+    private Status routingStatus() {
         var raw=store.read("route");
         long pending=Long.parseLong(Objects.toString(store.read(ManagedAdmission.PENDING),"0"));
         if (pending<0) throw invalid();
@@ -54,11 +62,17 @@ final class LegacyInventory {
         for (var job:jobs.inventory(tenant,LIMIT)) {
             if (!tenant.equals(job.tenantId()) || tasks.put(job.jobId(),job)!=null) throw invalid();
         }
-        return new Snapshot(status(),docs,tasks,new TreeMap<>(store.reservations()));
+        return new Snapshot(routingStatus(),docs,tasks,new TreeMap<>(store.reservations()));
     }
 
     /** 旧任务没有可信原件时记录缺口，绝不拿搜索片段代替原件。 */
-    Report inspect() {
+    Report inspect() { return verified().report(); }
+
+    record Verified(Report report,Map<String,DocumentInfo> documents,Map<String,IngestionJob> jobs,
+                    boolean reserved) {}
+
+    /** 直接交付本次核验过的清单，避免盘点后再查一次取到不同版本。 */
+    Verified verified() {
         RequestDeadlineContext.requireActive();
         var frozen=snapshot();
         var fields=new ArrayList<>(List.of("inventory/1",tenant,JSON.writeValueAsString(frozen.status)));
@@ -112,10 +126,11 @@ final class LegacyInventory {
         }
         if (status.pending()!=pending) inconsistent++;
         boolean empty=frozen.reservations.isEmpty() && frozen.docs.isEmpty() && frozen.tasks.isEmpty() && status.pending()==0
-                && status.generation().isEmpty() && store.documents().isEmpty();
+                && status.generation().isEmpty() && store.read(LegacyBootstrap.MARKER)==null && store.documents().isEmpty();
         if (!frozen.equals(snapshot())) throw invalid();
-        return new Report(status,frozen.docs.size()-tombstones,tombstones,frozen.tasks.size(),unsettled,inconsistent,
+        var report=new Report(status,frozen.docs.size()-tombstones,tombstones,frozen.tasks.size(),unsettled,inconsistent,
                 verified,broken,unmatched,GenerationSpec.hash(fields),empty);
+        return new Verified(report,Map.copyOf(frozen.docs),Map.copyOf(current),!frozen.reservations.isEmpty());
     }
 
     private boolean verifySource(DocumentSourceRef source) {

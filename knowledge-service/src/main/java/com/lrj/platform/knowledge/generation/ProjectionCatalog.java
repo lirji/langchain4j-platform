@@ -57,7 +57,7 @@ final class ProjectionCatalog {
     String initialize(GenerationRoute initial,String op,String fingerprint) {
         check(initial);
         if (initial.gate() != Gate.OPEN) throw new IllegalStateException("INDEX_STATE_CONFLICT");
-        return store.commit(new CatalogStore.Change(op,fingerprint,Map.of("route",""),
+        return store.commit(new CatalogStore.Change(op,fingerprint,Map.of("route","",LegacyBootstrap.MARKER,""),
                 Map.of("route",json(initial)),json(initial)));
     }
 

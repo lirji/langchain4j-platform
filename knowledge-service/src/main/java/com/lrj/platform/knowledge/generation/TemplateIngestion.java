@@ -130,10 +130,13 @@ final class TemplateIngestion implements AutoCloseable {
         var spec = GenerationSpec.from(splitter, limits, artifacts);
         check(spec.equals(route.spec()));
         // 重试时允许租约及任务修订变化，但不允许替换文档、原件、解析文件名或提交者。
-        String input = GenerationSpec.hash(List.of(job.documentId(), Long.toString(job.documentVersion()),
-                job.userId(), job.idempotencyKey(), job.displayName(), JSON.writeValueAsString(job.source())));
-        return new Pin(partition, job.jobId(), input, source, revision, artifacts.templates(),
+        return new Pin(partition, job.jobId(), revisionOf(job), source, revision, artifacts.templates(),
                 route.generation(), route.epoch(), route.readFence(), spec.fingerprint());
+    }
+
+    static String revisionOf(IngestionJob job) {
+        return GenerationSpec.hash(List.of(job.documentId(), Long.toString(job.documentVersion()),
+                job.userId(), job.idempotencyKey(), job.displayName(), JSON.writeValueAsString(job.source())));
     }
 
     private static String field(String id) { return "templates:job:" + GenerationSpec.hash(List.of(id)); }

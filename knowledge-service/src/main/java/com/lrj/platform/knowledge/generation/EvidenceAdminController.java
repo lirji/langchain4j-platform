@@ -71,6 +71,43 @@ final class EvidenceAdminController {
         } finally { inspection.release(); }
     }
 
+    record StageRequest(boolean apply, String digest) {}
+
+    /** 停写和历史授权核对由维护窗口负责，服务端批准号与清单必须成对配置。 */
+    @PostMapping("/internal/knowledge/generation/bootstrap")
+    ResponseEntity<?> stage(@RequestHeader(value="X-Evidence-Admin",required=false) String supplied,
+                            @RequestBody StageRequest request) {
+        var actor = TenantContext.captureRaw();
+        if (!trusted(supplied) || !actor.hasScope("v9.generation.inventory")
+                || !actor.hasScope("v9.generation.bootstrap")) return ResponseEntity.status(403).build();
+        String subject = GenerationSpec.hash(List.of(partition, actor.userId()));
+        if (!inspection.tryAcquire()) return ResponseEntity.status(429).build();
+        try {
+            String ticket = env.getProperty("app.rag.v9.bootstrap-ticket", "");
+            if (request.apply() && (ticket.isBlank() || request.digest() == null
+                    || !request.digest().matches("[a-f0-9]{64}")
+                    || !request.digest().equals(env.getProperty("app.rag.v9.bootstrap-approved-digest")))) {
+                LOG.warn("generation bootstrap actor={} result=unapproved", subject);
+                return ResponseEntity.status(403).build();
+            }
+            var artifacts = new ObjectMapper().readValue(env.getRequiredProperty("app.rag.v9.artifacts"),
+                    GenerationSpec.Artifacts.class);
+            var registry = new TableTemplateRegistry(store, partition, (p,s,a) -> actor.userId(), Clock.systemUTC());
+            var approved = registry.resolve(source, artifacts.templates());
+            var service = new LegacyBootstrap(store, inventory, partition,
+                    GenerationSpec.from(splitter, limits, artifacts), approved.conditions());
+            var plan = request.apply() ? service.stage(request.digest(), ticket, actor.userId()) : service.preview();
+            LOG.info("generation bootstrap actor={} digest={} result={}", subject, plan.digest(), plan.state());
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(plan);
+        } catch (IllegalStateException conflict) {
+            LOG.warn("generation bootstrap actor={} result=conflict", subject);
+            return ResponseEntity.status(409).build();
+        } catch (RuntimeException unavailable) {
+            LOG.warn("generation bootstrap actor={} result=unavailable", subject);
+            return ResponseEntity.status(503).build();
+        } finally { inspection.release(); }
+    }
+
     private boolean trusted(String supplied) {
         var actor=TenantContext.captureRaw();
         return supplied!=null && MessageDigest.isEqual(token,supplied.getBytes(StandardCharsets.UTF_8))
@@ -117,6 +154,7 @@ final class EvidenceAdminController {
         else check(existing.equals(json.writeValueAsString(route)) && store.read("result:bootstrap")!=null);
         var expected=new HashMap<>(approved.conditions());
         expected.put(ManagedAdmission.PENDING,"");
+        expected.put(LegacyBootstrap.MARKER,"");
         expected.put("route","");
         return store.commit(new CatalogStore.Change("bootstrap",spec.fingerprint(),expected,
                 Map.of("route",json.writeValueAsString(route)),spec.fingerprint()));
