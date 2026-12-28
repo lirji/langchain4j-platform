@@ -68,9 +68,16 @@ class KnowledgeAuthzIntegrationTest {
     }
 
     @Test
-    void perUserVisibility_ownerSees_othersDont_untilGranted() {
-        // 1) alice 上传私有文档（触发双写 owner + parent_space）
+    void uploadWithoutHomeDepartmentIsDenied() {
         TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest")));
+        assertThatThrownBy(() -> documents.upload("unassigned.md", "text/markdown", "no department", "manual"))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
+    }
+
+    @Test
+    void perUserVisibility_ownerSees_othersDont_untilGranted() {
+        // 1) alice 上传私有文档（触发双写 owner + home_dept + parent_space）
+        TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest"), "sales"));
         DocumentInfo info = documents.upload("secret.md", "text/markdown", "top secret zulu marker", "manual");
         String docId = info.docId();
 
@@ -99,14 +106,14 @@ class KnowledgeAuthzIntegrationTest {
                 .noneSatisfy(h -> assertThat(h.docId()).isEqualTo(docId));
 
         // 清理关系元组
-        TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest")));
+        TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest"), "sales"));
         documents.delete(docId);
     }
 
     @Test
     void documentApiAuthz_getAndDelete_enforced() {
-        // alice 上传（写 owner + parent_space）
-        TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest")));
+        // alice 上传（写 owner + home_dept + parent_space）
+        TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest"), "sales"));
         DocumentInfo info = documents.upload("gamma.md", "text/markdown", "gamma delta echo", "manual");
         String docId = info.docId();
 
@@ -120,13 +127,13 @@ class KnowledgeAuthzIntegrationTest {
         assertThat(documents.delete(docId)).as("未授权 bob 不应能删").isFalse();
 
         // owner alice 能删自己的
-        TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest")));
+        TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest"), "sales"));
         assertThat(documents.delete(docId)).as("owner alice 应能删").isTrue();
     }
 
     @Test
     void listAndOverwrite_enforced() {
-        TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest")));
+        TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest"), "sales"));
         String d1 = documents.upload("li1.md", "text/markdown", "list one alpha", "manual").docId();
         String d2 = documents.upload("li2.md", "text/markdown", "list two beta", "manual").docId();
 
@@ -139,12 +146,13 @@ class KnowledgeAuthzIntegrationTest {
         assertThat(documents.list()).as("未授权 bob list 不到 alice 的文档").isEmpty();
 
         // bob 有 ingest 但无 edit：覆盖 alice 同名文档被拒（403），防夺权
-        TenantContext.set(new TenantContext.Tenant(TENANT, "bob", Set.of("ingest")));
+        TenantContext.set(new TenantContext.Tenant(TENANT, "bob", Set.of("ingest"), "support"));
         assertThatThrownBy(() -> documents.upload("li1.md", "text/markdown", "bob overwrite", "manual"))
-                .as("bob 无 edit 不能覆盖 alice 同名文档").isInstanceOf(ResponseStatusException.class);
+                .as("bob 无 edit 不能覆盖 alice 同名文档")
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
 
         // 清理
-        TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest")));
+        TenantContext.set(new TenantContext.Tenant(TENANT, "alice", Set.of("ingest"), "sales"));
         documents.delete(d1);
         documents.delete(d2);
     }
