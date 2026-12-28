@@ -58,11 +58,28 @@ class GenerationRoutingV9Test {
         }
     }
 
+    @Test void stoppedRouteCannotReopenWithOldApproval() {
+        var active=catalog.current();
+        var stopped=active.transition(GenerationRoute.Gate.SUSPENDED);
+        catalog.move(active,stopped,"stop",H);
+        var proof=new ProjectionCatalog.ReadApproval(stopped,"reviewer",H,store.nowMillis()+60000);
+        assertThrows(IllegalStateException.class,()->catalog.move(stopped,stopped.resumeRead(),"open",H));
+        assertThrows(IllegalStateException.class,()->catalog.resume(proof,"reviewer","self",p->true));
+        assertThrows(IllegalStateException.class,()->catalog.resume(proof,"operator","denied",p->false));
+        String result=catalog.resume(proof,"operator","approved",p->true);
+        var again=catalog.current().transition(GenerationRoute.Gate.SUSPENDED);
+        catalog.move(catalog.current(),again,"stop2",H);
+        assertThrows(IllegalStateException.class,()->catalog.resume(proof,"operator","stale",p->true));
+        assertEquals(result,catalog.resume(proof,"operator","approved",p->false));
+        assertEquals(again,catalog.current());
+    }
+
     private void suspendAndResume() {
         var route=catalog.current();
         var paused=route.transition(GenerationRoute.Gate.SUSPENDED);
         catalog.move(route,paused,"pause",H);
-        catalog.move(paused,paused.resumeRead(),"resume",H);
+        catalog.resume(new ProjectionCatalog.ReadApproval(paused,"reviewer",H,System.currentTimeMillis()+60000),
+                "operator","resume",approval->true);
     }
 
     @Test void batchIsBoundedDeduplicatedAndRejectsWrongArtifact() {

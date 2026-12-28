@@ -19,6 +19,8 @@ class GenerationRollbackV9Test {
     private ProjectionCatalog catalog;
     private CatalogStore store;
     private boolean missing=true;
+    private final List<Long> epochs=new ArrayList<>();
+    private final List<Long> water=new ArrayList<>();
 
     @Test void expiredProofCannotActivateOrBlockExplicitUnseal() {
         var memory=new CatalogStore.Memory();
@@ -99,12 +101,14 @@ class GenerationRollbackV9Test {
         catalog=new ProjectionCatalog(store,"A");
         assertEquals(result,catalog.activate(proof,op,proof.manifest()));
         assertEquals(proof.next(),catalog.current());
+        epochs.add(catalog.current().epoch());
     }
 
     private void exercise(CatalogStore storage) {
         store=storage;
         catalog=new ProjectionCatalog(store,"A");
         catalog.initialize(new GenerationRoute("A","G0",7,0,98,OPEN,false,SPEC),"init",H);
+        epochs.add(catalog.current().epoch());
         var first=catalog.current().admit("old",1);
         var d1=publish("d1",null,false);
         var d2=publish("d2",null,false);
@@ -123,7 +127,8 @@ class GenerationRollbackV9Test {
         var d4=publish("d4",null,false);
         var reverse=new GenerationBuildService(store,"A","G0",SPEC);
         assertThrows(IllegalStateException.class,()->reverse.reverse("wrong","G1",7));
-        assertEquals(103,reverse.reverse("reverse","G1",8).base());
+        water.add(reverse.reverse("reverse","G1",8).base());
+        assertEquals(103,reverse.status().base());
         assertThrows(IllegalStateException.class,()->reverse.reverse("competing","G1",8));
         assertEquals(105,worker(reverse).page("replay",10000,2).applied());
         // 缺失原件时保留旧水位，模拟外部调用异常后由新进程接管。
@@ -133,6 +138,7 @@ class GenerationRollbackV9Test {
         assertEquals("SOURCE_MISSING",assertThrows(IllegalStateException.class,
                 ()->worker(reverse).page("broken",300,1)).getMessage());
         assertEquals(105,reverse.status().applied());
+        water.add(reverse.status().applied());
         freeze();
         assertThrows(IllegalStateException.class,()->seal("G0",v3,d4));
         missing=false;
@@ -140,12 +146,14 @@ class GenerationRollbackV9Test {
         assertEquals(105,resumed.reverse("reverse","G1",8).applied());
         try { Thread.sleep(350); } catch (InterruptedException ex) { throw new AssertionError(ex); }
         assertEquals(106,worker(resumed).page("recover",10000,1).applied());
+        water.add(resumed.status().applied());
         var obsolete=seal("G0",v3,d4);
         publish("d4",d4,true);
         assertThrows(IllegalStateException.class,()->catalog.activate(obsolete,"stale",H));
         assertThrows(IllegalStateException.class,()->resumed.claim("sealed",10000));
         catalog.unseal(catalog.current(),obsolete,"unseal",H);
         assertEquals(107,worker(resumed).page("last",10000,1).applied());
+        water.add(resumed.status().applied());
         switchOnce(seal("G0",v3));
         var back=catalog.current();
         assertEquals(9,back.epoch());
@@ -154,6 +162,12 @@ class GenerationRollbackV9Test {
         assertThrows(IllegalStateException.class,()->back.verifyLive(second,2));
         assertEquals(Map.of("d1",project(v3,"G0")),catalog.visibleBatch(back.view(),List.of("d1","d2","d3","d4")));
         assertThrows(IllegalStateException.class,()->resumed.reverse("reverse","G1",8));
+        if (store instanceof CatalogStore.Redis && Boolean.getBoolean("v9.export.synthetic")) {
+            var visible=new TreeMap<String,Long>();
+            catalog.visibleBatch(back.view(),List.of("d1","d2","d3","d4")).forEach((id,p)->visible.put(id,p.version()));
+            new tools.jackson.databind.ObjectMapper().writeValue(java.nio.file.Path.of("target","v9-rollback.json").toFile(),
+                    Map.of("epochs",epochs,"water",water,"visible",visible,"target",back.generation(),"sequence",back.sequence()));
+        }
         assertEquals(107,forward.reverse("again","G0",9).base());
         assertEquals(107,worker(forward).page("reclaim",10000,1).applied());
     }

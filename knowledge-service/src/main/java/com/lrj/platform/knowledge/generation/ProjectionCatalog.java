@@ -90,6 +90,7 @@ final class ProjectionCatalog {
         String prior = store.read(key);
         var guards = new HashMap<>(Map.of("route",json(proof.frozen),count,
                 proof.builds == 0 ? "" : Long.toString(proof.builds),key,prior == null ? "" : "consumed"));
+        guards.put(GenerationCleanup.field(proof.next.generation()),"");
         GenerationBuildService.guardSeal(store, proof, guards);
         return store.commit(new CatalogStore.Change(op,fingerprint,guards,Map.of(key,json(proof)),json(proof.next),proof.expiresAt));
     }
@@ -113,7 +114,7 @@ final class ProjectionCatalog {
         GenerationSpec.checkDigest(fingerprint);
         String decision=GenerationSpec.hash(List.of("activate/2",fingerprint,json(proof)));
         return store.commit(new CatalogStore.Change(op,decision,
-                Map.of("route",json(proof.frozen),key,json(proof),retired,
+                Map.of("route",json(proof.frozen),key,json(proof),GenerationCleanup.field(proof.next.generation()),"",retired,
                         java.util.Objects.toString(store.read(retired),"")),
                 Map.of("route",json(proof.next),key,"consumed",retired,json(proof.frozen)),
                 json(proof.next),proof.expiresAt));
@@ -126,8 +127,6 @@ final class ProjectionCatalog {
         GenerationRoute allowed;
         if (!expected.generation().equals(next.generation()))
             throw new IllegalStateException("INDEX_SEAL_REQUIRED");
-        else if (expected.gate() == Gate.SUSPENDED && next.gate() == Gate.OPEN)
-            allowed = expected.resumeRead();
         else allowed = expected.transition(next.gate());
         if (!allowed.equals(next)) throw new IllegalStateException("INDEX_STATE_CONFLICT");
         var guard=new HashMap<>(Map.of("route",json(expected)));
@@ -138,6 +137,31 @@ final class ProjectionCatalog {
         }
         return store.commit(new CatalogStore.Change(op,fingerprint,guard,
                 Map.of("route",json(next)),json(next)));
+    }
+
+    /** 外层可信审核绑定停读时的完整视图和独立复核人，普通开门路径不接受此转换。 */
+    record ReadApproval(GenerationRoute suspended,String reviewer,String report,long expiresAt) {
+        ReadApproval {
+            GenerationSpec.checkDigest(report);
+            if (suspended.gate()!=Gate.SUSPENDED || reviewer.isBlank() || expiresAt<=0)
+                throw new IllegalStateException("INDEX_READ_REVIEW_REQUIRED");
+        }
+    }
+
+    String resume(ReadApproval proof,String operator,String op,java.util.function.Predicate<ReadApproval> recheck) {
+        var paused=proof.suspended();
+        check(paused);
+        if (operator.isBlank() || operator.equals(proof.reviewer())) throw new IllegalStateException("INDEX_READ_REVIEW_REQUIRED");
+        String decision=GenerationSpec.hash(List.of("resume-read/1",operator,json(proof)));
+        String next=json(paused.resumeRead());
+        String pending=store.read(ManagedAdmission.PENDING);
+        var change=new CatalogStore.Change(op,decision,Map.of("route",json(paused),
+                ManagedAdmission.PENDING,pending==null?"":"0"),Map.of("route",next),next,proof.expiresAt());
+        String saved=store.read(change.receipt());
+        if (saved!=null) return change.resolve(saved);
+        if (!paused.equals(current()) || store.nowMillis()>=proof.expiresAt() || !recheck.test(proof))
+            throw new IllegalStateException("INDEX_READ_REVIEW_REQUIRED");
+        return store.commit(change);
     }
 
     /** 发布、墓碑及增量使用同一次提交。删除不允许靠旧标识重生。 */
@@ -202,7 +226,7 @@ final class ProjectionCatalog {
         return store.commit(new CatalogStore.Change(op,fingerprint,Map.of("route",json(active),
                 "doc:"+doc.id,json(doc),key,prior == null ? "" : prior,
                 counter,count == 0 ? "" : Long.toString(count),seal,store.read(seal) == null ? "" : "consumed",
-                GenerationBuildService.field(target.generation()),""),
+                GenerationBuildService.field(target.generation()),"",GenerationCleanup.field(target.generation()),""),
                 Map.of(key,json(ready),counter,Long.toString(Math.incrementExact(count))),json(doc)));
     }
 

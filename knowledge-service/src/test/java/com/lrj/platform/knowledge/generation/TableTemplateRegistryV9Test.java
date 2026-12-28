@@ -156,7 +156,8 @@ class TableTemplateRegistryV9Test {
             assertThrows(IllegalStateException.class, () -> worker.prepare(pin, work));
             var stopped = route.transition(GenerationRoute.Gate.SUSPENDED);
             catalog.move(route, stopped, "stop", H);
-            catalog.move(stopped, stopped.resumeRead(), "resume", H);
+            catalog.resume(new ProjectionCatalog.ReadApproval(stopped,"reviewer",H,System.currentTimeMillis()+60000),
+                "operator","resume",readApproval->true);
             assertThrows(IllegalStateException.class, () -> worker.bind("job"));
             registry.revoke("orders", 1, digest);
             assertThrows(IllegalStateException.class, () -> registry.resolve("orders", digest));

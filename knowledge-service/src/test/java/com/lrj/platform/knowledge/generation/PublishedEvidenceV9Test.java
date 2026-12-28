@@ -211,7 +211,8 @@ class PublishedEvidenceV9Test {
             var stopped = active.transition(GenerationRoute.Gate.SUSPENDED);
             catalog.move(active,stopped,"suspend",digest);
             assertThrows(IllegalStateException.class, () -> query.verify(fresh,()->{}));
-            catalog.move(stopped,stopped.resumeRead(),"resume",digest);
+            catalog.resume(new ProjectionCatalog.ReadApproval(stopped,"reviewer",digest,System.currentTimeMillis()+60000),
+                "operator","resume",approval->true);
             assertThrows(IllegalStateException.class, () -> query.verify(fresh,()->{}));
             var restored = roundTrip(catalog, query, doc, plan, writer, hit, digest);
             var beforeDelete = query.select(restored,List.of(hit),()->{}).proof();

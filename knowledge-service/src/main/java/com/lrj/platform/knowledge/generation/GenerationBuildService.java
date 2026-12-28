@@ -223,6 +223,7 @@ final class GenerationBuildService {
                       Map<String,String> changes, long expiry) {
         var guards = new HashMap<>(comparisons);
         guards.put("route",json(route));
+        guards.put(GenerationCleanup.field(target),"");
         guards.put(key,old == null ? "" : json(old));
         // 解封/上次激活后留有 consumed。有效封存禁止再领取、登记或推进。
         String seal = "seal:"+target;
