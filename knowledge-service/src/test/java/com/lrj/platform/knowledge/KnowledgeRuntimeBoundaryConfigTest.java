@@ -129,4 +129,13 @@ class KnowledgeRuntimeBoundaryConfigTest {
         ingestion.setStore(ingestionStore);
         return config.knowledgeRuntimeBoundaryValidator(runtime, source, ingestion, environment);
     }
+
+    @Test
+    void unconfiguredCatalogCannotServeNewModes() {
+        for (String key : java.util.List.of("generation.mode","evidence.mode","chunking.v9.table-policy","chunking.v9.key-policy")) {
+            var env = new MockEnvironment().withProperty("app.rag." + key,"MANAGED");
+            assertThatThrownBy(() -> validator(KnowledgeRuntimeProperties.Role.COMBINED,
+                    "memory", "memory", env).afterPropertiesSet()).hasMessageContaining("catalog");
+        }
+    }
 }

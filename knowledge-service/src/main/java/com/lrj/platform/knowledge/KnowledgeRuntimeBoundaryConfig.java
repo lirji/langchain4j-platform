@@ -29,6 +29,13 @@ public class KnowledgeRuntimeBoundaryConfig {
             Environment environment
     ) {
         return () -> {
+            // 未装配受管目录的版本不能静默忽略代次或逐句服务配置。
+            if (!"LEGACY".equalsIgnoreCase(environment.getProperty("app.rag.generation.mode", "LEGACY"))
+                    || !"OFF".equalsIgnoreCase(environment.getProperty("app.rag.evidence.mode", "OFF"))
+                    || !"OFF".equalsIgnoreCase(environment.getProperty("app.rag.chunking.v9.table-policy", "OFF"))
+                    || !"OFF".equalsIgnoreCase(environment.getProperty("app.rag.chunking.v9.key-policy", "OFF"))) {
+                throw new IllegalStateException("managed knowledge catalog required for v9");
+            }
             if (runtime.isProduction() && runtime.isLegacyWriteEnabled()) {
                 throw new IllegalStateException("production requires legacy-write-enabled=false");
             }
