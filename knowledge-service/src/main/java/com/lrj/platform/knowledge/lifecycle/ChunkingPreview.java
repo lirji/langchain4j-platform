@@ -98,6 +98,14 @@ public final class ChunkingPreview implements AutoCloseable {
             if (!groups.equals(groupsFor(ledger))) throw new IllegalArgumentException("invalid evidence groups");
         }
 
+        /** 按原件块号读取布局。位置不充分时保留原页，禁止把低置信结果当成自动续行依据。 */
+        public PdfWordLayout layout(int block) {
+            var page = ledger.document().blocks().get(block);
+            if (!PAGE.equals(page.kind())) throw new IllegalArgumentException("PDF_PAGE_REQUIRED");
+            var words = ledger.boxes().stream().filter(box -> box.block()==block).toList();
+            return PdfWordLayout.resolve(page.text(),words);
+        }
+
         /** 只报告连续性，不改写来源。每次连接均核对链首，空页重置候选。 */
         public List<Link> links() {
             var byBlock = ledger.boxes().stream().collect(java.util.stream.Collectors.groupingBy(SourceLedger.Box::block));

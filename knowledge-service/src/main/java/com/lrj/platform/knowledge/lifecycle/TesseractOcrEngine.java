@@ -21,7 +21,14 @@ final class TesseractOcrEngine implements PdfPageOcr.Recognizer {
     private final DocumentOcrProperties limits;
     private boolean verified;
 
-    TesseractOcrEngine(DocumentOcrProperties limits) { this.limits = limits; }
+    private final int maxWords;
+
+    TesseractOcrEngine(DocumentOcrProperties limits) { this(limits,0); }
+
+    TesseractOcrEngine(DocumentOcrProperties limits,int maxWords) {
+        this.limits = limits;
+        this.maxWords = maxWords;
+    }
 
     /** PSM 1 使用引擎的自动版面/方向检测；结果不伪造引擎未返回的旋转角度。 */
     @Override
@@ -31,7 +38,7 @@ final class TesseractOcrEngine implements PdfPageOcr.Recognizer {
         if (!ImageIO.write(image,"png",input.toFile())) fail(DocumentParsingError.OCR_FAILED,null);
         run(List.of(limits.getExecutable(),input.toString(),base.toString(),"-l",limits.getLanguages(),"--psm","1","tsv"),
                 work,output,deadline,DocumentParsingError.OCR_FAILED);
-        return readResult(output);
+        return readResult(output,image.getWidth(),image.getHeight(),maxWords);
     }
 
     private void verify(Path work,long deadline) throws IOException {
@@ -80,7 +87,8 @@ final class TesseractOcrEngine implements PdfPageOcr.Recognizer {
     }
 
     /** TSV 单词与行标识重建正文；置信度按字符加权，仅作为引擎质量信号。 */
-    private PdfPageOcr.Result readResult(Path output) throws IOException {
+    static PdfPageOcr.Result readResult(Path output,int width,int height,int maxWords) throws IOException {
+        var boxes = new ArrayList<SourceLedger.Box>();
         StringBuilder text=new StringBuilder(); String lastLine=null; double confidence=0;long count=0;
         try(var reader=Files.newBufferedReader(output,StandardCharsets.UTF_8)) {
             String line=reader.readLine();
@@ -97,12 +105,34 @@ final class TesseractOcrEngine implements PdfPageOcr.Recognizer {
                     if(!key.equals(lastLine)) text.append('\n');
                     else if(!han(text.codePointBefore(text.length())) || !han(word.codePointAt(0))) text.append(' ');
                 }
+                int start = text.length();
                 text.append(word);lastLine=key;
+                if (maxWords > 0) {
+                    if (boxes.size() >= maxWords) fail(DocumentParsingError.STRUCTURE_LIMIT,null);
+                    boxes.add(wordBox(parts,start,text.length(),score,width,height));
+                }
                 int length=word.codePointCount(0,word.length());confidence+=score*length;count+=length;
             }
         }
-        return new PdfPageOcr.Result(text.toString(),count==0?0:confidence/count);
+        return new PdfPageOcr.Result(text.toString(),count==0?0:confidence/count,boxes);
     }
+    /** 渲染图已经应用裁剪和旋转，直接按实际像素归一。使用长整型检查末端避免加法溢出。 */
+    private static SourceLedger.Box wordBox(String[] fields,int start,int end,double score,int width,int height) {
+        try {
+            if (!"1".equals(fields[1])) fail(DocumentParsingError.OCR_FAILED,null);
+            int x = Integer.parseInt(fields[6]), y = Integer.parseInt(fields[7]);
+            long right = (long)x + Integer.parseInt(fields[8]), bottom = (long)y + Integer.parseInt(fields[9]);
+            if (x < 0 || y < 0 || right <= x || bottom <= y || right > width || bottom > height)
+                fail(DocumentParsingError.OCR_FAILED,null);
+            var word = new SourceLedger.OcrWord(Integer.parseInt(fields[2]),Integer.parseInt(fields[3]),
+                    Integer.parseInt(fields[4]),Integer.parseInt(fields[5]),score);
+            return new SourceLedger.Box(0,start,end,(double)x/width,(double)y/height,
+                    (double)right/width,(double)bottom/height,word);
+        } catch (NumberFormatException failure) {
+            throw new DocumentParsingException(DocumentParsingError.OCR_FAILED,failure);
+        }
+    }
+
     private static boolean han(int codePoint) { return Character.UnicodeScript.of(codePoint)==Character.UnicodeScript.HAN; }
 
     /** 父 JVM 消失/正常退出时先禁止新 native 进程，再终止已登记进程，避免常见孤儿执行。 */

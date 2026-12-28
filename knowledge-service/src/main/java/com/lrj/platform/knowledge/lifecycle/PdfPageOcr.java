@@ -26,6 +26,12 @@ final class PdfPageOcr {
     PdfPageOcr(DocumentParsingProperties limits,Recognizer recognizer) {this.limits=limits;this.recognizer=recognizer;}
 
     List<Block> apply(PDDocument document,List<Block> nativePages,Consumer<Warning> warnings) throws IOException {
+        return apply(document,nativePages,warnings,null);
+    }
+
+    /** 几何模式单独回传词框，旧解析路径保留原有的合并语义。 */
+    List<Block> apply(PDDocument document,List<Block> nativePages,Consumer<Warning> warnings,
+                      Consumer<SourceLedger.Box> sink) throws IOException {
         var policy=limits.getOcr();
         long deadline=System.nanoTime()+policy.getTotalTimeout().toNanos(), totalPixels=0;
         var selected=new boolean[nativePages.size()]; int pages=0;
@@ -65,11 +71,20 @@ final class PdfPageOcr {
                         checkDeadline(deadline);
                         if(recognized.text().isBlank() || !Double.isFinite(recognized.confidence())
                                 || recognized.confidence()<policy.getMinConfidence()) fail(DocumentParsingError.OCR_QUALITY);
-                        text=merge(original.text(),recognized.text());
-                        location=original.location().withExtraction(nativeCount==0?OCR:MIXED,nativeCount,
+                        if (sink == null) text=merge(original.text(),recognized.text());
+                        else {
+                            // 没有同位置证明时保留两层，禁止仅凭文本相同删除另一栏或另一行。
+                            String prefix = original.text().isBlank() ? "" : original.text()+"\n";
+                            text = prefix+recognized.text();
+                            for (var box : recognized.boxes()) {
+                                sink.accept(new SourceLedger.Box(index,prefix.length()+box.from(),prefix.length()+box.to(),
+                                        box.left(),box.top(),box.right(),box.bottom(),box.ocr()));
+                            }
+                        }
+                        location=original.location().withExtraction((sink == null ? nativeCount==0 : original.text().isBlank())?OCR:MIXED,nativeCount,
                                 visibleChars(recognized.text()),Math.round(recognized.confidence()*100.0)/100.0);
                         warnings.accept(new Warning(ParsingWarnings.PDF_OCR,location));
-                        if(nativeCount>0) warnings.accept(new Warning(ParsingWarnings.PDF_OCR_MERGED,location));
+                        if(MIXED.equals(location.extractionMethod())) warnings.accept(new Warning(ParsingWarnings.PDF_OCR_MERGED,location));
                     }
                 } catch(DocumentParsingException failure) {
                     retain=failure.error()==DocumentParsingError.TERMINATION_FAILED;throw failure;
@@ -120,7 +135,10 @@ final class PdfPageOcr {
     private static void checkDeadline(long deadline) {if(System.nanoTime()>deadline) fail(DocumentParsingError.OCR_TIMEOUT);}
     private static void fail(DocumentParsingError error) {throw new DocumentParsingException(error,null);}
     @FunctionalInterface interface Recognizer { Result recognize(BufferedImage image,Path work,long deadline) throws IOException; }
-    record Result(String text,double confidence) { }
+    record Result(String text,double confidence,List<SourceLedger.Box> boxes) {
+        Result(String text,double confidence) { this(text,confidence,List.of()); }
+        Result { boxes = List.copyOf(boxes); }
+    }
 
     /** 图像变换矩阵估计覆盖面积，不解码图像；同页重叠/裁剪只作保守触发，不能当版面准确率。 */
     private static final class ImageCoverage extends PDFGraphicsStreamEngine {

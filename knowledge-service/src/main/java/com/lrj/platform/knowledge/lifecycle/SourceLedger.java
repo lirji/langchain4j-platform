@@ -19,8 +19,22 @@ public record SourceLedger(int schema, ParsedDocument document, List<Unit> units
     }
     public record Range(int unit, int from, int to) {}
 
-    /** PDF 原生词框。相对显示页左上角，无法证实旋转时不输出。 */
-    public record Box(int block, int from, int to, double left, double top, double right, double bottom) {
+    /** TSV 原始词序和置信度。低分值仅供回查，不能据此提升引用等级。 */
+    public record OcrWord(int region,int paragraph,int line,int word,double confidence) {
+        public OcrWord {
+            if (region < 1 || paragraph < 1 || line < 1 || word < 1 || !(confidence >= 0 && confidence <= 100))
+                throw invalid();
+        }
+
+        /** 关键字段的词级否决线，超过此线仍须校验整页和来源。 */
+        public boolean requiresReview() { return confidence < 95; }
+    }
+
+    /** PDF 词框，相对显示页左上角。原生文本不带 OCR 字段。 */
+    public record Box(int block,int from,int to,double left,double top,double right,double bottom,OcrWord ocr) {
+        public Box(int block,int from,int to,double left,double top,double right,double bottom) {
+            this(block,from,to,left,top,right,bottom,null);
+        }
         public Box {
             if (!(left >= 0 && top >= 0 && left < right && top < bottom && right <= 1 && bottom <= 1)
                     || block < 0 || from < 0 || from >= to) throw invalid();
@@ -95,6 +109,11 @@ public record SourceLedger(int schema, ParsedDocument document, List<Unit> units
                     || box.block == lastBlock && box.from < lastEnd) throw invalid();
             var block = doc.blocks().get(box.block);
             if (!PAGE.equals(block.kind()) || box.to > block.text().length()) throw invalid();
+            String method = block.location().extractionMethod();
+            if (box.ocr != null && !PdfPageOcr.OCR.equals(method) && !PdfPageOcr.MIXED.equals(method)
+                    || box.ocr == null && PdfPageOcr.OCR.equals(method)
+                    || Character.isLowSurrogate(block.text().charAt(box.from))
+                    || Character.isHighSurrogate(block.text().charAt(box.to-1))) throw invalid();
             lastBlock = box.block;
             lastEnd = box.to;
         }

@@ -397,7 +397,7 @@ final class StructuredDocumentParser {
             var pageText = new StringBuilder();
             var stripper = new PDFTextStripper() {
                 @Override protected void startPage(PDPage page) throws IOException { pageText.setLength(0); super.startPage(page); }
-                // 只在写出时登记真实范围。OCR 重排、旋转和非水平文字保留页级来源。
+                // PDFBox 的方向校正坐标相对裁剪框。先统一为未旋转的水平字框，再按页面旋转一次。
                 @Override protected void writeString(String text, List<org.apache.pdfbox.text.TextPosition> positions)
                         throws IOException {
                     int start = pageText.length();
@@ -405,18 +405,28 @@ final class StructuredDocumentParser {
                     if (!geometry || positions.isEmpty() || text.isBlank()
                             || pageText.length() != start + text.length()) return;
                     var first = positions.getFirst();
-                    if (first.getRotation() != 0 || first.getPageWidth() <= 0 || first.getPageHeight() <= 0) return;
+                    if (first.getPageWidth() <= 0 || first.getPageHeight() <= 0) return;
                     double x = 1, y = 1, right = 0, bottom = 0;
                     for (var pos : positions) {
                         if (pos.getDir() != 0) return;
-                        x = Math.min(x,pos.getX()/first.getPageWidth());
-                        y = Math.min(y,(pos.getY()-pos.getHeight())/first.getPageHeight());
-                        right = Math.max(right,(pos.getX()+pos.getWidth())/first.getPageWidth());
-                        bottom = Math.max(bottom,pos.getY()/first.getPageHeight());
+                        x = Math.min(x,pos.getXDirAdj()/first.getPageWidth());
+                        y = Math.min(y,(pos.getYDirAdj()-pos.getHeightDir())/first.getPageHeight());
+                        right = Math.max(right,(pos.getXDirAdj()+pos.getWidthDirAdj())/first.getPageWidth());
+                        bottom = Math.max(bottom,pos.getYDirAdj()/first.getPageHeight());
                     }
                     if (x >= 0 && x < right && right <= 1 && y >= 0 && y < bottom && bottom <= 1) {
-                        reserve(0,1);
-                        boxes.add(new SourceLedger.Box(blocks.size(),start,pageText.length(),x,y,right,bottom));
+                        int block = blocks.size(), end = pageText.length();
+                        var box = switch (first.getRotation()) {
+                            case 0 -> new SourceLedger.Box(block,start,end,x,y,right,bottom);
+                            case 90 -> new SourceLedger.Box(block,start,end,1-bottom,x,1-y,right);
+                            case 180 -> new SourceLedger.Box(block,start,end,1-right,1-bottom,1-x,1-y);
+                            case 270 -> new SourceLedger.Box(block,start,end,y,1-right,bottom,1-x);
+                            default -> null;
+                        };
+                        if (box != null) {
+                            reserve(0,1);
+                            boxes.add(box);
+                        }
                     }
                 }
                 @Override protected void endPage(PDPage page) throws IOException {
@@ -435,12 +445,17 @@ final class StructuredDocumentParser {
                 @Override public void close() { }
             });
             if (limits.getOcr().isEnabled()) {
-                var processed = new PdfPageOcr(limits,new TesseractOcrEngine(limits.getOcr())).apply(document,blocks,
-                        warning -> warn(warning.code(),warning.location()));
+                var engine = new TesseractOcrEngine(limits.getOcr(),geometry ? limits.getMaxStructureUnits() : 0);
+                var processed = new PdfPageOcr(limits,engine).apply(document,blocks,
+                        warning -> warn(warning.code(),warning.location()),geometry ? box -> {
+                            reserve(0,1);
+                            boxes.add(box);
+                        } : null);
                 long oldChars=blocks.stream().mapToLong(b -> b.text().length()).sum();
                 reserve(processed.stream().mapToLong(b -> b.text().length()).sum()-oldChars,0);
                 blocks.clear();blocks.addAll(processed);
-                boxes.removeIf(box -> !PdfPageOcr.NATIVE.equals(blocks.get(box.block()).location().extractionMethod()));
+                boxes.removeIf(box -> box.ocr() == null && PdfPageOcr.OCR.equals(blocks.get(box.block()).location().extractionMethod()));
+                boxes.sort(java.util.Comparator.comparingInt(SourceLedger.Box::block).thenComparingInt(SourceLedger.Box::from));
                 // 已补齐文字的页不再保留“无文本”告警；真实空白页仍保留覆盖事实。
                 warnings.removeIf(w -> ParsingWarnings.PDF_NO_TEXT.equals(w.code()) && w.location().page()!=null
                         && !blocks.get(w.location().page()-1).text().isBlank());

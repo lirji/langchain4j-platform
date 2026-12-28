@@ -27,6 +27,11 @@ final class PdfTableDetector {
         if (words.size() < 6 || words.size() > 8192) return Optional.empty();
         var source = ledger.document().blocks().get(block);
         if (!ParsedDocument.PAGE.equals(source.kind()) || source.location().page() == null) return Optional.empty();
+        // 竖向阅读和 OCR 混合页只留定位，不允许套用水平原生表的连续性假设。
+        var location = source.location();
+        if (location.rotation() != null && location.rotation() != 0
+                || location.extractionMethod() != null && !PdfPageOcr.NATIVE.equals(location.extractionMethod()))
+            return Optional.empty();
         String text = source.text();
         int cursor = 0;
         for (var word : words) {
