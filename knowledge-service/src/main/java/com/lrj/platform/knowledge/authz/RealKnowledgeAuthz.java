@@ -6,6 +6,7 @@ import com.lrj.authz.protocol.RelationshipFilter;
 import com.lrj.authz.protocol.RelationshipUpdate;
 import com.lrj.authz.protocol.ResourceRef;
 import com.lrj.authz.protocol.SubjectRef;
+import com.lrj.platform.knowledge.KnowledgeIdentity;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -87,9 +88,9 @@ public class RealKnowledgeAuthz implements KnowledgeAuthz {
         ResourceRef doc = ResourceRef.of("document", key(tenantId, docId));
         List<RelationshipUpdate> updates = new ArrayList<>();
         // owner 用 CREATE（非 TOUCH）：并发/重复新建时 SpiceDB 拒绝第二个 owner，防止 owner 累积/被接管。
-        updates.add(RelationshipUpdate.create(doc, "owner", SubjectRef.user(ownerUserId)));
+        updates.add(RelationshipUpdate.create(doc, "owner", checkedUser(ownerUserId)));
         // 部门层级模型：归属 = 上传人部门（home_dept）。departmentId 为空则不写——enforce 下无部门的上传由上游按 mode 拒绝。
-        if (departmentId != null && !departmentId.isBlank()) {
+        if (departmentId != null && !departmentId.isEmpty()) {
             updates.add(RelationshipUpdate.touch(doc, "home_dept",
                     SubjectRef.of("department", KnowledgeResourceIds.department(tenantId, departmentId))));
         }
@@ -109,22 +110,23 @@ public class RealKnowledgeAuthz implements KnowledgeAuthz {
     @Override
     public void grantDocumentViewer(String tenantId, String docId, String userId) {
         engine.writeRelationships(List.of(RelationshipUpdate.touch(
-                ResourceRef.of("document", key(tenantId, docId)), "viewer", SubjectRef.user(userId))));
+                ResourceRef.of("document", key(tenantId, docId)), "viewer", checkedUser(userId))));
     }
 
     @Override
     public void revokeDocumentViewer(String tenantId, String docId, String userId) {
         engine.writeRelationships(List.of(RelationshipUpdate.delete(
-                ResourceRef.of("document", key(tenantId, docId)), "viewer", SubjectRef.user(userId))));
+                ResourceRef.of("document", key(tenantId, docId)), "viewer", checkedUser(userId))));
     }
 
     @Override
     public boolean checkDocument(String tenantId, String userId, String docId, String permission) {
         // 本地非法身份不能被当成依赖错误，尤其不能进入 shadow 的故障放行分支。
         ResourceRef resource = ResourceRef.of("document", key(tenantId, docId));
+        var subject = checkedUser(userId);
         boolean allowed;
         try {
-            allowed = engine.check(SubjectRef.user(userId), permission, resource, Consistency.fullyConsistent());
+            allowed = engine.check(subject, permission, resource, Consistency.fullyConsistent());
         } catch (RuntimeException e) {
             return onDependencyError("single", permission, e);
         }
@@ -145,6 +147,7 @@ public class RealKnowledgeAuthz implements KnowledgeAuthz {
         }
         List<String> ordered = new ArrayList<>(docIds);
         // 一次验证整批身份，再发出任意判权请求。复用同一组资源，避免响应对错文档。
+        var subject = checkedUser(userId);
         var requested = ordered.stream().map(d -> ResourceRef.of("document", key(tenantId, d))).toList();
         Map<ResourceRef, Boolean> allowed = new LinkedHashMap<>();
         long startNanos = System.nanoTime();
@@ -153,7 +156,7 @@ public class RealKnowledgeAuthz implements KnowledgeAuthz {
             // 候选池有界(KnowledgeQueryService 封顶)，但仍按 bulkSize 分批, 防单请求过大打爆 SpiceDB。
             for (int i = 0; i < ordered.size(); i += bulkSize) {
                 List<ResourceRef> resources = requested.subList(i, Math.min(i + bulkSize, requested.size()));
-                allowed.putAll(engine.checkBulk(SubjectRef.user(userId), "view", resources, Consistency.fullyConsistent()));
+                allowed.putAll(engine.checkBulk(subject, "view", resources, Consistency.fullyConsistent()));
             }
         } catch (RuntimeException e) {
             log.warn("authz dependency error mode={} op=filter: {}", mode, e.toString());
@@ -238,6 +241,11 @@ public class RealKnowledgeAuthz implements KnowledgeAuthz {
         }
         meter.timer("knowledge.authz.check_bulk.latency", "mode", mode.name().toLowerCase())
                 .record(Duration.ofNanos(System.nanoTime() - startNanos));
+    }
+
+    /** 身份格式错误必须在请求授权依赖之前暴露，不能触发影子模式的依赖降级。 */
+    private static SubjectRef checkedUser(String userId) {
+        return SubjectRef.user(KnowledgeIdentity.requireExact(userId));
     }
 
     private static String key(String tenantId, String id) {

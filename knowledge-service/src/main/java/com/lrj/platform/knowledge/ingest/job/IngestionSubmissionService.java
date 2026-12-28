@@ -1,10 +1,12 @@
 package com.lrj.platform.knowledge.ingest.job;
 
+import com.lrj.platform.knowledge.KnowledgeIdentity;
 import com.lrj.platform.knowledge.authz.AuthzMode;
 import com.lrj.platform.knowledge.authz.KnowledgeAuthz;
 import com.lrj.platform.knowledge.authz.KnowledgeResourceIds;
 import com.lrj.platform.knowledge.lifecycle.DocumentInfo;
 import com.lrj.platform.knowledge.lifecycle.DocumentRegistry;
+import com.lrj.platform.security.TenantContext;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -84,7 +86,7 @@ public class IngestionSubmissionService {
         // 在读取请求体、写原件和保留写资格之前拒绝无法无歧义授权的租户。
         if (authorization.enabled()) KnowledgeResourceIds.requireTenant(command.tenantId());
         var existing = jobs.findByIdempotency(command.tenantId(), command.idempotencyKey());
-        if (existing.isPresent()) requireOwner(existing.get(), command.userId());
+        if (existing.isPresent()) requireUploader(existing.get(), command.userId(), command.department());
         DocumentInfo registered = registry.get(command.tenantId(), command.documentId()).orElse(null);
         if (existing.isEmpty()) validateVersionAndAuthorization(command, registered);
         try (var staged = uploads.stage(command.tenantId(), input, declaredSize)) {
@@ -173,7 +175,7 @@ public class IngestionSubmissionService {
 
     /** 重放也检查请求指纹与提交者；相同租户不能通过猜测幂等键读取他人任务。 */
     private void validateReplay(SubmitRequest command, IngestionJob existing, String contentHash) {
-        requireOwner(existing, command.userId());
+        requireUploader(existing, command.userId(), command.department());
         if (!existing.documentId().equals(command.documentId())
                 || existing.documentVersion() != command.documentVersion()
                 || !existing.displayName().equals(command.displayName())
@@ -191,13 +193,21 @@ public class IngestionSubmissionService {
         return job;
     }
 
-    /** 提交者显式恢复已失败任务；先重新检查 ingest 与文档编辑权限，再用 revision 竞争恢复权。 */
+    /** 兼容无部门的调用方。需要原部门证明时不从任务记录补造当前认证信息。 */
     public IngestionJob retry(String tenantId, String userId, Set<String> scopes, String jobId) {
-        if (!scopes.contains("ingest")) {
+        return retry(new TenantContext.Tenant(tenantId, userId, scopes), jobId);
+    }
+
+    /** 提交者显式恢复已失败任务；先检查当前身份、ingest 和编辑权限，再用 revision 竞争恢复权。 */
+    public IngestionJob retry(TenantContext.Tenant actor, String jobId) {
+        if (!actor.hasScope("ingest")) {
             throw new IngestionAuthorizationException("ingest scope required");
         }
+        String tenantId = actor.tenantId();
+        String userId = actor.userId();
         if (authorization.enabled()) KnowledgeResourceIds.requireTenant(tenantId);
-        IngestionJob job = get(tenantId, userId, jobId);
+        IngestionJob job = get(tenantId, jobId);
+        requireUploader(job, userId, actor.department());
         if (registry.get(tenantId, job.documentId()).isPresent()
                 && !authorization.checkDocument(tenantId, userId, job.documentId(), "edit")) {
             throw new IngestionAuthorizationException("edit permission required");
@@ -212,6 +222,19 @@ public class IngestionSubmissionService {
         if (admission!=null) admission.requireRetry(job);
         return jobs.save(IngestionJobStateMachine.retry(job, clock.instant())
                 .withExecution(IngestionExecution.EMPTY), job.revision());
+    }
+
+    /**
+     * 新建会按任务中保存的部门写 home_dept。重放和手动恢复必须再次证明原部门，
+     * 并发同键提交返回胜出的旧任务也要复核。覆盖既有文档沿用当前 edit 判权。
+     */
+    private void requireUploader(IngestionJob job, String userId, String department) {
+        requireOwner(job, userId);
+        if (!job.newDocument() || !authorization.enabled()) return;
+        String current = KnowledgeIdentity.optionalDepartment(department);
+        if (!Objects.equals(job.department(), current) || (current == null && authorization.mode() == AuthzMode.ENFORCE)) {
+            throw new IngestionAuthorizationException("original uploader department required");
+        }
     }
 
     private static void requireOwner(IngestionJob job, String userId) {
@@ -281,7 +304,8 @@ public class IngestionSubmissionService {
             tenantId=IngestionJob.identity(tenantId,"tenantId");
             userId=IngestionJob.identity(userId,"userId");
             documentId=normalized(documentId);displayName=normalized(displayName);category=normalized(category);
-            department=normalized(department);contentType=normalized(contentType);scopes=Set.copyOf(scopes);
+            department = KnowledgeIdentity.optionalDepartment(department);
+            contentType=normalized(contentType);scopes=Set.copyOf(scopes);
             traceId=traceId==null || traceId.isBlank()?UUID.randomUUID().toString():traceId;
         }
     }
@@ -307,7 +331,7 @@ public class IngestionSubmissionService {
             documentId = normalized(documentId);
             displayName = normalized(displayName);
             category = normalized(category);
-            department = normalized(department);
+            department = KnowledgeIdentity.optionalDepartment(department);
             contentType = normalized(contentType);
             traceId = traceId == null || traceId.isBlank() ? UUID.randomUUID().toString() : traceId;
             scopes = Set.copyOf(scopes);

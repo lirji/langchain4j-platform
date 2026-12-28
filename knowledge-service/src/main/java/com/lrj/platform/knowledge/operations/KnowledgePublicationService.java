@@ -54,7 +54,7 @@ public final class KnowledgePublicationService {
                     "text/plain", current.draft().content().getBytes(StandardCharsets.UTF_8)));
             validateJob(current, job);
             if (job.status() == IngestionStatus.FAILED || job.status() == IngestionStatus.PARTIAL || job.status() == IngestionStatus.MANUAL_REVIEW)
-                job = submissions.retry(actor.tenantId(), actor.userId(), actor.scopes(), job.jobId());
+                job = submissions.retry(actor, job.jobId());
             return bind(actor, current, job);
         } catch (IOException failure) {
             // PUBLISHING 已持久化，重试同一候选；不能换键重建任务，也不泄露对象存储异常。

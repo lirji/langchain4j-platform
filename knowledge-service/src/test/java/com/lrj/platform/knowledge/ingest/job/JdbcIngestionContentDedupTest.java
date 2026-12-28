@@ -1,6 +1,8 @@
 package com.lrj.platform.knowledge.ingest.job;
 
 import tools.jackson.databind.ObjectMapper;
+import com.lrj.authz.protocol.AuthzEngine;
+import com.lrj.platform.knowledge.authz.RealKnowledgeAuthz;
 import com.lrj.platform.knowledge.authz.NoopKnowledgeAuthz;
 import com.lrj.platform.knowledge.lifecycle.InMemoryDocumentRegistry;
 import com.lrj.platform.migrations.SchemaMigrationRunner;
@@ -23,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 /** H2 常规执行；同一测试通过现有隔离 schema 工具在 dev_infra MySQL 上验证真实锁和事务。 */
 class JdbcIngestionContentDedupTest {
@@ -41,16 +44,21 @@ class JdbcIngestionContentDedupTest {
         secondStore = new JdbcIngestionJobStore(source, new ObjectMapper());
     }
 
-    @Test
-    void twoIndependentSubmittersCheckingEmptySnapshotCreateExactlyOneTask() throws Exception {
+    /** 两个请求均已完成预读，强制进入真实 JDBC 竞争与回执分支。 */
+    private DocumentSourceStore simultaneousUploads() {
         var barrier = new CyclicBarrier(2);
-        var files = new InMemoryDocumentSourceStore() {
+        return new InMemoryDocumentSourceStore() {
             @Override public DocumentSourceRef putFile(SourceDescriptor descriptor, Path file) throws IOException {
                 try { barrier.await(10, TimeUnit.SECONDS); }
                 catch (Exception failure) { throw new IOException(failure); }
                 return super.putFile(descriptor, file);
             }
         };
+    }
+
+    @Test
+    void twoIndependentSubmittersCheckingEmptySnapshotCreateExactlyOneTask() throws Exception {
+        var files = simultaneousUploads();
         var first = service(firstStore, files);
         var second = service(secondStore, files);
         try (var executor = Executors.newFixedThreadPool(2)) {
@@ -69,6 +77,35 @@ class JdbcIngestionContentDedupTest {
             assertThat(snapshot.generation()).isEqualTo(1);
             assertThat(snapshot.matches()).hasSize(1);
             assertThat(snapshot.truncated()).isFalse();
+        }
+    }
+
+    @Test
+    void competingDepartmentsCannotReuseTheSameAdmissionReceipt() throws Exception {
+        var files = simultaneousUploads();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var left = pool.submit(() -> submitForDepartment(firstStore, files, "sales"));
+            var right = pool.submit(() -> submitForDepartment(secondStore, files, "Sales"));
+            var results = java.util.List.of(left.get(20, TimeUnit.SECONDS), right.get(20, TimeUnit.SECONDS));
+            assertThat(results.stream().filter(IngestionAuthorizationException.class::isInstance)).hasSize(1);
+            var winner = firstStore.findByIdempotency(tenant, "same").orElseThrow();
+            assertThat(winner.department()).isIn("sales", "Sales");
+            assertThat(results.get(winner.department().equals("sales") ? 0 : 1)).isEqualTo(winner.jobId());
+            assertThat(secondStore.contentSnapshot(tenant, winner.source().contentHash(), 10).matches())
+                    .extracting(IngestionJob::jobId).containsExactly(winner.jobId());
+        }
+    }
+
+    private Object submitForDepartment(IngestionJobStore store, DocumentSourceStore files, String department)
+            throws IOException {
+        var service = new IngestionSubmissionService(files, store, new InMemoryDocumentRegistry(),
+                new RealKnowledgeAuthz(mock(AuthzEngine.class)), Clock.systemUTC(), Set.of(IngestionSink.AUTHORIZATION));
+        var command = new IngestionSubmissionService.SubmitCommand("same", tenant, "alice", Set.of("ingest"),
+                department, "trace", "doc", "guide", null, 1, "text/plain", new byte[]{42});
+        try {
+            return service.submit(command).jobId();
+        } catch (IngestionAuthorizationException denied) {
+            return denied;
         }
     }
 

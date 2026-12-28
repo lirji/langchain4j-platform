@@ -1,5 +1,7 @@
 package com.lrj.platform.knowledge.ingest.job;
 
+import com.lrj.platform.knowledge.KnowledgeIdentity;
+
 import java.time.Instant;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -84,7 +86,7 @@ public record IngestionJob(
         tenantId = identity(tenantId, "tenantId");
         userId = identity(userId, "userId");
         scopes = Set.copyOf(Objects.requireNonNull(scopes, "scopes is required"));
-        department = normalizeOptional(department);
+        department = KnowledgeIdentity.optionalDepartment(department);
         traceId = requireText(traceId, "traceId");
         documentId = requireText(documentId, "documentId");
         displayName = requireText(displayName, "displayName");
@@ -161,9 +163,10 @@ public record IngestionJob(
     }
 
     /** 认证主体不能借业务文本的 trim 规则改写为另一个租户或用户。 */
-    static String identity(String value,String field) {
-        if (value==null || value.isBlank() || !value.equals(value.trim()) || !value.equals(value.strip()))
-            throw new IllegalArgumentException("invalid "+field);
+    static String identity(String value, String field) {
+        if (!KnowledgeIdentity.isExact(value)) {
+            throw new IllegalArgumentException("invalid " + field);
+        }
         return value;
     }
 

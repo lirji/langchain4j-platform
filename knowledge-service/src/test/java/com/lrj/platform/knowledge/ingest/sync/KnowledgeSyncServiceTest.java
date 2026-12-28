@@ -208,7 +208,8 @@ class KnowledgeSyncServiceTest {
         jobs.save(IngestionJobStateMachine.manualReview(job, clock.instant()), job.revision());
         clock.advance(); service.poll(source);
         service.trigger(source, true);
-        verify(submissions).retry(source.tenantId(), source.userId(), Set.of("ingest"), jobId);
+        verify(submissions).retry(new TenantContext.Tenant(
+                source.tenantId(), source.userId(), Set.of("ingest"), source.department()), jobId);
         assertThat(TenantContext.current().userId()).isEqualTo("operator");
         service.control(source, 0, true); ready(jobId); clock.advance(); service.poll(source);
         assertThat(store.get(source).cursorValue).isEmpty();

@@ -1,5 +1,6 @@
 package com.lrj.platform.knowledge.ingest.sync;
 
+import com.lrj.platform.knowledge.KnowledgeIdentity;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import java.net.URI;
@@ -45,8 +46,7 @@ public record KnowledgeSyncProperties(@DefaultValue("true") boolean enabled, Lis
                 throw new IllegalArgumentException("invalid source token");
         }
         private static boolean validIdentity(String value) {
-            return value != null && !value.isBlank() && value.equals(value.trim()) && value.length() <= 256
-                    && value.chars().noneMatch(Character::isISOControl);
+            return value != null && value.length() <= 256 && KnowledgeIdentity.isExact(value);
         }
         @Override public String toString() { return "Source[id=" + id + ", credentials=REDACTED]"; }
     }

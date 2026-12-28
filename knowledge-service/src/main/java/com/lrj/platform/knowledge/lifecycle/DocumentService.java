@@ -5,6 +5,7 @@ import com.lrj.platform.audit.AuditLogger;
 import com.lrj.platform.knowledge.DocumentMirror;
 import com.lrj.platform.knowledge.DocumentSplitterFactory;
 import com.lrj.platform.knowledge.ChunkIndexing;
+import com.lrj.platform.knowledge.KnowledgeIdentity;
 import com.lrj.platform.knowledge.cache.SemanticCacheInvalidator;
 import com.lrj.platform.knowledge.graph.GraphIngestor;
 import com.lrj.platform.knowledge.es.NoopSegmentIndexer;
@@ -255,13 +256,19 @@ public class DocumentService {
         if (text == null || text.isEmpty()) {
             throw new IllegalArgumentException("text is empty");
         }
-        String tenantId = shared ? PublicKb.TENANT_ID : TenantContext.current().tenantId();
-        if (!shared && knowledgeAuthz.enabled()) KnowledgeResourceIds.requireTenant(tenantId);
+        // 在切片、嵌入和外写前固定上传主体，避免异步任务与同步入口对同一部门作出不同解释。
+        var actor = TenantContext.current();
+        String tenantId = shared ? PublicKb.TENANT_ID : actor.tenantId();
+        if (!shared && knowledgeAuthz.enabled()) {
+            KnowledgeResourceIds.requireTenant(tenantId);
+            KnowledgeIdentity.requireExact(actor.userId());
+            KnowledgeIdentity.optionalDepartment(actor.department());
+        }
         String docId = computeDocId(tenantId, displayName);
 
         if (!activeWrites.add(docId)) throw new ResponseStatusException(HttpStatus.CONFLICT, "document write in progress");
         try {
-            return publishDocument(tenantId, docId, displayName, contentType, text, category, sourceSizeBytes, shared, parsed);
+            return publishDocument(actor, tenantId, docId, displayName, contentType, text, category, sourceSizeBytes, shared, parsed);
         } finally {
             activeWrites.remove(docId);
         }
@@ -275,15 +282,22 @@ public class DocumentService {
         }
     }
 
-    private DocumentInfo publishDocument(String tenantId, String docId, String displayName, String contentType,
+    private DocumentInfo publishDocument(TenantContext.Tenant actor, String tenantId, String docId,
+                                         String displayName, String contentType,
                                          String text, String category, long sourceSizeBytes, boolean shared,
                                          ParsedDocument parsed) {
         Optional<DocumentInfo> existing = registry.get(tenantId, docId);
         // 同名覆盖 = 对已存在文档的写：非公共库须有 edit 权，否则拒绝——防只有 ingest 的用户覆盖内容/夺取他人文档。
         // 默认 Noop 恒放行；enforce 时无 edit 抛 403。
         if (existing.isPresent() && !shared
-                && !knowledgeAuthz.checkDocument(tenantId, TenantContext.current().userId(), docId, "edit")) {
+                && !knowledgeAuthz.checkDocument(tenantId, actor.userId(), docId, "edit")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "no edit permission to overwrite existing document");
+        }
+        boolean createOwner = !shared && existing.isEmpty();
+        String department = createOwner ? actor.department() : null;
+        if (createOwner && knowledgeAuthz.mode() == AuthzMode.ENFORCE && (department == null || department.isBlank())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "cannot determine uploader's home department; refusing document creation under enforce");
         }
         int nextVersion = existing
                 .map(prev -> prev.version() + 1)
@@ -335,12 +349,6 @@ public class DocumentService {
                     category == null || category.isBlank() ? null : category);
             var prepared = new com.lrj.platform.knowledge.ingest.job.PreparedIngestionDocument(info, segments, embeddings);
             var batches = batcher.sinkBatches(prepared);
-            boolean createOwner = !shared && existing.isEmpty();
-            String department = createOwner ? TenantContext.current().department() : null;
-            if (createOwner && knowledgeAuthz.mode() == AuthzMode.ENFORCE && (department == null || department.isBlank())) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "cannot determine uploader's home department; refusing document creation under enforce");
-            }
             // 模型准备期间不占用文档。写入首个片段前，先排除同版本的另一份内容。
             var change = new DocumentRegistry.Change(existing.orElse(null), info);
             var preparedSegments = segments;
@@ -360,7 +368,7 @@ public class DocumentService {
                     documentMirror.add(preparedSegments);
                     if (createOwner) {
                         checkOwnership.run();
-                        knowledgeAuthz.onDocumentCreated(tenantId, docId, TenantContext.current().userId(), department);
+                        knowledgeAuthz.onDocumentCreated(tenantId, docId, actor.userId(), department);
                     }
                 } catch (RuntimeException failure) {
                     // 失去占用后，同版本可能已被新请求使用。提交结果未知时也不能清理。

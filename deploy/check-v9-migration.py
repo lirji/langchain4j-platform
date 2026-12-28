@@ -118,6 +118,33 @@ def check(marker, stores_only=False):
         matrix["F08"].append("ManagedWithdrawalV9Test.replayAfterLostDirectoryResponseDecrementsOnlyItsOwnCounters")
         matrix["F05"].append("ManagedRetirementV9Test.failedRevocationBlocksSealingAndCannotBeStolen")
         matrix["F08"].append("ManagedRetirementV9Test.lostCatalogReplyIsRecoveredWithoutSecondEvent")
+        # v6 固定受理竞争、原部门重放校验和真实 IAM 的回归证据，不能由旧索引冒充。
+        matrix["F01"].extend([
+            "JdbcIngestionContentDedupTest.competingDepartmentsCannotReuseTheSameAdmissionReceipt",
+        ])
+        matrix["F05"].extend([
+            "KnowledgeIdentityV9Test.manualRetryChecksCurrentDepartmentBeforeReturningTheJobToTheWorker",
+            "KnowledgeIdentityV9Test.replayCannotCarryTheOriginalGrantAcrossADepartmentChange",
+            "KnowledgeIdentityV9Test.malformedSubjectsDoNotReachIamOrUseShadowErrorFallback",
+            "KnowledgeIdentityV9Test.synchronousUploadRejectsAnAmbiguousDepartmentBeforeSplittingOrStorage",
+            "KnowledgeResourceIdsTest.invalidIdentityNeverReachesRemoteGrantsOrShadowFallback",
+            "CheckAccessShareTest.shareAndRevocationCannotApplyAnApprovalToAnotherDocument",
+            "KnowledgeAuthzIntegrationTest.uploadWithoutHomeDepartmentIsDenied",
+            "KnowledgeAuthzIntegrationTest.perUserVisibility_ownerSees_othersDont_untilGranted",
+            "KnowledgeAuthzIntegrationTest.documentApiAuthz_getAndDelete_enforced",
+            "KnowledgeAuthzIntegrationTest.listAndOverwrite_enforced",
+        ])
+        matrix["F06"].extend([
+            "JdbcIngestionContentDedupTest.competingDepartmentsCannotReuseTheSameAdmissionReceipt",
+            "KnowledgeIdentityV9Test.departmentIsNeverTrimmedIntoAnotherOwnerOnSubmissionOrReload",
+        ])
+        matrix["F14"].extend([
+            "KnowledgeIdentityV9Test.singleUtf16UnitsMatchTheOfflineIdentityPolicy",
+            "KnowledgeIdentityV9Test.nonBreakingAndControlCharactersAreRejectedWithoutChangingLegalIds",
+            "KnowledgeIdentityV9Test.syncSourceAndOperatorAreCheckedBeforeStartingTheCollector",
+            "KnowledgeResourceIdsTest.prefixMustBeUnambiguousWithoutRenamingExistingDocuments",
+            "KnowledgeResourceIdsTest.ambiguousUploadStopsBeforeStorageOrReservation",
+        ])
     for scenario, cases in matrix.items():
         for case in cases:
             if evidence.get(case) != [True]:
@@ -125,12 +152,12 @@ def check(marker, stores_only=False):
     report = {"scope": "isolated-component-drill", "production": "HOLD", "cases": matrix}
     if os.getenv("V9_QDRANT_PORT"):
         # 只为本次真实存储演练签出文件清单，防止上轮残留或单独重跑覆盖。
-        report["schema"] = "isolated-component-drill/5"
+        report["schema"] = "isolated-component-drill/6"
         exports = {}
         for name in ("synthetic-selection", "table-results", "pdf-selection", "grid-selection",
                      "spans-selection", "template-pin", "stream", "roundtrip", "inventory",
                      "bootstrap", "rebuild", "shadow", "rollback", "physical", "hybrid",
-                     "recovery", "graph", "cleanup", "emergency", "withdrawal", "paging", "held", "cold"):
+                     "recovery", "graph", "cleanup", "emergency", "withdrawal", "paging", "held", "cold", "identity"):
             path = exported(target, name, marker)
             exports[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         report["exports"] = exports

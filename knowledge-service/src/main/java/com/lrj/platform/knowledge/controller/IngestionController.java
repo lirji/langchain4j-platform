@@ -87,8 +87,7 @@ public class IngestionController {
     @PostMapping("/{jobId}/retry")
     public ResponseEntity<IngestionJobView> retry(@PathVariable String jobId) {
         var tenant = requireIngest();
-        return ResponseEntity.accepted().body(IngestionJobView.from(submissions.retry(
-                tenant.tenantId(), tenant.userId(), tenant.scopes(), jobId)));
+        return ResponseEntity.accepted().body(IngestionJobView.from(submissions.retry(tenant, jobId)));
     }
 
     private static TenantContext.Tenant requireIngest() {

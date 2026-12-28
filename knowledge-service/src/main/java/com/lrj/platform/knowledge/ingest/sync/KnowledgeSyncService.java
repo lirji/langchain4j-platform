@@ -41,11 +41,12 @@ public final class KnowledgeSyncService {
         SyncRow row = store.claim(source, triggeredBy, retryJobId);
         if (row == null) { if (retryJobId != null) throw new SyncFailure("SOURCE_BUSY"); return; }
         var previous = TenantContext.captureRaw();
-        TenantContext.set(new TenantContext.Tenant(source.tenantId(), source.userId(), Set.of("ingest"), source.department()));
+        var execution = new TenantContext.Tenant(source.tenantId(), source.userId(), Set.of("ingest"), source.department());
+        TenantContext.set(execution);
         try {
             if (retryJobId != null) {
                 if (row.jobId == null) throw new SyncFailure("NO_RETRYABLE_JOB");
-                submissions.retry(source.tenantId(), source.userId(), Set.of("ingest"), row.jobId);
+                submissions.retry(execution, row.jobId);
             }
             Pending pending = store.pending(row);
             if (pending == null) {

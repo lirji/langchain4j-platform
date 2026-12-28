@@ -2,6 +2,7 @@ package com.lrj.platform.knowledge.authz;
 
 import com.lrj.authz.protocol.SubjectRef;
 import com.lrj.authz.sdk.SubjectResolver;
+import com.lrj.platform.knowledge.KnowledgeIdentity;
 import com.lrj.platform.security.TenantContext;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -22,6 +23,6 @@ public class KnowledgeAccessConfig {
     @Bean
     @ConditionalOnMissingBean
     public SubjectResolver subjectResolver() {
-        return () -> SubjectRef.user(TenantContext.current().userId());
+        return () -> SubjectRef.user(KnowledgeIdentity.requireExact(TenantContext.current().userId()));
     }
 }
