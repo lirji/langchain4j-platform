@@ -118,6 +118,12 @@ final class LegacyInventory {
             var job=byRequest.get(entry.getKey());
             if (entry.getValue().startsWith("published:")) {
                 if (job==null || !entry.getValue().equals("published:"+job.jobId())) unmatched++;
+            } else if (entry.getValue().startsWith("withdrawn:")) {
+                // 恢复旧 SQL 备份后可能缺少核销记录，此时不能把目录零未决误判为一致。
+                String digest=entry.getKey().substring("admission:".length());
+                String fingerprint=entry.getValue().substring("withdrawn:".length());
+                if (job!=null || !digest.matches("[0-9a-f]{64}") || !fingerprint.matches("[0-9a-f]{64}")
+                        || !jobs.withdrawn(tenant,digest,fingerprint)) unmatched++;
             } else {
                 pending++;
                 if (job==null || route==null || !entry.getValue().equals(ManagedAdmission.fingerprint(job,route))

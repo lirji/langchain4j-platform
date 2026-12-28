@@ -124,9 +124,9 @@ public class IngestionSubmissionService {
                             command.documentId(), command.displayName(), command.category(), command.documentVersion(),
                             registered == null, source, enabledSinks, clock.instant());
                 }
-                if (admission!=null) admission.reserve(candidate);
-                // 源文件 I/O、注册表和授权均在锁外；事务只验证快照并创建任务。
-                var result = snapshot == null ? java.util.Optional.of(jobs.createOrGet(candidate))
+                // 受管写先保留目录资格，再在短事务内互斥检查核销和内容序号。原件与授权均在锁外。
+                var result = admission!=null ? admission.submit(jobs,candidate,snapshot==null?null:snapshot.generation())
+                        : snapshot == null ? java.util.Optional.of(jobs.createOrGet(candidate))
                         : jobs.createIfContentUnchanged(candidate, snapshot.generation());
                 if (result.isPresent()) {
                     validateReplay(command, result.get(), contentHash);

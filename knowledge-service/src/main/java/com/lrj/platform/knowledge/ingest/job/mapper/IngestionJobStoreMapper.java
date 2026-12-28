@@ -1,10 +1,17 @@
 package com.lrj.platform.knowledge.ingest.job.mapper;
 
 import java.util.List;
+import com.lrj.platform.knowledge.ingest.job.RequestFence;
 import org.apache.ibatis.annotations.Param;
 
 /** 类型化持久化入口；SQL在同名XML，调用者不能传入SQL文本。 */
 public interface IngestionJobStoreMapper {
+    /** 入库和核销在同一数据库短事务中串行，任一请求指纹不符均拒绝。 */
+    int ensureRequestFence(@Param("fence") RequestFence fence);
+    Integer lockRequestFence(@Param("fence") RequestFence fence);
+    int withdrawRequest(@Param("fence") RequestFence fence);
+    int withdrawn(@Param("fence") RequestFence fence);
+
     /** 使用文档版本唯一索引，查询不持有数据库锁。 */
     List<IngestionJobStoreRow> findByDocumentVersion(@Param("tenantId") String tenantId,
             @Param("documentId") String documentId, @Param("version") long version);

@@ -54,7 +54,7 @@ public final class ManagedAdmission {
     }
 
     static String field(IngestionJob job) {
-        return "admission:"+GenerationSpec.hash(List.of(job.tenantId(),job.idempotencyKey()));
+        return "admission:"+RequestFence.digest(job.tenantId(),job.idempotencyKey());
     }
 
     static String fingerprint(IngestionJob job,GenerationRoute route) {
@@ -62,6 +62,54 @@ public final class ManagedAdmission {
                 route.spec().fingerprint(),job.userId(),job.documentId(),Long.toString(job.documentVersion()),
                 job.displayName(),JSON.writeValueAsString(job.category()),JSON.writeValueAsString(job.department()),
                 job.source().contentHash(),job.source().contentType(),Boolean.toString(job.newDocument())));
+    }
+
+    /** 目录与数据库之间没有分布式事务，最终受理必须检查与核销共用的请求锁。 */
+    public Optional<IngestionJob> submit(IngestionJobStore jobs,IngestionJob job,Long expectedGeneration) {
+        reserve(job);
+        var route=new ProjectionCatalog(store,partition).current();
+        require(store,job,route);
+        return jobs.createReserved(job,expectedGeneration,fingerprint(job,route));
+    }
+
+    /** 审核和操作分别读取调用方身份，仅在可信控制面使用。审核本身不影响在途的正常提交。 */
+    void review(AdmissionWithdrawal approval) {
+        approval.authorize(store,partition,true);
+        String route=Objects.requireNonNull(store.read("route"));
+        String key=approval.key(), holder=owner(approval.document());
+        String digest=approval.digest();
+        store.commit(new CatalogStore.Change(approval.action("review"),digest,
+                Map.of("route",route,key,approval.fingerprint(),holder,key,approval.ticket(),""),
+                Map.of(approval.ticket(),digest),digest,approval.expiresAt()));
+    }
+
+    /** 先封死迟到的 SQL 插入，再释放文档归属。跨存储失败只保留未决状态，重试按原凭据核对。 */
+    boolean withdraw(IngestionJobStore jobs,AdmissionWithdrawal approval) {
+        approval.authorize(store,partition,false);
+        String key=approval.key(), holder=owner(approval.document()), digest=approval.digest();
+        if (!digest.equals(store.read(approval.ticket()))) throw conflict();
+        String op=approval.action("withdraw"), closed="withdrawn:"+approval.fingerprint();
+        String prior=store.read(key);
+        if (closed.equals(prior)) {
+            String receipt=store.read("result:"+op);
+            if (receipt==null || receipt.length()!=128 || !receipt.endsWith(digest)
+                    || !jobs.withdrawn(partition,approval.requestDigest(),approval.fingerprint())) throw conflict();
+            return true;
+        }
+        if (!approval.fingerprint().equals(prior) || !key.equals(store.read(holder))) throw conflict();
+        if (!jobs.withdrawIfAbsent(partition,approval.request(),approval.fingerprint())) return false;
+        // SQL 已提交时，即使这里丢失响应，也禁止重建任务。不可仅根据 Redis 中的未决数核销。
+        approval.authorize(store,partition,false);
+        String pending=Objects.toString(store.read(PENDING),"");
+        String owned=Objects.toString(store.read(OWNED),"");
+        long total=parseCount(pending), writers=parseCount(owned);
+        if (writers<1 || writers>total) throw conflict();
+        store.commit(new CatalogStore.Change(op,digest,
+                Map.of("route",Objects.requireNonNull(store.read("route")),key,prior,holder,key,
+                        approval.ticket(),digest,PENDING,pending,OWNED,owned),
+                Map.of(key,closed,holder,FREE,PENDING,Long.toString(total-1),OWNED,Long.toString(writers-1)),
+                digest,approval.expiresAt()));
+        return true;
     }
 
     /** 同一提交号可在 SQL 前崩溃后重建候选任务，不能借此更换输入和操作者。 */

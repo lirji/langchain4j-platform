@@ -47,6 +47,8 @@ STORES = {
     "PhysicalDrillV9Test.realDeltasRollbackAndRecovery": ("physical", "hybrid", "recovery", "emergency"),
     "PhysicalGcV9Test.exactDeletionAndLostReplies": ("cleanup",),
     "GenerationGraphV9Test.mysqlEvidence": ("graph",),
+    "ManagedWithdrawalV9Test.mysqlRedisRecovery": ("withdrawal",),
+    "ManagedWithdrawalV9Test.requestLockSelectsExactlyOneWinner": (),
 }
 
 
@@ -88,7 +90,11 @@ def check(marker, stores_only=False):
         matrix["F06"].append("EmergencyRebuildV9Test.revocationAfterExternalWritePreventsPublication")
         matrix["F11"].extend(["EmergencyRebuildV9Test.revokedSealCannotBeActivated",
                                "EmergencyRebuildV9Test.emergencyForwardRemainsStoppedUntilFreshReview"])
-        matrix["F01"].append("ManagedRetirementV9Test.concurrentVersionBlocksRetirementAndDuplicateReservation")
+        matrix["F01"].extend(["ManagedRetirementV9Test.concurrentVersionBlocksRetirementAndDuplicateReservation",
+                               "ManagedWithdrawalV9Test.mysqlRedisRecovery",
+                               "ManagedWithdrawalV9Test.requestLockSelectsExactlyOneWinner",
+                               "ManagedWithdrawalV9Test.acceptedJobWinsEvenIfSqlResponseWasLost"])
+        matrix["F08"].append("ManagedWithdrawalV9Test.replayAfterLostDirectoryResponseDecrementsOnlyItsOwnCounters")
         matrix["F05"].append("ManagedRetirementV9Test.failedRevocationBlocksSealingAndCannotBeStolen")
         matrix["F08"].append("ManagedRetirementV9Test.lostCatalogReplyIsRecoveredWithoutSecondEvent")
     for scenario, cases in matrix.items():
@@ -103,7 +109,7 @@ def check(marker, stores_only=False):
         for name in ("synthetic-selection", "table-results", "pdf-selection", "grid-selection",
                      "spans-selection", "template-pin", "stream", "roundtrip", "inventory",
                      "bootstrap", "rebuild", "shadow", "rollback", "physical", "hybrid",
-                     "recovery", "graph", "cleanup", "emergency"):
+                     "recovery", "graph", "cleanup", "emergency", "withdrawal"):
             path = exported(target, name, marker)
             exports[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         report["exports"] = exports

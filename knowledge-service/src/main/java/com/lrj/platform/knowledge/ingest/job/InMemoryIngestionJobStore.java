@@ -10,6 +10,34 @@ import java.util.Optional;
 /** dev/test store；生产拆进程必须使用共享持久化实现。 */
 public class InMemoryIngestionJobStore implements IngestionJobStore {
 
+    private final Map<String,RequestFence> reservations=new LinkedHashMap<>();
+    private final java.util.Set<RequestFence> withdrawn=new java.util.HashSet<>();
+
+    private void bind(RequestFence fence) {
+        var existing=reservations.putIfAbsent(fence.requestDigest(),fence);
+        if (existing!=null && !existing.equals(fence)) throw RequestFence.conflict();
+    }
+
+    /** 单进程适配器以同一监视器复现 SQL 请求锁。 */
+    @Override public synchronized Optional<IngestionJob> createReserved(IngestionJob job,Long generation,String fingerprint) {
+        var fence=RequestFence.from(job.tenantId(),job.idempotencyKey(),fingerprint);
+        bind(fence);
+        if (withdrawn.contains(fence)) throw RequestFence.conflict();
+        return generation==null?Optional.of(createOrGet(job)):createIfContentUnchanged(job,generation);
+    }
+
+    @Override public synchronized boolean withdrawIfAbsent(String tenant,String request,String fingerprint) {
+        var fence=RequestFence.from(tenant,request,fingerprint);
+        bind(fence);
+        if (findByIdempotency(tenant,request).isPresent()) return false;
+        withdrawn.add(fence);
+        return true;
+    }
+
+    @Override public synchronized boolean withdrawn(String tenant,String digest,String fingerprint) {
+        return withdrawn.contains(RequestFence.forDigest(tenant,digest,fingerprint));
+    }
+
     private record VersionKey(String tenantId, String documentId, long version) { }
     private final Map<VersionKey, String> versionIndex = new LinkedHashMap<>();
 

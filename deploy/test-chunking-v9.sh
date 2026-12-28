@@ -44,7 +44,7 @@ docker exec "$container" redis-cli ping | grep -q PONG
 marker=$(mktemp)
 if [[ "${V9_STORES_ONLY:-}" == --stores-only ]]; then
     test -n "${V9_QDRANT_PORT:-}" && test -n "${V9_AUTH_URL:-}" && test -n "${V9_GRAPH_TEST_DB_URL:-}" || exit 2
-    mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am -Dtest=ManagedStoresV9Test,PhysicalDrillV9Test,GenerationGraphV9Test,PhysicalGcV9Test -Dsurefire.failIfNoSpecifiedTests=false test
+    mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am -Dtest=ManagedStoresV9Test,PhysicalDrillV9Test,GenerationGraphV9Test,PhysicalGcV9Test,ManagedWithdrawalV9Test -Dsurefire.failIfNoSpecifiedTests=false test
     python3 -B deploy/check-v9-migration.py "$marker" --stores-only
     exit 0
 fi

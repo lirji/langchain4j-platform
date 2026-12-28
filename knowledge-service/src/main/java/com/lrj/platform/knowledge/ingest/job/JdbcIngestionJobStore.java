@@ -96,17 +96,23 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
 
     @Override
     public IngestionJob createOrGet(IngestionJob job) {
-        return createWithContentGuard(job, null).orElseThrow();
+        return createWithContentGuard(job, null,null).orElseThrow();
     }
 
     @Override
     public Optional<IngestionJob> createIfContentUnchanged(IngestionJob job, long generation) {
-        return createWithContentGuard(job, generation);
+        return createWithContentGuard(job, generation,null);
     }
 
-    /** 在同一短事务内锁守卫、检查序号、插入任务并推进序号；未知结果由幂等键恢复。 */
-    private Optional<IngestionJob> createWithContentGuard(IngestionJob job, Long expectedGeneration) {
+    /** 受管请求固定按请求栅栏、内容守卫的次序加锁，外部目录调用不进入 SQL 事务。 */
+    @Override public Optional<IngestionJob> createReserved(IngestionJob job,Long generation,String fingerprint) {
+        return createWithContentGuard(job,generation,RequestFence.from(job.tenantId(),job.idempotencyKey(),fingerprint));
+    }
+
+    /** 在同一短事务内锁守卫、检查序号、插入任务并推进序号，未知结果由幂等键恢复。 */
+    private Optional<IngestionJob> createWithContentGuard(IngestionJob job,Long expectedGeneration,RequestFence fence) {
         return admission.execute(transaction -> {
+            if (fence!=null && lockFence(fence)) throw RequestFence.conflict();
             String hash = job.source().contentHash();
             db.ensureContentGuard(job.tenantId(), hash);
             long generation = db.lockContentGuard(job.tenantId(), hash);
@@ -118,6 +124,31 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
                 throw new IngestionJobConflictException("content guard missing");
             return Optional.of(result);
         });
+    }
+
+    private boolean lockFence(RequestFence fence) {
+        db.ensureRequestFence(fence);
+        Integer closed=db.lockRequestFence(fence);
+        if (closed==null || closed!=0 && closed!=1) throw RequestFence.conflict();
+        return closed==1;
+    }
+
+    /** 只有锁住原请求、证明从未创建过任务后，才持久拒绝迟到的 SQL 重试。 */
+    @Override public boolean withdrawIfAbsent(String tenant,String request,String fingerprint) {
+        var fence=RequestFence.from(tenant,request,fingerprint);
+        return Boolean.TRUE.equals(admission.execute(transaction->{
+            boolean withdrawn=lockFence(fence);
+            if (findByIdempotency(tenant,request).isPresent()) {
+                if (withdrawn) throw RequestFence.conflict();
+                return false;
+            }
+            if (!withdrawn && db.withdrawRequest(fence)!=1) throw RequestFence.conflict();
+            return true;
+        }));
+    }
+
+    @Override public boolean withdrawn(String tenant,String digest,String fingerprint) {
+        return db.withdrawn(RequestFence.forDigest(tenant,digest,fingerprint))==1;
     }
 
     @Override
