@@ -75,6 +75,15 @@ public record SourceLedger(int schema, ParsedDocument document, List<Unit> units
         return unit.row < 0 ? block.text() : block.rows().get(unit.row).cells().get(unit.column);
     }
 
+    /** 按原件单元构建一次边界索引，用于批量验证，不按引用反复遍历长页。 */
+    public static java.util.BitSet boundaries(String text) {
+        var result = new java.util.BitSet(text.length()+1);
+        result.set(0);
+        var matcher = SourceWindows.GRAPHEME.matcher(text);
+        while (matcher.find()) result.set(matcher.end());
+        return result;
+    }
+
     /** 验证原文完整字素边界，区间采用 UTF-16 左闭右开。 */
     public String replay(Range range) {
         String source = text(range.unit);
