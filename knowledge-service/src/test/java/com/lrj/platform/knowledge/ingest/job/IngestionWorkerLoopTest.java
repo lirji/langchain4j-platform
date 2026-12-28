@@ -18,6 +18,55 @@ import static org.awaitility.Awaitility.await;
 class IngestionWorkerLoopTest {
     @AfterEach void clear() { TenantContext.clear(); MDC.clear(); }
 
+    @Test void rebuildBackoffCapsDelayResetsAndHandlesNanoTimeOverflow() {
+        var properties=new IngestionJobProperties();
+        properties.setRetryDelay(Duration.ofSeconds(2));
+        properties.setMaxRetryDelay(Duration.ofSeconds(5));
+        var pause=new RebuildBackoff(properties);
+        long now=Long.MAX_VALUE-100;
+        assertThat(pause.blocked(now)).isFalse();
+        for (int seconds:new int[]{2,4,5,5,5}) {
+            pause.failed(now);
+            long limit=TimeUnit.SECONDS.toNanos(seconds);
+            assertThat(pause.blocked(now+limit*3/4-1)).isTrue();
+            assertThat(pause.blocked(now+limit)).isFalse();
+            now+=limit;
+        }
+        pause.succeeded();
+        assertThat(pause.blocked(now)).isFalse();
+        pause.failed(now);
+        assertThat(pause.blocked(now+TimeUnit.SECONDS.toNanos(2))).isFalse();
+    }
+
+    @Test void repeatedDependencyFailuresBackOffWithoutStarvingOnlineJobs() {
+        var store=new InMemoryIngestionJobStore();
+        var limits=new IngestionJobProperties();
+        limits.setRetryDelay(Duration.ofMinutes(1));
+        var clock=Clock.systemUTC();
+        var attempts=new java.util.concurrent.atomic.AtomicInteger();
+        var meters=new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        var failed=meters.counter("knowledge.rebuild.page.failed");
+        try (var worker=new IngestionJobWorker(store,PreparedIngestionFixtures::prepared,
+                (job,document,sink)->{},new NoopIngestionTaskLifecycle(),clock,limits);
+             var loop=new IngestionWorkerLoop(store,worker,new IngestionReconciler(store,clock,limits),2,limits)) {
+            loop.setMeters(meters);
+            loop.enableRebuild(()->{
+                attempts.incrementAndGet();
+                throw new IllegalStateException("dependency timeout");
+            });
+            loop.poll();
+            await().atMost(Duration.ofSeconds(3)).untilAsserted(()->
+                    assertThat(failed.count()).isEqualTo(1));
+            store.createOrGet(IngestionAdmissionTest.job("live","job"));
+            await().atMost(Duration.ofSeconds(3)).untilAsserted(()->{
+                loop.poll();
+                assertThat(store.find("live","job").orElseThrow().status()).isEqualTo(IngestionStatus.READY);
+            });
+            assertThat(meters.get("knowledge.rebuild.page.backoff").counter().count()).isPositive();
+            assertThat(attempts.get()).isOne();
+        } finally { meters.close(); }
+    }
+
     @Test void saturatedRebuildCannotQueueOrBlockOnlineWorker() throws Exception {
         var store = new InMemoryIngestionJobStore();
         var started = new CountDownLatch(1);

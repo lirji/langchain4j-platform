@@ -21,6 +21,7 @@ public class IngestionWorkerLoop implements AutoCloseable {
     private final Semaphore slots;
     private final Duration shutdownTimeout;
     private volatile boolean closed;
+    private final RebuildBackoff rebuildBackoff;
     private Runnable rebuild;
     private ThreadPoolExecutor background;
 
@@ -35,11 +36,19 @@ public class IngestionWorkerLoop implements AutoCloseable {
 
     private void scheduleRebuild() {
         if (closed || background == null) return;
+        // 退避发生在申请线程和数据库额度之前。在线任务仍按原调度周期领取。
+        if (rebuildBackoff.blocked(System.nanoTime())) {
+            if (meters!=null) meters.counter("knowledge.rebuild.page.backoff").increment();
+            return;
+        }
         try {
             background.execute(IngestionExecutionContext.wrap(() -> {
-                if (closed) return;
-                try { rebuild.run(); }
-                catch (RuntimeException failure) {
+                if (closed || rebuildBackoff.blocked(System.nanoTime())) return;
+                try {
+                    rebuild.run();
+                    rebuildBackoff.succeeded();
+                } catch (RuntimeException failure) {
+                    rebuildBackoff.failed(System.nanoTime());
                     log.warn("knowledge rebuild page stopped type={}",failure.getClass().getSimpleName());
                     if (meters != null) meters.counter("knowledge.rebuild.page.failed").increment();
                 }
@@ -62,6 +71,7 @@ public class IngestionWorkerLoop implements AutoCloseable {
         this.worker = Objects.requireNonNull(worker);
         this.reconciler = Objects.requireNonNull(reconciler);
         properties.validateRecovery();
+        rebuildBackoff=new RebuildBackoff(properties);
         if (batchSize < 1) throw new IngestionResourceException(IngestionResourceError.ADMISSION_CONFIG);
         this.batchSize = batchSize;
         int count = properties.getWorkerConcurrency();
