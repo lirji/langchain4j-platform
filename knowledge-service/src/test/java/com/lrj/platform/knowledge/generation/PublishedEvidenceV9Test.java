@@ -8,6 +8,9 @@ import com.lrj.platform.knowledge.ingest.job.IngestionResourceProperties;
 import com.lrj.platform.knowledge.lifecycle.ChunkingPreview;
 import com.lrj.platform.knowledge.lifecycle.DocumentParsingProperties;
 import org.junit.jupiter.api.Test;
+import com.lrj.platform.knowledge.authz.*;
+import com.lrj.platform.protocol.knowledge.SentenceEvidence;
+import com.lrj.platform.security.TenantContext;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
@@ -31,7 +34,7 @@ class PublishedEvidenceV9Test {
 
     @Test void memory() throws Exception {
         var data = new HashMap<EvidenceArchive.Ref,byte[]>();
-        exercise(new CatalogStore.Memory(),(s,r,b)->data.put(r,b),(s,r)->data.get(r));
+        exercise(new CatalogStore.Memory(),(s,r,b)->data.put(r,b),(s,r)->data.get(r),null,"");
     }
 
     @Test
@@ -51,7 +54,7 @@ class PublishedEvidenceV9Test {
             client.createBucket(r -> r.bucket(bucket));
             try {
                 exercise(new CatalogStore.Redis(redis,prefix,"A"),S3EvidenceObjects.writer(client,bucket),
-                        S3EvidenceObjects.reader(client,bucket));
+                        S3EvidenceObjects.reader(client,bucket),redis,prefix);
             } finally {
                 for (var item : client.listObjectsV2(r->r.bucket(bucket)).contents())
                     client.deleteObject(r -> r.bucket(bucket).key(item.key()));
@@ -63,7 +66,7 @@ class PublishedEvidenceV9Test {
         }
     }
 
-    private void exercise(CatalogStore store,EvidenceArchive.Writer writer,EvidenceArchive.Reader reader) throws Exception {
+    private void exercise(CatalogStore store,EvidenceArchive.Writer writer,EvidenceArchive.Reader reader, StringRedisTemplate redis, String prefix) throws Exception {
         var limits = new DocumentParsingProperties();
         limits.setTempRoot(root);
         var factory = new DocumentSplitterFactory("parent-child","chars",5,1,0,null,
@@ -108,6 +111,96 @@ class PublishedEvidenceV9Test {
         assertEquals("定制品除外。",result.groups().getFirst().entries().getLast().text());
         assertThrows(SecurityException.class,()->catalog.evidence(view,identity,hits,counted,x->reads.get()<4,100,10));
         assertEquals(4,reads.get());
+        var receipts = redis == null ? new LocalReceipts() : new EvidenceReceipts.Redis(redis,prefix);
+        var authz = new TestAccess();
+        var query = new VerifiedEvidenceQuery(catalog,authz,reader,receipts);
+        var original = TenantContext.captureRaw();
+        try {
+            TenantContext.set(new TenantContext.Tenant("A","alice",Set.of("read")));
+            var hit = new VerifiedEvidenceQuery.Hit(identity,0);
+            authz.mode = AuthzMode.SHADOW;
+            assertThrows(SecurityException.class, () -> query.select(view,List.of(hit),()->{}));
+            authz.mode = AuthzMode.ENFORCE;
+            var evidence = query.select(view,List.of(hit,hit,new VerifiedEvidenceQuery.Hit(identity,1)),()->{});
+            assertEquals(1,evidence.groups().size());
+            assertEquals(2,evidence.groups().getFirst().entries().size());
+            assertFalse(evidence.toString().contains(evidence.receipt()));
+            var proof = evidence.proof();
+            query.verify(proof,()->{});
+            assertThrows(SecurityException.class, () -> query.verify(
+                    new SentenceEvidence.Proof(evidence.receipt(),Map.of("g1",digest)),()->{}));
+            assertThrows(SecurityException.class, () -> query.verify(
+                    new SentenceEvidence.Proof(evidence.receipt(),Map.of("g2",digest)),()->{}));
+            for (var wrong : List.of(new TenantContext.Tenant("B","alice",Set.of("read")),
+                    new TenantContext.Tenant("A","bob",Set.of("read")),
+                    new TenantContext.Tenant("A","alice",Set.of()))) {
+                TenantContext.set(wrong);
+                assertThrows(SecurityException.class, () -> query.verify(proof,()->{}));
+            }
+            TenantContext.set(new TenantContext.Tenant("A","alice",Set.of("read")));
+            authz.readable = false;
+            assertThrows(SecurityException.class, () -> query.verify(proof,()->{}));
+            authz.readable = true;
+            if (redis != null) {
+                String owner = GenerationSpec.hash(List.of("A","alice"));
+                String base = prefix+"rag:v9:receipts:{"+owner+"}:";
+                String key = base+GenerationSpec.hash(List.of(evidence.receipt()));
+                assertTrue(redis.getExpire(key)>0 && redis.getExpire(key)<=180);
+                String raw = redis.opsForValue().get(key);
+                assertFalse(raw.contains("七天") || raw.contains(evidence.receipt()));
+                if (Boolean.getBoolean("v9.export.synthetic")) {
+                    // 跨仓库联验只导出合成证据和固定占位符，不导出真实回执。
+                    var safe = new SentenceEvidence("0".repeat(64),evidence.groups(),false);
+                    new tools.jackson.databind.ObjectMapper().writeValue(Path.of("target","v9-stream.json").toFile(),
+                            Map.of("evidence",safe,"proof",safe.proof()));
+                }
+                var saved = receipts.lookup(owner,evidence.receipt());
+                for (int i=1;i<32;i++) receipts.issue(owner,saved);
+                assertThrows(IllegalStateException.class, () -> receipts.issue(owner,saved));
+                redis.expire(key,java.time.Duration.ZERO);
+                assertThrows(SecurityException.class, () -> query.verify(proof,()->{}));
+                var keys = redis.opsForZSet().range(base+"live",0,-1);
+                redis.delete(keys);
+                redis.delete(base+"live");
+            }
+            var fresh = query.select(view,List.of(hit),()->{}).proof();
+            var active = catalog.current();
+            var stopped = active.transition(GenerationRoute.Gate.SUSPENDED);
+            catalog.move(active,stopped,"suspend",digest);
+            assertThrows(IllegalStateException.class, () -> query.verify(fresh,()->{}));
+            catalog.move(stopped,stopped.resumeRead(),"resume",digest);
+            assertThrows(IllegalStateException.class, () -> query.verify(fresh,()->{}));
+            var current = catalog.current().view();
+            var beforeDelete = query.select(current,List.of(hit),()->{}).proof();
+            verifyDeletion(catalog,doc,reader,digest,current,identity,hits);
+            assertThrows(SecurityException.class, () -> query.verify(beforeDelete,()->{}));
+        } finally {
+            if (original == null) TenantContext.clear(); else TenantContext.set(original);
+        }
+    }
+
+    private static class TestAccess extends NoopKnowledgeAuthz {
+        AuthzMode mode = AuthzMode.ENFORCE;
+        boolean readable = true;
+        @Override public AuthzMode mode() { return mode; }
+        @Override public boolean checkDocument(String tenant, String user, String doc, String permission) {
+            return readable && tenant.equals("A") && user.equals("alice") && doc.equals("policy") && permission.equals("view");
+        }
+    }
+
+    private static class LocalReceipts implements EvidenceReceipts {
+        private final Map<String, Snapshot> issued = new HashMap<>();
+        @Override public String issue(String owner, Snapshot saved) {
+            String id = GenerationSpec.hash(List.of(UUID.randomUUID().toString()));
+            issued.put(owner+id,saved);
+            return id;
+        }
+        @Override public Snapshot lookup(String owner, String id) { return issued.get(owner+id); }
+    }
+
+    private void verifyDeletion(ProjectionCatalog catalog, ProjectionCatalog.Document doc, EvidenceArchive.Reader reader,
+                                String digest, GenerationRoute.ReadView view, EvidenceArchive.Identity identity,
+                                List<Integer> hits) {
         EvidenceArchive.Reader deleting = (s,r) -> {
             var data = reader.get(s,r);
             catalog.publish(catalog.current(),doc,new ProjectionCatalog.Document("policy",1,"r1",2,true),
