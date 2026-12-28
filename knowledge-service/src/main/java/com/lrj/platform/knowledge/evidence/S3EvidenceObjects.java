@@ -14,9 +14,16 @@ import java.util.Arrays;
 public final class S3EvidenceObjects {
     private S3EvidenceObjects() {}
 
-    private static String key(String scope,EvidenceArchive.Ref ref) {
+    /** 地址只由不可变身份推导，外部不能指定对象路径或前缀。 */
+    public static String prefix(EvidenceArchive.Identity identity) { return prefix(identity.scope()); }
+
+    private static String prefix(String scope) {
         if (!scope.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("invalid evidence scope");
-        return "rag/evidence/v1/" + scope + "/" + ref.hash();
+        return "rag/evidence/v1/" + scope + "/";
+    }
+
+    private static String key(String scope,EvidenceArchive.Ref ref) {
+        return prefix(scope)+ref.hash();
     }
 
     /** 不提供列桶、原件或任意对象地址的读取入口。 */

@@ -14,13 +14,15 @@ class GenerationGcV9Test {
     private final CatalogStore store=new CatalogStore.Memory();
     private final ProjectionCatalog catalog=new ProjectionCatalog(store,"A");
     private final List<Resource> resources=new ArrayList<>();
-    private boolean released;
+    private boolean released, withdrawOnDelete;
     private int calls;
     private final GenerationCleanup cleanup=new GenerationCleanup(store,"A",new Inventory() {
         public boolean released(GenerationRoute retired) { return released; }
         public List<Resource> scan(GenerationRoute retired) { return List.copyOf(resources); }
-        public void deleteOwned(Resource resource) {
-            assertTrue(resources.remove(resource));
+        public void deleteOwned(Deletion deletion) {
+            if (withdrawOnDelete) released=false;
+            deletion.check();
+            assertTrue(resources.remove(deletion.resource()));
             if (++calls==1) throw new IllegalStateException("lost response");
         }
     });
@@ -31,14 +33,27 @@ class GenerationGcV9Test {
         var frozen=draining.transition(FROZEN);
         catalog.move(route,draining,"drain"+target,H);
         catalog.move(draining,frozen,"freeze"+target,H);
-        var next=frozen.activate(frozen,0,target,spec);
-        return new ProjectionCatalog.Seal(frozen,next,0,H,0,store.nowMillis()+60000,catalog.freezeId());
+        var next=frozen.activate(frozen,frozen.sequence(),target,spec);
+        return new ProjectionCatalog.Seal(frozen,next,frozen.sequence(),H,0,store.nowMillis()+60000,catalog.freezeId());
     }
 
     private void activate(String target) {
         var proof=seal(target);
         catalog.seal(proof,"seal"+target,H);
         catalog.activate(proof,"activate"+target,H);
+    }
+
+    @Test void revocationBetweenScanAndDeleteLeavesEveryItemIntact() {
+        catalog.initialize(new GenerationRoute("A","G0",1,0,0,OPEN,false,spec),"init",H);
+        activate("G1");
+        activate("G2");
+        resources.add(new Resource(Kind.VECTOR,"A","G0",H));
+        released=true;
+        var plan=cleanup.plan("G0");
+        withdrawOnDelete=true;
+        assertThrows(IllegalStateException.class,()->cleanup.purge(plan,plan.digest(),"a","b",store.nowMillis()+60000));
+        assertEquals(0,calls);
+        assertEquals(plan.resources(),resources);
     }
 
     @Test void keepActiveAndRollbackTargetsAndRecoverAfterLostDelete() {
@@ -61,6 +76,11 @@ class GenerationGcV9Test {
         resources.remove(wrong);
         assertEquals("lost response",assertThrows(IllegalStateException.class,
                 ()->cleanup.purge(plan,plan.digest(),"a","b",deadline)).getMessage());
+        // 原操作丢回执期间活动代继续正常收件，恢复清理不依赖业务序号保持不变。
+        var current=catalog.current();
+        var doc=new ProjectionCatalog.Document("new",1,"revision",1,false);
+        var item=new ProjectionCatalog.Projection("A","G2",spec.fingerprint(),"new",1,"revision",H,1,1);
+        catalog.publish(current,null,doc,item,"newDoc",H);
         released=false;
         assertThrows(IllegalStateException.class,()->cleanup.purge(plan,plan.digest(),"a","b",deadline));
         released=true;

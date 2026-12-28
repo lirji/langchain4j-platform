@@ -29,8 +29,17 @@ final class GenerationCleanup {
         boolean released(GenerationRoute retired);
         List<Resource> scan(GenerationRoute retired);
         /** 删除端必须以不变身份和归属为条件，允许精确对象已不存在，禁止前缀删除。 */
-        void deleteOwned(Resource resource);
+        void deleteOwned(Deletion deletion);
     }
+    /** 仅清理协调器能创建单件授权，适配器须在网络预读后、变更前再次核对。 */
+    static final class Deletion {
+        private final Resource resource;
+        private final Runnable guard;
+        private Deletion(Resource resource,Runnable guard) { this.resource=resource; this.guard=guard; }
+        Resource resource() { return resource; }
+        void check() { guard.run(); }
+    }
+
     record Plan(GenerationRoute active,GenerationRoute retired,List<Resource> resources) {
         Plan { resources=List.copyOf(resources); }
         String digest() { return GenerationSpec.hash(List.of("purge/1",JSON.writeValueAsString(this))); }
@@ -38,12 +47,18 @@ final class GenerationCleanup {
 
     static String field(String target) { return "purge:"+target; }
 
-    private void eligible(GenerationRoute active,GenerationRoute retired) {
-        require(active.equals(catalog.current()) && active.gate()==GenerationRoute.Gate.OPEN
+    private GenerationRoute eligible(GenerationRoute approved,GenerationRoute retired) {
+        var active=catalog.current();
+        // 已永久隔离的旧代可以跨当前代的普通增量继续收尾。换代、停读或栅栏变化仍需独立复核。
+        require(active.generation().equals(approved.generation()) && active.partition().equals(approved.partition())
+                && active.epoch()==approved.epoch() && active.readFence()==approved.readFence()
+                && active.sequence()>=approved.sequence() && active.spec().equals(approved.spec())
+                && approved.gate()==GenerationRoute.Gate.OPEN && active.gate()==GenerationRoute.Gate.OPEN
                 && !active.generation().equals(retired.generation()) && active.partition().equals(retired.partition())
                 && retired.gate()==GenerationRoute.Gate.FROZEN && retired.epoch()<active.epoch()-1
                 && JSON.writeValueAsString(retired).equals(store.read("retired:"+retired.generation()))
                 && inventory.released(retired));
+        return active;
     }
 
     private List<Resource> scan(GenerationRoute target) {
@@ -75,11 +90,11 @@ final class GenerationCleanup {
         String target=retired.generation(), key=field(target);
         String locked="locked:"+approved, done="done:"+approved;
         String prior=store.read(key);
-        eligible(plan.active(),retired);
+        var active=eligible(plan.active(),retired);
         if (done.equals(prior)) { require(scan(retired).isEmpty()); return; }
         require(prior==null || locked.equals(prior));
         if (prior==null) {
-            require(plan.resources().equals(scan(retired)) && !plan.resources().isEmpty());
+            require(active.equals(plan.active()) && plan.resources().equals(scan(retired)) && !plan.resources().isEmpty());
             String job=GenerationBuildService.field(target);
             String raw=store.read(job);
             if (raw!=null) require(JSON.readValue(raw,GenerationBuildService.Job.class).idle());
@@ -90,11 +105,11 @@ final class GenerationCleanup {
             String op=GenerationSpec.hash(List.of("lock",approved,operator,reviewer));
             store.commit(new CatalogStore.Change(op,op,guards,Map.of(key,locked),approved,expiresAt));
         }
-        var remaining=scan(retired);
-        require(plan.resources().containsAll(remaining));
         for (var item:plan.resources()) {
             com.lrj.platform.security.RequestDeadlineContext.requireActive();
-            eligible(plan.active(),retired);
+            var remaining=scan(retired);
+            require(plan.resources().containsAll(remaining));
+            active=eligible(plan.active(),retired);
             require(locked.equals(store.read(key)) && store.nowMillis()<expiresAt);
             String id=GenerationSpec.hash(List.of("purge-item/1",approved,JSON.writeValueAsString(item)));
             String receipt=key+":"+id;
@@ -103,14 +118,19 @@ final class GenerationCleanup {
                 require(approved.equals(store.read(receipt)) && !remaining.contains(item));
                 continue;
             }
-            if (remaining.contains(item)) inventory.deleteOwned(item);
+            if (remaining.contains(item)) inventory.deleteOwned(new Deletion(item,()->{
+                com.lrj.platform.security.RequestDeadlineContext.requireActive();
+                eligible(plan.active(),retired);
+                require(locked.equals(store.read(key)) && store.read(receipt)==null && store.nowMillis()<expiresAt);
+            }));
             require(!scan(retired).contains(item));
-            store.commit(new CatalogStore.Change(id,id,Map.of("route",JSON.writeValueAsString(plan.active()),
+            store.commit(new CatalogStore.Change(id,id,Map.of("route",JSON.writeValueAsString(active),
                     key,locked,receipt,""),Map.of(receipt,approved),approved,expiresAt));
         }
         require(scan(retired).isEmpty());
         String op=GenerationSpec.hash(List.of("done",approved));
-        store.commit(new CatalogStore.Change(op,op,Map.of("route",JSON.writeValueAsString(plan.active()),key,locked),
+        active=eligible(plan.active(),retired);
+        store.commit(new CatalogStore.Change(op,op,Map.of("route",JSON.writeValueAsString(active),key,locked),
                 Map.of(key,done),approved,expiresAt));
     }
 }

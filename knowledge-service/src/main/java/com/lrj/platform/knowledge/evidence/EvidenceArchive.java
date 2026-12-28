@@ -28,7 +28,8 @@ public final class EvidenceArchive {
                     throw new IllegalArgumentException("invalid identity");
             if (version < 1 || !profile.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("invalid projection");
         }
-        String scope() { return digest(JSON.writeValueAsBytes(this)); }
+        /** 完整身份对应的隔离地址，用于维护时逐件核对归属。 */
+        public String scope() { return digest(JSON.writeValueAsBytes(this)); }
     }
     public record Ref(String hash,int size) {
         public Ref {

@@ -42,7 +42,22 @@ CASES = {
 }
 
 
-def check(marker):
+STORES = {
+    "ManagedStoresV9Test.submitIndexRetrieveAndRevoke": ("shadow",),
+    "PhysicalDrillV9Test.realDeltasRollbackAndRecovery": ("physical", "hybrid", "recovery"),
+    "PhysicalGcV9Test.exactDeletionAndLostReplies": ("cleanup",),
+    "GenerationGraphV9Test.mysqlEvidence": ("graph",),
+}
+
+
+def exported(target, name, marker):
+    path = target / f"v9-{name}.json"
+    if path.is_symlink() or not path.is_file() or path.stat().st_mtime_ns < marker.stat().st_mtime_ns:
+        raise SystemExit(f"stale or missing export {path.name}")
+    return path
+
+
+def check(marker, stores_only=False):
     evidence = {}
     matrix = {scenario: list(rows) for scenario, rows in CASES.items()}
     for module in ("knowledge-service", "conversation-service"):
@@ -53,10 +68,22 @@ def check(marker):
                 key = test.attrib["classname"].split(".")[-1] + "." + test.attrib["name"]
                 evidence.setdefault(key, []).append(
                     not any(test.find(tag) is not None for tag in ("skipped", "error", "failure")))
-    if os.getenv("V9_QDRANT_PORT"):
+    target = Path("knowledge-service/target")
+    if os.getenv("V9_QDRANT_PORT") or stores_only:
+        for case, names in STORES.items():
+            if evidence.get(case) != [True]:
+                raise SystemExit(f"missing physical evidence {case}")
+            for name in names:
+                exported(target, name, marker)
+        if stores_only:
+            print("PASS 真实存储专项用例无跳过，导出均来自本轮")
+            return
         matrix["F03"].append("ManagedStoresV9Test.submitIndexRetrieveAndRevoke")
-        for scenario in ("F05", "F06", "F07", "F08", "F09", "F11", "F14"):
+        for scenario in ("F05", "F06", "F07", "F08", "F09", "F11", "F12", "F14"):
             matrix[scenario].append("PhysicalDrillV9Test.realDeltasRollbackAndRecovery")
+        for scenario in ("F04", "F05", "F09", "F14"):
+            matrix[scenario].append("GenerationGraphV9Test.mysqlEvidence")
+        matrix["F10"].append("PhysicalGcV9Test.exactDeletionAndLostReplies")
         matrix["F01"].append("ManagedRetirementV9Test.concurrentVersionBlocksRetirementAndDuplicateReservation")
         matrix["F05"].append("ManagedRetirementV9Test.failedRevocationBlocksSealingAndCannotBeStolen")
         matrix["F08"].append("ManagedRetirementV9Test.lostCatalogReplyIsRecoveredWithoutSecondEvent")
@@ -64,7 +91,6 @@ def check(marker):
         for case in cases:
             if evidence.get(case) != [True]:
                 raise SystemExit(f"{scenario} missing or unsuccessful {case}")
-    target = Path("knowledge-service/target")
     report = {"scope": "isolated-component-drill", "production": "HOLD", "cases": matrix}
     if os.getenv("V9_QDRANT_PORT"):
         # 只为本次真实存储演练签出文件清单，防止上轮残留或单独重跑覆盖。
@@ -72,10 +98,9 @@ def check(marker):
         exports = {}
         for name in ("synthetic-selection", "table-results", "pdf-selection", "grid-selection",
                      "spans-selection", "template-pin", "stream", "roundtrip", "inventory",
-                     "bootstrap", "rebuild", "shadow", "rollback", "physical", "hybrid"):
-            path = target / f"v9-{name}.json"
-            if path.is_symlink() or not path.is_file() or path.stat().st_mtime_ns < marker.stat().st_mtime_ns:
-                raise SystemExit(f"stale or missing export {path.name}")
+                     "bootstrap", "rebuild", "shadow", "rollback", "physical", "hybrid",
+                     "recovery", "graph", "cleanup"):
+            path = exported(target, name, marker)
             exports[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         report["exports"] = exports
     (target / "v9-migration.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -83,4 +108,4 @@ def check(marker):
 
 
 if __name__ == "__main__":
-    check(Path(sys.argv[1]))
+    check(Path(sys.argv[1]), sys.argv[2:] == ["--stores-only"])
