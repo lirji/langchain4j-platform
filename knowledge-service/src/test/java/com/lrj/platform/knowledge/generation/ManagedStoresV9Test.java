@@ -315,6 +315,14 @@ class ManagedStoresV9Test {
                 assertEquals(replica,search.query(text,5,0d,null,null).hits().getFirst().sourceMetadata().get("v9_artifact"));
                 var secondRead=Objects.requireNonNull(controller.query(h,input).getBody());
                 assertEquals(text,secondRead.groups().getFirst().entries().getFirst().text());
+                env.setProperty("app.rag.v9.rebuild.reverse","true");
+                env.setProperty("app.rag.v9.rebuild.run","return");
+                env.setProperty("app.rag.v9.rebuild.source","G2");
+                env.setProperty("app.rag.v9.rebuild.target","G1");
+                env.setProperty("app.rag.v9.rebuild.epoch","2");
+                new GenerationRebuildPage(redis,jobs,quota,objects,splitter,limits,docs,authz,
+                        new IngestionResourceProperties(),model,routed,s3,env).run();
+                assertEquals(1,new GenerationBuildService(store,"A","G1",route.spec()).status().base());
                 switchGeneration(store,catalog,doc,"G1",projection.artifact(),authz,h);
                 assertEquals(409,controller.verify(h,secondRead.proof()).getStatusCode().value());
                 assertEquals(projection.artifact(),search.query(text,5,0d,null,null).hits().getFirst().sourceMetadata().get("v9_artifact"));

@@ -89,6 +89,33 @@ final class GenerationBuildService {
         return status();
     }
 
+    /** 反向资格只能来自最近一次切换的退役快照。旧版仅保存纪元，不能据此猜测水位。 */
+    Job reverse(String run, String source, long epoch) {
+        require(run.matches("[A-Za-z0-9_-]{1,64}"));
+        var route = catalog.current();
+        require(!source.equals(target) && source.equals(route.generation()) && route.epoch()==epoch
+                && !route.blocked());
+        String retired = "retired:"+target;
+        String raw = store.read(retired);
+        require(raw!=null && raw.startsWith("{"));
+        var previous = JSON.readValue(raw,GenerationRoute.class);
+        require(previous.partition().equals(partition) && previous.generation().equals(target)
+                && previous.spec().equals(spec) && previous.gate()==FROZEN
+                && Math.incrementExact(previous.epoch())==epoch && previous.sequence()<=route.sequence());
+        Job old = store.read(key)==null ? null : status();
+        if (old!=null && old.epoch==epoch) {
+            require(old.run.equals(run) && matches(old,route) && old.base==previous.sequence());
+            return old;
+        }
+        // 该代可能曾作为正向候选完成构建。仅替换已归还租约的历史任务，保持栅栏递增。
+        require(old==null || old.idle() && old.phase==Phase.REPLAY && old.epoch<previous.epoch()
+                && !old.run.equals(run));
+        Job initial = new Job(run,source,epoch,route.readFence(),route.spec().fingerprint(),
+                target,spec.fingerprint(),previous.sequence(),"",previous.sequence(),Phase.REPLAY,"",
+                old==null ? 0 : Math.incrementExact(old.fence),0);
+        return write(old,initial,route,Map.of(retired,raw),Map.of(),0);
+    }
+
     Job claim(String owner, long millis) {
         require(owner.matches("[A-Za-z0-9_-]{1,64}") && millis > 0 && millis <= 300_000);
         Job old = status();
@@ -197,7 +224,11 @@ final class GenerationBuildService {
         var guards = new HashMap<>(comparisons);
         guards.put("route",json(route));
         guards.put(key,old == null ? "" : json(old));
-        guards.put("seal:"+target,"");
+        // 解封/上次激活后留有 consumed。有效封存禁止再领取、登记或推进。
+        String seal = "seal:"+target;
+        String prior = store.read(seal);
+        require(prior==null || "consumed".equals(prior));
+        guards.put(seal,Objects.toString(prior,""));
         var updates = new HashMap<>(changes);
         updates.put(key,json(next));
         String op = GenerationSpec.hash(List.of("rebuild/1",partition,key,json(next)));

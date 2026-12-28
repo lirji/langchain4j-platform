@@ -68,10 +68,11 @@ final class ProjectionCatalog {
     }
 
     /** 记录外层已核实的连续水位与清单。封存与登记竞争时以构建计数判定是否需重新核验。 */
-    record Seal(GenerationRoute frozen, GenerationRoute next, long applied, String manifest, long builds) {
+    record Seal(GenerationRoute frozen, GenerationRoute next, long applied, String manifest, long builds, long expiresAt) {
         Seal {
             GenerationSpec.checkDigest(manifest);
-            if (applied != frozen.sequence() || builds < 0 ||
+            // 旧凭据没有期限，不可用来切换。最终有效性由目录时钟在提交时判定。
+            if (expiresAt <= 0 || applied != frozen.sequence() || builds < 0 ||
                     !frozen.activate(frozen,applied,next.generation(),next.spec()).equals(next))
                 throw new IllegalStateException("INDEX_STATE_CONFLICT");
         }
@@ -90,7 +91,7 @@ final class ProjectionCatalog {
         var guards = new HashMap<>(Map.of("route",json(proof.frozen),count,
                 proof.builds == 0 ? "" : Long.toString(proof.builds),key,prior == null ? "" : "consumed"));
         GenerationBuildService.guardSeal(store, proof, guards);
-        return store.commit(new CatalogStore.Change(op,fingerprint,guards,Map.of(key,json(proof)),json(proof.next)));
+        return store.commit(new CatalogStore.Change(op,fingerprint,guards,Map.of(key,json(proof)),json(proof.next),proof.expiresAt));
     }
 
     /** 冻结中出现新墓碑时，显式作废旧验收凭据。 */
@@ -108,11 +109,14 @@ final class ProjectionCatalog {
         String key = "seal:" + proof.next.generation();
         // 首个活动代可能没有候选构建计数。退役时单独留痕，禁止被当作空目标重建。
         String retired = "retired:"+proof.frozen.generation();
-        return store.commit(new CatalogStore.Change(op,fingerprint,
+        // 丢回执只允许同一份封存证明重放，不能仅凭相同的新路由复用旧决定。
+        GenerationSpec.checkDigest(fingerprint);
+        String decision=GenerationSpec.hash(List.of("activate/2",fingerprint,json(proof)));
+        return store.commit(new CatalogStore.Change(op,decision,
                 Map.of("route",json(proof.frozen),key,json(proof),retired,
                         java.util.Objects.toString(store.read(retired),"")),
-                Map.of("route",json(proof.next),key,"consumed",retired,Long.toString(proof.frozen.epoch())),
-                json(proof.next)));
+                Map.of("route",json(proof.next),key,"consumed",retired,json(proof.frozen)),
+                json(proof.next),proof.expiresAt));
     }
 
     /** 已复验的门状态或指针更新。对完整旧值比较，冻结后删除会使旧批准失效。 */

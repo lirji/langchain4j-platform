@@ -24,7 +24,7 @@ import static com.lrj.platform.knowledge.generation.GenerationBuildService.requi
 final class GenerationRebuildPage implements Runnable {
     private final String partition, run, target, sourceGeneration;
     private final long epoch;
-    private final boolean cancel;
+    private final boolean cancel, reverse;
     private final int size;
     private final CatalogStore store;
     private final GenerationBuildService service;
@@ -62,6 +62,7 @@ final class GenerationRebuildPage implements Runnable {
         epoch = env.getRequiredProperty(config+"epoch",Long.class);
         sourceGeneration = env.getRequiredProperty(config+"source");
         size = env.getProperty(config+"page-size",Integer.class,4);
+        reverse = env.getProperty(config+"reverse",Boolean.class,false);
         cancel = env.getProperty(config+"cancel",Boolean.class,false);
         require(!target.equals(sourceGeneration) && epoch>0 && run.matches("[A-Za-z0-9_-]{1,64}")
                 && size>0 && size<=64 && spec.fingerprint().equals(env.getRequiredProperty(config+"profile")));
@@ -91,17 +92,20 @@ final class GenerationRebuildPage implements Runnable {
 
     private GenerationMetrics.Outcome execute() {
         var active = new ProjectionCatalog(store,partition).current();
+        String seal = store.read("seal:"+target);
         if (!sourceGeneration.equals(active.generation()) || epoch!=active.epoch() || active.blocked()
-                || store.read("seal:"+target)!=null) {
+                || seal!=null && !"consumed".equals(seal)) {
             if (metrics!=null) metrics.clear();
             return GenerationMetrics.Outcome.IDLE;
         }
+        // 退役目标只能由显式反向配置处理，避免旧正向部署接管或取消回放。
+        require(reverse == (store.read("retired:"+target)!=null));
         if (cancel) {
             service.cancel(run);
             if (metrics!=null) metrics.clear();
             return GenerationMetrics.Outcome.CANCELLED;
         }
-        if (store.read(GenerationBuildService.field(target))==null) {
+        if (reverse || store.read(GenerationBuildService.field(target))==null) {
             var sourceView = projector.stores().capture(partition);
             require(sourceView.generation().equals(sourceGeneration) && sourceView.epoch()==epoch);
             var space = projector.artifacts().space();
@@ -109,7 +113,8 @@ final class GenerationRebuildPage implements Runnable {
                     active.readFence(),GenerationSpec.from(projector.splitter(),projector.limits(),projector.artifacts()).fingerprint(),
                     space.id()),space.dimension());
             projector.conditions();
-            service.create(run,sourceGeneration,epoch);
+            if (reverse) service.reverse(run,sourceGeneration,epoch);
+            else service.create(run,sourceGeneration,epoch);
         }
         var state = service.status();
         require(state.run().equals(run));

@@ -75,7 +75,7 @@ final class MigrationAudit {
         }
         require(remaining.isEmpty() && frozen.equals(catalog.current())
                 && builds==catalog.builds(target.generation()) && clock.instant().isBefore(validUntil));
-        return new Seal(frozen,target,applied,GenerationSpec.hash(manifest),builds);
+        return new Seal(frozen,target,applied,GenerationSpec.hash(manifest),builds,validUntil.toEpochMilli());
     }
 
     private static void require(boolean pass) {
