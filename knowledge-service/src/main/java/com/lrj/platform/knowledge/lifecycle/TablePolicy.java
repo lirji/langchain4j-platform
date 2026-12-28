@@ -50,7 +50,7 @@ public final class TablePolicy {
             if (t != null && !ids.computeIfAbsent(t.id,k -> t).equals(t)) throw invalid();
         }
         bindings = Map.copyOf(entries);
-        var fields = new ArrayList<>(List.of("table-policy/1",partition,sourceType));
+        var fields = new ArrayList<>(List.of("table-policy/2",partition,sourceType));
         for (var b : entries.values()) {
             fields.addAll(List.of(String.valueOf(b.block),b.sheet,String.valueOf(b.depth)));
             var t = b.template;
@@ -98,6 +98,7 @@ public final class TablePolicy {
             if (irregular) plan = rejected(t,"TABLE_SHAPE");
             else if (depth == 0) plan = rejected(null,"TABLE_HEADER_UNCERTAIN");
             else if (restricted.contains(block.location()) || restrictedSheets.contains(block.location().sheet())) plan = rejected(t,"TABLE_VISIBILITY_UNCERTAIN");
+            else if (unresolvedGap(rows)) plan = rejected(t,"TABLE_REGION_UNCERTAIN");
             else if (region.data().size() > remaining) plan = rejected(t,"KEY_SEARCH_LIMIT");
             else {
                 remaining -= region.data().size();
@@ -107,13 +108,24 @@ public final class TablePolicy {
                 else plan = select(region,t,checkpoint);
             }
             // 模板结构失效时连表头深度也不再可信，定位回退须包含首行。
-            if (plan.mode() == Mode.LOCATOR && Set.of("TABLE_SCHEMA_DRIFT","TABLE_VISIBILITY_UNCERTAIN",
+            if (plan.mode() == Mode.LOCATOR && Set.of("TABLE_SCHEMA_DRIFT","TABLE_VISIBILITY_UNCERTAIN","TABLE_REGION_UNCERTAIN",
                     "TABLE_HEADER_UNCERTAIN","KEY_SEARCH_LIMIT").contains(plan.reason()) && depth != 0)
                 region = TableRegion.read(i,block,0,List.of());
             result.put(i,new Decision(region,plan,t == null || t.allowLocator));
         }
         if (!result.keySet().containsAll(bindings.keySet())) throw new IllegalStateException("TABLE_BINDING_MISMATCH");
         return Map.copyOf(result);
+    }
+
+    /** 无法确认边界时保留全部原行，不能把前表的授权模板套到后表。 */
+    private static boolean unresolvedGap(List<ParsedDocument.Row> rows) {
+        int previous = 0;
+        for (var row : rows) {
+            if (row.cells().stream().allMatch(String::isBlank)) continue;
+            if (previous > 0 && row.number()-previous>=3) return true;
+            previous = row.number();
+        }
+        return false;
     }
 
     private static BusinessKeyPlan select(TableRegion region,Template t,Runnable checkpoint) {

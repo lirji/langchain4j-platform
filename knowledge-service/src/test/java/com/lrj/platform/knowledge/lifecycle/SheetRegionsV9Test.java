@@ -15,6 +15,10 @@ class SheetRegionsV9Test {
     @TempDir Path root;
 
     private ChunkingPreview.Preview workbook(boolean hidden,boolean explicit) throws Exception {
+        return workbook(hidden,explicit,false);
+    }
+
+    private ChunkingPreview.Preview workbook(boolean hidden,boolean explicit,boolean formula) throws Exception {
         var limits = new DocumentParsingProperties();
         limits.setTempRoot(root);
         try (var book = new XSSFWorkbook(); var parser = new ChunkingPreview(limits)) {
@@ -29,6 +33,7 @@ class SheetRegionsV9Test {
             }
             sheet.addMergedRegion(new CellRangeAddress(5,5,1,2));
             if (hidden) sheet.setColumnHidden(0,true);
+            if (formula) sheet.getRow(1).getCell(1).setCellFormula("1+2");
             var out = new ByteArrayOutputStream();
             book.write(out);
             return parser.inspect(new ByteArrayInputStream(out.toByteArray()),"order.xlsx");
@@ -97,5 +102,28 @@ class SheetRegionsV9Test {
                 List.of(new Key(1,Format.LITERAL)),false);
         var strict = new TablePolicy("org","s",List.of(new Binding(0,"",1,template)));
         assertEquals(BusinessKeyPlan.Mode.REVIEW,strict.inspect(input.ledger(),()->{}).get(0).plan().mode());
+    }
+
+    @Test void formulaWarningAppliesToEveryRegionOnSameSheet() throws Exception {
+        var ledger = workbook(false,true,true).ledger();
+        assertEquals(2,ledger.document().blocks().size());
+        var policy = new TablePolicy("org","purchase",List.of(new Binding(0,"采购",1,null),new Binding(1,"采购",2,null)));
+        var decisions = policy.inspect(ledger,()->{});
+        for (var d : decisions.values()) {
+            assertEquals("TABLE_VISIBILITY_UNCERTAIN",d.plan().reason());
+            assertEquals(0,d.region().depth());
+        }
+    }
+
+    @Test void unknownSecondTableCannotInheritFirstTemplate() {
+        var rows = List.of(new ParsedDocument.Row(1,List.of("订单号","工厂")),
+                new ParsedDocument.Row(2,List.of("A","上海")),new ParsedDocument.Row(7,List.of("外部编号","供方")),
+                new ParsedDocument.Row(8,List.of("B","北京")));
+        var block = new ParsedDocument.Block("table","",ParsedDocument.Location.none(),List.of(),rows);
+        var ledger = preview(new ParsedDocument(1,"xlsx",List.of(block),List.of())).ledger();
+        var template = new Template("strict",1,List.of(List.of("订单号"),List.of("工厂")),
+                List.of(new Key(1,Format.LITERAL)),false);
+        var strict = new TablePolicy("org","s",List.of(new Binding(0,"",1,template)));
+        assertEquals(BusinessKeyPlan.Mode.REVIEW,strict.inspect(ledger,()->{}).get(0).plan().mode());
     }
 }
