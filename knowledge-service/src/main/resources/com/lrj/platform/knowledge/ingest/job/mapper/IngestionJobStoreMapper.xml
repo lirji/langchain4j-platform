@@ -36,9 +36,21 @@
         UPDATE KNOWLEDGE_INGESTION_CONTENT_GUARD SET GENERATION=GENERATION+1
         WHERE TENANT_ID=#{tenantId} AND SOURCE_HASH=#{contentHash}
     </update>
+    <!-- 历史排序规则可能折叠大小写、重音与尾空格。保留等值索引查找，再核对原字节长度及内容。
+         BINARY 显式指定列最大 UTF-8 字节数，避免 H2 默认截取首字节，长度检查阻止补零歧义。 -->
+    <sql id="exactTenant">
+        AND OCTET_LENGTH(TENANT_ID)=OCTET_LENGTH(#{tenantId})
+        AND CAST(TENANT_ID AS BINARY(512))=CAST(#{tenantId} AS BINARY(512))
+    </sql>
+    <sql id="exactJob">
+        AND OCTET_LENGTH(JOB_ID)=OCTET_LENGTH(#{jobId})
+        AND CAST(JOB_ID AS BINARY(512))=CAST(#{jobId} AS BINARY(512))
+    </sql>
     <select id="contentMatches" resultType="com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreRow">
         SELECT * FROM KNOWLEDGE_INGESTION_JOB
-        WHERE TENANT_ID=#{tenantId} AND SOURCE_HASH=#{contentHash} AND DELETED=0 ORDER BY JOB_ID LIMIT #{limit}
+        WHERE TENANT_ID=#{tenantId} AND SOURCE_HASH=#{contentHash} AND DELETED=0
+        <include refid="exactTenant"/>
+        ORDER BY JOB_ID LIMIT #{limit}
     </select>
     <insert id="writeCreateOrGet1">
         INSERT INTO KNOWLEDGE_INGESTION_JOB (
@@ -53,12 +65,16 @@
     <select id="readFind1" resultType="com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreRow">
         SELECT * FROM KNOWLEDGE_INGESTION_JOB
         WHERE DELETED=0 AND (TENANT_ID=#{tenantId} AND JOB_ID=#{jobId})
+        <include refid="exactTenant"/>
+        <include refid="exactJob"/>
     </select>
     <update id="writeSave1">
         UPDATE KNOWLEDGE_INGESTION_JOB
         SET REVISION=#{revision}, STATUS=#{status}, SINKS_JSON=#{sinksJson}, REQUIRED_SINKS_JSON=#{requiredSinksJson},
             ERROR_TEXT=#{errorText}, UPDATED_AT=#{updatedAt}, RETRY_COUNT=#{retryCount}, NEXT_RETRY_AT=#{nextRetryAt}, ERROR_CODE=#{errorCode}, FAILED_STAGE=#{failedStage}, LEASE_OWNER=#{leaseOwner}, LEASE_UNTIL=#{leaseUntil}, PREPARATION_JSON=#{preparationJson}
         WHERE DELETED=0 AND (TENANT_ID=#{tenantId} AND JOB_ID=#{jobId} AND REVISION=#{revision2})
+        <include refid="exactTenant"/>
+        <include refid="exactJob"/>
           AND (PREPARATION_JSON IS NULL OR PREPARATION_JSON=#{preparationJson}
                OR PREPARATION_JSON=#{pendingPreparationJson})
     </update>
@@ -77,10 +93,16 @@
     <select id="findByDocumentVersion" resultType="com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreRow">
         SELECT * FROM KNOWLEDGE_INGESTION_JOB
         WHERE TENANT_ID=#{tenantId} AND DOCUMENT_ID=#{documentId} AND DOCUMENT_VERSION=#{version} AND DELETED=0
+        <include refid="exactTenant"/>
+        AND OCTET_LENGTH(DOCUMENT_ID)=OCTET_LENGTH(#{documentId})
+        AND CAST(DOCUMENT_ID AS BINARY(1024))=CAST(#{documentId} AS BINARY(1024))
     </select>
     <select id="readFindByIdempotency1" resultType="com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreRow">
         SELECT * FROM KNOWLEDGE_INGESTION_JOB
         WHERE DELETED=0 AND (TENANT_ID=#{tenantId} AND IDEMPOTENCY_KEY=#{idempotencyKey})
+        <include refid="exactTenant"/>
+        AND OCTET_LENGTH(IDEMPOTENCY_KEY)=OCTET_LENGTH(#{idempotencyKey})
+        AND CAST(IDEMPOTENCY_KEY AS BINARY(2048))=CAST(#{idempotencyKey} AS BINARY(2048))
     </select>
     <select id="readOldestPending1" resultType="java.sql.Timestamp">
         SELECT MIN(CREATED_AT) FROM KNOWLEDGE_INGESTION_JOB WHERE DELETED=0 AND (STATUS IN ('RECEIVED','PROCESSING','PARTIAL','FAILED'))
@@ -95,7 +117,9 @@
     </select>
     <select id="inventory" resultType="com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreRow">
         SELECT * FROM KNOWLEDGE_INGESTION_JOB
-        WHERE DELETED=0 AND TENANT_ID=#{tenant} ORDER BY JOB_ID LIMIT #{limit}
+        WHERE DELETED=0 AND TENANT_ID=#{tenantId}
+        <include refid="exactTenant"/>
+        ORDER BY JOB_ID LIMIT #{limit}
     </select>
     <select id="countsByStatus" resultType="com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreRow">
         SELECT STATUS, COUNT(*) AS TOTAL FROM KNOWLEDGE_INGESTION_JOB  WHERE DELETED=0 GROUP BY STATUS
@@ -132,7 +156,12 @@
         SELECT j.* FROM KNOWLEDGE_INGESTION_JOB j
         LEFT JOIN KNOWLEDGE_INGESTION_TENANT_TURN t ON t.TENANT_ID=j.TENANT_ID
         WHERE j.DELETED=0 AND j.STATUS IN ('RECEIVED','PROCESSING') AND j.LEASE_OWNER IS NULL
-        <if test="tenantId != null">AND j.TENANT_ID=#{tenantId} AND j.JOB_ID=#{jobId}</if>
+        <if test="tenantId != null">
+          AND j.TENANT_ID=#{tenantId} AND j.JOB_ID=#{jobId}
+          AND OCTET_LENGTH(j.TENANT_ID)=OCTET_LENGTH(#{tenantId})
+          AND CAST(j.TENANT_ID AS BINARY(512))=CAST(#{tenantId} AS BINARY(512))
+          <include refid="exactJob"/>
+        </if>
           AND (CASE WHEN t.BUILD_UNTIL &gt; CURRENT_TIMESTAMP(3) THEN 1 ELSE 0 END)
               + (SELECT COUNT(*) FROM KNOWLEDGE_INGESTION_JOB active
                WHERE active.DELETED=0 AND active.STATUS='PROCESSING' AND active.LEASE_OWNER IS NOT NULL

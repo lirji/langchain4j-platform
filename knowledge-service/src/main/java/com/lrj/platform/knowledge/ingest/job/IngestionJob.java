@@ -81,8 +81,8 @@ public record IngestionJob(
         execution = execution == null ? IngestionExecution.EMPTY : execution;
         jobId = requireText(jobId, "jobId");
         idempotencyKey = requireText(idempotencyKey, "idempotencyKey");
-        tenantId = requireText(tenantId, "tenantId");
-        userId = requireText(userId, "userId");
+        tenantId = identity(tenantId, "tenantId");
+        userId = identity(userId, "userId");
         scopes = Set.copyOf(Objects.requireNonNull(scopes, "scopes is required"));
         department = normalizeOptional(department);
         traceId = requireText(traceId, "traceId");
@@ -158,6 +158,13 @@ public record IngestionJob(
     ) {
         Objects.requireNonNull(source, "sinks is required");
         return Collections.unmodifiableMap(new EnumMap<>(source));
+    }
+
+    /** 认证主体不能借业务文本的 trim 规则改写为另一个租户或用户。 */
+    static String identity(String value,String field) {
+        if (value==null || value.isBlank() || !value.equals(value.trim()) || !value.equals(value.strip()))
+            throw new IllegalArgumentException("invalid "+field);
+        return value;
     }
 
     private static String requireText(String value, String field) {

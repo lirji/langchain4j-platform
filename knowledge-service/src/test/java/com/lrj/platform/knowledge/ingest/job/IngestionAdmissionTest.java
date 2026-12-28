@@ -20,6 +20,39 @@ import static org.assertj.core.api.Assertions.*;
 class IngestionAdmissionTest {
     private static final Instant NOW = Instant.parse("2026-10-19T00:00:00Z");
 
+    @Test void databaseCollationMustNotAliasManagedIdentifiers() {
+        var clients=stores();
+        var writer=clients.getFirst();
+        var reader=clients.getLast();
+        var job=job("Team-A","Item");
+        writer.createReserved(job,null,"1".repeat(64)).orElseThrow();
+        assertThat(reader.findByIdempotency("Team-A","key-Item")).isPresent();
+        assertThat(reader.findByDocumentVersion("Team-A","doc-Item",1)).isPresent();
+        for (String alias:List.of("team-a","Téam-A","Team-A ")) {
+            assertThat(reader.find(alias,"Item")).isEmpty();
+            assertThat(reader.findByIdempotency(alias,"key-Item")).isEmpty();
+            assertThat(reader.findByDocumentVersion(alias,"doc-Item",1)).isEmpty();
+            assertThat(reader.inventory(alias,10)).isEmpty();
+            assertThat(reader.contentSnapshot(alias,"sha256:source",10).matches()).isEmpty();
+            assertThat(reader.claim(new IngestionJobStore.ClaimRequest(alias,"Item",NOW,Duration.ofMinutes(1),4,1))).isEmpty();
+            if (alias.equals(alias.trim())) {
+                assertThatThrownBy(()->reader.save(job(alias,"Item"),0)).isInstanceOf(IngestionJobConflictException.class);
+            } else {
+                assertThatThrownBy(()->job(alias,"Item")).isInstanceOf(IllegalArgumentException.class);
+                assertThatThrownBy(()->IngestionContentDedupTest.command("request",alias,"alice","id",1,"bytes"))
+                        .isInstanceOf(IllegalArgumentException.class);
+            }
+        }
+        assertThatThrownBy(()->IngestionContentDedupTest.command("request","Team-A"," alice","id",1,"bytes"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(reader.find("Team-A","item")).isEmpty();
+        assertThatThrownBy(()->reader.save(job("Team-A","item"),0)).isInstanceOf(IngestionJobConflictException.class);
+        assertThat(reader.findByIdempotency("Team-A","key-item")).isEmpty();
+        assertThat(reader.findByDocumentVersion("Team-A","doc-item",1)).isEmpty();
+        assertThat(reader.find("Team-A","Item").orElseThrow().revision()).isZero();
+        assertThat(reader.claim(new IngestionJobStore.ClaimRequest("Team-A","Item",NOW,Duration.ofMinutes(1),4,1))).isPresent();
+    }
+
     @Test void concurrentReplicasCannotExceedGlobalOrTenantQuota() throws Exception {
         var stores = stores(); var first = stores.getFirst();
         for(int tenant=0;tenant<6;tenant++) for(int index=0;index<4;index++) first.createOrGet(job("t"+tenant,"j"+index));

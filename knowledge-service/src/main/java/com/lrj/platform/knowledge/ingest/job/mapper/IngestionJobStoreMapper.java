@@ -92,7 +92,7 @@ public interface IngestionJobStoreMapper {
     /** 保留原readInitialize1操作的条件与影响行数契约。 */
     List<IngestionJobStoreRow> readInitialize1();
     /** 维护预检只返回指定租户，调用侧多读一条检测截断。 */
-    List<IngestionJobStoreRow> inventory(@Param("tenant") String tenant,@Param("limit") int limit);
+    List<IngestionJobStoreRow> inventory(@Param("tenantId") String tenantId,@Param("limit") int limit);
 
     /** 状态统计由数据库聚合，避免拉取任务明细。 */
     List<IngestionJobStoreRow> countsByStatus();

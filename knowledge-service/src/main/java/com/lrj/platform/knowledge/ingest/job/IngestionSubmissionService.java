@@ -268,7 +268,9 @@ public class IngestionSubmissionService {
                                 String department, String traceId, String documentId, String displayName, String category,
                                 long documentVersion, String contentType) {
         public SubmitRequest {
-            idempotencyKey=normalized(idempotencyKey);tenantId=normalized(tenantId);userId=normalized(userId);
+            idempotencyKey=normalized(idempotencyKey);
+            tenantId=IngestionJob.identity(tenantId,"tenantId");
+            userId=IngestionJob.identity(userId,"userId");
             documentId=normalized(documentId);displayName=normalized(displayName);category=normalized(category);
             department=normalized(department);contentType=normalized(contentType);scopes=Set.copyOf(scopes);
             traceId=traceId==null || traceId.isBlank()?UUID.randomUUID().toString():traceId;
@@ -291,8 +293,8 @@ public class IngestionSubmissionService {
     ) {
         public SubmitCommand {
             idempotencyKey = normalized(idempotencyKey);
-            tenantId = normalized(tenantId);
-            userId = normalized(userId);
+            tenantId = IngestionJob.identity(tenantId,"tenantId");
+            userId = IngestionJob.identity(userId,"userId");
             documentId = normalized(documentId);
             displayName = normalized(displayName);
             category = normalized(category);
