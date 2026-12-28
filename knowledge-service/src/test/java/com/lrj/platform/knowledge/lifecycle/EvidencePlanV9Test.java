@@ -51,6 +51,10 @@ class EvidencePlanV9Test {
 
     @Test void exceptionCannotDisappearAtChildBoundary() {
         var input = preview(ParsedDocument.plain("七天内可退。定制品除外。"));
+        var truncated = new ChunkingPreview.Preview(input.ledger(),
+                List.of(new ChunkingPreview.Group(List.of(input.groups().getFirst().required().getFirst()))),
+                input.byteLimit());
+        assertThrows(IllegalArgumentException.class, () -> factory("parent-child",4,MODEL).plan(truncated,Map.of(),work()));
         var plan = factory("parent-child",4,MODEL).plan(input,Map.of(),work());
         assertTrue(plan.chunks().size() >= 3);
         assertTrue(plan.select(List.of(0),12,64).isEmpty());

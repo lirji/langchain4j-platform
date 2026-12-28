@@ -36,6 +36,7 @@ public final class EvidenceArchive {
         }
     }
     public record Published(Identity identity,Ref root) {}
+    /** 保留实际抽取方式。无法逐词核实的 OCR 范围不参与精确证据。 */
     public record Entry(int unit,int from,int to,Location location,Integer row,Integer column,String text) {}
     public record Group(int id,List<Entry> entries) {
         public Group { entries = List.copyOf(entries); }
@@ -121,6 +122,8 @@ public final class EvidenceArchive {
                 throw invalid();
             var unit = ledger.units().get(r.unit());
             var block = ledger.document().blocks().get(unit.block());
+            if (block.location().ocrChars()!=null && block.location().ocrChars()>0)
+                return new Group(id,List.of());
             chars += r.to()-r.from();
             if (chars>8192) return new Group(id,List.of());
             entries.add(new Entry(r.unit(),r.from(),r.to(),block.location(),

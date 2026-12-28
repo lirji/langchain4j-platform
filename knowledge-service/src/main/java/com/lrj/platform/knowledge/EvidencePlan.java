@@ -7,12 +7,24 @@ import java.util.LinkedHashSet;
 import java.util.List;
 
 /** 单份文档的不可变证据计划。位置由切分时的区间计算，禁止用显示文本或排名寻找来源。 */
-public record EvidencePlan(SourceLedger ledger,List<Chunk> chunks,List<Group> groups,List<Parent> parents) {
-    public EvidencePlan {
-        chunks = List.copyOf(chunks);
-        groups = List.copyOf(groups);
-        parents = List.copyOf(parents);
+public final class EvidencePlan {
+    private final SourceLedger ledger;
+    private final List<Chunk> chunks;
+    private final List<Group> groups;
+    private final List<Parent> parents;
+
+    /** 限定由同包规划器构造，外部输入不能直接拼装可归档证据。 */
+    EvidencePlan(SourceLedger ledger,List<Chunk> chunks,List<Group> groups,List<Parent> parents) {
+        this.ledger = ledger;
+        this.chunks = List.copyOf(chunks);
+        this.groups = List.copyOf(groups);
+        this.parents = List.copyOf(parents);
     }
+
+    public SourceLedger ledger() { return ledger; }
+    public List<Chunk> chunks() { return chunks; }
+    public List<Group> groups() { return groups; }
+    public List<Parent> parents() { return parents; }
 
     /** 子片的 evidence 指向完整条款，sources 只表示本片实际覆盖的原件部分。 */
     public record Chunk(String text,String strategy,List<Range> sources,List<Integer> evidence,Integer parent) {

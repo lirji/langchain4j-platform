@@ -27,6 +27,10 @@ public final class ChunkingPreview implements AutoCloseable {
 
     /** 仅使用已复核的解析账本建立必需集合。 */
     static Preview fromLedger(SourceLedger ledger,int byteLimit) {
+        return new Preview(ledger,groupsFor(ledger),byteLimit);
+    }
+
+    private static List<Group> groupsFor(SourceLedger ledger) {
         var groups = new ArrayList<Group>();
         var current = new ArrayList<Range>();
         int previous = -1;
@@ -50,7 +54,7 @@ public final class ChunkingPreview implements AutoCloseable {
             }
         }
         if (!current.isEmpty()) groups.add(new Group(current));
-        return new Preview(ledger,groups,byteLimit);
+        return List.copyOf(groups);
     }
 
     private static boolean adjacent(SourceLedger ledger,int previous,int next) {
@@ -70,6 +74,7 @@ public final class ChunkingPreview implements AutoCloseable {
                 && (right.headings().isEmpty() || !right.text().strip().equals(right.headings().getLast().strip()));
     }
 
+    /** 父块合并与证据绑定共用限制条款规则。 */
     public static boolean limitation(String raw) {
         String text = raw.strip().toLowerCase(Locale.ROOT);
         return text.startsWith("以下情形除外") || text.startsWith("但") || text.startsWith("仅当") || text.startsWith("除非")
@@ -83,7 +88,15 @@ public final class ChunkingPreview implements AutoCloseable {
     public record Link(int fromPage, int toPage, TableContinuation.Decision decision) {}
 
     public record Preview(SourceLedger ledger, List<Group> groups, int byteLimit) {
-        public Preview { groups = List.copyOf(groups); }
+        public Preview {
+            groups = List.copyOf(groups);
+            if (byteLimit <= 0) throw new IllegalArgumentException("invalid byte limit");
+        }
+
+        /** 保留历史构造器，进入证据规划前拒绝调用者重排或截短必需集合。 */
+        public void verifyGroups() {
+            if (!groups.equals(groupsFor(ledger))) throw new IllegalArgumentException("invalid evidence groups");
+        }
 
         /** 只报告连续性，不改写来源。每次连接均核对链首，空页重置候选。 */
         public List<Link> links() {

@@ -29,6 +29,7 @@ final class EvidencePlanner {
     EvidencePlanner(ChunkingPreview.Preview input,IngestionModelWork work,TokenCountEstimator estimator,
                     String strategy,int size,int overlap,int maximum,int parentSize,int parentOverlap,
                     MarkdownHeaderSplitter markdown,SemanticChunkingSplitter semantic) {
+        input.verifyGroups();
         this.ledger = input.ledger();
         this.work = work;
         this.estimator = estimator;
@@ -63,6 +64,7 @@ final class EvidencePlanner {
                 id = table(block,id,tables.get(b));
                 tableCount++;
             } else {
+                if (CODE.equals(block.kind()) && block.text().isBlank()) throw invalid();
                 if (!block.text().isBlank()) prose(id,block);
                 id++;
             }
