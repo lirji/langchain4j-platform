@@ -84,9 +84,10 @@ class PublishedEvidenceV9Test {
         var identity = candidate.identity();
         var stale = new EvidenceArchive.Identity("A","G0","policy",1,"r1",spec.fingerprint(),"a1");
         EvidenceArchive.Published manifest;
+        com.lrj.platform.knowledge.EvidencePlan plan;
         try (var preview = new ChunkingPreview(limits)) {
             var input = new ByteArrayInputStream("七天内可退。定制品除外。".getBytes(StandardCharsets.UTF_8));
-            var plan = factory.plan(preview.inspect(input,"rules.txt"),Map.of(),
+            plan = factory.plan(preview.inspect(input,"rules.txt"),Map.of(),
                     new IngestionModelWork(new IngestionResourceProperties(),()->{}));
             manifest = EvidenceArchive.write(identity,plan,writer,()->{});
         }
@@ -170,13 +171,58 @@ class PublishedEvidenceV9Test {
             assertThrows(IllegalStateException.class, () -> query.verify(fresh,()->{}));
             catalog.move(stopped,stopped.resumeRead(),"resume",digest);
             assertThrows(IllegalStateException.class, () -> query.verify(fresh,()->{}));
-            var current = catalog.current().view();
-            var beforeDelete = query.select(current,List.of(hit),()->{}).proof();
-            verifyDeletion(catalog,doc,reader,digest,current,identity,hits);
+            var restored = roundTrip(catalog, query, doc, plan, writer, hit, digest);
+            var beforeDelete = query.select(restored,List.of(hit),()->{}).proof();
+            verifyDeletion(catalog,doc,reader,digest,restored,identity,hits);
             assertThrows(SecurityException.class, () -> query.verify(beforeDelete,()->{}));
         } finally {
             if (original == null) TenantContext.clear(); else TenantContext.set(original);
         }
+    }
+
+    /** 同一文档、同一规格回切至原代后，回切前的两个回执都不能继续输出。 */
+    private GenerationRoute.ReadView roundTrip(ProjectionCatalog catalog, VerifiedEvidenceQuery query,
+            ProjectionCatalog.Document doc, com.lrj.platform.knowledge.EvidencePlan plan,
+            EvidenceArchive.Writer writer, VerifiedEvidenceQuery.Hit hit, String digest) throws Exception {
+        var start = catalog.current();
+        var originalRoot = catalog.visible(start.view(),doc.id()).evidenceRoot().hash();
+        var before = query.select(start.view(), List.of(hit), () -> {}).proof();
+        var candidate = new GenerationRoute("A","G2",start.epoch()+1,start.readFence(),start.sequence(),
+                GenerationRoute.Gate.OPEN,false,start.spec());
+        var projected = new ProjectionCatalog.Projection("A","G2",start.spec().fingerprint(),
+                doc.id(),doc.version(),doc.revision(),"a2",1,1);
+        var root = EvidenceArchive.write(projected.identity(),plan,writer,()->{});
+        catalog.register(start,candidate,doc,projected.bind(root),"registerG2",digest);
+        var switches = new AtomicInteger();
+        // 在权限校验启动后、最终复核完成前切换，旧视图必须失败。
+        assertThrows(IllegalStateException.class, () -> query.verify(before, () -> {
+            if (switches.incrementAndGet() == 3) switchTo(catalog,"G2",root.root().hash());
+        }));
+        assertEquals(candidate,catalog.current());
+        var activeHit = new VerifiedEvidenceQuery.Hit(projected.identity(),0);
+        var during = query.select(candidate.view(), List.of(activeHit), () -> {}).proof();
+        query.verify(during,()->{});
+        assertThrows(SecurityException.class, () -> query.select(candidate.view(),List.of(hit),()->{}));
+        switchTo(catalog,"G1",originalRoot);
+        var restored = catalog.current();
+        assertEquals(start.epoch()+2,restored.epoch());
+        assertEquals(start.generation(),restored.generation());
+        assertThrows(IllegalStateException.class, () -> query.verify(before,()->{}));
+        assertThrows(IllegalStateException.class, () -> query.verify(during,()->{}));
+        return restored.view();
+    }
+
+    private void switchTo(ProjectionCatalog catalog, String target, String manifest) {
+        var route = catalog.current();
+        var draining = route.transition(GenerationRoute.Gate.DRAINING);
+        var frozen = draining.transition(GenerationRoute.Gate.FROZEN);
+        catalog.move(route,draining,"drain"+target,manifest);
+        catalog.move(draining,frozen,"freeze"+target,manifest);
+        var next = frozen.activate(frozen,frozen.sequence(),target,frozen.spec());
+        var proof = new ProjectionCatalog.Seal(frozen,next,frozen.sequence(),manifest,catalog.builds(target));
+        catalog.seal(proof,"seal"+target,manifest);
+        var result = catalog.activate(proof,"activate"+target,manifest);
+        assertEquals(result,catalog.activate(proof,"activate"+target,manifest));
     }
 
     private static class TestAccess extends NoopKnowledgeAuthz {
