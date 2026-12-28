@@ -19,6 +19,7 @@ class GenerationRollbackV9Test {
     private ProjectionCatalog catalog;
     private CatalogStore store;
     private boolean missing=true;
+    private String prefix;
     private final List<Long> epochs=new ArrayList<>();
     private final List<Long> water=new ArrayList<>();
 
@@ -43,14 +44,14 @@ class GenerationRollbackV9Test {
         assertEquals(frozen,local.current());
     }
 
-    @Test void memory() { exercise(new CatalogStore.Memory()); }
+    @Test void memory() throws Exception { exercise(new CatalogStore.Memory()); }
 
     @Test @EnabledIfEnvironmentVariable(named="V9_REDIS_PORT",matches="[0-9]+")
-    void redis() {
+    void redis() throws Exception {
         var factory=new LettuceConnectionFactory("127.0.0.1",Integer.parseInt(System.getenv("V9_REDIS_PORT")));
         factory.afterPropertiesSet();
         var redis=new StringRedisTemplate(factory);
-        String prefix="rollback-"+UUID.randomUUID()+":";
+        prefix="rollback-"+UUID.randomUUID()+":";
         try { exercise(new CatalogStore.Redis(redis,prefix,"A")); }
         finally { redis.delete(prefix+"rag:v9:{QQ}:catalog"); factory.destroy(); }
     }
@@ -95,7 +96,31 @@ class GenerationRollbackV9Test {
         return proof;
     }
 
-    private void switchOnce(Seal proof) {
+    /** 仅在临时 Redis 目录上强制停止独立提交进程，模拟两个方向均未返回响应。 */
+    public static final class LostReply {
+        public static void main(String[] args) {
+            if (args.length!=2 || !args[0].matches("rollback-[0-9a-f-]{36}:") || !args[1].matches("G[01]"))
+                throw new IllegalArgumentException();
+            var factory=new LettuceConnectionFactory("127.0.0.1",Integer.parseInt(System.getenv("V9_REDIS_PORT")));
+            factory.afterPropertiesSet();
+            var storage=new CatalogStore.Redis(new StringRedisTemplate(factory),args[0],"A");
+            var proof=new tools.jackson.databind.ObjectMapper().readValue(storage.read("seal:"+args[1]),Seal.class);
+            new ProjectionCatalog(storage,"A").activate(proof,"activate"+proof.next().epoch(),proof.manifest());
+            Runtime.getRuntime().halt(72);
+        }
+    }
+
+    private void switchOnce(Seal proof) throws Exception {
+        if (prefix!=null) {
+            var child=new ProcessBuilder(System.getProperty("java.home")+"/bin/java","-cp",
+                    System.getProperty("java.class.path"),LostReply.class.getName(),prefix,proof.next().generation())
+                    .inheritIO().start();
+            try {
+                assertTrue(child.waitFor(30,java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals(72,child.exitValue());
+                assertEquals(proof.next(),catalog.current());
+            } finally { if (child.isAlive()) child.destroyForcibly(); }
+        }
         String op="activate"+proof.next().epoch();
         String result=catalog.activate(proof,op,proof.manifest());
         catalog=new ProjectionCatalog(store,"A");
@@ -104,7 +129,7 @@ class GenerationRollbackV9Test {
         epochs.add(catalog.current().epoch());
     }
 
-    private void exercise(CatalogStore storage) {
+    private void exercise(CatalogStore storage) throws Exception {
         store=storage;
         catalog=new ProjectionCatalog(store,"A");
         catalog.initialize(new GenerationRoute("A","G0",7,0,98,OPEN,false,SPEC),"init",H);
