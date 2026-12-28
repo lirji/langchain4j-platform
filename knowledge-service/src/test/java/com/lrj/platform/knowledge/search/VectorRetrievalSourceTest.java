@@ -52,7 +52,7 @@ class VectorRetrievalSourceTest {
                 "demo", "policy", 5, 0.0, "__public__");
         source.retrieve(request);
         assertThat(calls).containsExactly("退款", "售后");
-        assertThat(partitions).containsExactly("demo", "demo", "demo", "__public__", "__public__", "__public__");
+        assertThat(partitions).containsExactly("demo", "demo", "__public__", "__public__");
         source.retrieve(request);
         assertThat(calls).containsExactly("退款", "售后", "退款", "售后");
     }

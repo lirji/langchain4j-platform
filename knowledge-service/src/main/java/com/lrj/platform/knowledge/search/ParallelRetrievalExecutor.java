@@ -3,6 +3,8 @@ package com.lrj.platform.knowledge.search;
 import com.lrj.platform.security.RequestDeadlineContext;
 import com.lrj.platform.security.TenantContext;
 import org.slf4j.MDC;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -42,6 +44,13 @@ public final class ParallelRetrievalExecutor implements AutoCloseable {
      * 队列饱和直接拒绝，避免把下游过载转成无界排队或占用请求线程执行召回。
      */
     public List<List<RetrievalHit>> retrieve(List<RetrievalSource> sources, RetrievalRequest request) {
+        return retrieve(sources, request, ObservationRegistry.NOOP);
+    }
+
+    /** 排队和执行分别计时，跨线程显式继承本次召回的父观测，扩展源名称不得进入指标。 */
+    public List<List<RetrievalHit>> retrieve(List<RetrievalSource> sources, RetrievalRequest request,
+                                             ObservationRegistry registry) {
+        Observation parent = registry.getCurrentObservation();
         Long deadline = RequestDeadlineContext.captureRaw();
         var tenant = TenantContext.captureRaw();
         Map<String, String> mdc = MDC.getCopyOfContextMap();
@@ -53,8 +62,17 @@ public final class ParallelRetrievalExecutor implements AutoCloseable {
                 RequestDeadlineContext.requireActive();
                 int index = i;
                 RetrievalSource source = sources.get(i);
+                String name = source.name();
+                String label = switch (name) {
+                    case "vector", "keyword", "es", "graph" -> name;
+                    case null, default -> "other";
+                };
+                var queue = Observation.createNotStarted("rag.retrieval.queue", registry)
+                        .lowCardinalityKeyValue("source", label).start();
+                var waiting = new java.util.concurrent.atomic.AtomicBoolean(true);
                 var task = new FutureTask<IndexedHits>(() -> {
                     try {
+                        if (waiting.getAndSet(false)) queue.lowCardinalityKeyValue("outcome", "started").stop();
                         // 排队时间也消耗预算，出队后再检查一次。
                         RequestDeadlineContext.restore(deadline);
                         RequestDeadlineContext.requireActive();
@@ -68,7 +86,10 @@ public final class ParallelRetrievalExecutor implements AutoCloseable {
                         } else {
                             MDC.setContextMap(mdc);
                         }
-                        return new IndexedHits(index, source.retrieve(request));
+                        var execution = Observation.createNotStarted("rag.retrieval.source", registry)
+                                .lowCardinalityKeyValue("source", label);
+                        if (parent != null) execution.parentObservation(parent);
+                        return execution.observe(() -> new IndexedHits(index, source.retrieve(request)));
                     } finally {
                         RequestDeadlineContext.clear();
                         TenantContext.clear();
@@ -77,6 +98,10 @@ public final class ParallelRetrievalExecutor implements AutoCloseable {
                 }) {
                     @Override
                     protected void done() {
+                        // 拒绝或排队中取消也必须结束计时，避免留下一直未结束的 span。
+                        if (waiting.getAndSet(false)) {
+                            queue.lowCardinalityKeyValue("outcome", "cancelled").stop();
+                        }
                         completed.add(this);
                     }
                 };
@@ -105,9 +130,10 @@ public final class ParallelRetrievalExecutor implements AutoCloseable {
             }
             throw new IllegalStateException("retrieval failed", ex.getCause());
         } finally {
-            futures.forEach(future -> future.cancel(true));
+            boolean cancelled = false;
+            for (var future : futures) cancelled |= future.cancel(true);
             // 清除取消但尚未运行的任务，及时归还有界队列容量。
-            executor.purge();
+            if (cancelled) executor.purge();
         }
     }
 

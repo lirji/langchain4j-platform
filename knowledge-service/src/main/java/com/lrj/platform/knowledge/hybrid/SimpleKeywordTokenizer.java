@@ -51,8 +51,13 @@ public class SimpleKeywordTokenizer implements KeywordTokenizer {
         if (token.length() == 1) {
             return;
         }
-        for (int i = 0; i < token.length() - 1; i++) {
-            tokens.add(token.substring(i, i + 2));
+        // 生僻汉字可能占两个 UTF-16 单元，二元组按 Unicode 码点移动。
+        int next = token.offsetByCodePoints(0, 1);
+        for (int i = 0; next < token.length(); ) {
+            int end = token.offsetByCodePoints(next, 1);
+            tokens.add(token.substring(i, end));
+            i = next;
+            next = end;
         }
     }
 }

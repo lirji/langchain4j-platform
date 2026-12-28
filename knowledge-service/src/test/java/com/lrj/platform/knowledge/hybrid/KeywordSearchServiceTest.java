@@ -95,4 +95,23 @@ class KeywordSearchServiceTest {
         }
         return TextSegment.from(text, metadata);
     }
+
+    @Test
+    void boundedRankingKeepsFirstEqualScoresAndLaterBetterHit() {
+        TenantContext.set(new TenantContext.Tenant("acme","alice",Set.of("chat")));
+        mirror.add(java.util.stream.IntStream.range(0,1000)
+                .mapToObj(i -> segment("acme","p"+i,"faq",i == 999 ? "alpha beta" : "alpha")).toList());
+        mirror.add(List.of(segment("public","last","faq","alpha")));
+        for (boolean bm25 : List.of(false,true)) {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "bm25", bm25);
+            assertThat(service.search("alpha beta",3,"faq","public"))
+                    .extracting(h -> h.segment().metadata().getString("docId"))
+                    .containsExactly("p999","p0","p1");
+        }
+    }
+
+    @Test
+    void bigramsPreserveRareHanCharacters() {
+        assertThat(new SimpleKeywordTokenizer().tokenize("甲𠀀乙")).containsExactlyInAnyOrder("甲𠀀乙","甲𠀀","𠀀乙");
+    }
 }

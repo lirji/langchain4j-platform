@@ -336,7 +336,7 @@ public class KnowledgeQueryService implements AutoCloseable {
         this.vectorWeight = normalizeWeight(vectorWeight);
         this.keywordWeight = normalizeWeight(keywordWeight);
         this.graphWeight = normalizeWeight(graphWeight);
-        this.vectorSource = new VectorRetrievalSource(this.storeRouter, this.embeddingModel, this.vectorWeight);
+        this.vectorSource = new VectorRetrievalSource(this.storeRouter, this.embeddingModel, this.vectorWeight, () -> observations);
         this.keywordSource = new InMemoryKeywordRetrievalSource(
                 this.keywordSearchService, this.keywordWeight, this.keywordTopK, this.hybridEnabled);
         this.graphSource = new GraphRetrievalSource(
@@ -439,7 +439,7 @@ public class KnowledgeQueryService implements AutoCloseable {
             sources.add(graphSource);
         }
 
-        var groups = stage("retrieve", () -> retrievalExecutor.retrieve(sources, request));
+        var groups = stage("retrieve", () -> retrievalExecutor.retrieve(sources, request, observations));
         var fused = stage("fusion", () -> fusion.fuse(groups, fusionStrategy, rrfK).stream()
                 .filter(hit -> scope == null || (!hit.shared() && hit.docId() != null && scope.contains(hit.docId())))
                 .collect(java.util.stream.Collectors.toCollection(ArrayList::new)));

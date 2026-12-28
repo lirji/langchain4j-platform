@@ -285,4 +285,25 @@ class ParallelRetrievalExecutorTest {
             Thread.currentThread().interrupt();
         }
     }
+
+    @Test
+    void propagatesParentAndSanitizesSourceOnFailure() {
+        var registry = io.micrometer.observation.ObservationRegistry.create();
+        var events = new java.util.concurrent.CopyOnWriteArrayList<io.micrometer.observation.Observation.Context>();
+        registry.observationConfig().observationHandler(new io.micrometer.observation.ObservationHandler<>() {
+            public boolean supportsContext(io.micrometer.observation.Observation.Context context) { return true; }
+            public void onStop(io.micrometer.observation.Observation.Context context) { events.add(context); }
+        });
+        var parent = io.micrometer.observation.Observation.start("parent", registry);
+        try (var executor = new ParallelRetrievalExecutor(1, 2); var scope = parent.openScope()) {
+            assertThatThrownBy(() -> executor.retrieve(List.of(source(r -> {
+                assertThat(registry.getCurrentObservation().getContext().getParentObservation()).isSameAs(parent);
+                throw new IllegalStateException("failed");
+            })), request, registry)).isInstanceOf(IllegalStateException.class);
+            assertThat(events).extracting(c -> c.getName()).containsExactly("rag.retrieval.queue", "rag.retrieval.source");
+            assertThat(events.getLast().getError()).isNotNull();
+            assertThat(events).allSatisfy(c -> assertThat(c.getLowCardinalityKeyValue("source").getValue()).isEqualTo("other"));
+            assertThat(registry.getCurrentObservation()).isSameAs(parent);
+        } finally { parent.stop(); }
+    }
 }

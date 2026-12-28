@@ -58,50 +58,75 @@ public class KeywordSearchService {
                 .filter(segment -> documentIds == null || documentIds.contains(
                         Objects.toString(segment.metadata().getString("docId"), "")))
                 .filter(segment -> matchesCategory(segment, category));
-        if (bm25) return rank(scoped.toList(), queryTokens, maxResults);
-        return scoped
-                .map(segment -> toHit(segment, queryTokens))
-                .filter(hit -> hit.score() > 0.0)
-                .sorted(Comparator.comparingDouble(KeywordHit::score).reversed())
-                .limit(maxResults)
-                .toList();
+        var top = new TopHits(maxResults);
+        if (bm25) {
+            rank(scoped, queryTokens, top);
+        } else {
+            scoped.forEachOrdered(segment -> {
+                com.lrj.platform.security.RequestDeadlineContext.requireActive();
+                var words = tokenizer.tokenize(segment.text());
+                int overlap = 0;
+                for (String token : queryTokens) if (words.contains(token)) overlap++;
+                if (overlap != 0) top.offer((double) overlap / queryTokens.size(), segment);
+            });
+        }
+        return top.result();
     }
 
-    /** 分词器返回去重集合，按二值词频计算 BM25。统计量仅来自请求范围，避免其他租户影响排序。 */
-    private List<KeywordHit> rank(List<TextSegment> pool, Set<String> query, int limit) {
-        var tokens = pool.stream().map(s -> tokenizer.tokenize(s.text())).toList();
+    /** 保留授权范围内的文档长度及命中的查询词，未命中的正文词集在本轮循环后即可回收。 */
+    private void rank(Stream<TextSegment> pool, Set<String> query, TopHits top) {
+        record Candidate(TextSegment segment, int length, List<String> matches) {}
+        var candidates = new java.util.ArrayList<Candidate>();
         var frequency = new java.util.HashMap<String, Integer>();
         long total = 0;
-        for (var words : tokens) {
+        int count = 0;
+        var iterator = pool.iterator();
+        while (iterator.hasNext()) {
+            com.lrj.platform.security.RequestDeadlineContext.requireActive();
+            var segment = iterator.next();
+            var words = tokenizer.tokenize(segment.text());
             total += words.size();
-            for (String term : words) {
-                if (query.contains(term)) frequency.merge(term, 1, Integer::sum);
-            }
+            count++;
+            var matches = query.stream().filter(words::contains).toList();
+            if (matches.isEmpty()) continue;
+            for (String term : matches) frequency.merge(term, 1, Integer::sum);
+            candidates.add(new Candidate(segment, words.size(), matches));
         }
-        if (frequency.isEmpty()) return List.of();
-        double average = (double) total / pool.size();
-        var scores = new java.util.ArrayList<KeywordHit>();
-        for (int i = 0; i < pool.size(); i++) {
-            var words = tokens.get(i);
-            double norm = 2.2 / (1 + 1.2 * (0.25 + 0.75 * words.size() / average));
+        if (candidates.isEmpty()) return;
+        double average = (double) total / count;
+        for (var candidate : candidates) {
+            com.lrj.platform.security.RequestDeadlineContext.requireActive();
+            double norm = 2.2 / (1 + 1.2 * (0.25 + 0.75 * candidate.length() / average));
             double score = 0;
-            for (String term : query) {
-                if (words.contains(term)) {
-                    score += norm * Math.log((pool.size() + 1.0) / (frequency.get(term) + 0.5));
-                }
+            for (String term : candidate.matches()) {
+                score += norm * Math.log((count + 1.0) / (frequency.get(term) + 0.5));
             }
-            // 单调压缩到 [0,1)，避免只有一条弱匹配便覆盖高置信向量。
-            if (score > 0) scores.add(new KeywordHit(score / (1 + score), pool.get(i)));
+            if (score > 0) top.offer(score / (1 + score), candidate.segment());
         }
-        return scores.stream().sorted(Comparator.comparingDouble(KeywordHit::score).reversed())
-                .limit(limit).toList();
     }
 
-    private KeywordHit toHit(TextSegment segment, Set<String> queryTokens) {
-        Set<String> segmentTokens = tokenizer.tokenize(segment.text());
-        long overlap = queryTokens.stream().filter(segmentTokens::contains).count();
-        double score = (double) overlap / queryTokens.size();
-        return new KeywordHit(score, segment);
+    /** 堆顶保存最弱候选。同分优先保留先出现的片段，与稳定全量排序及公共库合并顺序一致。 */
+    private static final class TopHits {
+        private record Entry(KeywordHit hit, int order) {}
+        private static final Comparator<Entry> BEST = Comparator
+                .comparingDouble((Entry entry) -> entry.hit().score()).reversed().thenComparingInt(Entry::order);
+        private final java.util.PriorityQueue<Entry> heap = new java.util.PriorityQueue<>(BEST.reversed());
+        private final int limit;
+        private int order;
+
+        TopHits(int limit) { this.limit = limit; }
+
+        void offer(double score, TextSegment segment) {
+            if (heap.size() == limit) {
+                if (score <= heap.element().hit().score()) return;
+                heap.remove();
+            }
+            heap.add(new Entry(new KeywordHit(score, segment), order++));
+        }
+
+        List<KeywordHit> result() {
+            return heap.stream().sorted(BEST).map(Entry::hit).toList();
+        }
     }
 
     private static boolean matchesCategory(TextSegment segment, String category) {
