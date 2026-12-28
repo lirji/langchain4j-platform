@@ -34,13 +34,19 @@ public final class ParsingProcessMain {
         Runtime.getRuntime().addShutdownHook(new Thread(TesseractOcrEngine::stopActive, "ocr-shutdown"));
         try (var input = Files.newInputStream(directory.resolve(INPUT))) {
             Path policy = directory.resolve(OCR_POLICY);
+            // 父进程仅在启用时写入策略。缺少策略时不能继承子进程的默认启用值。
+            properties.getOcr().setEnabled(false);
             if (Files.exists(policy)) {
                 if (Files.size(policy) > MAX_POLICY_BYTES) throw new DocumentParsingException(DocumentParsingError.OCR_LIMIT,null);
                 properties.getOcr().apply(new tools.jackson.databind.ObjectMapper().readValue(policy.toFile(),DocumentOcrProperties.Settings.class));
             }
             if (Boolean.parseBoolean(args[4])) {
-                var parsed = new StructuredDocumentParser(properties).parse(directory.resolve(INPUT), args[5]);
-                ParsedDocumentCodec.write(directory.resolve(OUTPUT), parsed);
+                boolean ledger = args.length == 8 && "source-v2".equals(args[7]);
+                var parser = new StructuredDocumentParser(properties, ledger);
+                var parsed = parser.parse(directory.resolve(INPUT), args[5]);
+                if (ledger) ParsedDocumentCodec.writeLedger(directory.resolve(OUTPUT),
+                        SourceLedger.build(parsed,parser.boxes(),properties));
+                else ParsedDocumentCodec.write(directory.resolve(OUTPUT), parsed);
             } else {
                 String text = new DocumentTextExtractor(properties).extract(input, "isolated-document");
                 Files.writeString(directory.resolve(OUTPUT), text, StandardCharsets.UTF_8);

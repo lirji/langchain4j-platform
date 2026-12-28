@@ -16,6 +16,23 @@ final class ParsedDocumentCodec {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .build();
 
+    /** 单独协商协议版本，拒绝旧进程输出和不一致的引用表。 */
+    static SourceLedger readLedger(byte[] bytes, DocumentParsingProperties limits) {
+        if (bytes.length > limits.getMaxResultBytes())
+            throw new DocumentParsingException(DocumentParsingError.STRUCTURE_LIMIT,null);
+        try {
+            var received = MAPPER.readValue(bytes, SourceLedger.class);
+            var verified = SourceLedger.build(received.document(), received.boxes(), limits);
+            if (!verified.equals(received)) throw new IllegalArgumentException("source mismatch");
+            return verified;
+        } catch (DocumentParsingException failure) { throw failure; }
+        catch (RuntimeException failure) {
+            throw new DocumentParsingException(DocumentParsingError.PROCESS_FAILED, failure);
+        }
+    }
+
+    static void writeLedger(Path target, SourceLedger ledger) { MAPPER.writeValue(target.toFile(), ledger); }
+
     private ParsedDocumentCodec() { }
     static void write(Path target, ParsedDocument document) { MAPPER.writeValue(target.toFile(), document); }
     static ParsedDocument read(byte[] bytes, DocumentParsingProperties limits) {

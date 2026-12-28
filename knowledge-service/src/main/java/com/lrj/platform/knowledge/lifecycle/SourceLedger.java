@@ -1,0 +1,127 @@
+package com.lrj.platform.knowledge.lifecycle;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import static com.lrj.platform.knowledge.lifecycle.ParsedDocument.*;
+
+/** v2 外层使用物理坐标回指未改写的 v1 单元，避免在协议中重复整份文本。 */
+public record SourceLedger(int schema, ParsedDocument document, List<Unit> units, List<Box> boxes) {
+    public record Unit(int block, int row, int column, List<Integer> ends) {
+        public Unit { ends = List.copyOf(ends); }
+    }
+    public record Range(int unit, int from, int to) {}
+
+    /** PDF 原生词框。相对显示页左上角，无法证实旋转时不输出。 */
+    public record Box(int block, int from, int to, double left, double top, double right, double bottom) {
+        public Box {
+            if (!(left >= 0 && top >= 0 && left < right && top < bottom && right <= 1 && bottom <= 1)
+                    || block < 0 || from < 0 || from >= to) throw invalid();
+        }
+    }
+
+    public SourceLedger {
+        if (schema != 2) throw invalid();
+        units = List.copyOf(units);
+        boxes = List.copyOf(boxes);
+    }
+
+    /** 按块和行列顺序编号，空单元保留身份但不伪造可引用文字。 */
+    static SourceLedger build(ParsedDocument doc, List<Box> boxes, DocumentParsingProperties limits) {
+        doc.validate(limits);
+        int remaining = limits.getMaxStructureUnits() - boxes.size();
+        if (remaining < 0) throw invalid();
+        var units = new ArrayList<Unit>();
+        for (int b = 0; b < doc.blocks().size(); b++) {
+            Block block = doc.blocks().get(b);
+            if (TABLE.equals(block.kind())) {
+                int previous = 0;
+                for (int r = 0; r < block.rows().size(); r++) {
+                    Row row = block.rows().get(r);
+                    if (row.number() <= previous) throw invalid();
+                    previous = row.number();
+                    for (int c = 0; c < row.cells().size(); c++) {
+                        String cell = row.cells().get(c);
+                        checkText(cell);
+                        remaining -= cell.isEmpty() ? 1 : 2;
+                        if (remaining < 0) throw invalid();
+                        units.add(new Unit(b,r,c,cell.isEmpty() ? List.of() : List.of(cell.length())));
+                    }
+                }
+            } else {
+                checkText(block.text());
+                var cuts = ends(block.text(), CODE.equals(block.kind()), remaining - 1);
+                remaining -= 1 + cuts.size();
+                if (remaining < 0) throw invalid();
+                units.add(new Unit(b,-1,-1,cuts));
+            }
+        }
+        int lastBlock = -1, lastEnd = 0;
+        for (Box box : boxes) {
+            if (box.block >= doc.blocks().size() || box.block < lastBlock
+                    || box.block == lastBlock && box.from < lastEnd) throw invalid();
+            var block = doc.blocks().get(box.block);
+            if (!PAGE.equals(block.kind()) || box.to > block.text().length()) throw invalid();
+            lastBlock = box.block;
+            lastEnd = box.to;
+        }
+        return new SourceLedger(2,doc,units,boxes);
+    }
+
+    /** 取原始抽取文本，行号由对应 Row 提供，禁止对展平 CSV 反查。 */
+    public String text(int id) {
+        Unit unit = units.get(id);
+        Block block = document.blocks().get(unit.block);
+        return unit.row < 0 ? block.text() : block.rows().get(unit.row).cells().get(unit.column);
+    }
+
+    /** 验证原文完整字素边界，区间采用 UTF-16 左闭右开。 */
+    public String replay(Range range) {
+        String source = text(range.unit);
+        if (range.from < 0 || range.to <= range.from || range.to > source.length()) throw invalid();
+        var m = SourceWindows.GRAPHEME.matcher(source);
+        boolean start = range.from == 0;
+        while (m.find() && m.end() <= range.to) {
+            if (m.end() == range.from) start = true;
+            if (start && m.end() == range.to) return source.substring(range.from,range.to);
+        }
+        throw invalid();
+    }
+
+    private static List<Integer> ends(String text, boolean code, int limit) {
+        var cuts = new ArrayList<Integer>();
+        var m = SourceWindows.GRAPHEME.matcher(text);
+        boolean closing = false;
+        while (m.find()) {
+            char ch = text.charAt(m.start());
+            if (closing && "”’」』\"')）】".indexOf(ch) < 0) {
+                cuts.add(m.start());
+                if (cuts.size() > limit) throw invalid();
+                closing = false;
+            }
+            if (code) {
+                if (ch == '\r' || ch == '\n') {
+                    cuts.add(m.end());
+                    if (cuts.size() > limit) throw invalid();
+                }
+            } else if ("。！？!?".indexOf(ch) >= 0 || ch == '.' && sentencePeriod(text,m.start())) {
+                closing = true;
+            }
+        }
+        if (!text.isEmpty() && (cuts.isEmpty() || cuts.getLast() != text.length())) cuts.add(text.length());
+        return cuts;
+    }
+
+    private static boolean sentencePeriod(String s, int i) {
+        if (i+1 < s.length() && !Character.isWhitespace(s.charAt(i+1))) return false;
+        if (i > 0 && Character.isDigit(s.charAt(i-1))) return false;
+        return !s.substring(Math.max(0,i-6),i).matches("(?i).*(?:\\b(?:mr|mrs|dr|etc|prof|vs)|[a-z]\\.[a-z])");
+    }
+
+    private static void checkText(String text) {
+        if (!StandardCharsets.UTF_8.newEncoder().canEncode(text)) throw invalid();
+    }
+    private static DocumentParsingException invalid() {
+        return new DocumentParsingException(DocumentParsingError.STRUCTURE_LIMIT,null);
+    }
+}

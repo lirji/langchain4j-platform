@@ -54,7 +54,15 @@ final class ForkedDocumentParser implements AutoCloseable {
         return ParsedDocumentCodec.read(execute(input, filename, true), limits);
     }
 
+    SourceLedger parseLedger(InputStream input, String filename) {
+        return ParsedDocumentCodec.readLedger(execute(input,filename,true,true),limits);
+    }
+
     private byte[] execute(InputStream input, String filename, boolean structured) {
+        return execute(input, filename, structured, false);
+    }
+
+    private byte[] execute(InputStream input, String filename, boolean structured, boolean ledger) {
         if (!slots.tryAcquire()) throw failure(DocumentParsingError.BUSY);
         Path directory = null;
         Process process = null;
@@ -65,6 +73,7 @@ final class ForkedDocumentParser implements AutoCloseable {
                     PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
             copyInput(input, directory.resolve(ParsingProcessMain.INPUT));
             ProcessBuilder builder = command(directory, filename, structured);
+            if (ledger) builder.command().add("source-v2");
             synchronized (active) {
                 if (closed) throw failure(DocumentParsingError.PROCESS_UNAVAILABLE);
                 process = starter.start(builder);
