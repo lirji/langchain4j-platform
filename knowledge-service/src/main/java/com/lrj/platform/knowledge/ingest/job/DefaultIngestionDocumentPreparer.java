@@ -30,6 +30,13 @@ public class DefaultIngestionDocumentPreparer implements IngestionDocumentPrepar
     private final Clock clock;
     private final IngestionResourceProperties resources;
     private final IngestionBatcher batcher;
+    private com.lrj.platform.knowledge.generation.ManagedEvidenceWorker evidence;
+
+    /** 仅在明确开启的受管工作进程中注入，旧部署保持原处理路径。 */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setEvidenceWorker(com.lrj.platform.knowledge.generation.ManagedEvidenceWorker worker) {
+        this.evidence=worker;
+    }
     private ObservationRegistry registry = ObservationRegistry.NOOP;
 
     /** 离线解析无需指标后端。容器内采用统一注册表，标签只允许固定阶段和结果。 */
@@ -97,6 +104,7 @@ public class DefaultIngestionDocumentPreparer implements IngestionDocumentPrepar
         var work=new IngestionModelWork(resources,checkpoint);
         try {
             checkpoint.run();
+            if (evidence!=null) return evidence.prepare(job,work,embeddingModel);
             com.lrj.platform.knowledge.lifecycle.ParsedDocument parsed;
             try (InputStream input = sources.open(job.tenantId(), job.source())) {
                 parsed = stage("parse", () -> textExtractor.parse(input, job.displayName()));

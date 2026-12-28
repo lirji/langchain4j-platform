@@ -19,7 +19,7 @@ final class TableTemplateRegistry {
         Definition {
             sheets = List.copyOf(sheets);
             pdf = List.copyOf(pdf);
-            if (sheets.isEmpty() == pdf.isEmpty() || sheets.size() + pdf.size() > 500)
+            if (!sheets.isEmpty() && !pdf.isEmpty() || sheets.size() + pdf.size() > 500)
                 throw new IllegalArgumentException("TABLE_POLICY_INVALID");
         }
         TablePolicy compile(String partition, String source) {

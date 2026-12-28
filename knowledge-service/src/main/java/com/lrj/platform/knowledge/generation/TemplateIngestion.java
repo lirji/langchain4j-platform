@@ -91,6 +91,13 @@ final class TemplateIngestion implements AutoCloseable {
         return plan;
     }
 
+    /** 已冻结准备快照可以跨租约恢复，任务身份与模板条件仍须原子复核。 */
+    Map<String,String> conditions(Pin pin) {
+        var expected=new HashMap<>(verify(pin).approved().conditions());
+        expected.put(field(pin.job),JSON.writeValueAsString(pin));
+        return Map.copyOf(expected);
+    }
+
     private record Verified(IngestionJob job, TableTemplateRegistry.Approved approved) {}
 
     private Verified verify(Pin pin) {

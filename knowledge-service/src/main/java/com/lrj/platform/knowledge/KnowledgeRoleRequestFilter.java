@@ -15,6 +15,7 @@ public class KnowledgeRoleRequestFilter extends OncePerRequestFilter {
 
     private final KnowledgeRuntimeProperties.Role role;
     private final boolean legacyWriteEnabled;
+    private final boolean adminOnly;
 
     public KnowledgeRoleRequestFilter(KnowledgeRuntimeProperties.Role role) {
         this(role, true);
@@ -22,6 +23,11 @@ public class KnowledgeRoleRequestFilter extends OncePerRequestFilter {
 
     /** 旧写入口单独受控，防止生产 combined 同时走两种版本写入协议。 */
     public KnowledgeRoleRequestFilter(KnowledgeRuntimeProperties.Role role, boolean legacyWriteEnabled) {
+        this(role,legacyWriteEnabled,false);
+    }
+
+    KnowledgeRoleRequestFilter(KnowledgeRuntimeProperties.Role role,boolean legacyWriteEnabled,boolean adminOnly) {
+        this.adminOnly=adminOnly;
         this.role = role;
         this.legacyWriteEnabled = legacyWriteEnabled;
     }
@@ -43,6 +49,9 @@ public class KnowledgeRoleRequestFilter extends OncePerRequestFilter {
         // 与 MVC 使用相同的路径解码/分号参数处理，避免编码路径绕过旧写入口开关。
         String normalizedPath = new org.springframework.web.util.UrlPathHelper()
                 .getPathWithinApplication(request).replaceAll("/{2,}", "/").replaceAll("/+$", "");
+        if (adminOnly) return "POST".equals(request.getMethod())
+                && normalizedPath.equals("/internal/knowledge/evidence/templates")
+                || normalizedPath.startsWith("/actuator/health") || normalizedPath.equals("/error");
         if (!legacyWriteEnabled && "POST".equals(request.getMethod())
                 && (normalizedPath.equals("/rag/documents") || normalizedPath.equals("/rag/image")
                 || normalizedPath.equals("/rag/obsidian/import"))) {

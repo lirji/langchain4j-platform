@@ -7,11 +7,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class KnowledgeRoleRequestFilterTest {
 
+    @Test void adminDoesNotServeBusinessTraffic() {
+        var admin=new KnowledgeRoleRequestFilter(KnowledgeRuntimeProperties.Role.COMBINED,false,true);
+        assertThat(admin.allows(request("POST","/internal/knowledge/evidence/templates"))).isTrue();
+        for(String path:java.util.List.of("/rag/ingestions","/rag/query","/internal/knowledge/evidence/query"))
+            assertThat(admin.allows(request("POST",path))).isFalse();
+    }
+
     @Test
     void queryRoleExposesOnlyReadSurface() {
         KnowledgeRoleRequestFilter filter =
                 new KnowledgeRoleRequestFilter(KnowledgeRuntimeProperties.Role.QUERY);
 
+        assertThat(filter.allows(request("POST", "/internal/knowledge/evidence/query"))).isTrue();
+        assertThat(filter.allows(request("POST", "/internal/knowledge/evidence/verify"))).isTrue();
+        assertThat(filter.allows(request("POST", "/internal/knowledge/evidence/templates"))).isFalse();
         assertThat(filter.allows(request("POST", "/rag/query"))).isTrue();
         assertThat(filter.allows(request("POST", "/knowledge/query"))).isTrue();
         assertThat(filter.allows(request("POST", "/rag/image-search"))).isTrue();

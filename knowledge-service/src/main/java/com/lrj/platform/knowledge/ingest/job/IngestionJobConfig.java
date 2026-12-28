@@ -194,6 +194,7 @@ public class IngestionJobConfig {
     @ConditionalOnExpression(
             "'${app.rag.runtime.role:combined}' == 'combined'"
                     + " || '${app.rag.runtime.role:combined}' == 'ingest-worker'")
+    @ConditionalOnProperty(prefix="app.rag.v9",name="admin-enabled",havingValue="false",matchIfMissing=true)
     IngestionWorkerLoop ingestionWorkerLoop(
             IngestionJobStore store,
             IngestionJobWorker worker,

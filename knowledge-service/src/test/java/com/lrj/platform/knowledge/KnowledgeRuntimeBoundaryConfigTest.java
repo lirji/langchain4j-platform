@@ -130,6 +130,17 @@ class KnowledgeRuntimeBoundaryConfigTest {
         return config.knowledgeRuntimeBoundaryValidator(runtime, source, ingestion, environment);
     }
 
+    @Test void managedModeRejectsLegacyWriterAndProduction() {
+        var env=new MockEnvironment().withProperty("app.rag.v9.enabled","true")
+                .withProperty("app.rag.registry.store","redis");
+        var runtime=new KnowledgeRuntimeProperties();
+        var check=config.knowledgeRuntimeBoundaryValidator(runtime,new DocumentSourceProperties(),new IngestionJobProperties(),env);
+        assertThatThrownBy(check::afterPropertiesSet).hasMessageContaining("isolated runtime");
+        runtime.setLegacyWriteEnabled(false);
+        runtime.setProduction(true);
+        assertThatThrownBy(check::afterPropertiesSet).hasMessageContaining("isolated runtime");
+    }
+
     @Test
     void unconfiguredCatalogCannotServeNewModes() {
         for (String key : java.util.List.of("generation.mode","evidence.mode","chunking.v9.table-policy","chunking.v9.key-policy")) {

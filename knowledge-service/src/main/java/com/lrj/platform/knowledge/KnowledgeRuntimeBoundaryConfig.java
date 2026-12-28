@@ -29,6 +29,19 @@ public class KnowledgeRuntimeBoundaryConfig {
             Environment environment
     ) {
         return () -> {
+            boolean admin=environment.getProperty("app.rag.v9.admin-enabled",Boolean.class,false);
+            boolean managed=environment.getProperty("app.rag.v9.enabled",Boolean.class,false);
+            // 物理索引和模型放行前只允许隔离环境。阻止宽松绑定角色与条件装配不一致。
+            if (admin || managed) {
+                String role=runtime.getRole().name().toLowerCase(java.util.Locale.ROOT).replace('_','-');
+                if (runtime.isProduction() || runtime.isLegacyWriteEnabled()
+                        || !role.equals(environment.getProperty("app.rag.runtime.role","combined"))
+                        || admin && (managed || !"combined".equals(role))
+                        || environment.getProperty("app.rag.ingestion.version-gc.enabled",Boolean.class,false)
+                        || environment.getProperty("app.rag.graph.enabled",Boolean.class,false)
+                        || !"redis".equals(environment.getProperty("app.rag.registry.store")))
+                    throw new IllegalStateException("v9 requires isolated runtime");
+            }
             // 未装配受管目录的版本不能静默忽略代次或逐句服务配置。
             if (!"LEGACY".equalsIgnoreCase(environment.getProperty("app.rag.generation.mode", "LEGACY"))
                     || !"OFF".equalsIgnoreCase(environment.getProperty("app.rag.evidence.mode", "OFF"))
@@ -117,11 +130,12 @@ public class KnowledgeRuntimeBoundaryConfig {
 
     @Bean
     FilterRegistrationBean<KnowledgeRoleRequestFilter> knowledgeRoleRequestFilter(
-            KnowledgeRuntimeProperties runtime
+            KnowledgeRuntimeProperties runtime,Environment environment
     ) {
         FilterRegistrationBean<KnowledgeRoleRequestFilter> registration =
                 new FilterRegistrationBean<>(
-                        new KnowledgeRoleRequestFilter(runtime.getRole(), runtime.isLegacyWriteEnabled()));
+                        new KnowledgeRoleRequestFilter(runtime.getRole(), runtime.isLegacyWriteEnabled(),
+                                environment.getProperty("app.rag.v9.admin-enabled",Boolean.class,false)));
         registration.addUrlPatterns("/*");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 30);
         return registration;

@@ -26,6 +26,13 @@ public class DefaultIngestionSinkProcessor implements IngestionSinkProcessor {
     private final KnowledgeAuthz authorization;
     private final DocumentRegistry registry;
     private final IngestionBatcher batcher;
+    private com.lrj.platform.knowledge.generation.ManagedEvidenceWorker evidence;
+
+    /** 仅在明确开启的受管工作进程中注入，旧部署保持原处理路径。 */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setEvidenceWorker(com.lrj.platform.knowledge.generation.ManagedEvidenceWorker worker) {
+        this.evidence=worker;
+    }
 
     public DefaultIngestionSinkProcessor(
             EmbeddingStoreRouter storeRouter,
@@ -69,9 +76,15 @@ public class DefaultIngestionSinkProcessor implements IngestionSinkProcessor {
                 || job.documentVersion() != info.version() || info.deleted()) {
             throw new IllegalArgumentException("prepared document does not match job");
         }
+        if (evidence==null && prepared.segments().getFirst().metadata().getString("v9_artifact")!=null)
+            throw new IllegalStateException("INDEX_WORKER_MISMATCH");
+        var derived=evidence==null ? prepared : evidence.derived(job,prepared,checkpoint);
         var current = registry.get(job.tenantId(), job.documentId()).orElse(null);
         // 注册表是最后一个阶段。提交响应丢失后，只允许确认同一快照，不能重写已发布的片段。
-        if (info.equals(current)) return;
+        if (info.equals(current)) {
+            if (evidence!=null && sink==IngestionSink.REGISTRY) evidence.publish(job,prepared,checkpoint);
+            return;
+        }
         // 自动重试也必须检查提交主体当前的编辑权，不能沿用排队前的许可。
         if (!job.newDocument() && authorization.enabled()
                 && !authorization.checkDocument(job.tenantId(),job.userId(),job.documentId(),"edit")) {
@@ -81,9 +94,11 @@ public class DefaultIngestionSinkProcessor implements IngestionSinkProcessor {
         if (sink == IngestionSink.REGISTRY) {
             // 快照读取后可能失去任务租约；提交前再次确认。暂时占用不应直接转入永久失败。
             checkpoint.run();
+            if (evidence!=null) evidence.beforeCommit(job,prepared,checkpoint);
             if (!registry.commitVersion(info)) {
                 throw new IllegalStateException("document busy or changed during commit");
             }
+            if (evidence!=null) evidence.publish(job,prepared,checkpoint);
             return;
         }
         boolean staged = registry.stageIfCurrent(change, ownership -> {
@@ -92,7 +107,7 @@ public class DefaultIngestionSinkProcessor implements IngestionSinkProcessor {
                 ownership.run();
             };
             guard.run();
-            writeDerived(job, prepared, sink, guard);
+            writeDerived(job, derived, sink, guard);
         });
         // 短暂占用交给现有退避策略，下次重读快照再判定是否已过期。
         if (!staged) throw new IllegalStateException("document busy or changed during ingestion");

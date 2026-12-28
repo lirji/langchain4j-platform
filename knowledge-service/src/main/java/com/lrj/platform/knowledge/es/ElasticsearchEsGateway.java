@@ -181,10 +181,23 @@ public class ElasticsearchEsGateway implements EsGateway, AutoCloseable {
                 ndjson.append(mapper.writeValueAsString(src)).append('\n');
             }
             Request req = new Request("POST", "/_bulk");
+            // 受管发布要求写入得到逐项确认并跨过刷新屏障，旧请求保留原刷新策略。
+            boolean managed=docs.stream().anyMatch(doc->doc.sourceMetadata().containsKey("v9_artifact"));
+            if (managed) req.addParameter("refresh","wait_for");
             req.setEntity(new StringEntity(ndjson.toString(),
                     ContentType.create("application/x-ndjson", StandardCharsets.UTF_8)));
             Response resp = client.performRequest(req);
             JsonNode root = mapper.readTree(resp.getEntity().getContent());
+            if (managed) {
+                var items=root.path("items");
+                if (!items.isArray() || items.size()!=docs.size()) throw new IllegalStateException("INDEX_BULK_INCOMPLETE");
+                for (int i=0;i<docs.size();i++) {
+                    var item=items.path(i).path("index");
+                    int status=item.path("status").asInt(0);
+                    if ((status!=200 && status!=201) || !docs.get(i).id().equals(item.path("_id").asText()))
+                        throw new IllegalStateException("INDEX_BULK_INCOMPLETE");
+                }
+            }
             if (root.path("errors").asBoolean(false)) {
                 throw new IllegalStateException("ES bulk had item errors: " + firstError(root));
             }

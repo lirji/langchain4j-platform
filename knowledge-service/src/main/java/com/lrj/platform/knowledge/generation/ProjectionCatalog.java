@@ -121,13 +121,25 @@ final class ProjectionCatalog {
             allowed = expected.resumeRead();
         else allowed = expected.transition(next.gate());
         if (!allowed.equals(next)) throw new IllegalStateException("INDEX_STATE_CONFLICT");
-        return store.commit(new CatalogStore.Change(op,fingerprint,Map.of("route",json(expected)),
+        var guard=new HashMap<>(Map.of("route",json(expected)));
+        if (next.gate()==Gate.DRAINING || next.gate()==Gate.FROZEN) {
+            String count=store.read(ManagedAdmission.PENDING);
+            if (count!=null && !"0".equals(count)) throw new IllegalStateException("INDEX_ADMISSION_PENDING");
+            guard.put(ManagedAdmission.PENDING,count==null?"":count);
+        }
+        return store.commit(new CatalogStore.Change(op,fingerprint,guard,
                 Map.of("route",json(next)),json(next)));
     }
 
     /** 发布、墓碑及增量使用同一次提交。删除不允许靠旧标识重生。 */
     String publish(GenerationRoute expected, Document old, Document next, Projection ready,
                    String op, String fingerprint) {
+        return publish(expected,old,next,ready,op,fingerprint,Map.of(),0,null);
+    }
+
+    /** 将任务资格、模板审批、截止时间与投影登记合并为一个目录提交。 */
+    String publish(GenerationRoute expected,Document old,Document next,Projection ready,String op,String fingerprint,
+                   Map<String,String> guards,long expiresAt,com.lrj.platform.knowledge.ingest.job.IngestionJob job) {
         check(expected);
         long sequence = Math.incrementExact(expected.sequence());
         if (next.sequence != sequence || old != null && (!old.id.equals(next.id) || old.deleted
@@ -154,7 +166,11 @@ final class ProjectionCatalog {
         after.put("delta:" + sequence,json(next));
         after.put("route",json(new GenerationRoute(partition,expected.generation(),expected.epoch(),
                 expected.readFence(),sequence,expected.gate(),expected.blocked(),expected.spec())));
-        return store.commit(new CatalogStore.Change(op,fingerprint,before,after,json(next)));
+        if (job!=null) ManagedAdmission.consume(store,job,expected,before,after);
+        guards.forEach((key,value) -> {
+            if (before.putIfAbsent(key,value)!=null) throw new IllegalArgumentException("INDEX_GUARD_CONFLICT");
+        });
+        return store.commit(new CatalogStore.Change(op,fingerprint,before,after,json(next),expiresAt));
     }
 
     /** 指定的候选代必须已由上层发放构建资格。登记无业务版本和文档序号副作用。 */
@@ -180,6 +196,14 @@ final class ProjectionCatalog {
                 Map.of(key,json(ready),counter,Long.toString(Math.incrementExact(count))),json(doc)));
     }
 
+    /** 校验冻结目标，不能用于在线读。 */
+    Projection checked(GenerationRoute target,Document doc) {
+        check(target);
+        var result=parse(store.read(projection(target.generation(),doc.id)),Projection.class);
+        result.verify(target,doc);
+        return result;
+    }
+
     /** 读取前后核实版本与纪元，外层还须复核用户权限。 */
     Projection visible(ReadView view,String id) {
         var route = current();
@@ -188,8 +212,7 @@ final class ProjectionCatalog {
         if (snapshot == null) return null;
         var doc = parse(snapshot,Document.class);
         if (doc.deleted) return null;
-        var result = parse(store.read(projection(view.generation(),id)),Projection.class);
-        result.verify(route,doc);
+        var result = checked(route,doc);
         if (!id.equals(doc.id) || !snapshot.equals(store.read("doc:"+id)) || !current().view().equals(view))
             throw new IllegalStateException("INDEX_VIEW_UNAVAILABLE");
         return result;

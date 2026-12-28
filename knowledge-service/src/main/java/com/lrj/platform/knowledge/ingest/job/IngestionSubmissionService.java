@@ -18,6 +18,14 @@ import java.util.UUID;
  */
 public class IngestionSubmissionService {
 
+    private com.lrj.platform.knowledge.generation.ManagedAdmission admission;
+
+    /** 仅受管分区在 SQL 创建前保留写资格。 */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    public void setAdmission(com.lrj.platform.knowledge.generation.ManagedAdmission admission) {
+        this.admission=admission;
+    }
+
     private final DocumentSourceStore sources;
     private final IngestionJobStore jobs;
     private final DocumentRegistry registry;
@@ -116,6 +124,7 @@ public class IngestionSubmissionService {
                             command.documentId(), command.displayName(), command.category(), command.documentVersion(),
                             registered == null, source, enabledSinks, clock.instant());
                 }
+                if (admission!=null) admission.reserve(candidate);
                 // 源文件 I/O、注册表和授权均在锁外；事务只验证快照并创建任务。
                 var result = snapshot == null ? java.util.Optional.of(jobs.createOrGet(candidate))
                         : jobs.createIfContentUnchanged(candidate, snapshot.generation());

@@ -15,10 +15,18 @@ interface CatalogStore {
     String read(String field);
     String commit(Change change);
 
+    /** 冻结盘点不能用增量数量代替文档全集，未实现扫描的适配器拒绝验收。 */
+    default java.util.Set<String> documents() { throw new UnsupportedOperationException(); }
+
+
     /** 空字符串代表字段尚不存在，写入值永远非空。回执与所有变动一起落下。 */
     record Change(String operation,String fingerprint,Map<String,String> expected,Map<String,String> updates,
-                  String result) {
+                  String result,long expiresAt) {
+        Change(String operation,String fingerprint,Map<String,String> expected,Map<String,String> updates,String result) {
+            this(operation,fingerprint,expected,updates,result,0);
+        }
         public Change {
+            if (expiresAt<0 || expiresAt>9007199254740991L) throw new IllegalArgumentException("invalid deadline");
             GenerationSpec.checkDigest(fingerprint);
             expected = Map.copyOf(expected);
             updates = Map.copyOf(updates);
@@ -53,10 +61,16 @@ interface CatalogStore {
     /** 同一契约供无外部依赖的单元测试使用。 */
     final class Memory implements CatalogStore {
         private final Map<String,String> state = new HashMap<>();
+        public synchronized java.util.Set<String> documents() {
+            return state.keySet().stream().filter(k -> k.startsWith("doc:")).map(k -> k.substring(4))
+                    .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        }
         public synchronized String read(String field) { return state.get(field); }
         public synchronized String commit(Change change) {
             var saved = read(change.receipt());
             if (saved != null) return change.resolve(saved);
+            if (change.expiresAt>0 && System.currentTimeMillis()>=change.expiresAt)
+                throw new IllegalStateException("INDEX_LEASE_EXPIRED");
             change.expected.forEach((key,value) -> {
                 if (!Objects.equals(value,state.getOrDefault(key,""))) throw new IllegalStateException("INDEX_STATE_CONFLICT");
             });
@@ -71,8 +85,13 @@ interface CatalogStore {
         private static final DefaultRedisScript<String> APPLY = new DefaultRedisScript<>("""
                 local prior = redis.call('HGET',KEYS[1],ARGV[1])
                 if prior then return prior end
-                local last = 3+2*tonumber(ARGV[3])
-                for i=4,last,2 do
+                local expiry=tonumber(ARGV[4])
+                if expiry>0 then
+                    local t=redis.call('TIME')
+                    if tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000)>=expiry then return 'expired' end
+                end
+                local last = 4+2*tonumber(ARGV[3])
+                for i=5,last,2 do
                     local current = redis.call('HGET',KEYS[1],ARGV[i]) or ''
                     if current ~= ARGV[i+1] then return '' end
                 end
@@ -90,13 +109,25 @@ interface CatalogStore {
             this.key = prefix + "rag:v9:{" + Base64.getUrlEncoder().withoutPadding()
                     .encodeToString(partition.getBytes(StandardCharsets.UTF_8)) + "}:catalog";
         }
+        public java.util.Set<String> documents() {
+            var options=org.springframework.data.redis.core.ScanOptions.scanOptions().match("doc:*").count(256).build();
+            var ids=new java.util.HashSet<String>();
+            try (var cursor=redis.<String,String>opsForHash().scan(key,options)) {
+                while (cursor.hasNext()) {
+                    ids.add(cursor.next().getKey().substring(4));
+                    if (ids.size()>100_000) throw new IllegalStateException("INDEX_AUDIT_LIMIT");
+                }
+            }
+            return java.util.Set.copyOf(ids);
+        }
         public String read(String field) { return (String)redis.opsForHash().get(key,field); }
         public String commit(Change change) {
-            var args = new ArrayList<>(List.of(change.receipt(),change.recorded(),Integer.toString(change.expected.size())));
+            var args = new ArrayList<>(List.of(change.receipt(),change.recorded(),Integer.toString(change.expected.size()),Long.toString(change.expiresAt)));
             change.expected.forEach((key,value) -> { args.add(key); args.add(value); });
             change.updates.forEach((key,value) -> { args.add(key); args.add(value); });
             String stored = redis.execute(APPLY,List.of(key),args.toArray());
             if (stored == null) throw new IllegalStateException("INDEX_RESULT_UNKNOWN");
+            if ("expired".equals(stored)) throw new IllegalStateException("INDEX_LEASE_EXPIRED");
             return change.resolve(stored);
         }
     }
