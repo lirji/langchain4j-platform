@@ -195,9 +195,10 @@ class PublishedEvidenceV9Test {
         catalog.register(start,candidate,doc,projected.bind(root),"registerG2",digest);
         var switches = new AtomicInteger();
         // 在权限校验启动后、最终复核完成前切换，旧视图必须失败。
-        assertThrows(IllegalStateException.class, () -> query.verify(before, () -> {
+        var stale = assertThrows(SecurityException.class, () -> query.verify(before, () -> {
             if (switches.incrementAndGet() == 3) switchTo(catalog,"G2",root.root().hash());
         }));
+        assertEquals("EVIDENCE_STALE",stale.getMessage());
         assertEquals(candidate,catalog.current());
         var activeHit = new VerifiedEvidenceQuery.Hit(projected.identity(),0);
         var during = query.select(candidate.view(), List.of(activeHit), () -> {}).proof();
