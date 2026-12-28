@@ -47,6 +47,7 @@ public final class GenerationStores implements AutoCloseable {
     /** 客户端绑定物理代次，供同一视图的所有并行召回或写批次复用。 */
     public record Target(EmbeddingStore<TextSegment> vectors,RetrievalSource keyword,SegmentIndexer indexer) {}
     private record Slot(Binding binding,Target target,ElasticsearchEsGateway gateway) {}
+    private final CatalogStore directory;
     private final boolean strictIndex;
     private final String partition;
     private final ProjectionCatalog catalog;
@@ -74,6 +75,7 @@ public final class GenerationStores implements AutoCloseable {
 
     GenerationStores(CatalogStore store,String partition,CollectionManager collections,EsRagProperties properties,
                      KnowledgeAuthz authz,double weight,Binding... bindings) {
+        directory=store;
         this.partition=partition;
         strictIndex=properties.isIndexActive() && properties.isFailFast();
         catalog=new ProjectionCatalog(store,partition);
@@ -132,6 +134,13 @@ public final class GenerationStores implements AutoCloseable {
         if (slot==null || !partition.equals(view.partition()) || !view.profile().equals(slot.binding.profile())
                 || !view.embeddingSpace().equals(slot.binding.space()) || dimension!=slot.binding.dimension()) throw invalid();
         return slot.target;
+    }
+
+    /** 首次接管只能绑定无活动指针的专用 G0。登记和发布仍需复查接管快照。 */
+    Target initialTarget(GenerationRoute.ReadView view,int dimension) {
+        if (!strictIndex || !"G0".equals(view.generation()) || view.epoch()!=1
+                || directory.read(LegacyBootstrap.MARKER)==null || directory.read("route")!=null) throw invalid();
+        return resolve(view,dimension);
     }
 
     /** 候选必须写入独立物理目标，全文写入失败不得降级为成功。 */

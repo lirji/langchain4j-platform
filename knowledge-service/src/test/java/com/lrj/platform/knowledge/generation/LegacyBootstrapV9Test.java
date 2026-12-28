@@ -114,4 +114,42 @@ class LegacyBootstrapV9Test {
         tasks.clear();
         assertThrows(IllegalStateException.class, service()::preview);
     }
+
+    @Test void partialPublicationCannotServeAndRequiresIndependentCurrentApproval() throws Exception {
+        for (int i=0;i<7;i++) add("doc"+i);
+        var gone=add("gone");
+        assertTrue(docs.retireVersion("A","gone",3));
+        when(gone.status()).thenReturn(IngestionStatus.DELETED);
+        var builder=service();
+        var plan=builder.preview();
+        builder.stage(plan.digest(),"initial","operator");
+        builder.build(plan.digest(),(doc,target,guard)->{
+            guard.run();
+            return new ProjectionCatalog.Projection("A","G0",target.profile(),doc.id(),3,doc.revision(),hash,3,3);
+        });
+        String manifest=builder.inspect(plan.digest(),p->true);
+        long deadline=store.nowMillis()+60000;
+        var self=new LegacyBootstrap.Acceptance(plan.digest(),manifest,hash,"operator",deadline);
+        var approved=new LegacyBootstrap.Acceptance(plan.digest(),manifest,hash,"review",deadline);
+        assertThrows(IllegalStateException.class,()->builder.activate(self,"self",p->true));
+        assertThrows(IllegalStateException.class,()->builder.activate(approved,"reject",p->false));
+        doAnswer(call->{
+            call.callRealMethod();
+            throw new IllegalStateException("lost page");
+        }).doCallRealMethod().when(store).commit(any());
+        assertThrows(IllegalStateException.class,()->builder.activate(approved,"activate",p->true));
+        assertEquals(5,store.documents().size());
+        assertNull(store.read("route"));
+        assertThrows(IllegalStateException.class,()->service().activate(approved,"activate",p->false));
+        String result=service().activate(approved,"activate",p->true);
+        assertEquals(result,service().activate(approved,"activate",p->false));
+        assertThrows(IllegalStateException.class,()->service().activate(self,"activate",p->true));
+        var catalog=new ProjectionCatalog(store,"A");
+        var route=catalog.current();
+        assertEquals("G0",route.generation());
+        assertEquals(0,route.sequence());
+        assertEquals(8,store.documents().size());
+        assertNull(catalog.visible(route.view(),"gone"));
+        assertEquals(3,catalog.visible(route.view(),"doc6").version());
+    }
 }

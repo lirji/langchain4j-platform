@@ -194,12 +194,46 @@ class ManagedStoresV9Test {
                 assertEquals(staged, admin.stage(h, apply).getBody());
                 var builder = new LegacyBootstrap(legacy, new LegacyInventory("A",legacy,docs,jobs,objects),
                         "A", route.spec(), templates.resolve("policy", digest).conditions());
-                var initial = new ProjectionCatalog.Projection("A","G0",route.spec().fingerprint(),"managed",1,
-                        projection.revision(),GenerationSpec.hash(List.of("G0",dry.digest())),3,3);
-                var proof = EvidenceArchive.write(initial.identity(), plan, S3EvidenceObjects.writer(s3,bucket), ()->{});
-                builder.register(staged.digest(), initial.bind(proof));
-                assertNull(legacy.read("route"));
-                assertTrue(legacy.documents().isEmpty());
+                String zero=bucket+"-g0";
+                manager.ensureCollection(zero,64);
+                var zeroProps=new EsRagProperties();
+                zeroProps.setEnabled(true);
+                zeroProps.setFailFast(true);
+                zeroProps.setIndexName(zero);
+                zeroProps.setUris(props.getUris());
+                var binding=new GenerationStores.Binding("G0",route.spec().fingerprint(),
+                        route.spec().space().id(),64,zero,zero);
+                try (var index=new ElasticsearchEsGateway(zeroProps)) {
+                    index.ensureIndex();
+                    try (var initial=new GenerationStores(legacy,"A",manager,zeroProps,authz,1.0,binding)) {
+                        var projector=new SourceProjector(jobs,objects,docs,authz,templates,"policy",artifacts,
+                                splitter,limits,new IngestionResourceProperties(),model,initial,S3EvidenceObjects.writer(s3,bucket));
+                        builder.build(staged.digest(),projector);
+                        assertNull(legacy.read("route"));
+                        assertTrue(legacy.documents().isEmpty());
+                        var vectorStore=manager.buildStore(zero);
+                        var query=dev.langchain4j.store.embedding.EmbeddingSearchRequest.builder()
+                                .queryEmbedding(model.embed(text).content()).maxResults(1).build();
+                        java.util.function.Predicate<ProjectionCatalog.Projection> verify=item->{
+                            var match=vectorStore.search(query).matches().getFirst().embedded();
+                            return authz.checkDocument("A","reader",item.document(),"view")
+                                    && text.equals(match.text()) && item.artifact().equals(match.metadata().getString("v9_artifact"))
+                                    && item.artifact().equals(index.search("A",null,"退货",1).getFirst().sourceMetadata().get("v9_artifact"));
+                        };
+                        String checked=builder.inspect(dry.digest(),verify);
+                        var acceptance=new LegacyBootstrap.Acceptance(dry.digest(),checked,
+                                GenerationSpec.hash(List.of(checked,text,"reader")),"reviewer",legacy.nowMillis()+60000);
+                        String activated=builder.activate(acceptance,"activateG0",verify);
+                        assertEquals(activated,builder.activate(acceptance,"activateG0",verify));
+                        var view=initial.capture("A");
+                        assertEquals(1,view.epoch());
+                        var firstCatalog=new ProjectionCatalog(legacy,"A");
+                        var hit=firstCatalog.visible(view,"managed");
+                        var selection=firstCatalog.evidence(view,hit.identity(),List.of(0),
+                                S3EvidenceObjects.reader(s3,bucket),id->authz.checkDocument("A","reader","managed","view"),16384,128);
+                        assertEquals(text,selection.groups().getFirst().entries().getFirst().text());
+                    }
+                }
                 if (Boolean.getBoolean("v9.export.synthetic"))
                     new ObjectMapper().writeValue(java.nio.file.Path.of("target","v9-bootstrap.json").toFile(),
                             List.of(dry, staged));

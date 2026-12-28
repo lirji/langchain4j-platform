@@ -6,7 +6,7 @@ import java.util.Objects;
 public record GenerationRoute(String partition, String generation, long epoch, long readFence,
                               long sequence, Gate gate, boolean blocked, GenerationSpec spec) {
     public enum Gate { OPEN, DRAINING, FROZEN, SUSPENDED }
-    public enum Purpose { LIVE, BUILD, CATCH_UP, GC }
+    public enum Purpose { LIVE, BUILD, CATCH_UP, GC, BOOTSTRAP }
     public record ReadView(String partition, String generation, long epoch, long readFence,
                            String profile, String embeddingSpace) {}
     public record WriteTarget(String partition, String generation, long epoch, String profile,

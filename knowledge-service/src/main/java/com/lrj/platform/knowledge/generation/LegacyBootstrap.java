@@ -36,13 +36,15 @@ final class LegacyBootstrap {
     }
 
     /** 未接管的历史任务必须能证明每个必需写入已成功。删除仍保留身份，不恢复内容。 */
-    private Batch scan() {
+    private Batch scan() { return scan(false); }
+
+    private Batch scan(boolean publishing) {
         var snapshot = inventory.verified();
         var report = snapshot.report();
         require(report.status().generation().isEmpty() && report.status().pending() == 0
                 && report.unsettled() == 0 && report.inconsistent() == 0 && report.brokenSources() == 0
                 && report.verifiedSources() == report.live() && !snapshot.reserved()
-                && !snapshot.documents().isEmpty() && store.documents().isEmpty());
+                && !snapshot.documents().isEmpty() && (publishing || store.documents().isEmpty()));
         var fields = new ArrayList<>(List.of("bootstrap/1", tenant, "G0", spec.fingerprint(), report.manifest()));
         var items = new ArrayList<Item>();
         for (var doc : new TreeMap<>(snapshot.documents()).values()) {
@@ -141,16 +143,134 @@ final class LegacyBootstrap {
         require(batch.plan().digest().equals(digest));
         var item = batch.items().stream().filter(i -> i.document().id().equals(projection.document()))
                 .findFirst().orElseThrow(IllegalStateException::new);
+        registerItem(marker,digest,item,projection);
+    }
+
+    private void registerItem(String marker,String digest,Item item,ProjectionCatalog.Projection projection) {
         projection.verify(new GenerationRoute(tenant, "G0", 1, 0, 0, GenerationRoute.Gate.FROZEN, true, spec),
                 item.document());
         var expected = guards(marker);
         expected.put(key(projection.document()), JSON.writeValueAsString(item));
-        var field = "bootstrap:projection:" + GenerationSpec.hash(List.of(projection.document()));
+        var field = candidate(projection.document());
         expected.put(field, "");
         var value = JSON.writeValueAsString(projection);
         String op = GenerationSpec.hash(List.of("stage-projection", digest, field));
         store.commit(new CatalogStore.Change(op, op, expected, Map.of(field, value), digest));
         verifyMarker(marker);
         require(value.equals(store.read(field)) && JSON.writeValueAsString(item).equals(store.read(key(projection.document()))));
+    }
+
+    /** 单个维护窗口内从原件构建尚未登记的目标，失败后可按相同清单继续。 */
+    void build(String digest, ProjectionWorker.Projector projector) {
+        var batch=scan();
+        String marker=store.read(MARKER);
+        var run=staged(marker,digest,batch);
+        var target=new GenerationRoute.WriteTarget(tenant,"G0",1,spec.fingerprint(),run.ticket(),1,
+                GenerationRoute.Purpose.BOOTSTRAP);
+        for (var item:batch.items()) {
+            var doc=item.document();
+            if (doc.deleted() || store.read(candidate(doc.id()))!=null) continue;
+            Runnable guard=()->{
+                RequestDeadlineContext.requireActive();
+                verifyMarker(marker);
+                require(approval.equals(projector.conditions()) &&
+                        JSON.writeValueAsString(item).equals(store.read(key(doc.id()))));
+            };
+            guard.run();
+            var projection=projector.prepare(doc,target,guard);
+            guard.run();
+            require(doc.id().equals(projection.document()));
+            registerItem(marker,digest,item,projection);
+        }
+        // 原件按批复核，避免逐条登记时重复下载全部存量。
+        require(batch.equals(scan()));
+    }
+
+    private static String candidate(String id) {
+        return "bootstrap:projection:"+GenerationSpec.hash(List.of(id));
+    }
+
+    private Run staged(String marker,String digest,Batch batch) {
+        require(marker!=null && batch.plan().digest().equals(digest));
+        var run=JSON.readValue(marker,Run.class);
+        require(run.state().equals("STAGED") && run.digest().equals(digest) && run.cursor()==batch.items().size());
+        verifyMarker(marker);
+        return run;
+    }
+
+    /** 仅供可信隔离驱动。审批绑定完整投影、原始盘点与独立核验结果，重试不得跳过实时核验。 */
+    record Acceptance(String digest,String manifest,String report,String reviewer,long expiresAt) {
+        Acceptance {
+            GenerationSpec.checkDigest(digest);
+            GenerationSpec.checkDigest(manifest);
+            GenerationSpec.checkDigest(report);
+            require(!reviewer.isBlank() && expiresAt>0);
+        }
+    }
+
+    private GenerationRoute initial() {
+        return new GenerationRoute(tenant,"G0",1,0,0,GenerationRoute.Gate.OPEN,false,spec);
+    }
+
+    String inspect(String digest,java.util.function.Predicate<ProjectionCatalog.Projection> verify) {
+        var batch=scan(true);
+        String marker=store.read(MARKER);
+        staged(marker,digest,batch);
+        var fields=new ArrayList<>(List.of("bootstrap-proof/1",digest,marker));
+        for (var item:batch.items()) {
+            RequestDeadlineContext.requireActive();
+            var doc=item.document();
+            String raw=store.read(candidate(doc.id()));
+            require(JSON.writeValueAsString(item).equals(store.read(key(doc.id()))));
+            if (doc.deleted()) { require(raw==null); continue; }
+            require(raw!=null);
+            var projection=JSON.readValue(raw,ProjectionCatalog.Projection.class);
+            projection.verify(initial(),doc);
+            require(verify.test(projection));
+            fields.add(raw);
+        }
+        verifyMarker(marker);
+        return GenerationSpec.hash(fields);
+    }
+
+    /** 先分批铺设不可见目录。路由缺失期间所有读写仍被隔离，最后一次条件提交才发布。 */
+    String activate(Acceptance proof,String op,java.util.function.Predicate<ProjectionCatalog.Projection> verify) {
+        String decision=GenerationSpec.hash(List.of("bootstrap-activate/1",tenant,spec.fingerprint(),JSON.writeValueAsString(proof)));
+        String route=JSON.writeValueAsString(initial());
+        var updates=Map.of("route",route,MARKER,decision);
+        String receipt=store.read("result:"+op);
+        if (receipt!=null) return new CatalogStore.Change(op,decision,guards(""),updates,route,proof.expiresAt()).resolve(receipt);
+        require(store.nowMillis()<proof.expiresAt());
+        var batch=scan(true);
+        String marker=store.read(MARKER);
+        var run=staged(marker,proof.digest(),batch);
+        require(!run.actor().equals(GenerationSpec.hash(List.of(tenant,proof.reviewer()))));
+        require(proof.manifest().equals(inspect(proof.digest(),verify)));
+        var expectedIds=new HashSet<String>();
+        for (int i=0;i<batch.items().size();i+=5) {
+            RequestDeadlineContext.requireActive();
+            var before=guards(marker);
+            var page=new HashMap<String,String>();
+            for (var item:batch.items().subList(i,Math.min(i+5,batch.items().size()))) {
+                var doc=item.document();
+                expectedIds.add(doc.id());
+                before.put(key(doc.id()),JSON.writeValueAsString(item));
+                page.put("doc:"+doc.id(),JSON.writeValueAsString(doc));
+                if (!doc.deleted()) {
+                    String raw=store.read(candidate(doc.id()));
+                    require(raw!=null);
+                    before.put(candidate(doc.id()),raw);
+                    page.put(ProjectionCatalog.projection("G0",doc.id()),raw);
+                }
+            }
+            page.keySet().forEach(k->before.put(k,""));
+            String id=GenerationSpec.hash(List.of("bootstrap-page/1",proof.manifest(),Integer.toString(i)));
+            store.commit(new CatalogStore.Change(id,id,before,page,id,proof.expiresAt()));
+            page.forEach((k,v)->require(v.equals(store.read(k))));
+        }
+        require(store.documents().equals(expectedIds) && proof.manifest().equals(inspect(proof.digest(),verify)));
+        require(batch.equals(scan(true)));
+        RequestDeadlineContext.requireActive();
+        return store.commit(new CatalogStore.Change(op,decision,guards(marker),updates,route,proof.expiresAt()));
     }
 }

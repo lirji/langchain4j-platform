@@ -39,7 +39,8 @@ record SourceProjector(IngestionJobStore jobs, DocumentSourceStore sources, Docu
         require(!info.deleted() && info.version()==doc.version() && info.displayName().equals(job.displayName())
                 && Objects.equals(info.category(),job.category()) && info.sizeBytes()==job.source().size());
         var view = new GenerationRoute.ReadView(tenant,target.generation(),target.epoch(),0,target.profile(),spec.space().id());
-        var sink = stores.buildTarget(view,spec.space().dimension());
+        var sink = target.purpose()==GenerationRoute.Purpose.BOOTSTRAP
+                ? stores.initialTarget(view,spec.space().dimension()) : stores.buildTarget(view,spec.space().dimension());
         Runnable guard = () -> {
             checkpoint.run();
             require(authz.mode()==AuthzMode.ENFORCE && authz.checkDocument(tenant,job.userId(),doc.id(),"edit")
