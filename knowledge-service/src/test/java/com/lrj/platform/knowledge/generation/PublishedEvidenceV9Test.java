@@ -99,6 +99,12 @@ class PublishedEvidenceV9Test {
         assertEquals(0,reads.get());
         var result = catalog.evidence(view,identity,hits,counted,x->true,100,10);
         assertEquals(3,reads.get());
+        // 仅导出本测试内固定的合成样本，供独立仓库核对真实序列化协议。
+        if (Boolean.getBoolean("v9.export.synthetic") && store instanceof CatalogStore.Redis) {
+            var path = Path.of("target","v9-synthetic-selection.json");
+            var output = Map.of("identity",identity,"selection",result);
+            new tools.jackson.databind.ObjectMapper().writeValue(path.toFile(),output);
+        }
         assertEquals("定制品除外。",result.groups().getFirst().entries().getLast().text());
         assertThrows(SecurityException.class,()->catalog.evidence(view,identity,hits,counted,x->reads.get()<4,100,10));
         assertEquals(4,reads.get());

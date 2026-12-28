@@ -38,7 +38,7 @@ for attempt in {1..40}; do
     sleep .25
 done
 docker exec "$container" redis-cli ping | grep -q PONG
-mvn -B -pl knowledge-service -am \
+mvn -B -Dv9.export.synthetic=true -pl knowledge-service -am \
     '-Dtest=*V9*Test,KnowledgeRuntimeBoundaryConfigTest,ParsedDocumentCodecTest,StructuredDocumentParsingTest' \
     -Dsurefire.failIfNoSpecifiedTests=false test
 python3 - <<'PY'
