@@ -44,7 +44,7 @@ CASES = {
 
 STORES = {
     "ManagedStoresV9Test.submitIndexRetrieveAndRevoke": ("shadow",),
-    "PhysicalDrillV9Test.realDeltasRollbackAndRecovery": ("physical", "hybrid", "recovery"),
+    "PhysicalDrillV9Test.realDeltasRollbackAndRecovery": ("physical", "hybrid", "recovery", "emergency"),
     "PhysicalGcV9Test.exactDeletionAndLostReplies": ("cleanup",),
     "GenerationGraphV9Test.mysqlEvidence": ("graph",),
 }
@@ -84,6 +84,10 @@ def check(marker, stores_only=False):
         for scenario in ("F04", "F05", "F09", "F14"):
             matrix[scenario].append("GenerationGraphV9Test.mysqlEvidence")
         matrix["F10"].append("PhysicalGcV9Test.exactDeletionAndLostReplies")
+        matrix["F10"].append("GenerationGcV9Test.revocationBetweenScanAndDeleteLeavesEveryItemIntact")
+        matrix["F06"].append("EmergencyRebuildV9Test.revocationAfterExternalWritePreventsPublication")
+        matrix["F11"].extend(["EmergencyRebuildV9Test.revokedSealCannotBeActivated",
+                               "EmergencyRebuildV9Test.emergencyForwardRemainsStoppedUntilFreshReview"])
         matrix["F01"].append("ManagedRetirementV9Test.concurrentVersionBlocksRetirementAndDuplicateReservation")
         matrix["F05"].append("ManagedRetirementV9Test.failedRevocationBlocksSealingAndCannotBeStolen")
         matrix["F08"].append("ManagedRetirementV9Test.lostCatalogReplyIsRecoveredWithoutSecondEvent")
@@ -94,12 +98,12 @@ def check(marker, stores_only=False):
     report = {"scope": "isolated-component-drill", "production": "HOLD", "cases": matrix}
     if os.getenv("V9_QDRANT_PORT"):
         # 只为本次真实存储演练签出文件清单，防止上轮残留或单独重跑覆盖。
-        report["schema"] = "isolated-component-drill/2"
+        report["schema"] = "isolated-component-drill/3"
         exports = {}
         for name in ("synthetic-selection", "table-results", "pdf-selection", "grid-selection",
                      "spans-selection", "template-pin", "stream", "roundtrip", "inventory",
                      "bootstrap", "rebuild", "shadow", "rollback", "physical", "hybrid",
-                     "recovery", "graph", "cleanup"):
+                     "recovery", "graph", "cleanup", "emergency"):
             path = exported(target, name, marker)
             exports[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         report["exports"] = exports

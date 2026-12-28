@@ -222,15 +222,17 @@ class PhysicalDrillV9Test {
     private void freeze() {
         var active=catalog.current();
         var drain=active.transition(DRAINING);
-        catalog.move(active,drain,"drain"+active.epoch(),H);
-        catalog.move(drain,drain.transition(FROZEN),"freeze"+active.epoch(),H);
+        catalog.move(active,drain,"drain"+active.epoch()+"_"+active.readFence(),H);
+        catalog.move(drain,drain.transition(FROZEN),"freeze"+active.epoch()+"_"+active.readFence(),H);
     }
 
     /** 从固定文本和版本核验向量、全文、证据及权限；每个源必须实际命中。 */
     private Seal seal(String target) throws Exception {
         var frozen=catalog.current();
         var next=frozen.activate(frozen,frozen.sequence(),target,spec);
-        var backend=routes.resolve(next.view(),64);
+        // 维护核对不获取用户读视图，停读期间只允许按候选物理身份读取。
+        var backend=routes.resolve(new GenerationRoute.ReadView(next.partition(),next.generation(),next.epoch(),
+                next.readFence(),next.spec().fingerprint(),next.spec().space().id()),64);
         var inventory=new TreeMap<String,String>();
         for (var entry:live.entrySet()) {
             String id=entry.getKey(), text=entry.getValue();
@@ -385,8 +387,17 @@ class PhysicalDrillV9Test {
         var restored=sources.put(new DocumentSourceStore.PutSource(TENANT,"d4",1,"text/plain",bytes.length,
                 added.source().contentHash(),new ByteArrayInputStream(bytes)));
         assertEquals(added.source(),restored);
-        var resumed=new GenerationBuildService(new CatalogStore.Redis(redis,prefix,TENANT),TENANT,"G0",spec);
-        assertEquals(105,resumed.reverse("return","G1",8).applied());
+        var origin=catalog.current();
+        var emergency=origin.transition(SUSPENDED);
+        catalog.move(origin,emergency,"emergencyStop",H);
+        assertThrows(GenerationStores.Unavailable.class,()->routes.capture(TENANT));
+        assertThrows(IllegalStateException.class,()->reverse.reverse("return","G1",8));
+        var grant=new EmergencyRebuild(emergency,"G0",spec.fingerprint(),"emergency",true,
+                "operator","safety",store.nowMillis()+180000);
+        var resumed=GenerationBuildService.maintain(new CatalogStore.Redis(redis,prefix,TENANT),spec,grant);
+        assertEquals(105,resumed.status().applied());
+        assertThrows(IllegalStateException.class,()->reverse.claim("stale",120000));
+        freeze();
         applied.add(new ProjectionWorker(resumed,projector).page("recover",120000,1).applied());
         shadow(resumed,com.lrj.platform.knowledge.search.FusionStrategy.WEIGHTED_MAX);
         var obsolete=seal("G0");
@@ -401,6 +412,14 @@ class PhysicalDrillV9Test {
         String result=catalog.activate(rollback,"rollback",rollback.manifest());
         catalog=new ProjectionCatalog(new CatalogStore.Redis(redis,prefix,TENANT),TENANT);
         assertEquals(result,catalog.activate(rollback,"rollback",rollback.manifest()));
+        var paused=catalog.current();
+        assertEquals(SUSPENDED,paused.gate());
+        assertThrows(GenerationStores.Unavailable.class,()->routes.capture(TENANT));
+        var recheck=new ReadApproval(paused,"safety",rollback.manifest(),store.nowMillis()+60000);
+        assertThrows(IllegalStateException.class,()->catalog.resume(recheck,"operator","restore",p->false));
+        catalog.resume(recheck,"operator","restore",p->auth.checkDocument(TENANT,"reader","d1","view")
+                && !auth.checkDocument(TENANT,"earlier","d1","view")
+                && List.of("d2","d3","d4").stream().noneMatch(id->auth.checkDocument(TENANT,"reader",id,"view")));
         var current=catalog.current();
         assertEquals(9,current.epoch());
         assertEquals(107,current.sequence());
@@ -450,6 +469,10 @@ class PhysicalDrillV9Test {
             timeline.add(Map.of("id",actual.id(),"version",actual.version(),"sequence",actual.sequence(),"deleted",actual.deleted()));
         }
         if (Boolean.getBoolean("v9.export.synthetic")) {
+            JSON.writeValue(java.nio.file.Path.of("target","v9-emergency.json").toFile(),Map.of(
+                    "source",emergency.generation(),"before",emergency.gate().name(),"target",paused.generation(),
+                    "after",paused.gate().name(),"resumed",current.gate().name(),"fence",current.readFence(),
+                    "epoch",current.epoch(),"sequence",current.sequence(),"production","HOLD"));
             JSON.writeValue(java.nio.file.Path.of("target","v9-hybrid.json").toFile(),hybrid);
             JSON.writeValue(java.nio.file.Path.of("target","v9-physical.json").toFile(),
                     Map.of("applied",applied,"epoch",current.epoch(),"sequence",current.sequence(),

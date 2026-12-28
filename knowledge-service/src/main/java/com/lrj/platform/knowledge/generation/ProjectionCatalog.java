@@ -118,11 +118,17 @@ final class ProjectionCatalog {
         // 丢回执只允许同一份封存证明重放，不能仅凭相同的新路由复用旧决定。
         GenerationSpec.checkDigest(fingerprint);
         String decision=GenerationSpec.hash(List.of("activate/2",fingerprint,json(proof)));
-        return store.commit(new CatalogStore.Change(op,decision,
-                Map.of("route",json(proof.frozen),"freeze-id",proof.freezeId,key,json(proof),GenerationCleanup.field(proof.next.generation()),"",retired,
-                        java.util.Objects.toString(store.read(retired),"")),
-                Map.of("route",json(proof.next),key,"consumed",retired,json(proof.frozen)),
-                json(proof.next),proof.expiresAt));
+        var guards=new HashMap<>(Map.of("route",json(proof.frozen),"freeze-id",proof.freezeId,key,json(proof),
+                GenerationCleanup.field(proof.next.generation()),"",retired,java.util.Objects.toString(store.read(retired),"")));
+        var updates=Map.of("route",json(proof.next),key,"consumed",retired,json(proof.frozen));
+        var change=new CatalogStore.Change(op,decision,guards,updates,json(proof.next),proof.expiresAt);
+        if (proof.frozen.blocked()) {
+            String result=store.read(change.receipt());
+            if (result!=null) return change.resolve(result);
+            EmergencyRebuild.guard(store,proof,guards);
+            change=new CatalogStore.Change(op,decision,guards,updates,json(proof.next),proof.expiresAt);
+        }
+        return store.commit(change);
     }
 
     /** 已复验的门状态或指针更新。对完整旧值比较，冻结后删除会使旧批准失效。 */

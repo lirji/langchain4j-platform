@@ -24,8 +24,14 @@ final class GenerationBuildService {
     private final String key;
     private final GenerationSpec spec;
     private final String target;
+    private final EmergencyRebuild emergency;
 
     GenerationBuildService(CatalogStore store, String partition, String target, GenerationSpec spec) {
+        this(store,partition,target,spec,null);
+    }
+
+    private GenerationBuildService(CatalogStore store,String partition,String target,GenerationSpec spec,EmergencyRebuild emergency) {
+        this.emergency=emergency;
         require(target.matches("[A-Za-z0-9_-]{1,64}"));
         this.store = store;
         this.partition = partition;
@@ -33,6 +39,27 @@ final class GenerationBuildService {
         this.target = target;
         this.key = field(target);
         this.spec = spec;
+    }
+
+    /** 只供可信维护驱动显式调用。普通部署不能隐式取得临时资格。 */
+    static GenerationBuildService maintain(CatalogStore store,GenerationSpec spec,EmergencyRebuild grant) {
+        var stopped=grant.stopped();
+        var service=new GenerationBuildService(store,stopped.partition(),grant.target(),spec,grant);
+        var old=store.read(service.key)==null?null:service.status();
+        if (old!=null && old.run().equals(grant.run())) {
+            grant.check(store,service.catalog.current(),old);
+            require(old.phase()!=Phase.CANCELLED);
+            return service;
+        }
+        require(stopped.equals(service.catalog.current()));
+        var guards=new HashMap<String,String>();
+        String hold=store.read(GenerationRecovery.HOLD);
+        require(hold==null || "released".equals(hold));
+        guards.put(GenerationRecovery.HOLD,Objects.toString(hold,""));
+        var updates=new HashMap<String,String>();
+        var next=grant.prepare(store,spec,old,guards,updates);
+        service.write(old,next,stopped,guards,updates,grant.expiresAt());
+        return service;
     }
 
     static String field(String target) { return "rebuild:" + target; }
@@ -46,17 +73,26 @@ final class GenerationBuildService {
         String field = field(proof.next().generation());
         String raw = store.read(field);
         guards.put(field,Objects.toString(raw,""));
+        EmergencyRebuild.guard(store,proof,guards);
         if (raw == null) return;
         Job job = JSON.readValue(raw,Job.class);
         require(job.phase == Phase.REPLAY && job.idle() && job.applied == proof.applied()
                 && job.target.equals(proof.next().generation()) && job.profile.equals(proof.next().spec().fingerprint())
-                && matches(job, proof.frozen()));
+                && sameSource(job,proof.frozen()));
+        if (!proof.frozen().blocked()) guards.put(EmergencyRebuild.field(job),"");
     }
 
-    private static boolean matches(Job job, GenerationRoute route) {
+    private static boolean sameSource(Job job, GenerationRoute route) {
         return job.source.equals(route.generation()) && job.epoch == route.epoch()
                 && job.readFence == route.readFence() && job.sourceProfile.equals(route.spec().fingerprint())
-                && !route.blocked() && job.applied <= route.sequence();
+                && job.applied <= route.sequence();
+    }
+
+    private boolean matches(Job job,GenerationRoute route) {
+        if (!sameSource(job,route)) return false;
+        if (emergency==null) return !route.blocked() && store.read(EmergencyRebuild.field(job))==null;
+        emergency.check(store,route,job);
+        return true;
     }
 
     Job status() {
@@ -121,7 +157,9 @@ final class GenerationBuildService {
         Job old = status();
         long now = store.nowMillis();
         require(old.phase != Phase.CANCELLED && old.until <= now);
-        Job next = old.change(owner,Math.incrementExact(old.fence),Math.addExact(now,millis),old.cursor,old.applied,old.phase);
+        long until=Math.addExact(now,millis);
+        if (emergency!=null) until=Math.min(until,emergency.expiresAt());
+        Job next = old.change(owner,Math.incrementExact(old.fence),until,old.cursor,old.applied,old.phase);
         return write(old,next,route(old),Map.of(),Map.of(),next.until);
     }
 
@@ -225,6 +263,18 @@ final class GenerationBuildService {
         guards.put("route",json(route));
         guards.put(GenerationCleanup.field(target),"");
         guards.put(key,old == null ? "" : json(old));
+        String authorization=EmergencyRebuild.field(next);
+        if (emergency!=null) {
+            require(route.blocked());
+            if (!changes.containsKey(authorization)) {
+                emergency.check(store,route,next);
+                guards.put(authorization,json(emergency));
+            }
+            expiry=expiry==0?emergency.expiresAt():Math.min(expiry,emergency.expiresAt());
+        } else {
+            require(!route.blocked());
+            guards.put(authorization,"");
+        }
         // 解封/上次激活后留有 consumed。有效封存禁止再领取、登记或推进。
         String seal = "seal:"+target;
         String prior = store.read(seal);
