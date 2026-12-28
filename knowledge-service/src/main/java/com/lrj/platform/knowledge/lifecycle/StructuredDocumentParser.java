@@ -246,37 +246,57 @@ final class StructuredDocumentParser {
                 if (hidden) warn(ParsingWarnings.HIDDEN_CONTENT, location);
                 if (formulaExcluded) warn(ParsingWarnings.FORMULA_EXCLUDED, location);
                 if (formula) warn(ParsingWarnings.FORMULA_CACHE, location);
-                int block = blocks.size();
-                // 只导出可见且确有来源的前四行几何，绝不在解析阶段填充数据。
-                if (geometry && !rows.isEmpty()) {
-                    int base = rows.getFirst().number()-1;
-                    if (sheet.getNumMergedRegions() > limits.getMaxStructureUnits()) fail(DocumentParsingError.STRUCTURE_LIMIT);
-                    int[] widths = new int[Math.min(4,rows.size())];
-                    for (var m : sheet.getMergedRegions()) {
-                        int first = m.getFirstRow()-base, last = m.getLastRow()-base;
-                        if (first < 0 || last < first || last >= widths.length
-                                || rows.get(first).number() != m.getFirstRow()+1
-                                || rows.get(last).number() != m.getLastRow()+1) continue;
-                        var cells = rows.get(first).cells();
-                        if (m.getFirstColumn() < 0 || m.getFirstColumn() >= cells.size()) continue;
-                        for (int r=first; r<=last; r++) widths[r] = Math.max(widths[r],m.getLastColumn()+1);
-                        reserve(0,1);
-                        if (!hidden && !cells.get(m.getFirstColumn()).isBlank())
-                            merges.add(new SourceLedger.Merge(block,first,last,m.getFirstColumn(),m.getLastColumn()));
-                    }
-                    // POI 可省略末尾的合并空格。每行只扩展一次，不复制锚点值。
-                    for (int r=0; r<widths.length; r++) {
-                        var row = rows.get(r);
-                        int missing = widths[r]-row.cells().size();
-                        if (missing <= 0) continue;
-                        reserve(0,missing);
-                        var padded = new ArrayList<>(row.cells());
-                        padded.addAll(java.util.Collections.nCopies(missing,""));
-                        rows.set(r,new Row(row.number(),padded));
-                    }
+                if (!geometry || rows.isEmpty()) {
+                    addTable(rows,location,List.of());
+                    continue;
                 }
-                addTable(rows, location, List.of());
+                if (sheet.getNumMergedRegions() > limits.getMaxStructureUnits()) fail(DocumentParsingError.STRUCTURE_LIMIT);
+                var ranges = sheet.getMergedRegions();
+                // 隐藏行和跨区合并会破坏对空白间隔的判断。此时保持单块，避免跨越隐藏结构选键。
+                var parts = hidden ? List.of(rows) : SheetRegions.split(rows);
+                var boundaries = new java.util.TreeSet<Integer>();
+                for (int i=1; i<parts.size(); i++) boundaries.add(parts.get(i).getFirst().number()-1);
+                var byRow = new java.util.HashMap<Integer,List<org.apache.poi.ss.util.CellRangeAddress>>();
+                for (var m : ranges) {
+                    Integer boundary = boundaries.higher(m.getFirstRow());
+                    if (boundary != null && boundary <= m.getLastRow()) parts = List.of(rows);
+                    byRow.computeIfAbsent(m.getFirstRow(),ignored -> new ArrayList<>()).add(m);
+                }
+                for (var part : parts) {
+                    var local = new ArrayList<>(part);
+                    sheetHeaders(local,byRow,hidden);
+                    var area = parts.size()==1 ? location : new Location(null,null,location.sheet(),null,
+                            location.table(),local.getFirst().number(),local.getLast().number(),null,null);
+                    addTable(local,area,List.of());
+                }
             }
+        }
+    }
+
+    /** 仅按本区前四行的原件合并范围补齐 POI 省略的尾部空位。 */
+    private void sheetHeaders(List<Row> rows,java.util.Map<Integer,List<org.apache.poi.ss.util.CellRangeAddress>> byRow,
+                              boolean hidden) {
+        int[] widths = new int[Math.min(4,rows.size())];
+        for (int first=0; first<widths.length; first++) {
+            var row = rows.get(first);
+            for (var m : byRow.getOrDefault(row.number()-1,List.of())) {
+                int last = first+m.getLastRow()-m.getFirstRow();
+                if (last < first || last >= widths.length || rows.get(last).number()!=m.getLastRow()+1
+                        || m.getFirstColumn()<0 || m.getFirstColumn()>=row.cells().size()) continue;
+                for (int r=first; r<=last; r++) widths[r] = Math.max(widths[r],m.getLastColumn()+1);
+                reserve(0,1);
+                if (!hidden && !row.cells().get(m.getFirstColumn()).isBlank())
+                    merges.add(new SourceLedger.Merge(blocks.size(),first,last,m.getFirstColumn(),m.getLastColumn()));
+            }
+        }
+        for (int r=0; r<widths.length; r++) {
+            var row = rows.get(r);
+            int missing = widths[r]-row.cells().size();
+            if (missing <= 0) continue;
+            reserve(0,missing);
+            var padded = new ArrayList<>(row.cells());
+            padded.addAll(java.util.Collections.nCopies(missing,""));
+            rows.set(r,new Row(row.number(),padded));
         }
     }
 

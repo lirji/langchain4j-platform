@@ -54,9 +54,12 @@ public final class TableFragmenter {
         int previous = 0;
         for (Row row : data) {
             checkpoint.run();
-            if (row.number() <= previous || row.cells().size() != header.cells().size() || row.cells().isEmpty())
+            if (row.number() <= previous || row.cells().size() > header.cells().size()
+                    || !keys.isEmpty() && row.cells().size() != header.cells().size())
                 throw new IllegalArgumentException("TABLE_SHAPE");
             previous = row.number();
+            // 缺列不补值。零单元行只保留物理位置，不生成空引用。
+            if (row.cells().isEmpty()) continue;
             String context = keys.isEmpty() ? "row=" + row.number() + "\n"
                     : csv(keys.stream().map(header.cells()::get).toList()) + "\n"
                     + csv(keys.stream().map(row.cells()::get).toList()) + "\n";

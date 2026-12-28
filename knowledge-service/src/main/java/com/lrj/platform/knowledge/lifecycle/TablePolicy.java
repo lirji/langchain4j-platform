@@ -77,6 +77,9 @@ public final class TablePolicy {
             if (Set.of(ParsingWarnings.HIDDEN_CONTENT,ParsingWarnings.FORMULA_EXCLUDED,
                     ParsingWarnings.FORMULA_CACHE).contains(warning.code())) restricted.add(warning.location());
         }
+        // 解析器按工作表记录权限和公式告警，子表不能因行号范围变化失去限制。
+        var restrictedSheets = restricted.stream().map(ParsedDocument.Location::sheet)
+                .filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet());
         int remaining = 1_000_000;
         for (int i=0; i<doc.blocks().size(); i++) {
             var block = doc.blocks().get(i);
@@ -86,11 +89,15 @@ public final class TablePolicy {
             if (binding != null && !binding.sheet.equals(Objects.toString(block.location().sheet(),"")))
                 throw new IllegalStateException("TABLE_BINDING_MISMATCH");
             int depth = binding == null ? 0 : binding.depth;
-            var region = TableRegion.read(i,block,depth,spans.getOrDefault(i,List.of()));
+            var rows = block.rows();
+            boolean irregular = rows.size() <= depth || rows.stream().anyMatch(row ->
+                    row.cells().size() != rows.getFirst().cells().size() || row.cells().isEmpty());
+            var region = TableRegion.read(i,block,irregular ? 0 : depth,spans.getOrDefault(i,List.of()));
             var t = binding == null ? null : binding.template;
             BusinessKeyPlan plan;
-            if (depth == 0) plan = rejected(null,"TABLE_HEADER_UNCERTAIN");
-            else if (restricted.contains(block.location())) plan = rejected(t,"TABLE_VISIBILITY_UNCERTAIN");
+            if (irregular) plan = rejected(t,"TABLE_SHAPE");
+            else if (depth == 0) plan = rejected(null,"TABLE_HEADER_UNCERTAIN");
+            else if (restricted.contains(block.location()) || restrictedSheets.contains(block.location().sheet())) plan = rejected(t,"TABLE_VISIBILITY_UNCERTAIN");
             else if (region.data().size() > remaining) plan = rejected(t,"KEY_SEARCH_LIMIT");
             else {
                 remaining -= region.data().size();

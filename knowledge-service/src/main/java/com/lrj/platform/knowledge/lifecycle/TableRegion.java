@@ -26,8 +26,8 @@ public record TableRegion(int block, int depth, List<Column> columns, List<Row> 
         var rows = block.rows();
         if (!TABLE.equals(block.kind()) || depth < 0 || depth > 4 || rows.size() <= depth)
             throw new IllegalArgumentException("TABLE_SHAPE");
-        int width = rows.getFirst().cells().size();
-        if (width == 0 || rows.stream().anyMatch(row -> row.cells().size() != width))
+        int width = rows.stream().mapToInt(row -> row.cells().size()).max().orElse(0);
+        if (width == 0 || depth > 0 && rows.stream().anyMatch(row -> row.cells().size() != width))
             throw new IllegalArgumentException("TABLE_SHAPE");
         var anchors = new HashMap<Integer,Integer>();
         for (var span : spans) {
