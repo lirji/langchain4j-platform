@@ -52,6 +52,32 @@ class ManagedRetirementV9Test {
                 Set.of(IngestionSink.REGISTRY),now);
     }
 
+    @Test void combinedControllerRequiresCompleteVersionAndDoesNotTouchLegacyIndex() {
+        var vectors=mock(com.lrj.platform.knowledge.store.EmbeddingStoreRouter.class);
+        var facade=new DocumentService(vectors,mock(dev.langchain4j.model.embedding.EmbeddingModel.class),
+                new com.lrj.platform.knowledge.DocumentMirror(),
+                mock(com.lrj.platform.knowledge.DocumentSplitterFactory.class),docs,
+                mock(com.lrj.platform.audit.AuditLogger.class),null);
+        facade.setManagedRetirement(service);
+        var controller=new com.lrj.platform.knowledge.controller.DocumentController(facade,null,null);
+        var malformed=assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                ()->controller.delete("doc","tenant",1,null));
+        assertEquals(400,malformed.getStatusCode().value());
+        var stale=assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                ()->controller.delete("doc","tenant",1,now.minusSeconds(1)));
+        assertEquals(412,stale.getStatusCode().value());
+        assertEquals(1,catalog.current().sequence());
+        var result=controller.delete("doc","tenant",1,now);
+        assertEquals(200,result.getStatusCode().value());
+        assertEquals(Map.of("docId","doc","deleted",true),result.getBody());
+        assertEquals(200,controller.delete("doc","tenant",1,now).getStatusCode().value());
+        assertEquals(2,catalog.current().sequence());
+        assertNull(catalog.visible(catalog.current().view(),"doc"));
+        assertFalse(facade.delete("doc",true,1,now));
+        verifyNoInteractions(vectors);
+        verify(auth,times(1)).onDocumentDeleted("A","doc");
+    }
+
     @Test void concurrentVersionBlocksRetirementAndDuplicateReservation() {
         var admission=new ManagedAdmission(store,"A");
         admission.reserve(upload("v2","doc",2));

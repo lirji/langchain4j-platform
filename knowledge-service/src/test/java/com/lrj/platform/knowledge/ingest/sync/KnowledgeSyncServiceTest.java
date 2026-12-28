@@ -136,6 +136,34 @@ class KnowledgeSyncServiceTest {
             assertThat(info.docId()).isNotEqualTo(original.docId()); assertThat(info.version()).isEqualTo(1);
         });
     }
+    @Test void managedDeleteRetriesOriginalIntentAfterRegistryTombstone() {
+        ingest(1,"first","","c1");
+        var doc=registry.list(source.tenantId()).getFirst();
+        var retirement=mock(com.lrj.platform.knowledge.generation.ManagedRetirement.class);
+        service.setManagedRetirement(retirement);
+        when(retirement.retire(source.tenantId(),doc.docId(),1L,null)).thenAnswer(call->{
+            assertThat(TenantContext.current().userId()).isEqualTo(source.userId());
+            assertThat(registry.retireVersion(source.tenantId(),doc.docId(),1)).isTrue();
+            throw new IllegalStateException("lost revoke response");
+        }).thenReturn(true);
+        when(http.fetch(source,"c1")).thenReturn(new Page(List.of(new Item("faq1",2,null,null,true)),"c2"));
+        clock.advance();
+        service.poll(source);
+        assertThat(service.status(source).errorCode()).isEqualTo("SYNC_UNAVAILABLE");
+        assertThat(store.get(source).cursorValue).isEqualTo("c1");
+        assertThat(registry.get(source.tenantId(),doc.docId())).isEmpty();
+        service=new KnowledgeSyncService(new KnowledgeSyncStore(db,json,clock),http,submissions,registry,
+                new NoopKnowledgeAuthz(),audit);
+        service.setManagedRetirement(retirement);
+        clock.advance();
+        service.poll(source);
+        assertThat(store.get(source).cursorValue).isEqualTo("c2");
+        assertThat(service.document(source,"faq1").deleted()).isTrue();
+        assertThat(TenantContext.captureRaw()).isNull();
+        verify(http,times(1)).fetch(source,"c1");
+        verify(retirement,times(2)).retire(source.tenantId(),doc.docId(),1L,null);
+    }
+
     @Test void authorizationRevocationFailureKeepsCursorAndRetriesAfterTombstone() {
         ingest(1, "first", "", "c1");
         var auth = mock(com.lrj.platform.knowledge.authz.KnowledgeAuthz.class);
