@@ -1,6 +1,9 @@
 package com.lrj.platform.knowledge.generation;
 
 import tools.jackson.databind.ObjectMapper;
+import com.lrj.platform.knowledge.evidence.EvidenceArchive;
+import java.io.IOException;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import static com.lrj.platform.knowledge.generation.GenerationRoute.*;
@@ -18,9 +21,27 @@ final class ProjectionCatalog {
         }
     }
     record Projection(String partition,String generation,String profile,String document,long version,
-                      String revision,String artifact,int required,int verified) {
+                      String revision,String artifact,int required,int verified,EvidenceArchive.Ref evidenceRoot) {
+        Projection(String partition,String generation,String profile,String document,long version,
+                   String revision,String artifact,int required,int verified) {
+            this(partition,generation,profile,document,version,revision,artifact,required,verified,null);
+        }
+
+        EvidenceArchive.Identity identity() {
+            return new EvidenceArchive.Identity(partition,generation,document,version,revision,profile,artifact);
+        }
+
+        /** 只有当前投影绑定的准备结果才可登记为证据根。 */
+        Projection bind(EvidenceArchive.Published published) {
+            if (!identity().equals(published.identity()) || published.root()==null
+                    || evidenceRoot!=null && !evidenceRoot.equals(published.root()))
+                throw new IllegalStateException("INDEX_PROJECTION_MISMATCH");
+            return new Projection(partition,generation,profile,document,version,revision,artifact,required,verified,published.root());
+        }
+
         void verify(GenerationRoute route,Document doc) {
-            if (doc == null || doc.deleted || !partition.equals(route.partition()) || !generation.equals(route.generation())
+            if (route.spec().splitting().containsKey("evidence") && evidenceRoot==null
+                    || doc == null || doc.deleted || !partition.equals(route.partition()) || !generation.equals(route.generation())
                     || !profile.equals(route.spec().fingerprint()) || !document.equals(doc.id) || version != doc.version
                     || !revision.equals(doc.revision) || artifact.isBlank() || required <= 0 || (verified & required) != required)
                 throw new IllegalStateException("INDEX_PROJECTION_MISMATCH");
@@ -172,6 +193,26 @@ final class ProjectionCatalog {
         if (!id.equals(doc.id) || !snapshot.equals(store.read("doc:"+id)) || !current().view().equals(view))
             throw new IllegalStateException("INDEX_VIEW_UNAVAILABLE");
         return result;
+    }
+
+    /** 服务层提供当前主体的实时授权检查。每次对象读取前后均重新检查读视图和登记结果。 */
+    EvidenceArchive.Selection evidence(ReadView view,EvidenceArchive.Identity hit,List<Integer> hits,
+                                       EvidenceArchive.Reader reader,Access access,
+                                       int charLimit,int entryLimit) throws IOException {
+        if (!view.partition().equals(hit.partition()) || !view.generation().equals(hit.generation())
+                || !view.profile().equals(hit.profile())) throw new SecurityException("EVIDENCE_STALE");
+        var projection = visible(view,hit.document());
+        if (projection==null || projection.evidenceRoot==null || !projection.identity().equals(hit))
+            throw new SecurityException("EVIDENCE_STALE");
+        var target = new EvidenceArchive.Published(hit,projection.evidenceRoot);
+        return EvidenceArchive.read(target,hits,reader,ignored -> {
+            if (!projection.equals(visible(view,hit.document())) || !access.allowed(hit))
+                throw new SecurityException("EVIDENCE_STALE");
+        },charLimit,entryLimit);
+    }
+
+    @FunctionalInterface interface Access {
+        boolean allowed(EvidenceArchive.Identity identity);
     }
 
     private void check(GenerationRoute route) {

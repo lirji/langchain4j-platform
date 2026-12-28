@@ -57,5 +57,9 @@ if os.getenv("V9_MINIO_PORT"):
     case = suite.find(".//testcase[@name='isolatedS3ConditionalCreation']")
     if case is None or any(case.find(tag) is not None for tag in ("failure","error","skipped")):
         raise SystemExit("证据对象回归未通过")
-    print("PASS 独立 MinIO 条件写入、重放和逐句回读")
+    suite = ElementTree.parse(reports / "TEST-com.lrj.platform.knowledge.generation.PublishedEvidenceV9Test.xml")
+    case = suite.find(".//testcase[@name='redisAndObjects']")
+    if case is None or any(case.find(tag) is not None for tag in ("failure","error","skipped")):
+        raise SystemExit("目录与证据联合回归未通过")
+    print("PASS 独立 MinIO 条件写入、重放、Redis 登记和逐句回读")
 PY
