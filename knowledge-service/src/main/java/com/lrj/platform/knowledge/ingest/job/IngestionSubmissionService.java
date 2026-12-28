@@ -23,6 +23,7 @@ public class IngestionSubmissionService {
     /** 仅受管分区在 SQL 创建前保留写资格。 */
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     public void setAdmission(com.lrj.platform.knowledge.generation.ManagedAdmission admission) {
+        jobs.verifyAdmissionFence();
         this.admission=admission;
     }
 
@@ -201,6 +202,10 @@ public class IngestionSubmissionService {
                 && job.status() != IngestionStatus.FAILED) {
             throw new IngestionJobConflictException("only failed jobs can be retried");
         }
+        // 停读隔离任务不能通过不具备代次视图的旧服务重新领取。恢复后仍由原提交人显式重试。
+        if (IngestionJobStateMachine.held(job) && admission==null)
+            throw new IngestionJobConflictException("INDEX_ADMISSION_CONFLICT");
+        if (admission!=null) admission.requireRetry(job);
         return jobs.save(IngestionJobStateMachine.retry(job, clock.instant())
                 .withExecution(IngestionExecution.EMPTY), job.revision());
     }

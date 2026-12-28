@@ -18,6 +18,9 @@ public class InMemoryIngestionJobStore implements IngestionJobStore {
         if (existing!=null && !existing.equals(fence)) throw RequestFence.conflict();
     }
 
+    /** 内存适配器没有外部迁移，构建实例时即初始化两个隔离集合。 */
+    @Override public void verifyAdmissionFence() {}
+
     /** 单进程适配器以同一监视器复现 SQL 请求锁。 */
     @Override public synchronized Optional<IngestionJob> createReserved(IngestionJob job,Long generation,String fingerprint) {
         var fence=RequestFence.from(job.tenantId(),job.idempotencyKey(),fingerprint);

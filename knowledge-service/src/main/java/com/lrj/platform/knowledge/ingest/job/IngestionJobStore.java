@@ -23,6 +23,11 @@ public interface IngestionJobStore {
     /** 仅在锁外检查期间没有同内容新任务时原子创建；竞争失败返回空，由调用方重新检查。 */
     Optional<IngestionJob> createIfContentUnchanged(IngestionJob job, long generation);
 
+    /** 启动受管受理前验证栅栏存储，不允许先在目录写入预留再发现缺失迁移。 */
+    default void verifyAdmissionFence() {
+        throw new UnsupportedOperationException("INDEX_REQUEST_FENCE_REQUIRED");
+    }
+
     /** SQL 创建和无任务核销必须按同一请求加锁。不支持持久栅栏的实现不接受受管写入。 */
     default Optional<IngestionJob> createReserved(IngestionJob job,Long generation,String fingerprint) {
         throw new UnsupportedOperationException("INDEX_REQUEST_FENCE_REQUIRED");

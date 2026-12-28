@@ -139,7 +139,7 @@ public record IngestionJob(
     public boolean reservesDocumentVersion() {
         return switch (status) {
             case READY, DELETED -> false;
-            case MANUAL_REVIEW -> preparation == null || preparation.bound()
+            case MANUAL_REVIEW -> IngestionJobStateMachine.held(this) || preparation == null || preparation.bound()
                     || sinks.values().stream().anyMatch(state -> state != IngestionSinkState.PENDING);
             case RECEIVED, PROCESSING, PARTIAL, FAILED, DELETING -> true;
         };

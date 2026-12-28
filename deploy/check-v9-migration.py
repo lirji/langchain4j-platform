@@ -48,6 +48,7 @@ STORES = {
     "PhysicalGcV9Test.exactDeletionAndLostReplies": ("cleanup",),
     "GenerationGraphV9Test.mysqlEvidence": ("graph",),
     "ManagedWithdrawalV9Test.mysqlRedisRecovery": ("withdrawal",),
+    "ManagedWithdrawalV9Test.mysqlRedisHeldQueue": ("held",),
     "ManagedWithdrawalV9Test.requestLockSelectsExactlyOneWinner": (),
 }
 
@@ -85,7 +86,8 @@ def check(marker, stores_only=False):
             matrix[scenario].append("PhysicalDrillV9Test.realDeltasRollbackAndRecovery")
         for scenario in ("F04", "F05", "F09", "F14"):
             matrix[scenario].append("GenerationGraphV9Test.mysqlEvidence")
-        matrix["F14"].append("IngestionAdmissionTest.databaseCollationMustNotAliasManagedIdentifiers")
+        matrix["F14"].extend(["IngestionAdmissionTest.databaseCollationMustNotAliasManagedIdentifiers",
+                               "ManagedWithdrawalV9Test.missingFenceBlocksManagedWiringBeforeAnyReservation"])
         matrix["F13"].extend(["IngestionWorkerLoopTest.rebuildBackoffCapsDelayResetsAndHandlesNanoTimeOverflow",
                                "IngestionWorkerLoopTest.repeatedDependencyFailuresBackOffWithoutStarvingOnlineJobs",
                                "IngestionWorkerLoopTest.saturatedRebuildCannotQueueOrBlockOnlineWorker"])
@@ -97,7 +99,10 @@ def check(marker, stores_only=False):
         matrix["F10"].append("PhysicalGcV9Test.exactDeletionAndLostReplies")
         matrix["F10"].append("GenerationGcV9Test.revocationBetweenScanAndDeleteLeavesEveryItemIntact")
         matrix["F06"].append("EmergencyRebuildV9Test.revocationAfterExternalWritePreventsPublication")
-        matrix["F11"].extend(["EmergencyRebuildV9Test.revokedSealCannotBeActivated",
+        matrix["F11"].extend(["ManagedWithdrawalV9Test.mysqlRedisHeldQueue",
+                               "ManagedWithdrawalV9Test.alreadyClaimedOrUnknownCannotBeCountedAsHeld",
+                               "ManagedWithdrawalV9Test.changedQueueAfterReviewCannotResume",
+                               "EmergencyRebuildV9Test.revokedSealCannotBeActivated",
                                "EmergencyRebuildV9Test.emergencyForwardRemainsStoppedUntilFreshReview"])
         matrix["F01"].extend(["ManagedRetirementV9Test.concurrentVersionBlocksRetirementAndDuplicateReservation",
                                "ManagedWithdrawalV9Test.mysqlRedisRecovery",
@@ -113,12 +118,12 @@ def check(marker, stores_only=False):
     report = {"scope": "isolated-component-drill", "production": "HOLD", "cases": matrix}
     if os.getenv("V9_QDRANT_PORT"):
         # 只为本次真实存储演练签出文件清单，防止上轮残留或单独重跑覆盖。
-        report["schema"] = "isolated-component-drill/3"
+        report["schema"] = "isolated-component-drill/4"
         exports = {}
         for name in ("synthetic-selection", "table-results", "pdf-selection", "grid-selection",
                      "spans-selection", "template-pin", "stream", "roundtrip", "inventory",
                      "bootstrap", "rebuild", "shadow", "rollback", "physical", "hybrid",
-                     "recovery", "graph", "cleanup", "emergency", "withdrawal", "paging"):
+                     "recovery", "graph", "cleanup", "emergency", "withdrawal", "paging", "held"):
             path = exported(target, name, marker)
             exports[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         report["exports"] = exports

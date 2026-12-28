@@ -104,6 +104,15 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
         return createWithContentGuard(job, generation,null);
     }
 
+    /** 仅受管 API 启动时只读探测 V14 的表和列，旧模式启动不要求此迁移。 */
+    @Override public void verifyAdmissionFence() {
+        try {
+            db.withdrawn(RequestFence.forDigest("schema-check","0".repeat(64),"0".repeat(64)));
+        } catch (RuntimeException missing) {
+            throw new IllegalStateException("INDEX_REQUEST_FENCE_REQUIRED",missing);
+        }
+    }
+
     /** 受管请求固定按请求栅栏、内容守卫的次序加锁，外部目录调用不进入 SQL 事务。 */
     @Override public Optional<IngestionJob> createReserved(IngestionJob job,Long generation,String fingerprint) {
         return createWithContentGuard(job,generation,RequestFence.from(job.tenantId(),job.idempotencyKey(),fingerprint));

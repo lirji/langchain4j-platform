@@ -53,6 +53,29 @@ public final class IngestionJobStateMachine {
         return copy(job, IngestionStatus.DELETED, job.sinks(), null, now);
     }
 
+    private static final String PAUSED="INDEX_UNSTARTED_REVIEW";
+
+    /** 停读时只能单独隔离从未领取、无产物且无任何外部写入的任务。不能将部分成功伪装成未开始。 */
+    public static IngestionJob holdUnstarted(IngestionJob job,Instant now) {
+        requireStatus(job,IngestionStatus.RECEIVED);
+        if (job.revision()!=0 || !IngestionExecution.EMPTY.equals(job.execution()) || !unstarted(job))
+            throw new IngestionJobConflictException("INDEX_JOB_STARTED");
+        return copy(job,IngestionStatus.MANUAL_REVIEW,job.sinks(),PAUSED,now)
+                .withExecution(new IngestionExecution(0,null,PAUSED,"ADMISSION",null,null));
+    }
+
+    private static boolean unstarted(IngestionJob job) {
+        return IngestionPreparation.PENDING.equals(job.preparation()) && job.sinks().keySet().containsAll(job.requiredSinks())
+                && job.sinks().values().stream().allMatch(state->state==IngestionSinkState.PENDING);
+    }
+
+    /** 仅持久化过的隔离任务可以参与恢复读审核，普通失败和失租任务始终单独对账。 */
+    public static boolean held(IngestionJob job) {
+        return job.status()==IngestionStatus.MANUAL_REVIEW && job.revision()==1 && unstarted(job)
+                && PAUSED.equals(job.error())
+                && new IngestionExecution(0,null,PAUSED,"ADMISSION",null,null).equals(job.execution());
+    }
+
     public static IngestionJob retry(IngestionJob job, Instant now) {
         if (job.status() != IngestionStatus.PARTIAL && job.status() != IngestionStatus.FAILED
                 && job.status() != IngestionStatus.MANUAL_REVIEW) {

@@ -132,6 +132,23 @@ class ManagedWithdrawalV9Test {
         return new JdbcIngestionJobStore(db,new ObjectMapper());
     }
 
+    @Test void missingFenceBlocksManagedWiringBeforeAnyReservation() {
+        var db=new DriverManagerDataSource("jdbc:h2:mem:"+tenant+";MODE=MySQL;DB_CLOSE_DELAY=-1","sa","");
+        SchemaMigrationRunner.migrate(db,SchemaName.KNOWLEDGE_INGESTION);
+        var sql=new org.springframework.jdbc.core.JdbcTemplate(db);
+        sql.execute("ALTER TABLE KNOWLEDGE_INGESTION_REQUEST_FENCE RENAME TO FENCE_UNAVAILABLE");
+        var legacy=new JdbcIngestionJobStore(db,new ObjectMapper());
+        var api=new IngestionSubmissionService(new InMemoryDocumentSourceStore(),legacy,new InMemoryDocumentRegistry(),
+                new com.lrj.platform.knowledge.authz.NoopKnowledgeAuthz(),java.time.Clock.systemUTC(),Set.of(IngestionSink.REGISTRY));
+        var missing=assertThrows(IllegalStateException.class,()->api.setAdmission(admission));
+        assertEquals("INDEX_REQUEST_FENCE_REQUIRED",missing.getMessage());
+        assertTrue(local.reservations().isEmpty());
+        assertNotNull(legacy.createOrGet(job("legacy","old")));
+        sql.execute("ALTER TABLE FENCE_UNAVAILABLE RENAME TO KNOWLEDGE_INGESTION_REQUEST_FENCE");
+        api.setAdmission(admission);
+        assertEquals(0,sql.queryForObject("SELECT COUNT(*) FROM KNOWLEDGE_INGESTION_REQUEST_FENCE",Integer.class));
+    }
+
     @Test void requestLockSelectsExactlyOneWinner() throws Exception {
         var submitter=database();
         var controller=database();
@@ -205,6 +222,118 @@ class ManagedWithdrawalV9Test {
     }
 
     @Test void sqlTombstonePrecedesDirectoryRelease() { crashBetweenStores(local); }
+
+    private Map<String,Object> reviewedQueue(CatalogStore store,IngestionJobStore jobs) {
+        var catalog=new ProjectionCatalog(store,tenant);
+        var managed=new ManagedAdmission(store,tenant);
+        var queue=new PausedAdmissions(store,tenant,jobs);
+        var first=managed.submit(jobs,job("accepted","doc1"),null).orElseThrow();
+        var second=managed.submit(jobs,job("next","doc2"),null).orElseThrow();
+        var stopped=route.transition(SUSPENDED);
+        catalog.move(route,stopped,"emergency",H);
+        var read=new ProjectionCatalog.ReadApproval(stopped,"reviewer",H,store.nowMillis()+60000);
+        assertThrows(IllegalStateException.class,()->catalog.resume(read,"operator","ordinary",p->true));
+        assertThrows(IngestionAuthorizationException.class,()->queue.hold(first.jobId()));
+        as("operator");
+        queue.hold(first.jobId());
+        queue.hold(first.jobId());
+        as("reviewer");
+        assertThrows(IllegalStateException.class,()->queue.approve(read,"operator","missing"));
+        as("operator");
+        queue.hold(second.jobId());
+        var rows=jobs.inventory(tenant,10);
+        assertTrue(rows.stream().allMatch(job->IngestionJobStateMachine.held(job) && job.reservesDocumentVersion()));
+        var claim=new IngestionJobStore.ClaimRequest(tenant,first.jobId(),Instant.now(),java.time.Duration.ofSeconds(30),4,2);
+        assertTrue(jobs.claim(claim).isEmpty());
+        var submissions=new IngestionSubmissionService(new InMemoryDocumentSourceStore(),jobs,new InMemoryDocumentRegistry(),
+                new com.lrj.platform.knowledge.authz.NoopKnowledgeAuthz(),java.time.Clock.systemUTC(),Set.of(IngestionSink.REGISTRY));
+        assertThrows(IngestionJobConflictException.class,()->submissions.retry(tenant,"user",Set.of("ingest"),first.jobId()));
+        submissions.setAdmission(managed);
+        assertThrows(IngestionJobConflictException.class,()->submissions.retry(tenant,"user",Set.of("ingest"),first.jobId()));
+        as("reviewer");
+        assertThrows(IllegalStateException.class,()->queue.approve(read,"reviewer","same"));
+        var review=queue.approve(read,"operator","approved");
+        assertThrows(IllegalStateException.class,()->queue.resume(review,p->true));
+        as("operator");
+        assertThrows(IllegalStateException.class,()->queue.resume(review,p->false));
+        var tampered=new PausedAdmissions.Review(read,"operator","approved","2".repeat(64));
+        assertThrows(IllegalStateException.class,()->queue.resume(tampered,p->true));
+        assertEquals(stopped,catalog.current());
+        String result=queue.resume(review,p->true);
+        assertEquals(result,queue.resume(review,p->false));
+        var active=catalog.current();
+        assertEquals(stopped.resumeRead(),active);
+        assertEquals("2",store.read(ManagedAdmission.PENDING));
+        assertThrows(IllegalStateException.class,()->catalog.move(active,active.transition(DRAINING),"drain",H));
+        assertTrue(jobs.claim(claim).isEmpty());
+        assertThrows(IngestionJobNotFoundException.class,
+                ()->submissions.retry(tenant,"other",Set.of("ingest"),first.jobId()));
+        var retry=submissions.retry(tenant,"user",Set.of("ingest"),first.jobId());
+        assertEquals(first.source(),retry.source());
+        assertEquals(first.jobId(),retry.jobId());
+        assertEquals(IngestionStatus.PROCESSING,retry.status());
+        assertTrue(IngestionJobStateMachine.held(jobs.find(tenant,second.jobId()).orElseThrow()));
+        return Map.of("held",rows.size(),"before",stopped.gate(),"after",active.gate(),"generation",active.generation(),
+                "epoch",active.epoch(),"sequence",active.sequence(),"fence",active.readFence(),"manualRetry",retry.status(),
+                "pending",Integer.parseInt(store.read(ManagedAdmission.PENDING)),"production","HOLD");
+    }
+
+    @Test void reviewedUnstartedQueuePreservesReservations() {
+        reviewedQueue(local,new InMemoryIngestionJobStore());
+    }
+
+    @Test void alreadyClaimedOrUnknownCannotBeCountedAsHeld() {
+        var jobs=new InMemoryIngestionJobStore();
+        var queued=admission.submit(jobs,job("queued","doc"),null).orElseThrow();
+        var active=jobs.claim(new IngestionJobStore.ClaimRequest(tenant,queued.jobId(),Instant.now(),
+                java.time.Duration.ofSeconds(30),4,2)).orElseThrow().leased();
+        var frozen=route.transition(SUSPENDED);
+        new ProjectionCatalog(local,tenant).move(route,frozen,"stop",H);
+        as("operator");
+        var queue=new PausedAdmissions(local,tenant,jobs);
+        assertThrows(IllegalStateException.class,()->queue.hold(queued.jobId()));
+        assertEquals(active,jobs.find(tenant,queued.jobId()).orElseThrow());
+        as("reviewer");
+        var read=new ProjectionCatalog.ReadApproval(frozen,"reviewer",H,local.nowMillis()+60000);
+        assertThrows(IllegalStateException.class,()->queue.approve(read,"operator","unknown"));
+        assertThrows(IllegalStateException.class,()->
+                new PausedAdmissions(local,tenant,new InMemoryIngestionJobStore()).approve(read,"operator","lost"));
+    }
+
+    @Test void changedQueueAfterReviewCannotResume() {
+        var jobs=new InMemoryIngestionJobStore();
+        var queued=admission.submit(jobs,job("queued","doc"),null).orElseThrow();
+        var suspended=route.transition(SUSPENDED);
+        var catalog=new ProjectionCatalog(local,tenant);
+        catalog.move(route,suspended,"stop",H);
+        var queue=new PausedAdmissions(local,tenant,jobs);
+        as("operator");
+        queue.hold(queued.jobId());
+        as("reviewer");
+        var read=new ProjectionCatalog.ReadApproval(suspended,"reviewer",H,local.nowMillis()+60000);
+        var review=queue.approve(read,"operator","reviewed");
+        as("operator");
+        assertThrows(IllegalStateException.class,()->queue.resume(review,p->{
+            var prior=jobs.find(tenant,queued.jobId()).orElseThrow();
+            jobs.save(prior,prior.revision());
+            return true;
+        }));
+        assertEquals(suspended,catalog.current());
+        assertEquals("1",local.read(ManagedAdmission.PENDING));
+    }
+
+    @Test @EnabledIfEnvironmentVariable(named="V9_QDRANT_PORT",matches="[0-9]+")
+    void mysqlRedisHeldQueue() throws Exception {
+        var connection=new LettuceConnectionFactory("127.0.0.1",Integer.parseInt(System.getenv("V9_REDIS_PORT")));
+        connection.afterPropertiesSet();
+        try {
+            var store=new CatalogStore.Redis(new StringRedisTemplate(connection),tenant+":",tenant);
+            new ProjectionCatalog(store,tenant).initialize(route,"init",H);
+            var result=reviewedQueue(store,database());
+            if (Boolean.getBoolean("v9.export.synthetic"))
+                new ObjectMapper().writeValue(java.nio.file.Path.of("target","v9-held.json").toFile(),result);
+        } finally { connection.destroy(); }
+    }
 
     @Test @EnabledIfEnvironmentVariable(named="V9_QDRANT_PORT",matches="[0-9]+")
     void mysqlRedisRecovery() throws Exception {

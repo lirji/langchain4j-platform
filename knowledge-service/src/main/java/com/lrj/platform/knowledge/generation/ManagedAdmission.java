@@ -15,11 +15,11 @@ public final class ManagedAdmission {
     private static final ObjectMapper JSON=new ObjectMapper();
     static final String PENDING="admission:pending";
     // 此计数仅包括有文档归属的保留。滚动升级遇到旧保留时，必须等其消费完才允许删除。
-    private static final String OWNED="writer:count";
+    static final String OWNED="writer:count";
     private static final String FREE="free";
     private final CatalogStore store;
 
-    private static String owner(String document) {
+    static String owner(String document) {
         return "writer:"+GenerationSpec.hash(List.of(document));
     }
 
@@ -70,6 +70,13 @@ public final class ManagedAdmission {
         var route=new ProjectionCatalog(store,partition).current();
         require(store,job,route);
         return jobs.createReserved(job,expectedGeneration,fingerprint(job,route));
+    }
+
+    /** 人工重试不新建资格，仍须处于同代并持有原请求。 */
+    public void requireRetry(IngestionJob job) {
+        var route=new ProjectionCatalog(store,partition).current();
+        if (!job.tenantId().equals(partition) || route.gate()!=GenerationRoute.Gate.OPEN) throw conflict();
+        if (IngestionJobStateMachine.held(job)) require(store,job,route);
     }
 
     /** 审核和操作分别读取调用方身份，仅在可信控制面使用。审核本身不影响在途的正常提交。 */

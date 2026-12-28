@@ -139,7 +139,7 @@ final class TemplateIngestion implements AutoCloseable {
                 job.userId(), job.idempotencyKey(), job.displayName(), JSON.writeValueAsString(job.source())));
     }
 
-    private static String field(String id) { return "templates:job:" + GenerationSpec.hash(List.of(id)); }
+    static String field(String id) { return "templates:job:" + GenerationSpec.hash(List.of(id)); }
 
     private static MessageDigest sha256() {
         try { return MessageDigest.getInstance("SHA-256"); }

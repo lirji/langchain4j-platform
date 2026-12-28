@@ -171,10 +171,20 @@ final class ProjectionCatalog {
     /** 隔离恢复必须另行验证外部水位，普通恢复操作没有该资格。 */
     String resume(ReadApproval proof,String operator,String op,java.util.function.Predicate<ReadApproval> recheck,
                   String recovery) {
+        return resume(proof,operator,op,recheck,recovery,null);
+    }
+
+    /** 仅对已锁定且逐项查明的未启动队列允许保留写预留。灾备和普通停读仍要求零未决。 */
+    String resume(ReadApproval proof,String operator,String op,java.util.function.Predicate<ReadApproval> recheck,
+                  String recovery,PausedAdmissions.Release held) {
         var paused=proof.suspended();
         check(paused);
         if (operator.isBlank() || operator.equals(proof.reviewer())) throw new IllegalStateException("INDEX_READ_REVIEW_REQUIRED");
         String decision=GenerationSpec.hash(List.of("resume-read/1",operator,json(proof)));
+        if (held!=null) {
+            if (recovery!=null) throw new IllegalStateException("INDEX_READ_REVIEW_REQUIRED");
+            decision=GenerationSpec.hash(List.of(decision,held.check(store,proof,operator,op)));
+        }
         String next=json(paused.resumeRead());
         String pending=store.read(ManagedAdmission.PENDING);
         var guard=new HashMap<>(Map.of("route",json(paused),ManagedAdmission.PENDING,pending==null?"":"0"));
@@ -193,6 +203,10 @@ final class ProjectionCatalog {
         if (saved!=null) return change.resolve(saved);
         if (!paused.equals(current()) || store.nowMillis()>=proof.expiresAt() || !recheck.test(proof))
             throw new IllegalStateException("INDEX_READ_REVIEW_REQUIRED");
+        if (held!=null) {
+            held.guard(guard);
+            change=new CatalogStore.Change(op,decision,guard,changes,next,proof.expiresAt());
+        }
         return store.commit(change);
     }
 
