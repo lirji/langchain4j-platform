@@ -158,4 +158,26 @@ class KnowledgeRuntimeBoundaryConfigTest {
                     "memory", "memory", env).afterPropertiesSet()).hasMessageContaining("catalog");
         }
     }
+
+    @Test void onlineIdentityRequiresSeparateNonProductionRoles() {
+        var env=new MockEnvironment().withProperty("app.rag.v9.execution-identity-required","true")
+                .withProperty("app.rag.registry.store","redis").withProperty("app.rag.runtime.role","ingest-api");
+        var runtime=new KnowledgeRuntimeProperties();
+        var source=new DocumentSourceProperties();
+        source.setStore("s3");
+        var ingestion=new IngestionJobProperties();
+        ingestion.setStore("jdbc");
+        var check=config.knowledgeRuntimeBoundaryValidator(runtime,source,ingestion,env);
+        assertThatThrownBy(check::afterPropertiesSet).hasMessageContaining("isolated ingest role");
+        runtime.setRole(KnowledgeRuntimeProperties.Role.INGEST_API);
+        assertThatThrownBy(check::afterPropertiesSet).hasMessageContaining("isolated ingest role");
+        runtime.setLegacyWriteEnabled(false);
+        assertThatCode(check::afterPropertiesSet).doesNotThrowAnyException();
+        runtime.setRole(KnowledgeRuntimeProperties.Role.INGEST_WORKER);
+        assertThatThrownBy(check::afterPropertiesSet).hasMessageContaining("isolated ingest role");
+        env.withProperty("app.rag.runtime.role","ingest-worker");
+        assertThatCode(check::afterPropertiesSet).doesNotThrowAnyException();
+        runtime.setProduction(true);
+        assertThatThrownBy(check::afterPropertiesSet).hasMessageContaining("isolated ingest role");
+    }
 }

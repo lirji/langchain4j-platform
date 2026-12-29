@@ -149,8 +149,8 @@ class RemoteExecutionV9Test {
             var lost=jobs.find("unit",denied.jobId()).orElseThrow();
             assertThat(lost.execution().leaseOwner()).isEqualTo("abandoned");
             assertThat(lost.preparation().bound()).isTrue();
-            var stale=IngestionJobStateMachine.resumeStaleProcessing(lost,clock.instant());
-            jobs.save(stale.withExecution(IngestionExecution.EMPTY),lost.revision());
+            // 让恢复器通过实际过期租约查询和版本条件写重新开放领取。
+            assertThat(new IngestionReconciler(execution,clock,java.time.Duration.ofMinutes(5),10).reconcile()).isOne();
             boolean reclaimed;
             try (var second=new IngestionJobWorker(execution,this::prepare,(j,p,s)->{observe(j,p,s);blocked.add(s.name());},clock)) {
                 reclaimed=second.process("unit",denied.jobId());

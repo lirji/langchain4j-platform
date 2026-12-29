@@ -29,6 +29,15 @@ public class KnowledgeRuntimeBoundaryConfig {
             Environment environment
     ) {
         return () -> {
+            // 分离签发者与执行者，禁止借旧同步入口或宽松角色绕过在线身份。
+            if (environment.getProperty("app.rag.v9.execution-identity-required",Boolean.class,false)) {
+                String role = runtime.getRole().name().toLowerCase(java.util.Locale.ROOT).replace('_','-');
+                if (runtime.isProduction() || runtime.isLegacyWriteEnabled()
+                        || !java.util.Set.of("ingest-api","ingest-worker").contains(role)
+                        || !role.equals(environment.getProperty("app.rag.runtime.role"))) {
+                    throw new IllegalStateException("execution authority requires isolated ingest role");
+                }
+            }
             boolean admin=environment.getProperty("app.rag.v9.admin-enabled",Boolean.class,false);
             boolean managed=environment.getProperty("app.rag.v9.enabled",Boolean.class,false);
             boolean routing=environment.getProperty("app.rag.v9.routing",Boolean.class,false);

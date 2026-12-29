@@ -40,18 +40,22 @@ public interface IngestionExecutionAuthority {
 
     /** 不含重试、租约和临时对象键，重放相同业务请求不会因为生成了新任务号而改签。 */
     static String fingerprint(IngestionJob job) {
-        return fingerprint(new IngestionSubmissionService.SubmitRequest(job.idempotencyKey(),job.tenantId(),
-                job.userId(),job.scopes(),job.department(),job.traceId(),job.documentId(),job.displayName(),
-                job.category(),job.documentVersion(),job.source().contentType()),job.source().contentHash(),job.newDocument());
+        return fingerprint(job.tenantId(),job.userId(),job.idempotencyKey(),job.documentId(),
+                job.documentVersion(),job.newDocument(),job.source().contentHash(),job.source().contentType(),
+                job.displayName(),job.category(),job.department(),job.scopes());
     }
 
-    /** 暂存与持久任务共用同一域和有序字段。 */
+    /** 暂存与持久任务共用同一域和有序字段，不二次规范化旧任务。 */
     static String fingerprint(IngestionSubmissionService.SubmitRequest job,String hash,boolean create) {
-        var parts = new ArrayList<>(List.of("execution/1",job.tenantId(),job.userId(),job.idempotencyKey(),
-                job.documentId(),Long.toString(job.documentVersion()),Boolean.toString(create),
-                hash,job.contentType(),job.displayName(),
-                job.category()==null?"":job.category(),job.department()==null?"":job.department()));
-        parts.addAll(new TreeSet<>(job.scopes()));
+        return fingerprint(job.tenantId(),job.userId(),job.idempotencyKey(),job.documentId(),job.documentVersion(),
+                create,hash,job.contentType(),job.displayName(),job.category(),job.department(),job.scopes());
+    }
+
+    private static String fingerprint(String tenant,String user,String key,String document,long version,boolean create,
+                                      String hash,String type,String display,String category,String department,Set<String> scopes) {
+        var parts = new ArrayList<>(List.of("execution/1",tenant,user,key,document,Long.toString(version),
+                Boolean.toString(create),hash,type,display,category==null?"":category,department==null?"":department));
+        parts.addAll(new TreeSet<>(scopes));
         return GenerationSpec.hash(parts);
     }
 

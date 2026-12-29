@@ -130,7 +130,9 @@ public class IngestionSubmissionService {
                     if (snapshot.truncated()) throw new IngestionResourceException(IngestionResourceError.DEDUPLICATION_BUSY);
                 }
                 if (candidate == null) {
-                    creation=jobs.prepareCreation(command,contentHash,registered==null,action,target);
+                    creation=jobs.requiresExecutionCheck()
+                            ? jobs.prepareCreation(command,contentHash,registered==null,action,target)
+                            : IngestionJobStore.direct(jobs);
                     DocumentSourceRef source = sources.putFile(new DocumentSourceStore.SourceDescriptor(
                             command.tenantId(), command.documentId(), command.documentVersion(), command.contentType(),
                             staged.size(), contentHash), staged.path());

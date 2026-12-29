@@ -20,8 +20,13 @@ public interface IngestionJobStore {
         Optional<IngestionJob> create(IngestionJob job,Long generation,String fence);
     }
     default Creation prepareCreation(IngestionSubmissionService.SubmitRequest request,String hash,boolean create,String action,String target) {
-        return (job, generation, fence) -> fence!=null ? createReserved(job,generation,fence)
-                : generation==null ? Optional.of(createOrGet(job)) : createIfContentUnchanged(job,generation);
+        return direct(this);
+    }
+
+    /** 兼容未启用在线执行权限的存储，直接走原有创建方法。 */
+    static Creation direct(IngestionJobStore jobs) {
+        return (job, generation, fence) -> fence!=null ? jobs.createReserved(job,generation,fence)
+                : generation==null ? Optional.of(jobs.createOrGet(job)) : jobs.createIfContentUnchanged(job,generation);
     }
 
     /** 按租户、文档和版本唯一键查找已受理任务，不能仅按文件名或任务提交者判断。 */
