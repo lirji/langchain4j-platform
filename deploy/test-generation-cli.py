@@ -9,6 +9,8 @@ import threading
 report = json.loads(Path("knowledge-service/target/v9-inventory.json").read_text())
 preview, staged = json.loads(Path("knowledge-service/target/v9-bootstrap.json").read_text())
 calls = []
+receipt = dict(snapshot="1"*64, epoch=7, readFence=5, sequence=9,
+               gate="SUSPENDED", receipt="MATCH", submitEnabled=False)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -28,6 +30,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         assert self.path == "/internal/knowledge/generation/inspect"
         calls.append(action)
+        if action in ("PREVIEW", "RESULT"):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(receipt).encode())
+            return
         code = 403 if len(calls) == 4 else 200
         self.send_response(code)
         self.end_headers()
@@ -48,7 +55,9 @@ with HTTPServer(("127.0.0.1", 0), Handler) as server:
                                 timeout=10, capture_output=True, text=True)
         assert result.returncode == expected, result.stderr
         assert "test-auth-token" not in str(result) and "test-admin-token" not in str(result)
-        if expected == 0:
+        if action in ("preview", "result") and expected in (0, 4):
+            assert json.loads(result.stdout) == receipt
+        elif expected == 0:
             assert json.loads(result.stdout) == (report["status"] if action == "status" else report)
 
     try:
@@ -70,6 +79,15 @@ with HTTPServer(("127.0.0.1", 0), Handler) as server:
             if code == 0:
                 assert json.loads(result.stdout) == (staged if "--apply" in args else preview)
         assert len(calls) == 8
+        run("submit", 2)
+        run("preview", 0)
+        receipt["receipt"] = "UNKNOWN"
+        run("result", 4)
+        receipt["receipt"] = "MISMATCH"
+        run("result", 4)
+        receipt["submitEnabled"] = True
+        run("preview", 1)
+        assert calls[8:] == ["PREVIEW", "RESULT", "RESULT", "PREVIEW"]
     finally:
         server.shutdown()
         thread.join()

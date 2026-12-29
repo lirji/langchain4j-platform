@@ -16,6 +16,26 @@ import static com.lrj.platform.knowledge.generation.TableTemplateRegistry.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class EvidenceAdminV9Test {
+    @Test void inspectOneReceiptWithoutOpeningGate() {
+        var store=new CatalogStore.Memory();
+        String h="1".repeat(64);
+        var spec=new GenerationSpec(Map.of("limit","512","mode","recursive"),h,h,h,
+                new GenerationSpec.Space("local",h,h,h,"q","d",16,true,"cosine"));
+        var paused=new GenerationRoute("A","G1",4,3,17,GenerationRoute.Gate.SUSPENDED,true,spec);
+        var change=new CatalogStore.Change("audit",h,Map.of("route",""),
+                Map.of("route",new ObjectMapper().writeValueAsString(paused)),"sensitive_result");
+        store.commit(change);
+        String expected=GenerationSpec.hash(List.of("receipt/1","A","audit",change.recorded()));
+        var view=receiptView(store,"A","audit",expected);
+        assertEquals("MATCH",view.receipt());
+        assertFalse(view.submitEnabled());
+        assertFalse(view.toString().contains("sensitive_result"));
+        assertEquals("MISMATCH",receiptView(store,"A","audit",h).receipt());
+        assertEquals("UNKNOWN",receiptView(store,"A","missing",expected).receipt());
+        assertThrows(IllegalStateException.class,()->receiptView(store,"B","audit",expected));
+        assertEquals(paused,new ProjectionCatalog(store,"A").current());
+    }
+
     @Test @EnabledIfEnvironmentVariable(named="V9_REDIS_PORT",matches="[0-9]+")
     void twoPersonBootstrap() {
         var factory=new LettuceConnectionFactory("127.0.0.1",Integer.parseInt(System.getenv("V9_REDIS_PORT")));
@@ -69,6 +89,14 @@ class EvidenceAdminV9Test {
             registry.review("orders",1,digest,Decision.APPROVE);
             assertEquals(409,blocked.apply(key,bootstrap).getStatusCode().value());
             assertNull(otherStore.read("route"));
+            assertEquals(403,api.inspect(key,Check.PREVIEW).getStatusCode().value());
+            TenantContext.set(new TenantContext.Tenant("A","inspector",Set.of("ingest","v9.generation.preview","v9.generation.result")));
+            assertEquals(503,api.inspect(key,Check.PREVIEW).getStatusCode().value());
+            env.setProperty("app.rag.v9.review.operation","absent");
+            env.setProperty("app.rag.v9.review.receipt-digest",h);
+            var view=(ReceiptView)api.inspect(key,Check.PREVIEW).getBody();
+            assertEquals("UNKNOWN",view.receipt());
+            assertEquals(view,api.inspect(key,Check.RESULT).getBody());
             var catalog=new ProjectionCatalog(new CatalogStore.Redis(redis,prefix,"A"),"A");
             assertEquals(GenerationSpec.from(splitter,new DocumentParsingProperties(),artifacts),catalog.current().spec());
         } finally {

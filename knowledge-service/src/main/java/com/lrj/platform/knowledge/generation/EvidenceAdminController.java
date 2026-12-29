@@ -50,7 +50,25 @@ final class EvidenceAdminController {
         inventory=new LegacyInventory(partition,store,documents,jobs,sources);
     }
 
-    enum Check { STATUS, INVENTORY }
+    enum Check { STATUS, INVENTORY, PREVIEW, RESULT }
+
+    record ReceiptView(String snapshot, long epoch, long readFence, long sequence,
+                       String gate, String receipt, boolean submitEnabled) {}
+
+    /** 一次读取目录快照与指定回执，既不回传原结果，也不把缺证当作未提交。 */
+    static ReceiptView receiptView(CatalogStore store,String partition,String operation,String expected) {
+        if (!operation.matches("[a-zA-Z0-9_-]{1,64}") || !expected.matches("[a-f0-9]{64}"))
+            throw new IllegalStateException("INDEX_RECEIPT_CONFIG");
+        var values=store.readAll(List.of("route","result:"+operation));
+        var route=new ObjectMapper().readValue(Objects.requireNonNull(values.getFirst()),GenerationRoute.class);
+        if (!partition.equals(route.partition())) throw new IllegalStateException("INDEX_STATE_CONFLICT");
+        String recorded=values.get(1);
+        String actual=recorded==null ? "" : GenerationSpec.hash(List.of("receipt/1",partition,operation,recorded));
+        String state=recorded==null ? "UNKNOWN" : expected.equals(actual) ? "MATCH" : "MISMATCH";
+        String digest=GenerationSpec.hash(List.of("inspect/1","ISOLATED",partition,operation,
+                values.getFirst(),expected,actual));
+        return new ReceiptView(digest,route.epoch(),route.readFence(),route.sequence(),route.gate().name(),state,false);
+    }
 
     /** 管理面仅返回当前分区的脱敏汇总，盘点并发有界。 */
     @PostMapping("/internal/knowledge/generation/inspect")
@@ -62,7 +80,13 @@ final class EvidenceAdminController {
         if (!inspection.tryAcquire()) return ResponseEntity.status(429).build();
         String subject=GenerationSpec.hash(List.of(partition,actor.userId()));
         try {
-            Object report=check==Check.STATUS?inventory.status():inventory.inspect();
+            Object report=switch(check) {
+                case STATUS -> inventory.status();
+                case INVENTORY -> inventory.inspect();
+                case PREVIEW, RESULT -> receiptView(store,partition,
+                        env.getRequiredProperty("app.rag.v9.review.operation"),
+                        env.getRequiredProperty("app.rag.v9.review.receipt-digest"));
+            };
             LOG.info("generation inspection actor={} action={} result=ok",subject,check);
             return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(report);
         } catch (RuntimeException failure) {

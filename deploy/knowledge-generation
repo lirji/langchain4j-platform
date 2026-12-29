@@ -34,6 +34,16 @@ def inspect(action, digest=None):
         if len(payload) > 65536:
             raise ValueError()
         data = json.loads(payload)
+        if action in ("preview", "result"):
+            if (set(data) != {"snapshot", "epoch", "readFence", "sequence", "gate", "receipt", "submitEnabled"}
+                    or not re.fullmatch("[a-f0-9]{64}", data["snapshot"])
+                    or any(type(data[k]) is not int or data[k] < 0 for k in ("epoch", "readFence", "sequence"))
+                    or data["gate"] not in ("OPEN", "DRAINING", "FROZEN", "SUSPENDED")
+                    or data["receipt"] not in ("MATCH", "MISMATCH", "UNKNOWN")
+                    or data["submitEnabled"] is not False):
+                raise ValueError()
+            print(json.dumps(data, sort_keys=True))
+            return 0 if data["receipt"] == "MATCH" else 4
         if stage:
             if (set(data) != {"digest", "manifest", "profile", "live", "tombstones", "state"}
                     or any(not re.fullmatch("[0-9a-f]{64}", data[k]) for k in ("digest", "manifest", "profile"))
@@ -63,7 +73,7 @@ def inspect(action, digest=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(allow_abbrev=False, description="代次状态与存量接管，默认只读，永不执行切换或删除")
-    parser.add_argument("action", choices=["status", "inventory", "bootstrap"])
+    parser.add_argument("action", choices=["status", "inventory", "bootstrap", "preview", "result"])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", metavar="DIGEST", help="仅登记已批准的 G0 候选清单")
     mode.add_argument("--dry-run", action="store_true", help="兼容显式只读标志，默认即只读")
