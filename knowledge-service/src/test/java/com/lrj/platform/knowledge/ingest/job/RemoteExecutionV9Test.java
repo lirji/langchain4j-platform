@@ -85,7 +85,15 @@ class RemoteExecutionV9Test {
         } finally {TenantContext.clear();}
     }
 
-    @Test void transferAfterVectorAndReclaim() throws Exception {
+    @Test void transferAfterWrite() throws Exception {
+        runTransfer(file != null && "true".equals(System.getenv("V9_AFTER_RELATION")));
+    }
+
+    @Test void localTransferAfterRelation() throws Exception {
+        if (file == null) runTransfer(true);
+    }
+
+    private void runTransfer(boolean afterRelation) throws Exception {
         var source=new DriverManagerDataSource("jdbc:h2:mem:remote-"+UUID.randomUUID()+";MODE=MySQL;DB_CLOSE_DELAY=-1","sa","");
         SchemaMigrationRunner.migrate(source,SchemaName.KNOWLEDGE_INGESTION);
         var fake=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
@@ -131,10 +139,18 @@ class RemoteExecutionV9Test {
             var denied=submit(submissions,"transferred");
             var good=new ArrayList<String>();
             var blocked=new ArrayList<String>();
+            var snapshot = new java.util.concurrent.atomic.AtomicReference<IngestionJob>();
             try (var first=new IngestionJobWorker(execution,this::prepare,(j,p,s)->{
                 observe(j,p,s);
                 if ("manual".equals(j.documentId())) {good.add(s.name());return;}
                 blocked.add(s.name());
+                if (afterRelation && s == IngestionSink.VECTOR) return;
+                snapshot.set(j);
+                // 关系已写时让当前 worker 自己发现撤权，禁止把已生效的关系当成未写。
+                if (afterRelation) {
+                    transfer();
+                    return;
+                }
                 // 停在外写后、提交阶段前，使原领取的修订失效。
                 transfer();
                 var current=jobs.find("unit",j.jobId()).orElseThrow();
@@ -147,6 +163,24 @@ class RemoteExecutionV9Test {
             assertThat(ready.status()).isEqualTo(IngestionStatus.READY);
             assertThat(good).containsExactly("VECTOR","AUTHORIZATION","REGISTRY");
             var lost=jobs.find("unit",denied.jobId()).orElseThrow();
+            if (afterRelation) {
+                assertThat(blocked).containsExactly("VECTOR", "AUTHORIZATION");
+                assertThat(lost.status()).isEqualTo(IngestionStatus.MANUAL_REVIEW);
+                assertThat(lost.execution().errorCode()).isEqualTo("EXECUTION_RECONCILE");
+                assertThat(lost.preparation().bound()).isTrue();
+                assertThat(lost.preparation()).isEqualTo(snapshot.get().preparation());
+                assertThat(registry.get("unit","manual")).isPresent();
+                assertThat(registry.get("unit","transferred")).isEmpty();
+                assertThatThrownBy(() -> submissions.retry("unit","alice",Set.of("ingest"),denied.jobId()))
+                        .isInstanceOf(IngestionJobConflictException.class).hasMessage("EXECUTION_RECONCILE");
+                assertThat(jobs.find("unit",denied.jobId()).orElseThrow().revision()).isEqualTo(lost.revision());
+                if (file != null) Files.writeString(Path.of(file).resolveSibling("result.json"),json.writeValueAsString(Map.of(
+                        "schema","v9-remote-execution/1","scope","ISOLATED","production","HOLD",
+                        "control",ready.status(),"controlWrites",good,"transfer",lost.status(),"transferWrites",blocked,
+                        "error",lost.execution().errorCode(),"retryBlocked",true,"snapshotPreserved",true
+                )),StandardOpenOption.CREATE_NEW);
+                return;
+            }
             assertThat(lost.execution().leaseOwner()).isEqualTo("abandoned");
             assertThat(lost.preparation().bound()).isTrue();
             // 让恢复器通过实际过期租约查询和版本条件写重新开放领取。
