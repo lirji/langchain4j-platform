@@ -148,15 +148,20 @@ public final class InternalToken {
 
     /** 把当前租户编成短时签名 JWT。 */
     public String mint(TenantContext.Tenant tenant) {
-        return mint(tenant, null);
+        return mint(tenant, null,null);
     }
 
     /** 签发仅供栈内服务回调 edge 的令牌；edge 会校验专用用途声明，普通内部 JWT 不能替代。 */
     public String mintService(TenantContext.Tenant tenant) {
-        return mint(tenant, SERVICE_TOKEN_USE);
+        return mint(tenant, SERVICE_TOKEN_USE,null);
     }
 
-    private String mint(TenantContext.Tenant tenant, String tokenUse) {
+    /** 仅网关显式签发一次性知识意图。常规租户转发不会拷贝意图。 */
+    public String mintKnowledge(TenantContext.Tenant tenant, TenantContext.KnowledgeIntent intent) {
+        return mint(tenant,null,intent);
+    }
+
+    private String mint(TenantContext.Tenant tenant, String tokenUse, TenantContext.KnowledgeIntent intent) {
         if (signingKey == null) {
             throw new IllegalStateException(
                     "当前节点未配置签发密钥（RS256 需 platform.security.jwt.private-key），无法签发内部 JWT");
@@ -177,6 +182,8 @@ public final class InternalToken {
         if (tenant.department() != null && !tenant.department().isBlank()) {
             builder.claim("dept", tenant.department());
         }
+        if (intent!=null) builder.claim("ki",intent.reference()).claim("ka",intent.action())
+                .claim("kt",intent.target()).claim("ke",intent.expiresAt());
         return switch (algorithm) {
             case "HS256" -> builder.signWith((SecretKey) signingKey, Jwts.SIG.HS256).compact();
             case "RS256" -> builder.signWith((PrivateKey) signingKey, Jwts.SIG.RS256).compact();
@@ -251,7 +258,11 @@ public final class InternalToken {
                     || (dept != null && (dept.isBlank() || dept.length() > 256))) {
                 return null;
             }
-            return new TenantContext.Tenant(subject, uid, scopes, dept);
+            if (!c.containsKey("ki")) return new TenantContext.Tenant(subject, uid, scopes, dept);
+            if (!INTERNAL_TOKEN_USE.equals(c.get(TOKEN_USE_CLAIM)) || !(c.get("ke") instanceof Long expires)
+                    || expires<=System.currentTimeMillis() || !(c.get("ka") instanceof String action)) return null;
+            return new TenantContext.Tenant(subject,uid,scopes,dept,new TenantContext.KnowledgeIntent(
+                    action,c.get("kt",String.class),c.get("ki",String.class),expires));
         } catch (JwtException | IllegalArgumentException e) {
             return null;
         }

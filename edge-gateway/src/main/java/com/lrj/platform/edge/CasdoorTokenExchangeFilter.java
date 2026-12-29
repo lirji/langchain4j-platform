@@ -47,6 +47,9 @@ public class CasdoorTokenExchangeFilter implements GlobalFilter, Ordered {
     private final InternalSecurityProperties internalProps;
     private final InternalToken internalTokens;
     private final ReactiveJwtDecoder decoder;
+    private KnowledgeIntentGateway knowledge;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    void knowledgeAuthority(KnowledgeIntentGateway gateway) { this.knowledge=gateway; }
 
     public CasdoorTokenExchangeFilter(CasdoorSecurityProperties casdoor,
                                       InternalSecurityProperties internalProps,
@@ -125,7 +128,22 @@ public class CasdoorTokenExchangeFilter implements GlobalFilter, Ordered {
         Set<String> scopes = extractScopes(jwt);
         String department = extractDepartment(jwt, tenant, uid);
         TenantContext.Tenant authenticatedTenant = new TenantContext.Tenant(tenant, uid, scopes, department);
-        String jwtOut = internalTokens.mint(authenticatedTenant);
+        if (knowledge!=null && KnowledgeIntentGateway.action(exchange.getRequest())!=null) {
+            // 只处理授权端异常，不能把下游报错重新送入过滤器链。
+            return knowledge.issue(exchange.getRequest(),authenticatedTenant,jwt.getTokenValue())
+                    .onErrorResume(error -> {
+                        int status=error instanceof com.lrj.platform.security.KnowledgeAuthorityClient.Failure f
+                                ? f.status : error instanceof IllegalArgumentException ? 403 : 503;
+                        exchange.getResponse().setStatusCode(HttpStatus.valueOf(status));
+                        return exchange.getResponse().setComplete().then(Mono.empty());
+                    })
+                    .flatMap(intent->forward(exchange,chain,authenticatedTenant,internalTokens.mintKnowledge(authenticatedTenant,intent)));
+        }
+        return forward(exchange,chain,authenticatedTenant,internalTokens.mint(authenticatedTenant));
+    }
+
+    private Mono<Void> forward(ServerWebExchange exchange, GatewayFilterChain chain,
+                                TenantContext.Tenant authenticatedTenant, String jwtOut) {
         // 注：本 filter 在 decoder.decode(...) 的【异步】回调里改头，此时 exchange.getRequest().mutate() 的 Builder 头是
         // 只读的（ReadOnlyHttpHeaders）——.header()/.headers(set) 都抛 UnsupportedOperationException（仅真实 Netty 请求才有，
         // mock 单测发现不了；同步的 SessionBearer/ApiKey filter 无此问题）。故绕开 Builder：用可写副本 + Decorator 覆写 getHeaders。
