@@ -40,7 +40,7 @@ V9_ES_PORT=$(docker port "$es" 9200/tcp | cut -d: -f2)
 V9_QDRANT_PORT=$(docker port "$qdrant" 6334/tcp | cut -d: -f2)
 export V9_ES_PORT V9_QDRANT_PORT
 [[ "$V9_ES_PORT" =~ ^[0-9]+$ && "$V9_QDRANT_PORT" =~ ^[0-9]+$ ]]
-curl --noproxy '*' -fsS --retry 30 --retry-connrefused --retry-delay 1 --retry-all-errors \
+curl --noproxy '*' -fsS --retry 180 --retry-connrefused --retry-delay 1 --retry-all-errors \
     --max-time 20 "http://127.0.0.1:$V9_ES_PORT/_cluster/health?wait_for_status=yellow&timeout=15s" >/dev/null 2>&1
 probe() {
     docker exec "$1" sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --protocol=tcp -h127.0.0.1 -u"$MYSQL_USER" "$MYSQL_DATABASE" -e "SELECT 1"' >/dev/null
