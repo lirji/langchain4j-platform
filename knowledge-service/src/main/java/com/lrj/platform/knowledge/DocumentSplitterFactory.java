@@ -2,6 +2,10 @@ package com.lrj.platform.knowledge;
 
 import dev.langchain4j.data.document.DocumentSplitter;
 import com.lrj.platform.knowledge.lifecycle.SourceWindows;
+import com.lrj.platform.knowledge.lifecycle.DocumentParsingProperties;
+import com.lrj.platform.knowledge.lifecycle.TablePolicy;
+import com.lrj.platform.knowledge.lifecycle.ChunkingPreview;
+import com.lrj.platform.knowledge.ingest.job.IngestionPreparedProperties;
 import dev.langchain4j.model.TokenCountEstimator;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.openai.OpenAiTokenCountEstimator;
@@ -35,6 +39,17 @@ public class DocumentSplitterFactory {
     private final int semanticMaxSize;
     private final int semanticMinSize;
     private final EmbeddingModel embeddingModel;
+    private boolean useV9 = true;
+    private DocumentParsingProperties parsing = new DocumentParsingProperties();
+
+    /** 分块算法和持久快照共用一个版本来源，查询角色不依赖入库组件。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void configureVersion(IngestionPreparedProperties prepared, DocumentParsingProperties limits) {
+        useV9 = IngestionPreparedProperties.DEFAULT_PROCESSING_VERSION.equals(prepared.getProcessingVersion());
+        parsing = limits;
+        log.info("Knowledge ingestion chunking engine={}", useV9 ? "v9" : "v8");
+    }
+
     private int maxChunks = 20_000;
     private boolean interpolatePercentile;
     private com.lrj.platform.knowledge.ingest.job.IngestionResourceProperties resources = new com.lrj.platform.knowledge.ingest.job.IngestionResourceProperties();
@@ -63,8 +78,19 @@ public class DocumentSplitterFactory {
             com.lrj.platform.knowledge.lifecycle.ParsedDocument document, dev.langchain4j.data.document.Metadata metadata,
             com.lrj.platform.knowledge.ingest.job.IngestionModelWork work) {
         TokenCountEstimator estimator = "tokens".equals(unit) ? new OpenAiTokenCountEstimator(tokenizerModel) : null;
-        return new com.lrj.platform.knowledge.lifecycle.StructuredDocumentSplitter(
-                "semantic".equals(strategy) ? semanticMaxSize : maxSize, maxChunks, strategySplitter(work, estimator), estimator).split(document, metadata, work::localCheckpoint);
+        var strategyInstance = strategySplitter(work, estimator);
+        var structured = new com.lrj.platform.knowledge.lifecycle.StructuredDocumentSplitter(
+                "semantic".equals(strategy) ? semanticMaxSize : maxSize, maxChunks, strategyInstance, estimator);
+        if (useV9) {
+            work.localCheckpoint();
+            var input = ChunkingPreview.fromParsed(document, parsing);
+            // 普通入库没有受管模板，不从用户元数据猜测表头或业务主键。
+            var policy = new TablePolicy("local", "unbound", java.util.List.of());
+            var decisions = policy.inspect(input.ledger(), work::localCheckpoint);
+            var plan = planner(input, work, estimator, strategyInstance).plan(java.util.Map.of(), decisions, policy);
+            return structured.splitV9(plan, metadata, work::localCheckpoint);
+        }
+        return structured.split(document, metadata, work::localCheckpoint);
     }
 
     public DocumentSplitterFactory(
@@ -129,7 +155,12 @@ public class DocumentSplitterFactory {
                                     com.lrj.platform.knowledge.ingest.job.IngestionModelWork work) {
         work.checkpoint();
         TokenCountEstimator estimator = "tokens".equals(unit) ? new OpenAiTokenCountEstimator(tokenizerModel) : null;
-        var splitter = strategySplitter(work,estimator);
+        return planner(input, work, estimator, strategySplitter(work, estimator));
+    }
+
+    private EvidencePlanner planner(ChunkingPreview.Preview input,
+                                    com.lrj.platform.knowledge.ingest.job.IngestionModelWork work,
+                                    TokenCountEstimator estimator, DocumentSplitter splitter) {
         var heading = splitter instanceof MarkdownHeaderSplitter markdown ? markdown :
                 splitter instanceof ParentChildSplitter && "markdown-header".equals(parentStrategy)
                         ? new MarkdownHeaderSplitter(parentSize,null,estimator,minSectionSize) : null;
@@ -147,6 +178,11 @@ public class DocumentSplitterFactory {
 
     /** 同步正文和可靠文件入口显式传入同一个准备上下文。 */
     public DocumentSplitter create(com.lrj.platform.knowledge.ingest.job.IngestionModelWork work) {
+        // 同步纯文本与文件共用 v9 预算、父文与原文定位，历史版本仍走原入口。
+        if (useV9) {
+            return document -> split(com.lrj.platform.knowledge.lifecycle.ParsedDocument.plain(document.text()),
+                    document.metadata(), work);
+        }
         boolean tokenMode = "tokens".equals(unit);
         TokenCountEstimator estimator = tokenMode ? new OpenAiTokenCountEstimator(tokenizerModel) : null;
         DocumentSplitter splitter = strategySplitter(work, estimator);

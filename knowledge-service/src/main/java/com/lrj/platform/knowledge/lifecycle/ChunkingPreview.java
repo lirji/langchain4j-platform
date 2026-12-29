@@ -25,6 +25,11 @@ public final class ChunkingPreview implements AutoCloseable {
         return fromLedger(ledger,limits.getMaxResultBytes());
     }
 
+    /** 普通索引只接收解析后的结构，不伪造未采集的坐标及受管原件引用。 */
+    public static Preview fromParsed(ParsedDocument document, DocumentParsingProperties limits) {
+        return fromLedger(SourceLedger.build(document, List.of(), limits), limits.getMaxResultBytes());
+    }
+
     /** 仅使用已复核的解析账本建立必需集合。 */
     static Preview fromLedger(SourceLedger ledger,int byteLimit) {
         return new Preview(ledger,groupsFor(ledger),byteLimit);

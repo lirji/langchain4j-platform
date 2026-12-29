@@ -1,6 +1,10 @@
 package com.lrj.platform.knowledge.lifecycle;
 
 import com.lrj.platform.knowledge.ChunkIndexing;
+import com.lrj.platform.knowledge.EvidencePlan;
+import com.lrj.platform.knowledge.SemanticChunkingSplitter;
+import java.util.HashMap;
+import java.util.Map;
 import com.lrj.platform.knowledge.ParentChildSplitter;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.DocumentSplitter;
@@ -31,6 +35,27 @@ public final class StructuredDocumentSplitter {
 
     /** 在结构循环内复核取消和预算，避免大表只在整文处理完成后响应。 */
     public List<TextSegment> split(ParsedDocument parsed, Metadata base, Runnable checkpoint) {
+        return render(parsed, base, checkpoint, null, Map.of());
+    }
+
+    /** v9 完成整文规划后按原件单元定位正文。普通检索继续保留表头行锚和可还原代码格式。 */
+    public List<TextSegment> splitV9(EvidencePlan plan, Metadata base, Runnable checkpoint) {
+        var ledger = plan.ledger();
+        var prose = new HashMap<Integer, List<EvidencePlan.Chunk>>();
+        for (var chunk : plan.chunks()) {
+            checkpoint.run();
+            if (chunk.sources().isEmpty()) continue;
+            var unit = ledger.units().get(chunk.sources().getFirst().unit());
+            if (unit.row() < 0 && !CODE.equals(ledger.document().blocks().get(unit.block()).kind())) {
+                prose.computeIfAbsent(unit.block(), ignored -> new ArrayList<>()).add(chunk);
+            }
+        }
+        return render(ledger.document(), base.copy().put("chunking_version", "v9"), checkpoint, plan, prose);
+    }
+
+    private List<TextSegment> render(ParsedDocument parsed, Metadata base, Runnable checkpoint,
+                                     EvidencePlan plan, Map<Integer, List<EvidencePlan.Chunk>> prose) {
+        var parents = new HashMap<Integer, String>();
         List<TextSegment> out = new ArrayList<>(); int blockIndex = 0;
         for (Block block : parsed.blocks()) {
             checkpoint.run();
@@ -64,6 +89,26 @@ public final class StructuredDocumentSplitter {
                     add(out,window.text(),values);
                 }
             }
+            else if (plan != null && !block.text().isBlank()) {
+                var chunks = prose.get(blockIndex - 1);
+                if (chunks == null || chunks.isEmpty()) fail();
+                for (var chunk : chunks) {
+                    checkpoint.run();
+                    var span = chunk.sources().getFirst();
+                    var values = metadata.copy().put(SemanticChunkingSplitter.ACTUAL_STRATEGY, chunk.strategy())
+                            .put("source_start", Integer.toString(span.from())).put("source_end", Integer.toString(span.to()));
+                    if (chunk.parent() != null) {
+                        // 只按规划器提供的原文范围复原，禁止从模型增强文本反查。
+                        String body = parents.computeIfAbsent(chunk.parent(), id -> plan.parents().get(id).sources().stream()
+                                .map(r -> plan.ledger().text(r.unit()).substring(r.from(), r.to()))
+                                .collect(Collectors.joining("\n\n")));
+                        values.put(ParentChildSplitter.PARENT_ID, chunk.parent().toString())
+                                .put(ParentChildSplitter.PARENT_TEXT, body);
+                        if (!body.equals(chunk.text())) values.put("parent_partial", "true");
+                    }
+                    add(out, chunk.text(), values);
+                }
+            }
             else if (!block.text().isBlank()) {
                 String actual = fallback instanceof ParentChildSplitter ? "parent-child"
                         : fallback instanceof SourceWindows ? "recursive" : "markdown-header";
@@ -80,7 +125,7 @@ public final class StructuredDocumentSplitter {
                 }
             }
         }
-        if (fallback instanceof ParentChildSplitter parents) joinParents(out, parents.parentLimit(), checkpoint);
+        if (plan == null && fallback instanceof ParentChildSplitter legacy) joinParents(out, legacy.parentLimit(), checkpoint);
         return ChunkIndexing.sequential(out);
     }
 

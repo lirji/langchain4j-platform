@@ -1,4 +1,9 @@
 # Codex Progress
+## 2026-12-29 · 非生产新入库默认 v9
+
+从 a24de00 在 feat/default-v9-chunking 修改普通文本、同步文件和异步文件的默认分块。使用 v9 整文规划，普通索引继续保留表头行锚、代码空白还原及父文。设置 RAG_INGESTION_PROCESSING_VERSION=knowledge-structured-v8 可显式回退。已绑定快照不重算，历史索引不迁移。生产自动选择 v8，受管归档和路由不自动启用。见[可靠入库](docs/对话与检索/可靠入库接入.md#新入库默认版本)。
+
+Maven knowledge-service 及上游测试通过，知识服务 830 项中 30 项条件跳过，默认值、回退和生产拒绝的 3 项配置测试通过。三套 Compose 的默认与回退渲染以及生产切换、运行加固、迁移和供应链配置检查通过。没有部署或切换常驻服务。
 
 ## 2026-12-29 · Chunking v9 第十七批隔离验收
 

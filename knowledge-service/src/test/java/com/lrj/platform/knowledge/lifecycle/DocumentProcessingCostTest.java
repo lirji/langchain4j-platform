@@ -3,6 +3,7 @@ package com.lrj.platform.knowledge.lifecycle;
 import com.lrj.platform.knowledge.DocumentSplitterFactory;
 import com.lrj.platform.knowledge.ingest.LlmContextualEnricher;
 import com.lrj.platform.knowledge.ingest.job.IngestionModelWork;
+import com.lrj.platform.knowledge.ingest.job.IngestionPreparedProperties;
 import com.lrj.platform.knowledge.ingest.job.IngestionResourceProperties;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.Metadata;
@@ -33,6 +34,12 @@ class DocumentProcessingCostTest {
         try(var parser=new DocumentTextExtractor()) {parsed=parser.parse(new ByteArrayInputStream(sample.bytes()),sample.filename());}
         for(boolean structured:List.of(false,true)) {
             var work=work();var factory=factory("semantic");
+            // 冻结原有 v8 展平对照。v9 不会将没有句末标点的每条 CSV 记录当作独立句子送模型。
+            if (!structured) {
+                var legacy = new IngestionPreparedProperties();
+                legacy.setProcessingVersion(IngestionPreparedProperties.LEGACY_PROCESSING_VERSION);
+                factory.configureVersion(legacy, new DocumentParsingProperties());
+            }
             List<TextSegment> chunks=structured?factory.split(parsed,Metadata.from("tenantId","fixture"),work)
                     :factory.create(work).split(Document.from(parsed.text()));
             long paired=sample.rowMarkers().stream().filter(marker->chunks.stream().anyMatch(s->s.text().contains(marker)
@@ -42,6 +49,11 @@ class DocumentProcessingCostTest {
             work.validateMetadata(chunks);work.embed(model,chunks,IngestionModelWork.Stage.FINAL_EMBEDDING);
             rows.add(Map.of("case",structured?"csv-structure-first":"csv-flat-semantic","chunks",chunks.size(),"rowsWithHeader",paired,"modelWork",work.snapshot()));
         }
+        var flatWork = work();
+        var flat = factory("semantic").create(flatWork).split(Document.from(parsed.text()));
+        assertThat(flat).isNotEmpty().allSatisfy(chunk ->
+                assertThat(chunk.metadata().getString("chunking_version")).isEqualTo("v9"));
+        assertThat(flatWork.snapshot().usage().getFirst().logicalCalls()).isZero();
         report.put("table",rows);
         var payload=new ArrayList<Map<String,Object>>();
         String longText="Technical manual. Keep the invoice identifier and recover safely. ".repeat(120);

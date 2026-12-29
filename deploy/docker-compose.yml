@@ -430,6 +430,8 @@ services:
     environment:
       # 复用入库数据库启用反馈、审核和评测。账号沿用服务本地默认值或显式注入。
       RAG_INGESTION_STORE: ${RAG_INGESTION_STORE:-jdbc}
+      RAG_PRODUCTION: ${RAG_PRODUCTION:-false}
+      RAG_INGESTION_PROCESSING_VERSION: ${RAG_INGESTION_PROCESSING_VERSION:-auto}
       RAG_INGESTION_DB_URL: ${RAG_INGESTION_DB_URL:-jdbc:mysql://mysql:3306/knowledge_ingestion?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
       RAG_INGESTION_DB_USER: ${RAG_INGESTION_DB_USER:-knowledge_ingestion_app}
       RAG_INGESTION_DB_PASSWORD:
