@@ -83,6 +83,13 @@ public class IngestionSubmissionService {
     private IngestionJob submitStream(SubmitRequest command, java.io.InputStream input, long declaredSize,
                                       boolean deduplicateContent) throws IOException {
         validate(command);
+        String action=deduplicateContent ? "UPLOAD" : "PUBLISH";
+        String target=command.idempotencyKey();
+        if (!deduplicateContent && jobs.requiresExecutionCheck()) {
+            if (!target.startsWith("knowledge-ops-")) throw IngestionExecutionAuthority.review();
+            target=target.substring("knowledge-ops-".length());
+        }
+        jobs.online(command.tenantId(),command.userId(),command.department(),action,target);
         // 在读取请求体、写原件和保留写资格之前拒绝无法无歧义授权的租户。
         if (authorization.enabled()) KnowledgeResourceIds.requireTenant(command.tenantId());
         var existing = jobs.findByIdempotency(command.tenantId(), command.idempotencyKey());
@@ -95,6 +102,7 @@ public class IngestionSubmissionService {
                 validateReplay(command,existing.get(),contentHash); return existing.get();
             }
             IngestionJob candidate = null;
+            IngestionJobStore.Creation creation = null;
             for (int attempt = 0; attempt < limits.getMaxContentionRetries(); attempt++) {
                 // 竞争者可能使用同一提交编号；幂等回放必须优先于内容重复提示。
                 var replay = jobs.findByIdempotency(command.tenantId(), command.idempotencyKey());
@@ -122,6 +130,7 @@ public class IngestionSubmissionService {
                     if (snapshot.truncated()) throw new IngestionResourceException(IngestionResourceError.DEDUPLICATION_BUSY);
                 }
                 if (candidate == null) {
+                    creation=jobs.prepareCreation(command,contentHash,registered==null,action,target);
                     DocumentSourceRef source = sources.putFile(new DocumentSourceStore.SourceDescriptor(
                             command.tenantId(), command.documentId(), command.documentVersion(), command.contentType(),
                             staged.size(), contentHash), staged.path());
@@ -131,9 +140,8 @@ public class IngestionSubmissionService {
                             registered == null, source, enabledSinks, clock.instant());
                 }
                 // 受管写先保留目录资格，再在短事务内互斥检查核销和内容序号。原件与授权均在锁外。
-                var result = admission!=null ? admission.submit(jobs,candidate,snapshot==null?null:snapshot.generation())
-                        : snapshot == null ? java.util.Optional.of(jobs.createOrGet(candidate))
-                        : jobs.createIfContentUnchanged(candidate, snapshot.generation());
+                var result = admission!=null ? admission.submit(creation,candidate,snapshot==null?null:snapshot.generation())
+                        : creation.create(candidate,snapshot==null?null:snapshot.generation(),null);
                 if (result.isPresent()) {
                     validateReplay(command, result.get(), contentHash);
                     return result.get();
@@ -194,6 +202,11 @@ public class IngestionSubmissionService {
         return job;
     }
 
+    /** 来源服务身份未独立登记时，阻断同步源抓取、提交及删除。 */
+    public void requireSourceAuthority() {
+        if (jobs.requiresExecutionCheck()) throw IngestionExecutionAuthority.review();
+    }
+
     /** 兼容无部门的调用方。需要原部门证明时不从任务记录补造当前认证信息。 */
     public IngestionJob retry(String tenantId, String userId, Set<String> scopes, String jobId) {
         return retry(new TenantContext.Tenant(tenantId, userId, scopes), jobId);
@@ -211,6 +224,10 @@ public class IngestionSubmissionService {
         requireUploader(job, userId, actor.department());
         if ("EXECUTION_RECONCILE".equals(job.execution().errorCode()))
             throw new IngestionJobConflictException("EXECUTION_RECONCILE");
+        if (jobs.requiresExecutionCheck() && actor.knowledgeIntent()!=null
+                && "PUBLISH".equals(actor.knowledgeIntent().action()) && job.idempotencyKey().startsWith("knowledge-ops-")) {
+            jobs.online(tenantId,userId,actor.department(),"PUBLISH",job.idempotencyKey().substring("knowledge-ops-".length()));
+        } else jobs.online(tenantId,userId,actor.department(),"RETRY",jobId);
         jobs.checkExecution(job,"RETRY");
         if (registry.get(tenantId, job.documentId()).isPresent()
                 && !authorization.checkDocument(tenantId, userId, job.documentId(), "edit")) {

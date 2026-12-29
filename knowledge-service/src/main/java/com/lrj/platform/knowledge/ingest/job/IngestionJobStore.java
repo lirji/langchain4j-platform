@@ -13,6 +13,17 @@ public interface IngestionJobStore {
     /** 避免为未启用组织复核的 v8 增加数据库往返。 */
     default boolean requiresExecutionCheck() { return false; }
 
+    /** 复核受理用户，不把用户令牌传入数据库。 */
+    default void online(String tenant,String user,String department,String action,String target) {}
+    /** 将已核验的首份绑定封装到本次创建，不通过线程上下文保存请求态。 */
+    interface Creation {
+        Optional<IngestionJob> create(IngestionJob job,Long generation,String fence);
+    }
+    default Creation prepareCreation(IngestionSubmissionService.SubmitRequest request,String hash,boolean create,String action,String target) {
+        return (job, generation, fence) -> fence!=null ? createReserved(job,generation,fence)
+                : generation==null ? Optional.of(createOrGet(job)) : createIfContentUnchanged(job,generation);
+    }
+
     /** 按租户、文档和版本唯一键查找已受理任务，不能仅按文件名或任务提交者判断。 */
     Optional<IngestionJob> findByDocumentVersion(String tenantId, String documentId, long version);
 

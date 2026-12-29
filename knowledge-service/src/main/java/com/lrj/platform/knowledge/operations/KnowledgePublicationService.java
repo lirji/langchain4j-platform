@@ -37,6 +37,7 @@ public final class KnowledgePublicationService {
     public Candidate publish(TenantContext.Tenant actor, String id, long version) {
         Candidate current = current(actor, id, version);
         if (current.status() == Status.PUBLISHED) return current;
+        jobs.online(actor.tenantId(),actor.userId(),actor.department(),"PUBLISH",id);
         if (current.status() == Status.APPROVED) {
             if (!validEvidence(current)) throw OperationsException.conflict();
             long next = registry.get(actor.tenantId(), current.documentId()).map(info -> (long) info.version() + 1).orElse(1L);

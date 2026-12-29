@@ -38,6 +38,7 @@ public final class KnowledgeSyncService {
         poll(source, "scheduler", null);
     }
     private void poll(KnowledgeSyncProperties.Source source, String triggeredBy, String retryJobId) {
+        submissions.requireSourceAuthority();
         SyncRow row = store.claim(source, triggeredBy, retryJobId);
         if (row == null) { if (retryJobId != null) throw new SyncFailure("SOURCE_BUSY"); return; }
         var previous = TenantContext.captureRaw();

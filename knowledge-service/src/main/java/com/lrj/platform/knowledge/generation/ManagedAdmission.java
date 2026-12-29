@@ -66,10 +66,15 @@ public final class ManagedAdmission {
 
     /** 目录与数据库之间没有分布式事务，最终受理必须检查与核销共用的请求锁。 */
     public Optional<IngestionJob> submit(IngestionJobStore jobs,IngestionJob job,Long expectedGeneration) {
+        return submit(jobs::createReserved,job,expectedGeneration);
+    }
+
+    /** 预留只允许消费本轮已核过的任务。 */
+    public Optional<IngestionJob> submit(IngestionJobStore.Creation creation,IngestionJob job,Long expectedGeneration) {
         reserve(job);
         var route=new ProjectionCatalog(store,partition).current();
         require(store,job,route);
-        return jobs.createReserved(job,expectedGeneration,fingerprint(job,route));
+        return creation.create(job,expectedGeneration,fingerprint(job,route));
     }
 
     /** 人工重试不新建资格，仍须处于同代并持有原请求。 */

@@ -180,7 +180,27 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
 
     /** 在同一短事务内锁守卫、检查序号、插入任务并推进序号，未知结果由幂等键恢复。 */
     private Optional<IngestionJob> createWithContentGuard(IngestionJob job,Long expectedGeneration,RequestFence fence) {
-        var binding=issue(job);
+        return insertBound(job,expectedGeneration,fence,issue(job));
+    }
+
+    @Override public void online(String tenant,String user,String department,String action,String target) {
+        if (authority!=null) authority.online(tenant,user,department,action,target);
+    }
+
+    @Override public Creation prepareCreation(IngestionSubmissionService.SubmitRequest request,String hash,
+                                               boolean create,String action,String target) {
+        var binding=authority==null ? null : authority.prepare(request,hash,create,action,target);
+        if (binding==null) return IngestionJobStore.super.prepareCreation(request,hash,create,action,target);
+        return (job,generation,digest)->{
+            verify(job,binding,"BIND");
+            return insertBound(job,generation,digest==null ? null :
+                    RequestFence.from(job.tenantId(),job.idempotencyKey(),digest),binding);
+        };
+    }
+
+    /** 网络验证已完成，再进入请求栅栏与内容锁。 */
+    private Optional<IngestionJob> insertBound(IngestionJob job,Long expectedGeneration,RequestFence fence,
+                                                IngestionExecutionAuthority.Binding binding) {
         return admission.execute(transaction -> {
             if (fence!=null && lockFence(fence)) throw RequestFence.conflict();
             String hash = job.source().contentHash();

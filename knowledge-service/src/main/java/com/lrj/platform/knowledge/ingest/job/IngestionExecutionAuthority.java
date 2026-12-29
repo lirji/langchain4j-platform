@@ -26,6 +26,12 @@ public interface IngestionExecutionAuthority {
         @Override public String toString() { return "ExecutionDecision[redacted]"; }
     }
 
+    /** 旧测试替身按原接口绑定，远程实现需先在线核对意图并在对象写入前绑定。 */
+    default void online(String tenant,String user,String department,String action,String target) {}
+    default Binding prepare(IngestionSubmissionService.SubmitRequest request,String hash,boolean create,String action,String target) {
+        return null;
+    }
+
     /** 适配器按业务请求指纹幂等签发，限时访问身份服务。 */
     Binding bind(IngestionJob job, String fingerprint);
 
@@ -34,9 +40,16 @@ public interface IngestionExecutionAuthority {
 
     /** 不含重试、租约和临时对象键，重放相同业务请求不会因为生成了新任务号而改签。 */
     static String fingerprint(IngestionJob job) {
+        return fingerprint(new IngestionSubmissionService.SubmitRequest(job.idempotencyKey(),job.tenantId(),
+                job.userId(),job.scopes(),job.department(),job.traceId(),job.documentId(),job.displayName(),
+                job.category(),job.documentVersion(),job.source().contentType()),job.source().contentHash(),job.newDocument());
+    }
+
+    /** 暂存与持久任务共用同一域和有序字段。 */
+    static String fingerprint(IngestionSubmissionService.SubmitRequest job,String hash,boolean create) {
         var parts = new ArrayList<>(List.of("execution/1",job.tenantId(),job.userId(),job.idempotencyKey(),
-                job.documentId(),Long.toString(job.documentVersion()),Boolean.toString(job.newDocument()),
-                job.source().contentHash(),job.source().contentType(),job.displayName(),
+                job.documentId(),Long.toString(job.documentVersion()),Boolean.toString(create),
+                hash,job.contentType(),job.displayName(),
                 job.category()==null?"":job.category(),job.department()==null?"":job.department()));
         parts.addAll(new TreeSet<>(job.scopes()));
         return GenerationSpec.hash(parts);
