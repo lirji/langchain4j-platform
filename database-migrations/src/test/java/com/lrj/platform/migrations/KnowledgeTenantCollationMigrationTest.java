@@ -50,8 +50,8 @@ class KnowledgeTenantCollationMigrationTest {
 
         var result = SchemaMigrationRunner.migrate(source, SchemaName.KNOWLEDGE_INGESTION);
         assertTrue(result.success());
-        assertEquals("14", result.targetVersion());
-        assertEquals(4, result.migrationsExecuted());
+        assertEquals("15", result.targetVersion());
+        assertEquals(5, result.migrationsExecuted());
         try (Connection connection = source.getConnection()) {
             assertEquals(42, joinedGrant(connection));
             // V14 请求锁只有固定摘要参与主键，不把旧租户列和外部原文拼接成索引。

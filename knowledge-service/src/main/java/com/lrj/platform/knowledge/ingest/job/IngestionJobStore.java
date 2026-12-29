@@ -8,6 +8,10 @@ import java.util.Optional;
  * Ingestion job 权威存储。所有读取都显式带 tenantId；保存使用 revision 做乐观并发控制。
  */
 public interface IngestionJobStore {
+    /** 旧模式不要求外部执行引用。开启组织复核时仅允许注入持久绑定的 JDBC 实现。 */
+    default void checkExecution(IngestionJob job, String stage) {}
+    /** 避免为未启用组织复核的 v8 增加数据库往返。 */
+    default boolean requiresExecutionCheck() { return false; }
 
     /** 按租户、文档和版本唯一键查找已受理任务，不能仅按文件名或任务提交者判断。 */
     Optional<IngestionJob> findByDocumentVersion(String tenantId, String documentId, long version);

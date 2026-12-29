@@ -31,6 +31,17 @@ public final class IngestionRetryPolicy {
             permanent = true;
             code = "RETRY_EXHAUSTED";
         }
+        if (failure instanceof IngestionExecutionAuthority.Failure
+                || failure instanceof IngestionResourceException resource && resource.error()==IngestionResourceError.EXECUTION_UNAVAILABLE) {
+            // 已经开始写授权或登记的情况不能凭一次重试解除隔离。
+            boolean uncertain = job.newDocument() && job.sinks().get(IngestionSink.AUTHORIZATION)!=null
+                    && job.sinks().get(IngestionSink.AUTHORIZATION)!=IngestionSinkState.PENDING
+                    || job.sinks().get(IngestionSink.REGISTRY)==IngestionSinkState.FAILED;
+            if (uncertain) {
+                permanent = true;
+                code = "EXECUTION_RECONCILE";
+            } else if (failure instanceof IngestionExecutionAuthority.Failure) code=failure.getMessage();
+        }
         long delay = Math.min(properties.getMaxRetryDelay().toMillis(),
                 properties.getRetryDelay().toMillis() * (1L << Math.min(job.execution().retries(), 30)));
         var execution = new IngestionExecution(job.execution().retries(),

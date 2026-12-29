@@ -1,6 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.lrj.platform.knowledge.ingest.job.mapper.IngestionJobStoreMapper">
+    <insert id="insertBinding">
+        INSERT INTO KNOWLEDGE_INGESTION_EXECUTION_BINDING
+        (TENANT_DIGEST, JOB_DIGEST, BINDING_NO, FINGERPRINT, EXECUTION_REF, ACTOR_KIND,
+         MEMBER_REVISION, EXPIRES_AT, DECISION_ID, CREATED_AT)
+        VALUES (#{key.tenantDigest}, #{key.requestDigest}, 1, #{binding.fingerprint}, #{binding.reference},
+                #{binding.kind}, #{binding.membership}, #{binding.expiresAt}, #{binding.decisionId}, #{created})
+    </insert>
+    <update id="attachBinding">
+        UPDATE KNOWLEDGE_INGESTION_JOB SET EXECUTION_BINDING_NO=1
+        WHERE TENANT_ID=#{tenantId} AND JOB_ID=#{jobId} AND REVISION=0
+        AND EXECUTION_BINDING_NO IS NULL AND DELETED=0
+        <include refid="exactTenant"/><include refid="exactJob"/>
+    </update>
+    <select id="readBinding" resultType="com.lrj.platform.knowledge.ingest.job.IngestionExecutionAuthority$Binding">
+        SELECT FINGERPRINT,EXECUTION_REF,ACTOR_KIND,MEMBER_REVISION,EXPIRES_AT,DECISION_ID
+        FROM KNOWLEDGE_INGESTION_EXECUTION_BINDING
+        WHERE TENANT_DIGEST=#{key.tenantDigest} AND JOB_DIGEST=#{key.requestDigest}
+        AND BINDING_NO=(SELECT EXECUTION_BINDING_NO FROM KNOWLEDGE_INGESTION_JOB
+            WHERE TENANT_ID=#{tenantId} AND JOB_ID=#{jobId} AND DELETED=0
+            <include refid="exactTenant"/><include refid="exactJob"/>)
+    </select>
     <insert id="ensureRequestFence">
         INSERT INTO KNOWLEDGE_INGESTION_REQUEST_FENCE (TENANT_DIGEST,REQUEST_DIGEST,FINGERPRINT)
         VALUES (#{fence.tenantDigest},#{fence.requestDigest},#{fence.fingerprint})

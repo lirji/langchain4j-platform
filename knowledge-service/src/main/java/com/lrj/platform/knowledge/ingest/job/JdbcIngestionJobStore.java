@@ -33,9 +33,59 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
 
     private static final TypeReference<IngestionPreparation> PREPARATION = new TypeReference<>() { };
     private final IngestionJobStoreMapper db;
+    private final IngestionExecutionAuthority authority;
+    private final java.time.Clock clock;
+
+    /** 旧模式只读旧任务。严禁切换配置后绕过已签发的执行绑定。 */
+    private void ensureMode(IngestionJobStoreRow row) {
+        if (row.executionBindingNo!=null && authority==null) throw IngestionExecutionAuthority.review();
+    }
+
+    private RequestFence bindingKey(IngestionJob job) {
+        return RequestFence.from(job.tenantId(),job.jobId(),IngestionExecutionAuthority.fingerprint(job));
+    }
+
+    /** 外部调用必须在短事务和心跳锁之外。只将稳定原因码传递到任务。 */
+    private void verify(IngestionJob job, IngestionExecutionAuthority.Binding binding, String stage) {
+        if (binding==null || binding.expiresAt()<=clock.millis()
+                || !binding.fingerprint().equals(IngestionExecutionAuthority.fingerprint(job)))
+            throw IngestionExecutionAuthority.review();
+        try {
+            var decision=authority.check(job,binding,stage);
+            IngestionExecutionAuthority.validate(job,binding,decision,clock.instant());
+        } catch (IngestionExecutionAuthority.Failure known) {
+            throw known;
+        } catch (RuntimeException failure) {
+            throw IngestionExecutionAuthority.unavailable();
+        }
+    }
+
+    @Override public boolean requiresExecutionCheck() { return authority!=null; }
+
+    @Override public void checkExecution(IngestionJob job,String stage) {
+        if (authority==null) return;
+        var key=bindingKey(job);
+        var binding=db.readBinding(key,job.tenantId(),job.jobId());
+        verify(job,binding,stage);
+        if (!binding.equals(db.readBinding(key,job.tenantId(),job.jobId()))) throw IngestionExecutionAuthority.review();
+    }
+
+    private IngestionExecutionAuthority.Binding issue(IngestionJob job) {
+        if (authority==null) return null;
+        try {
+            var binding=authority.bind(job,IngestionExecutionAuthority.fingerprint(job));
+            verify(job,binding,"BIND");
+            return binding;
+        } catch (IngestionExecutionAuthority.Failure known) {
+            throw known;
+        } catch (RuntimeException failure) {
+            throw IngestionExecutionAuthority.unavailable();
+        }
+    }
     private final ObjectMapper mapper;
     private final org.springframework.transaction.support.TransactionTemplate admission;
     private final java.util.function.BiFunction<IngestionJobStoreRow, Integer, IngestionJob> rowMapper = (rs, rowNum) -> {
+        ensureMode(rs);
         Map<String, String> rawSinks = read(rs.sinksJson, STRING_MAP);
         EnumMap<IngestionSink, IngestionSinkState> sinks = new EnumMap<>(IngestionSink.class);
         rawSinks.forEach((sink, state) ->
@@ -82,6 +132,14 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
 
     /** 业务配置控制 SQL 与领取事务超时，不能使用0关闭执行上限。 */
     public JdbcIngestionJobStore(DataSource dataSource, ObjectMapper mapper, int queryTimeoutSeconds) {
+        this(dataSource,mapper,queryTimeoutSeconds,null,java.time.Clock.systemUTC());
+    }
+
+    /** 启用执行复核必须已经应用 V15，启动时只读探测，不尝试在线补建。 */
+    public JdbcIngestionJobStore(DataSource dataSource,ObjectMapper mapper,int queryTimeoutSeconds,
+                                 IngestionExecutionAuthority authority, java.time.Clock clock) {
+        this.authority=authority;
+        this.clock=java.util.Objects.requireNonNull(clock);
         if (queryTimeoutSeconds < 1) throw new IngestionResourceException(IngestionResourceError.ADMISSION_CONFIG);
         this.db = PlusMapperFactory.create(dataSource, IngestionJobStoreMapper.class, queryTimeoutSeconds);
         this.mapper = mapper;
@@ -92,6 +150,8 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
         admission.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         admission.setTimeout(queryTimeoutSeconds);
         initialize();
+        if (authority!=null) db.readBinding(RequestFence.from("schema-check","task","0".repeat(64)),
+                "schema-check","task");
     }
 
     @Override
@@ -120,6 +180,7 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
 
     /** 在同一短事务内锁守卫、检查序号、插入任务并推进序号，未知结果由幂等键恢复。 */
     private Optional<IngestionJob> createWithContentGuard(IngestionJob job,Long expectedGeneration,RequestFence fence) {
+        var binding=issue(job);
         return admission.execute(transaction -> {
             if (fence!=null && lockFence(fence)) throw RequestFence.conflict();
             String hash = job.source().contentHash();
@@ -129,6 +190,9 @@ public class JdbcIngestionJobStore implements IngestionJobStore {
             if (replay.isPresent()) return replay;
             if (expectedGeneration != null && generation != expectedGeneration) return Optional.empty();
             var result = insertOrReplay(job);
+            // 仅成功插入的一方持有传入对象。重复键返回重新读取的对象，不覆盖已有绑定。
+            if (binding!=null && result==job && (db.insertBinding(bindingKey(job),binding,Timestamp.from(job.createdAt()))!=1
+                    || db.attachBinding(job.tenantId(),job.jobId())!=1)) throw IngestionExecutionAuthority.review();
             if (result.jobId().equals(job.jobId()) && db.advanceContentGeneration(job.tenantId(), hash) != 1)
                 throw new IngestionJobConflictException("content guard missing");
             return Optional.of(result);

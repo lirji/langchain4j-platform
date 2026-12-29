@@ -6,6 +6,14 @@ import org.apache.ibatis.annotations.Param;
 
 /** 类型化持久化入口；SQL在同名XML，调用者不能传入SQL文本。 */
 public interface IngestionJobStoreMapper {
+    /** 任务与原始执行引用同事务写入；按精确租户和任务读取当前绑定。 */
+    int insertBinding(@Param("key") RequestFence key,
+            @Param("binding") com.lrj.platform.knowledge.ingest.job.IngestionExecutionAuthority.Binding binding,
+            @Param("created") java.sql.Timestamp created);
+    int attachBinding(@Param("tenantId") String tenant, @Param("jobId") String job);
+    com.lrj.platform.knowledge.ingest.job.IngestionExecutionAuthority.Binding readBinding(
+            @Param("key") RequestFence key,@Param("tenantId") String tenant, @Param("jobId") String job);
+
     /** 入库和核销在同一数据库短事务中串行，任一请求指纹不符均拒绝。 */
     int ensureRequestFence(@Param("fence") RequestFence fence);
     Integer lockRequestFence(@Param("fence") RequestFence fence);

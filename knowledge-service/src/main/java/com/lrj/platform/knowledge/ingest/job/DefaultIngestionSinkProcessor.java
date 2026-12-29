@@ -149,6 +149,7 @@ public class DefaultIngestionSinkProcessor implements IngestionSinkProcessor {
             }
             case AUTHORIZATION -> {
                 if (job.newDocument()) {
+                    checkpoint.run();
                     authorization.onDocumentCreated(
                             job.tenantId(), job.documentId(), job.userId(), job.department());
                 }

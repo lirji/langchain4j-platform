@@ -37,6 +37,18 @@ import java.util.Set;
 @EnableConfigurationProperties(IngestionJobProperties.class)
 public class IngestionJobConfig {
 
+    /** 显式要求执行复核时，缺组织接口或内存模式均不能退回旧路径。 */
+    @Bean
+    @ConditionalOnProperty(name="app.rag.v9.execution-identity-required",havingValue="true")
+    org.springframework.beans.factory.SmartInitializingSingleton requireExecutionIdentity(
+            IngestionJobStore store, IngestionExecutionAuthority authority, KnowledgeAuthz authorization) {
+        return () -> {
+            if (!(store instanceof JdbcIngestionJobStore)
+                    || authorization.mode()!=com.lrj.platform.knowledge.authz.AuthzMode.ENFORCE)
+                throw new IllegalStateException("EXECUTION_AUTHORITY_REQUIRED");
+        };
+    }
+
     /** 抓取时从权威任务库读取积压，重启后指标仍能反映未完成任务。 */
     @Bean
     io.micrometer.core.instrument.binder.MeterBinder ingestionMetrics(IngestionJobStore store) {
@@ -92,10 +104,14 @@ public class IngestionJobConfig {
     IngestionJobStore jdbcIngestionJobStore(
             @Qualifier("ingestionJobDataSource") DataSource dataSource,
             ObjectMapper objectMapper,
-            IngestionJobProperties properties
+            IngestionJobProperties properties,
+            ObjectProvider<IngestionExecutionAuthority> authorities,
+            @org.springframework.beans.factory.annotation.Value("${app.rag.v9.execution-identity-required:false}")
+            boolean required
     ) {
         return new JdbcIngestionJobStore(dataSource, objectMapper,
-                Math.toIntExact(properties.getDatasource().getQueryTimeout().toSeconds()));
+                Math.toIntExact(properties.getDatasource().getQueryTimeout().toSeconds()),
+                required ? authorities.getObject() : null,Clock.systemUTC());
     }
 
     @Bean

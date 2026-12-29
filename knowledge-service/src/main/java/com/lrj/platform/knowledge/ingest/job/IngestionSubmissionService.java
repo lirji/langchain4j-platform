@@ -176,6 +176,7 @@ public class IngestionSubmissionService {
     /** 重放也检查请求指纹与提交者；相同租户不能通过猜测幂等键读取他人任务。 */
     private void validateReplay(SubmitRequest command, IngestionJob existing, String contentHash) {
         requireUploader(existing, command.userId(), command.department());
+        jobs.checkExecution(existing,"REPLAY");
         if (!existing.documentId().equals(command.documentId())
                 || existing.documentVersion() != command.documentVersion()
                 || !existing.displayName().equals(command.displayName())
@@ -208,6 +209,9 @@ public class IngestionSubmissionService {
         if (authorization.enabled()) KnowledgeResourceIds.requireTenant(tenantId);
         IngestionJob job = get(tenantId, jobId);
         requireUploader(job, userId, actor.department());
+        if ("EXECUTION_RECONCILE".equals(job.execution().errorCode()))
+            throw new IngestionJobConflictException("EXECUTION_RECONCILE");
+        jobs.checkExecution(job,"RETRY");
         if (registry.get(tenantId, job.documentId()).isPresent()
                 && !authorization.checkDocument(tenantId, userId, job.documentId(), "edit")) {
             throw new IngestionAuthorizationException("edit permission required");

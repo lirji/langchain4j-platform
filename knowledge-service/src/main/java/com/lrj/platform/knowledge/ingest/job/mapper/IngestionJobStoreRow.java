@@ -2,6 +2,8 @@ package com.lrj.platform.knowledge.ingest.job.mapper;
 
 /** 数据库读取投影，与领域/API对象分离；包装类型保留SQL NULL。 */
 public class IngestionJobStoreRow {
+    /** 旧 worker 配置不能静默接管新绑定。 */
+    public Long executionBindingNo;
     /** 准备结果协议与引用；NULL 保留旧任务语义。 */
     public String preparationJson;
     /** SINKS_JSON 的数据库值。 */

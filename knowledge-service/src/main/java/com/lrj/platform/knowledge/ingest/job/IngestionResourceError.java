@@ -2,6 +2,7 @@ package com.lrj.platform.knowledge.ingest.job;
 
 /** 入库资源错误统一目录；HTTP 属性与任务重试属性分开，避免资源超限反复调用计费模型。 */
 public enum IngestionResourceError {
+    EXECUTION_UNAVAILABLE("EXECUTION_UNAVAILABLE","execution check unavailable",503,true),
     INPUT_LIMIT("INGESTION_INPUT_LIMIT","document exceeds ingestion input limit",413,false),
     INPUT_SIZE("INGESTION_INPUT_SIZE","document size does not match the supplied size",400,false),
     UPLOAD_BUSY("INGESTION_UPLOAD_BUSY","ingestion upload capacity is busy; retry later",429,true),

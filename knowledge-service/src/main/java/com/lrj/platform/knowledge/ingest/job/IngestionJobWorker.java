@@ -102,6 +102,7 @@ public class IngestionJobWorker implements AutoCloseable {
                 PreparedIngestionDocument prepared;
                 long preparationStarted = System.nanoTime();
                 try {
+                    if (store.requiresExecutionCheck()) lease.verifyExecution("CLAIM");
                     synchronizeWithContext(lease.current(), true);
                     prepared = prepareOrLoad(lease, job);
                     recordStage("PREPARATION", preparationStarted, "success");
@@ -118,7 +119,11 @@ public class IngestionJobWorker implements AutoCloseable {
                     IngestionJob running = lease.change(j -> IngestionJobStateMachine.beginSink(j, next, clock.instant()));
                     long sinkStarted = System.nanoTime();
                     try {
-                        processWithContext(running, prepared, next, lease::checkActive);
+                        boolean guarded=store.requiresExecutionCheck();
+                        if (guarded) lease.verifyExecution(next.name());
+                        processWithContext(running,prepared,next,guarded ? () -> lease.verifyExecution(next.name()) : lease::checkActive);
+                        if (guarded && (next==IngestionSink.AUTHORIZATION || next==IngestionSink.REGISTRY))
+                            lease.verifyExecution("AFTER_"+next.name());
                         lease.change(j -> {
                             IngestionJob succeeded = IngestionJobStateMachine.sinkSucceeded(j, next, clock.instant());
                             return succeeded.status() == IngestionStatus.READY
@@ -201,6 +206,17 @@ public class IngestionJobWorker implements AutoCloseable {
             if (System.nanoTime() > deadline) throw new IngestionResourceException(IngestionResourceError.DEADLINE);
         }
 
+        /** 心跳可在组织服务调用期间续租，返回后必须重读最新领取者和修订。 */
+        void verifyExecution(String stage) {
+            checkActive();
+            if (!store.requiresExecutionCheck()) return;
+            try {
+                store.checkExecution(current(),stage);
+            } finally {
+                checkActive();
+            }
+        }
+
         synchronized IngestionJob change(java.util.function.UnaryOperator<IngestionJob> operation) {
             if (lost || current.execution().leaseUntil() == null
                     || !current.execution().leaseUntil().isAfter(clock.instant())) {
@@ -262,7 +278,7 @@ public class IngestionJobWorker implements AutoCloseable {
         IngestionJob preparing = lease.current();
         IngestionPreparation saved = withContext(preparing, () -> {
             PreparedIngestionDocument document = preparer.prepare(preparing, lease::checkActive);
-            lease.checkActive();
+            lease.verifyExecution("PREPARATION");
             return preparedStore.save(preparing, document);
         });
         lease.checkActive();
