@@ -34,6 +34,22 @@ class RemoteExecutionV9Test {
                 List.of(TextSegment.from("hello")),List.of(Embedding.from(new float[]{1f})));
     }
 
+    private final InMemoryDocumentRegistry registry = new InMemoryDocumentRegistry();
+
+    /** 仅隔离测试驱动可开启逐步写入屏障，必须收到对应物理目标的回执才可继续。 */
+    private void observe(IngestionJob job, PreparedIngestionDocument prepared, IngestionSink sink) throws Exception {
+        if (file != null && "true".equals(System.getenv("V9_PHYSICAL_FIXTURE"))) {
+            assertThat(job.documentId()).isIn("manual", "transferred");
+            String name = job.documentId() + "-" + sink.name();
+            var signal = Path.of(file).resolveSibling(name);
+            Files.createFile(signal);
+            var ack = signal.resolveSibling(name + ".ack");
+            for (int i = 0; i < 400 && !Files.exists(ack); i++) Thread.sleep(50);
+            assertThat(ack).exists();
+        }
+        if (sink == IngestionSink.REGISTRY) assertThat(registry.commitVersion(prepared.info())).isTrue();
+    }
+
     private void transfer() throws Exception {
         revoked=true;
         if (file==null) return;
@@ -109,13 +125,14 @@ class RemoteExecutionV9Test {
             var jobs=new JdbcIngestionJobStore(source,json,5,api,clock);
             var execution=new JdbcIngestionJobStore(source,json,5,worker,clock);
             var submissions=new IngestionSubmissionService(new InMemoryDocumentSourceStore(),jobs,
-                    new InMemoryDocumentRegistry(),new NoopKnowledgeAuthz(),clock,
+                    registry,new NoopKnowledgeAuthz(),clock,
                     Set.of(IngestionSink.VECTOR,IngestionSink.AUTHORIZATION,IngestionSink.REGISTRY));
             var control=submit(submissions,"manual");
             var denied=submit(submissions,"transferred");
             var good=new ArrayList<String>();
             var blocked=new ArrayList<String>();
             try (var first=new IngestionJobWorker(execution,this::prepare,(j,p,s)->{
+                observe(j,p,s);
                 if ("manual".equals(j.documentId())) {good.add(s.name());return;}
                 blocked.add(s.name());
                 // 停在外写后、提交阶段前，使原领取的修订失效。
@@ -135,10 +152,12 @@ class RemoteExecutionV9Test {
             var stale=IngestionJobStateMachine.resumeStaleProcessing(lost,clock.instant());
             jobs.save(stale.withExecution(IngestionExecution.EMPTY),lost.revision());
             boolean reclaimed;
-            try (var second=new IngestionJobWorker(execution,this::prepare,(j,p,s)->blocked.add(s.name()),clock)) {
+            try (var second=new IngestionJobWorker(execution,this::prepare,(j,p,s)->{observe(j,p,s);blocked.add(s.name());},clock)) {
                 reclaimed=second.process("unit",denied.jobId());
             }
             var result=jobs.find("unit",denied.jobId()).orElseThrow();
+            assertThat(registry.get("unit","manual")).isPresent();
+            assertThat(registry.get("unit","transferred")).isEmpty();
             assertThat(reclaimed).isTrue();
             assertThat(blocked).containsExactly("VECTOR");
             assertThat(result.status()).isEqualTo(IngestionStatus.MANUAL_REVIEW);
