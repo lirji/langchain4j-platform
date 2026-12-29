@@ -132,7 +132,7 @@
                 <scope>import</scope>
             </dependency>
             <!--
-              Milvus 和 Qdrant 在同一进程中使用 gRPC，统一到 Qdrant 1.17.0 声明的版本。
+              Milvus 和 Qdrant 在同一进程中使用 gRPC，沿用既有 1.75.0 基线。Qdrant 客户端 1.19.0 上游声明 1.83.0，需单独联验。
               GrpcVectorClientCompatibilityTest 通过同一通道验证两套生成桩的序列化和调用。
             -->
             <dependency>
@@ -143,7 +143,7 @@
                 <scope>import</scope>
             </dependency>
             <!--
-              qdrant client 1.17.0 的 gRPC 桩需要 protobuf ≥3.25（MapFieldReflectionAccessor），
+              原 qdrant client 1.17.0 的 gRPC 桩需要 protobuf ≥3.25（MapFieldReflectionAccessor），
               旧依赖树中的 3.24.0 会在 createCollection 时触发 NoClassDefFoundError。
               显式钉到 3.25.8，避免两个 SDK 的传递依赖影响解析顺序。
             -->
