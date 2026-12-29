@@ -83,6 +83,8 @@ public class IngestionSubmissionService {
     private IngestionJob submitStream(SubmitRequest command, java.io.InputStream input, long declaredSize,
                                       boolean deduplicateContent) throws IOException {
         validate(command);
+        // 在读取请求体、写原件和保留写资格之前拒绝无法无歧义授权的租户。
+        if (authorization.enabled()) KnowledgeResourceIds.requireTenant(command.tenantId());
         String action=deduplicateContent ? "UPLOAD" : "PUBLISH";
         String target=command.idempotencyKey();
         if (!deduplicateContent && jobs.requiresExecutionCheck()) {
@@ -90,8 +92,6 @@ public class IngestionSubmissionService {
             target=target.substring("knowledge-ops-".length());
         }
         jobs.online(command.tenantId(),command.userId(),command.department(),action,target);
-        // 在读取请求体、写原件和保留写资格之前拒绝无法无歧义授权的租户。
-        if (authorization.enabled()) KnowledgeResourceIds.requireTenant(command.tenantId());
         var existing = jobs.findByIdempotency(command.tenantId(), command.idempotencyKey());
         if (existing.isPresent()) requireUploader(existing.get(), command.userId(), command.department());
         DocumentInfo registered = registry.get(command.tenantId(), command.documentId()).orElse(null);
