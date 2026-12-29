@@ -564,6 +564,10 @@ public class KnowledgeQueryService implements AutoCloseable {
     }
 
     private List<Hit> filterCommittedVersions(String tenantId, List<Hit> candidates) {
+        // 强制授权下无法确认发布状态时，禁止把候选送给下游重排和模型。
+        if (documentRegistry == null && knowledgeAuthz.mode() == AuthzMode.ENFORCE) {
+            return List.of();
+        }
         if (documentRegistry == null || candidates.isEmpty()) {
             return candidates;
         }

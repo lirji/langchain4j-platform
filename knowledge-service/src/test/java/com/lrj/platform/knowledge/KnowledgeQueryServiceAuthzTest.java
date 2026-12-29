@@ -42,6 +42,7 @@ class KnowledgeQueryServiceAuthzTest {
 
     @Test
     void enforce_dedupsMultiChunkSameDoc_andFiltersToReadable() {
+        registerVersions();
         RecordingAuthz authz = new RecordingAuthz(AuthzMode.ENFORCE, Set.of("d1"));
         queries.setKnowledgeAuthz(authz);
         // 3 条命中：d1 的两个 chunk（不同 mergeKey，融合不合并）+ d2 一个 chunk。
@@ -73,6 +74,7 @@ class KnowledgeQueryServiceAuthzTest {
 
     @Test
     void enforce_authorizesGraphHitsThatCarryVersionProvenance() {
+        registerVersions();
         // 带 provenance 的图三元组有 docId，因此和 chunk 命中一样按文档判权，而不是被整类丢弃：
         // 可读文档的三元组保留，不可读文档的三元组过滤。
         RecordingAuthz authz = new RecordingAuthz(AuthzMode.ENFORCE, Set.of("d1"));
@@ -115,6 +117,21 @@ class KnowledgeQueryServiceAuthzTest {
                 .extracting(KnowledgeQueryService.Hit::docId).containsExactlyInAnyOrder("d1", "d2");
     }
 
+    @Test
+    void enforceRejectsAllSourcesWithoutRegistry() {
+        queries.setKnowledgeAuthz(new RecordingAuthz(AuthzMode.ENFORCE, Set.of("d1")));
+        queries.setExtraSources(List.of(sourceOf(hit("d1", "0"), graphHit("d1", "3"))));
+        TenantContext.set(new TenantContext.Tenant("acme", "alice", Set.of("chat")));
+        assertThat(queries.query("q", 10, 0.0, null).hits()).isEmpty();
+    }
+
+    private void registerVersions() {
+        var registry = org.mockito.Mockito.mock(com.lrj.platform.knowledge.lifecycle.DocumentRegistry.class);
+        org.mockito.Mockito.when(registry.committedVersions("acme", Set.of("d1", "d2")))
+                .thenReturn(java.util.Map.of("d1", 3, "d2", 3));
+        queries.setDocumentRegistry(registry);
+    }
+
     // —— fakes ——
 
     private static RetrievalSource sourceOf(RetrievalHit... hits) {
@@ -138,7 +155,7 @@ class KnowledgeQueryServiceAuthzTest {
 
     private static RetrievalHit hit(String docId, String index) {
         return new RetrievalHit("es:" + docId + "#" + index, docId + "#" + index, 0.9,
-                docId, docId + ".md", "manual", index, "text-" + docId, "es", false);
+                docId, docId + ".md", "manual", index, "3", "text-" + docId, "es", false);
     }
 
     private static RetrievalHit graphHitNoDocId() {

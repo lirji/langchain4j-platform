@@ -2,6 +2,8 @@ package com.lrj.platform.knowledge.authz;
 
 import com.lrj.authz.sdk.CheckAccess;
 import com.lrj.platform.security.TenantContext;
+import com.lrj.platform.knowledge.lifecycle.DocumentRegistry;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
@@ -21,7 +23,10 @@ public class KnowledgeAccessApplicationService {
 
     private final KnowledgeAuthz knowledgeAuthz;
 
-    public KnowledgeAccessApplicationService(KnowledgeAuthz knowledgeAuthz) {
+    private final DocumentRegistry registry;
+
+    public KnowledgeAccessApplicationService(KnowledgeAuthz knowledgeAuthz, DocumentRegistry registry) {
+        this.registry = registry;
         this.knowledgeAuthz = knowledgeAuthz;
     }
 
@@ -34,7 +39,13 @@ public class KnowledgeAccessApplicationService {
      */
     @CheckAccess(permission = "share", resourceType = "document", resourceIdParam = "documentResourceId", fullyConsistent = true)
     public void shareDocument(String documentResourceId, String docId, String granteeUserId) {
-        knowledgeAuthz.grantDocumentViewer(checkedTenant(documentResourceId, docId), docId, granteeUserId);
+        String tenant = checkedTenant(documentResourceId, docId);
+        // 残留关系仍可能通过 share 判权。只有当前分区已登记的活跃文档允许扩大授权。
+        Integer version = registry.committedVersions(tenant, java.util.Set.of(docId)).get(docId);
+        if (version == null || version < 1) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+        }
+        knowledgeAuthz.grantDocumentViewer(tenant, docId, granteeUserId);
     }
 
     /** 撤销某用户对文档的 viewer。要求调用者对该文档有 edit 权。 */

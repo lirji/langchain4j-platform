@@ -8,6 +8,8 @@ import com.lrj.authz.sdk.AccessDeniedException;
 import com.lrj.authz.sdk.CheckAccessAspect;
 import com.lrj.authz.sdk.SubjectResolver;
 import com.lrj.platform.security.TenantContext;
+import com.lrj.platform.knowledge.lifecycle.DocumentRegistry;
+import org.springframework.web.server.ResponseStatusException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,9 +69,11 @@ class CheckAccessShareTest {
             return new CheckAccessAspect(e, r);
         }
 
+        static final DocumentRegistry registry = Mockito.mock(DocumentRegistry.class);
+
         @Bean
         KnowledgeAccessApplicationService access(KnowledgeAuthz ka) {
-            return new KnowledgeAccessApplicationService(ka);
+            return new KnowledgeAccessApplicationService(ka, registry);
         }
     }
 
@@ -78,7 +82,20 @@ class CheckAccessShareTest {
 
     @BeforeEach
     void resetMocks() {
-        Mockito.reset(Cfg.engine, Cfg.knowledgeAuthz);
+        Mockito.reset(Cfg.engine, Cfg.knowledgeAuthz, Cfg.registry);
+        when(Cfg.registry.committedVersions(TID, Set.of("d1"))).thenReturn(java.util.Map.of("d1", 1));
+    }
+
+    @Test
+    void unpublishedDocumentCannotBeSharedButCanBeRevoked() {
+        TenantContext.set(new TenantContext.Tenant(TID, "alice", Set.of()));
+        when(Cfg.engine.check(any(), eq("share"), any(), any())).thenReturn(true);
+        when(Cfg.registry.committedVersions(TID, Set.of("d1"))).thenReturn(java.util.Map.of());
+        assertThatThrownBy(() -> access.shareDocument(TID + "_d1", "d1", "bob"))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+        Mockito.verifyNoInteractions(Cfg.knowledgeAuthz);
+        access.unshareDocument(TID + "_d1", "d1", "bob");
+        verify(Cfg.knowledgeAuthz).revokeDocumentViewer(TID, "d1", "bob");
     }
 
     @AfterEach

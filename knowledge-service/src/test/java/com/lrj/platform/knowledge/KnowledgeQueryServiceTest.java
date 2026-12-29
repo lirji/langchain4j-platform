@@ -103,6 +103,9 @@ class KnowledgeQueryServiceTest {
         queries.setKnowledgeAuthz(acl);
         TenantContext.set(new TenantContext.Tenant("one", "bob", Set.of("chat"), "sales"));
         assertThat(queries.linked("退款", 3, 0.0, "faq", List.of(entry, policy), entry).hits()).isEmpty();
+        org.mockito.Mockito.verify(acl, org.mockito.Mockito.never()).filterReadable("one", "bob", Set.of(policy));
+        queries.setDocumentRegistry(registry);
+        assertThat(queries.linked("退款", 3, 0.0, "faq", List.of(entry, policy), entry).hits()).isEmpty();
         org.mockito.Mockito.verify(acl).filterReadable("one", "bob", Set.of(policy));
     }
 
