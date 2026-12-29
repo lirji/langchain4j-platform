@@ -24,7 +24,7 @@ class FixtureProxy(http.server.BaseHTTPRequestHandler):
         if (self.path != "/v1/chat/completions"
                 or self.headers.get("Authorization") != "Bearer " + self.server.token):
             return self.send_error(403)
-        if self.server.stopped or self.server.calls >= 10:
+        if self.server.stopped or self.server.calls >= self.server.limit:
             return self.send_error(429)
         size = int(self.headers.get("Content-Length", 0))
         if not 0 < size <= 4096:
@@ -34,7 +34,7 @@ class FixtureProxy(http.server.BaseHTTPRequestHandler):
         if (body["model"] != "judge-fixture" or len(messages) != 1
                 or messages[0]["role"] != "user" or body["temperature"] != 0):
             return self.send_error(400)
-        payload = dict(model="gpt-4o-mini", temperature=0, max_tokens=64,
+        payload = dict(model="gpt-4o-mini", temperature=0, max_tokens=128 if self.server.citation else 64,
                        messages=[dict(role="user", content=messages[0]["content"])])
         request = urllib.request.Request("https://api.openai.com/v1/chat/completions",
                                          json.dumps(payload).encode(),
@@ -59,21 +59,29 @@ class FixtureProxy(http.server.BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--allow-paid-synthetic", action="store_true", required=True)
-    parser.parse_args()
+    parser.add_argument("--citation", action="store_true",
+                        help="仅运行一次固定合成退货条款的引用验证")
+    args = parser.parse_args()
     with http.server.HTTPServer(("127.0.0.1", 0), FixtureProxy) as server:
         server.key = os.environ.pop("OPENAI_API_KEY")
         server.token = "sk-" + secrets.token_hex(24)
         server.calls = 0
+        server.citation = args.citation
+        server.limit = 1 if args.citation else 10
         server.stopped = False
         threading.Thread(target=server.serve_forever, daemon=True).start()
         env = {k: os.environ[k] for k in ("HOME", "PATH", "JAVA_HOME", "LANG", "TMPDIR") if k in os.environ}
         env.update(JUDGE_FIXTURE_PORT=str(server.server_port), JUDGE_FIXTURE_TOKEN=server.token)
-        result = subprocess.run(["mvn", "-B", "-pl", "eval-service", "-am", "test",
-                                 "-Dtest=JudgeCalibrationTest", "-Dsurefire.failIfNoSpecifiedTests=false"],
+        module, test = "eval-service", "JudgeCalibrationTest"
+        if args.citation:
+            env["V9_CITATION_FIXTURE"] = "true"
+            module, test = "conversation-service", "VerifiedCitationStreamV9Test#splitTokensAndOnlyPublicLocations"
+        result = subprocess.run(["mvn", "-B", "-pl", module, "-am", "test",
+                                 "-Dtest=" + test, "-Dsurefire.failIfNoSpecifiedTests=false"],
                                 cwd=Path(__file__).resolve().parents[1], env=env)
         server.shutdown()
         print("upstream attempts", server.calls)
-        return result.returncode or int(server.stopped or server.calls != 10)
+        return result.returncode or int(server.stopped or server.calls != server.limit)
 
 
 if __name__ == "__main__":

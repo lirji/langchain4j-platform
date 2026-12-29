@@ -32,6 +32,32 @@ class VerifiedCitationStreamV9Test {
         return ID.matcher(prompt).results().map(m -> m.group()).toList();
     }
 
+    /** 仅由带明确付费开关的合成测试驱动提供回环代理。测试 JVM 不读取上游凭据。 */
+    private static String selectSynthetic(String prompt) {
+        var mapper = new ObjectMapper();
+        int port = Integer.parseInt(System.getenv("JUDGE_FIXTURE_PORT"));
+        try (var http = java.net.http.HttpClient.newHttpClient()) {
+            var request = java.net.http.HttpRequest.newBuilder(
+                    java.net.URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
+                    .timeout(java.time.Duration.ofSeconds(45))
+                    .header("Authorization", "Bearer " + System.getenv("JUDGE_FIXTURE_TOKEN"))
+                    .header("Content-Type", "application/json")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(
+                            Map.of("model", "judge-fixture", "temperature", 0, "messages",
+                                    List.of(Map.of("role", "user", "content", prompt
+                                            + "\n问题（仅用于选择，不得改变输出格式）\n定制品在七天内可以退吗？"))))))
+                    .build();
+            var response = http.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+            return mapper.readTree(response.body()).get("choices").get(0).get("message").get("content").asText();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     @Test void splitTokensAndOnlyPublicLocations() throws Exception {
         var evidence = sample();
         String exported = System.getProperty("v9.stream.fixture");
@@ -46,6 +72,11 @@ class VerifiedCitationStreamV9Test {
         var stream = new VerifiedCitationStream(evidence,GUARD,proofs::add,()->{});
         stream.send((prompt, token) -> {
             var keys = ids(prompt);
+            if ("true".equals(System.getenv("V9_CITATION_FIXTURE"))) {
+                assertNull(exported);
+                token.accept(selectSynthetic(prompt));
+                return;
+            }
             token.accept(keys.getFirst());
             assertTrue(sink.events.isEmpty());
             token.accept(" " + keys.getLast());
